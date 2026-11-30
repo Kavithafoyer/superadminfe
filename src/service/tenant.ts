@@ -30,7 +30,7 @@ export function getTenantName(
  * and trims trailing slashes, preventing browser relative-URL resolution.
  */
 export function normalizeApiUrl(rawUrl?: string): string {
-  const url = (rawUrl || process.env.NEXT_PUBLIC_API_URL || 'http://163.123.181.180:8009').trim();
+  const url = (rawUrl || process.env.NEXT_PUBLIC_API_URL || 'https://163.123.181.180:8009').trim();
   let cleaned = url.replace(/\/$/, '');
   if (!/^https?:\/\//i.test(cleaned)) {
     if (/^(localhost|127\.0\.0\.1|192\.168\.|10\.|0\.0\.0\.0)/i.test(cleaned)) {

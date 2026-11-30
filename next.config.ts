@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 function normalizeUrl(rawUrl?: string): string {
-  const url = (rawUrl || 'http://163.123.181.180:8009').trim().replace(/\/$/, '');
+  const url = (rawUrl || 'https://163.123.181.180:8009').trim().replace(/\/$/, '');
   if (!/^https?:\/\//i.test(url)) {
     if (/^(localhost|127\.0\.0\.1|192\.168\.|10\.|0\.0\.0\.0)/i.test(url)) {
       return `http://${url}`;

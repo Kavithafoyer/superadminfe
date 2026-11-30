@@ -690,7 +690,7 @@ export const downloadLicenseMasterExportCsv = async (params?: {
 }): Promise<boolean> => {
   try {
     const primaryHost = normalizeApiUrl();
-    const fallbackHost = 'http://163.123.181.180:8009';
+    const fallbackHost = 'https://163.123.181.180:8009';
     const tenantName = getTenantName();
 
     const query = new URLSearchParams();

@@ -14,7 +14,7 @@ export const baseApi = createApi({
   baseQuery: async (args, api, extraOptions: { skipHostFallback?: boolean; skipAuth?: boolean }) => {
     const tenantName = getTenantName();
     const primaryHost = normalizeApiUrl();
-    const fallbackHost = 'http://163.123.181.180:8009';
+    const fallbackHost = 'https://163.123.181.180:8009';
     const useFallbackHost = primaryHost !== fallbackHost && !extraOptions?.skipHostFallback;
 
     const executeQuery = (host: string) => {
