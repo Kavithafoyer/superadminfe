@@ -4099,4 +4099,6 @@ export * from "./addonDiscountCouponApi";
 export * from "./addonTieredPricingApi";
 export * from "./addonPriceHistoryApi";
 export * from "./dashboardApi";
+export * from "./trialConfigurationApi";
+export * from "./licenseEntitlementsApi";
 
