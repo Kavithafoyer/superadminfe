@@ -690,7 +690,6 @@ export const downloadLicenseMasterExportCsv = async (params?: {
 }): Promise<boolean> => {
   try {
     const primaryHost = normalizeApiUrl();
-    const fallbackHost = 'https://163.123.181.180:8019';
     const tenantName = getTenantName();
 
     const query = new URLSearchParams();
@@ -723,10 +722,6 @@ export const downloadLicenseMasterExportCsv = async (params?: {
       `${primaryHost}/${tenantName}`,
       `${primaryHost}/default`,
     ];
-    if (primaryHost !== fallbackHost) {
-      candidates.push(`${fallbackHost}/${tenantName}`);
-      candidates.push(`${fallbackHost}/default`);
-    }
 
     let blob: Blob | null = null;
     let filename = `licenses_export_${new Date().toISOString().split('T')[0]}.csv`;

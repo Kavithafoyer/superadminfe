@@ -273,13 +273,14 @@ export async function downloadAddonDiscountCouponExportCsv(filters?: {
     if (filters?.ids && filters.ids.length > 0)
       params.append("ids", filters.ids.join(","));
 
+    const primaryHost = normalizeApiUrl();
+    const tenantName = getTenantName();
     const queryStr = params.toString();
     const endpoint = `/superadmin/AddonDiscountCouponExport/${queryStr ? `?${queryStr}` : ""}`;
 
     const candidates = [
-      "http://127.0.0.1:8000/pegatto_superadmin",
-      "http://localhost:8000/pegatto_superadmin",
-      "https://163.123.181.180:8019/pegatto_superadmin",
+      `${primaryHost}/${tenantName}`,
+      `${primaryHost}/default`,
     ];
 
     let blob: Blob | null = null;

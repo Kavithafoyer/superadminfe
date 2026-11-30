@@ -3,7 +3,7 @@ import { toast } from "react-toastify";
 
 const currentURL = window.location.href;
 export const Tenantname = currentURL.split(".")[0].split("//")[1];
-export const BASE_URL = `http://163.123.181.180:8009/`;
+export const BASE_URL = (process.env.REACT_APP_API_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "") + "/";
 // export const BASE_URL = `https://127.0.0.1:8000/`;
 
 // Define a unified helper to attach interceptors to any axios instance
@@ -125,7 +125,7 @@ const axios = baseAxios.create({
 export default axios;
 
 const apiConfig = {};
-apiConfig.URL1 = "http://163.123.181.180:8009/";
+apiConfig.URL1 = BASE_URL;
 apiConfig.URL = BASE_URL;
 
 export { apiConfig };

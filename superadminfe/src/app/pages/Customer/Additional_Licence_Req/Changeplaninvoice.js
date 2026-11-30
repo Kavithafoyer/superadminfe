@@ -284,7 +284,7 @@ const ChangeplanInvoice = ({
 
                 <h3>
                 To view Invoice Details, please click the following URL: 
-                <a href='http://163.123.181.180:8009${selectedFiles}'>
+                <a href='${(process.env.REACT_APP_API_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")}${selectedFiles}'>
                 <button type='button' style='color: #000000; border: 1px #00bfff; border-radius: 4px; padding: 8px 16px; margin-right: 5px; cursor: pointer; text-decoration: none;'>Invoice Details
                 </button>
                 </a>

@@ -52,15 +52,17 @@ export const Tenantname =
 // export const Tenantname = params.get('Tenentname');
 console.log("Tenantname:", hostname, Tenantname);
 
-export const BASE_URL1 = `http://163.123.181.180:8009/${Tenantname}`;
+const API_BASE = (process.env.REACT_APP_API_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 
-export const BASE_URLIMAGE = `http://163.123.181.180:8009`;
+export const BASE_URL1 = `${API_BASE}/${Tenantname}`;
+
+export const BASE_URLIMAGE = `${API_BASE}`;
 
 // export const BASE_URL = `https://127.0.0.1:8000/${Tenantname}`;
 //
-export const BASE_URL = `http://163.123.181.180:8009/${Tenantname}`;
+export const BASE_URL = `${API_BASE}/${Tenantname}`;
 
-export const Super_Admin_URL = `http://163.123.181.180:8009/${Tenantname}`;
+export const Super_Admin_URL = `${API_BASE}/${Tenantname}`;
 
 export const getProfileImage = (photo) => {
   if (!photo) return null;

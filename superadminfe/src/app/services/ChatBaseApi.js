@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 export const chatBaseApi = createApi({
   reducerPath: "chatApi",
   baseQuery: fetchBaseQuery({
-    baseUrl: "http://163.123.181.180:8009/crmfarmsa/",
+    baseUrl: (process.env.REACT_APP_API_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "") + "/crmfarmsa/",
     prepareHeaders: (headers) => {
       const token = localStorage.getItem("accesstoken");
       const dbName = localStorage.getItem("DBName") || "crmuseradmin1";

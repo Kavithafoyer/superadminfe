@@ -10,7 +10,7 @@ export const SHOW_ALL_MENUS = true;
 /**
  * Generic Fetcher function designed for REST queries following:
  * [main backend url] / [tenant] / [backend path] / [endpoint]
- * e.g. http://163.123.181.180:8009/crmfarmsa/superadmin/SubscriptionInsightsAPI/
+ * e.g. /crmfarmsa/superadmin/SubscriptionInsightsAPI/
  */
 export async function fetchFromApi<T = any>(endpoint: string, options?: RequestInit): Promise<T> {
   const token =
@@ -40,7 +40,6 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
   const primaryHost = normalizeApiUrl();
-  const fallbackHost = 'https://163.123.181.180:8019';
 
   const makeRequest = async (host: string) => {
     const url = `${host}/${tenant}/${cleanEndpoint}`;
@@ -54,17 +53,8 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
   let res: Response;
   try {
     res = await makeRequest(primaryHost);
-    if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-      console.warn(`[apiClient] Request to ${primaryHost} returned ${res.status}. Retrying on fallback ${fallbackHost}...`);
-      res = await makeRequest(fallbackHost);
-    }
   } catch (err: any) {
-    if (primaryHost !== fallbackHost) {
-      console.warn(`[apiClient] Request to ${primaryHost} failed (${err.message}). Retrying on fallback ${fallbackHost}...`);
-      res = await makeRequest(fallbackHost);
-    } else {
-      throw err;
-    }
+    throw err;
   }
 
   if (!res.ok) {
@@ -130,7 +120,6 @@ export interface LoginResponse {
 export async function loginSuperAdminApi(username: string, password: string): Promise<LoginResponse> {
   const tenant = getTenantName();
   const primaryHost = normalizeApiUrl();
-  const fallbackHost = 'https://163.123.181.180:8019';
 
   const payload = JSON.stringify({ username, password });
   const headers = {
@@ -148,21 +137,7 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
     });
   };
 
-  let res: Response;
-  try {
-    res = await tryLogin(primaryHost);
-    if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-      console.warn(`[loginSuperAdminApi] Login at ${primaryHost} returned ${res.status}. Retrying on fallback ${fallbackHost}...`);
-      res = await tryLogin(fallbackHost);
-    }
-  } catch (err: any) {
-    if (primaryHost !== fallbackHost) {
-      console.warn(`[loginSuperAdminApi] Login at ${primaryHost} threw (${err.message}). Retrying on fallback ${fallbackHost}...`);
-      res = await tryLogin(fallbackHost);
-    } else {
-      throw err;
-    }
-  }
+  const res = await tryLogin(primaryHost);
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -180,7 +155,6 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
 export async function getUserDetailsApi(username: string, token: string): Promise<any> {
   const tenant = getTenantName();
   const primaryHost = normalizeApiUrl();
-  const fallbackHost = 'https://163.123.181.180:8019';
 
   const headers = {
     'Content-Type': 'application/json',
@@ -195,10 +169,7 @@ export async function getUserDetailsApi(username: string, token: string): Promis
   };
 
   try {
-    let res = await tryGet(primaryHost);
-    if (!res.ok && primaryHost !== fallbackHost) {
-      res = await tryGet(fallbackHost);
-    }
+    const res = await tryGet(primaryHost);
     if (res.ok) {
       return await res.json();
     }

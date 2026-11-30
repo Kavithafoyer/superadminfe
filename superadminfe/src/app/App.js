@@ -59,7 +59,7 @@ function App() {
 
       const currentURL = window.location.href;
       const tenant = currentURL.split(".")[0].split("//")[1];
-      const BASE_URL = "http://163.123.181.180:8009/";
+      const BASE_URL = (process.env.REACT_APP_API_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "") + "/";
 
       try {
         const res = await axios.post(
