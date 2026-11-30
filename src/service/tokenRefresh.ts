@@ -32,7 +32,7 @@ export async function refreshAccessToken(): Promise<string | null> {
   refreshPromise = (async () => {
     const tenant = getTenantName();
     const primaryHost = normalizeApiUrl();
-    const fallbackHost = 'https://163.123.181.180:8009';
+    const fallbackHost = 'https://163.123.181.180:8019';
 
     const sendRefreshReq = async (host: string) => {
       const url = `${host}/${tenant}/token/refresh/`;
