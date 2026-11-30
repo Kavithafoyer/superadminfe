@@ -59,7 +59,7 @@ function App() {
 
       const currentURL = window.location.href;
       const tenant = currentURL.split(".")[0].split("//")[1];
-      const BASE_URL = "https://backend.crmfarm.in/";
+      const BASE_URL = "http://163.123.181.180:8009/";
 
       try {
         const res = await axios.post(

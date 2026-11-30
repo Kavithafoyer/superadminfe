@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 export const addonApi = createApi({
     reducerPath: 'addonApi',
     baseQuery: fetchBaseQuery({
-        baseUrl: 'https://backend.crmfarm.in/',
+        baseUrl: 'http://163.123.181.180:8009/',
         prepareHeaders: (headers) => {
             const token = localStorage.getItem("accesstoken");
             const dbName = localStorage.getItem("DBName");

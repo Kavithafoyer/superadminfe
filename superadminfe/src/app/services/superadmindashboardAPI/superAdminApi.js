@@ -9,7 +9,7 @@ export const superAdminApi = createApi({
   reducerPath: "superAdminApi",
   tagTypes: ["Tasks", "TicketManagementCRUD", "MenuFeatures"],
   baseQuery: fetchBaseQuery({
-    baseUrl: "https://backend.crmfarm.in/",
+    baseUrl: "http://163.123.181.180:8009/",
     prepareHeaders: (headers) => {
       const token = localStorage.getItem("accesstoken");
       if (token) {

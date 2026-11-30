@@ -52,15 +52,15 @@ export const Tenantname =
 // export const Tenantname = params.get('Tenentname');
 console.log("Tenantname:", hostname, Tenantname);
 
-export const BASE_URL1 = `https://backend.crmfarm.in/${Tenantname}`;
+export const BASE_URL1 = `http://163.123.181.180:8009/${Tenantname}`;
 
-export const BASE_URLIMAGE = `https://backend.crmfarm.in`;
+export const BASE_URLIMAGE = `http://163.123.181.180:8009`;
 
 // export const BASE_URL = `https://127.0.0.1:8000/${Tenantname}`;
 //
-export const BASE_URL = `https://backend.crmfarm.in/${Tenantname}`;
+export const BASE_URL = `http://163.123.181.180:8009/${Tenantname}`;
 
-export const Super_Admin_URL = `https://backend.crmfarm.in/${Tenantname}`;
+export const Super_Admin_URL = `http://163.123.181.180:8009/${Tenantname}`;
 
 export const getProfileImage = (photo) => {
   if (!photo) return null;
@@ -75,11 +75,11 @@ export const BASE_URL2 = `https://3.85.209.92:8000/`;
 // });
 
 export const socket = {
-  on: () => {},
-  off: () => {},
-  emit: () => {},
-  connect: () => {},
-  disconnect: () => {},
+  on: () => { },
+  off: () => { },
+  emit: () => { },
+  connect: () => { },
+  disconnect: () => { },
 };
 
 // export const localSocket = io("https://localhost:8082", {

@@ -79,12 +79,12 @@ export const addonDiscountCouponApi = baseApi.injectEndpoints({
       providesTags: (result) =>
         result
           ? [
-              ...result.map(({ id }) => ({
-                type: "AddonDiscountCoupon" as const,
-                id,
-              })),
-              { type: "AddonDiscountCoupon", id: "LIST" },
-            ]
+            ...result.map(({ id }) => ({
+              type: "AddonDiscountCoupon" as const,
+              id,
+            })),
+            { type: "AddonDiscountCoupon", id: "LIST" },
+          ]
           : [{ type: "AddonDiscountCoupon", id: "LIST" }],
     }),
 
@@ -279,7 +279,7 @@ export async function downloadAddonDiscountCouponExportCsv(filters?: {
     const candidates = [
       "http://127.0.0.1:8000/pegatto_superadmin",
       "http://localhost:8000/pegatto_superadmin",
-      "https://backend.crmfarm.in/pegatto_superadmin",
+      "http://163.123.181.180:8009/pegatto_superadmin",
     ];
 
     let blob: Blob | null = null;

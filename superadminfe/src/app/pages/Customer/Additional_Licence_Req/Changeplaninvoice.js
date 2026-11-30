@@ -234,9 +234,8 @@ const ChangeplanInvoice = ({
   // </div>`;
   const mailBodyContent = `<div style="width: 100%; font-family: Arial, sans-serif;">
 <div>
-  <h4 className="text-muted">Dear ${
-    Modaldata?.Customer_Id?.Organization_Name
-  },</h4>
+  <h4 className="text-muted">Dear ${Modaldata?.Customer_Id?.Organization_Name
+    },</h4>
   <div class=''>
     <p>I hope this mail finds you well. We are excited to continue our business relationship with your esteemed company.</p>
     
@@ -256,31 +255,26 @@ const ChangeplanInvoice = ({
           <tr>
             <td style="border: 1px solid black; padding: 8px;">Additional User Licence</td>
             <td style="border: 1px solid black; padding: 8px;">Nos</td>
-            <td style="border: 1px solid black; padding: 8px;text-align: right;">${
-              Modaldata?.Addtionalusers
-            }</td>
-            <td style="border: 1px solid black; padding: 8px;text-align: right;">${
-              Modaldata?.Plan_Id?.UnitPrice
-            }.00</td>
-            <td style="border: 1px solid black; padding: 8px;text-align: right;">${
-              Number(Modaldata?.Addtionalusers) *
-              Number(Modaldata?.Plan_Id?.UnitPrice)
-            }</td>
-            <td style="border: 1px solid black; padding: 8px;text-align: right;">${
-              ((Number(Modaldata?.Addtionalusers) *
-                Number(Modaldata?.Plan_Id?.UnitPrice)) /
-                Number(Modaldata?.Subscription_Id?.TaxAmount)) *
-              100
-            }</td>
-            <td style="border: 1px solid black; padding: 8px;text-align: right;">${
-              ((Number(Modaldata?.Addtionalusers) *
-                Number(Modaldata?.Plan_Id?.UnitPrice)) /
-                Number(Modaldata?.Subscription_Id?.TaxAmount)) *
-                100 +
-              (Number(Modaldata?.Addtionalusers) /
-                Number(Modaldata?.Plan_Id?.UnitPrice)) *
-                100
-            }</td>
+            <td style="border: 1px solid black; padding: 8px;text-align: right;">${Modaldata?.Addtionalusers
+    }</td>
+            <td style="border: 1px solid black; padding: 8px;text-align: right;">${Modaldata?.Plan_Id?.UnitPrice
+    }.00</td>
+            <td style="border: 1px solid black; padding: 8px;text-align: right;">${Number(Modaldata?.Addtionalusers) *
+    Number(Modaldata?.Plan_Id?.UnitPrice)
+    }</td>
+            <td style="border: 1px solid black; padding: 8px;text-align: right;">${((Number(Modaldata?.Addtionalusers) *
+      Number(Modaldata?.Plan_Id?.UnitPrice)) /
+      Number(Modaldata?.Subscription_Id?.TaxAmount)) *
+    100
+    }</td>
+            <td style="border: 1px solid black; padding: 8px;text-align: right;">${((Number(Modaldata?.Addtionalusers) *
+      Number(Modaldata?.Plan_Id?.UnitPrice)) /
+      Number(Modaldata?.Subscription_Id?.TaxAmount)) *
+    100 +
+    (Number(Modaldata?.Addtionalusers) /
+      Number(Modaldata?.Plan_Id?.UnitPrice)) *
+    100
+    }</td>
             </tr>
     </tbody>
     </table>
@@ -290,7 +284,7 @@ const ChangeplanInvoice = ({
 
                 <h3>
                 To view Invoice Details, please click the following URL: 
-                <a href='https://backend.crmfarm.in${selectedFiles}'>
+                <a href='http://163.123.181.180:8009${selectedFiles}'>
                 <button type='button' style='color: #000000; border: 1px #00bfff; border-radius: 4px; padding: 8px 16px; margin-right: 5px; cursor: pointer; text-decoration: none;'>Invoice Details
                 </button>
                 </a>
@@ -372,7 +366,7 @@ const ChangeplanInvoice = ({
 
     pdf.addImage(imageData, "JPEG", 0, 0, pdfWidth, pdfHeight);
     const customFilename = `${Modaldata?.Invoice_Id?.Invoice_Id}.pdf`;
-    
+
     const blobUrl = URL.createObjectURL(pdf.output("blob"));
     window.open(blobUrl, "_blank");
 

@@ -10,7 +10,7 @@ export const SHOW_ALL_MENUS = true;
 /**
  * Generic Fetcher function designed for REST queries following:
  * [main backend url] / [tenant] / [backend path] / [endpoint]
- * e.g. https://backend.crmfarm.in/crmfarmsa/superadmin/SubscriptionInsightsAPI/
+ * e.g. http://163.123.181.180:8009/crmfarmsa/superadmin/SubscriptionInsightsAPI/
  */
 export async function fetchFromApi<T = any>(endpoint: string, options?: RequestInit): Promise<T> {
   const token =
@@ -40,7 +40,7 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
   const primaryHost = normalizeApiUrl();
-  const fallbackHost = 'https://backend.crmfarm.in';
+  const fallbackHost = 'http://163.123.181.180:8009';
 
   const makeRequest = async (host: string) => {
     const url = `${host}/${tenant}/${cleanEndpoint}`;
@@ -130,7 +130,7 @@ export interface LoginResponse {
 export async function loginSuperAdminApi(username: string, password: string): Promise<LoginResponse> {
   const tenant = getTenantName();
   const primaryHost = normalizeApiUrl();
-  const fallbackHost = 'https://backend.crmfarm.in';
+  const fallbackHost = 'http://163.123.181.180:8009';
 
   const payload = JSON.stringify({ username, password });
   const headers = {
@@ -180,7 +180,7 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
 export async function getUserDetailsApi(username: string, token: string): Promise<any> {
   const tenant = getTenantName();
   const primaryHost = normalizeApiUrl();
-  const fallbackHost = 'https://backend.crmfarm.in';
+  const fallbackHost = 'http://163.123.181.180:8009';
 
   const headers = {
     'Content-Type': 'application/json',

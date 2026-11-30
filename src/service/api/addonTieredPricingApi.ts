@@ -74,9 +74,9 @@ export const addonTieredPricingApi = baseApi.injectEndpoints({
       providesTags: (result) =>
         result
           ? [
-              ...result.map(({ id }) => ({ type: 'AddonTieredPricing' as const, id })),
-              { type: 'AddonTieredPricing', id: 'LIST' },
-            ]
+            ...result.map(({ id }) => ({ type: 'AddonTieredPricing' as const, id })),
+            { type: 'AddonTieredPricing', id: 'LIST' },
+          ]
           : [{ type: 'AddonTieredPricing', id: 'LIST' }],
     }),
 
@@ -229,7 +229,7 @@ export async function downloadAddonTieredPricingExportCsv(filters?: {
     const candidates = [
       'http://127.0.0.1:8000/pegatto_superadmin',
       'http://localhost:8000/pegatto_superadmin',
-      'https://backend.crmfarm.in/pegatto_superadmin',
+      'http://163.123.181.180:8009/pegatto_superadmin',
     ];
 
     let blob: Blob | null = null;

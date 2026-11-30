@@ -9,7 +9,7 @@ export const createLookupApi = createApi({
   reducerPath: "createLookupApi",
   baseQuery: fetchBaseQuery({
     // Following the pattern from superAdminApi.js
-    baseUrl: "https://backend.crmfarm.in/",
+    baseUrl: "http://163.123.181.180:8009/",
     prepareHeaders: (headers) => {
       const token = localStorage.getItem("accesstoken");
       const dbName = localStorage.getItem("DBName");
