@@ -106,6 +106,8 @@ export const baseApi = createApi({
     "AddonPriceHistory",
     "SystemPreferences",
     "Dashboard",
+    "TrialConfiguration",
+    "LicenseEntitlements",
   ],
   endpoints: () => ({}),
 });
