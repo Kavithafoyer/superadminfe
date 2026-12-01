@@ -1,8 +1,8 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import { refreshAccessToken } from "./tokenRefresh";
 
-import { getTenantName, normalizeApiUrl } from './tenant';
-export { getTenantName, normalizeApiUrl } from './tenant';
+import { getTenantName, normalizeApiUrl } from "./tenant";
+export { getTenantName, normalizeApiUrl } from "./tenant";
 
 /**
  * Base RTK Query API slice for the application.
@@ -20,18 +20,20 @@ export const baseApi = createApi({
       return fetchBaseQuery({
         baseUrl,
         prepareHeaders: (headers) => {
-          const dbName = (typeof window !== 'undefined' && localStorage.getItem("DBName")) || "crmuseradmin1";
+          const dbName =
+            (typeof window !== "undefined" && localStorage.getItem("DBName")) ||
+            "crmuseradmin1";
           headers.set("db", dbName);
           headers.set("Db", dbName);
           headers.set("Accept", "application/json");
           if (extraOptions?.skipAuth) return headers;
-          if (typeof window !== 'undefined') {
+          if (typeof window !== "undefined") {
             const token =
               localStorage.getItem("token") ||
               localStorage.getItem("accesstoken") ||
               localStorage.getItem("access_token") ||
               "";
-            if (token && token !== 'null' && token !== 'undefined') {
+            if (token && token !== "null" && token !== "undefined") {
               headers.set("Authorization", `Bearer ${token}`);
             }
           }
@@ -43,14 +45,24 @@ export const baseApi = createApi({
     let result = await executeQuery(primaryHost);
 
     // Handle Token Expiration (401 Unauthorized)
-    if (result.error && result.error.status === 401 && !extraOptions?.skipAuth) {
-      console.warn('[baseApi] 401 Unauthorized detected. Attempting automatic token refresh...');
+    if (
+      result.error &&
+      result.error.status === 401 &&
+      !extraOptions?.skipAuth
+    ) {
+      console.warn(
+        "[baseApi] 401 Unauthorized detected. Attempting automatic token refresh...",
+      );
       const newToken = await refreshAccessToken();
       if (newToken) {
-        console.log('[baseApi] Token refreshed successfully. Retrying request with new access token...');
+        console.log(
+          "[baseApi] Token refreshed successfully. Retrying request with new access token...",
+        );
         result = await executeQuery(primaryHost);
       } else {
-        console.warn('[baseApi] Token refresh was not possible. Retaining local session without force-logout.');
+        console.warn(
+          "[baseApi] Token refresh was not possible. Retaining local session without force-logout.",
+        );
       }
     }
 
@@ -97,6 +109,11 @@ export const baseApi = createApi({
     "Dashboard",
     "TrialConfiguration",
     "LicenseEntitlements",
+    "PurchaseActivations",
+    "PurchaseInvoices",
+    "PurchasePaymentTransactions",
+    "ActivationQueueRequests",
+    "ActivationRecords",
   ],
   endpoints: () => ({}),
 });

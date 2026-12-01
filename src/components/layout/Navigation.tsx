@@ -321,20 +321,20 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/purchase-activation/purchases',
           },
           {
-            label: 'Activations',
-            path: '/purchase-activation/activations',
-          },
-          {
-            label: 'Activation Queue',
-            path: '/purchase-activation/activation-queue',
+            label: 'Invoices',
+            path: '/purchase-activation/invoices',
           },
           {
             label: 'Payment Transactions',
             path: '/purchase-activation/payment-transactions',
           },
           {
-            label: 'Invoices',
-            path: '/purchase-activation/invoices',
+            label: 'Activation Queue',
+            path: '/purchase-activation/activation-queue',
+          },
+          {
+            label: 'Activations',
+            path: '/purchase-activation/activations',
           },
         ],
       },

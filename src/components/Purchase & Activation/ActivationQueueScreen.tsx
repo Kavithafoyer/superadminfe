@@ -1,40 +1,128 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Layers,
   Clock,
-  CheckCircle2,
   XCircle,
   Zap,
   Search,
   Download,
   LayoutGrid,
   Eye,
-  Pencil,
   MoreVertical,
   Check,
   X,
   RotateCw,
-  Calendar,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Loader2,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
-import { INITIAL_QUEUE } from './purchaseActivationData';
-import { QueueRecord, PriorityLevel } from './purchaseActivationTypes';
-import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
+import { QueueRecord, PriorityLevel, ProductType, PlanEdition } from './purchaseActivationTypes';
+import { getProductBadgeStyle } from './purchaseActivationUtils';
+import {
+  useGetActivationQueuePaginatedQuery,
+  useFilterActivationQueueQuery,
+  useGetActivationQueueKPIQuery,
+  useActivationQueueActionMutation,
+  useDeleteActivationQueueMutation,
+  useGetPurchaseActivationLookupsQuery,
+  downloadActivationQueueExportCsv,
+} from '@/service/api/superAdminService';
+
+interface LiveQueueRecord extends QueueRecord {
+  backendId?: number;
+  rejectionReason?: string;
+  licenseKey?: string;
+  reviewerName?: string;
+}
+
+function formatDateTime(raw?: string): string {
+  if (!raw || raw === '-') return '-';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function mapBackendToQueue(row: any): LiveQueueRecord {
+  const rawStatus = String(row.Status || 'Pending');
+  const timelineRaw = Array.isArray(row.Activation_Process) ? row.Activation_Process : [];
+
+  return {
+    backendId: Number(row.id),
+    id: row.Request_Id || row.Request_Code || `REQ-${row.id}`,
+    customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
+    requestType: (row.Request_Type || 'Activation') as any,
+    product: (row.product_name || row.Product_Name || 'Pegatto CRM') as ProductType,
+    planEdition: (row.plan_edition_display || row.Plan_Edition_Name || row.plan_name || 'Standard') as PlanEdition,
+    requestedBy: row.Requested_By || row.created_by_name || 'Super Admin',
+    requestedOn: formatDateTime(row.Requested_On || row.Created_Date),
+    priority: (row.Priority || 'Medium') as PriorityLevel,
+    status: rawStatus as QueueRecord['status'],
+    rejectionReason: row.Rejection_Reason || '',
+    licenseKey: row.license_key || '',
+    reviewerName: row.reviewer_name || '',
+    processTimeline:
+      timelineRaw.length > 0
+        ? timelineRaw.map((t: any) => {
+            const st = String(t.status || 'pending').toLowerCase();
+            return {
+              title: t.step || t.title || 'Step',
+              detail: t.detail || formatDateTime(t.timestamp) || '-',
+              status:
+                st === 'completed'
+                  ? 'completed'
+                  : st === 'in_progress' || st === 'in-progress'
+                    ? 'in-progress'
+                    : 'pending',
+            };
+          })
+        : [
+            { title: 'Request Received', detail: formatDateTime(row.Requested_On), status: 'completed' },
+            {
+              title: 'Under Review',
+              detail: row.reviewer_name || 'Pending Review',
+              status: rawStatus === 'In Review' ? 'in-progress' : rawStatus === 'Approved' ? 'completed' : 'pending',
+            },
+            {
+              title: 'Approval & Provisioning',
+              detail: row.license_key || '-',
+              status: rawStatus === 'Approved' ? 'completed' : 'pending',
+            },
+          ],
+  };
+}
 
 export function ActivationQueueScreen() {
-  const [requests, setRequests] = useState<QueueRecord[]>(INITIAL_QUEUE);
-  const [selectedRequest, setSelectedRequest] = useState<QueueRecord>(INITIAL_QUEUE[0]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([INITIAL_QUEUE[0].id]);
+  const [selectedRequest, setSelectedRequest] = useState<LiveQueueRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isColumnsOpen, setIsColumnsOpen] = useState(false);
+  const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
+  const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [visibleCols, setVisibleCols] = useState({
+    reqId: true,
+    customer: true,
+    product: true,
+    plan: true,
+    type: true,
+    requestedOn: true,
+    status: true,
+    priority: true,
+  });
 
   // Sub-tabs
   const [statusSubTab, setStatusSubTab] = useState<string>('All Requests');
@@ -44,37 +132,177 @@ export function ActivationQueueScreen() {
   const [typeFilter, setTypeFilter] = useState('All Types');
   const [tenantFilter, setTenantFilter] = useState('All Tenants');
   const [planFilter, setPlanFilter] = useState('All Plans');
-  const [dateRange, setDateRange] = useState('01 Nov 2026 – 19 Nov 2026');
+  const [dateRange, setDateRange] = useState('');
+  const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState('10');
 
-  // Filter logic
-  const filteredRequests = useMemo(() => {
-    return requests.filter((item) => {
-      // Sub-tab filter
-      if (statusSubTab === 'Pending' && item.status !== 'Pending') return false;
-      if (statusSubTab === 'In Review' && item.status !== 'In Review') return false;
-      if (statusSubTab === 'Approved' && item.status !== 'Approved') return false;
-      if (statusSubTab === 'Rejected' && item.status !== 'Rejected') return false;
+  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
+  const [triggerQueueAction, { isLoading: isActionRunning }] = useActivationQueueActionMutation();
+  const [deleteQueueRequest] = useDeleteActivationQueueMutation();
 
-      const matchesSearch =
-        item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.customerTenant.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.product.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.requestedBy.toLowerCase().includes(searchQuery.toLowerCase());
+  const statusParam = statusSubTab === 'All Requests' ? undefined : statusSubTab;
 
-      const matchesProduct = productFilter === 'All Products' || item.product === productFilter;
-      const matchesType = typeFilter === 'All Types' || item.requestType === typeFilter;
-      const matchesTenant =
-        tenantFilter === 'All Tenants' || item.customerTenant === tenantFilter;
-      const matchesPlan = planFilter === 'All Plans' || item.planEdition === planFilter;
+  const scopeParams = useMemo(
+    () => ({
+      Product_Id: productFilter !== 'All Products' ? productFilter : undefined,
+      Request_Type: typeFilter !== 'All Types' ? typeFilter : undefined,
+      Customer_Id: tenantFilter !== 'All Tenants' ? tenantFilter : undefined,
+      Plan_Id: planFilter !== 'All Plans' ? planFilter : undefined,
+      Status: statusParam,
+      from_date: dateRange || undefined,
+      to_date: toDate || undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    }),
+    [
+      productFilter,
+      typeFilter,
+      tenantFilter,
+      planFilter,
+      statusParam,
+      dateRange,
+      toDate,
+      searchQuery,
+      currentPage,
+      rowsPerPage,
+    ]
+  );
 
-      return matchesSearch && matchesProduct && matchesType && matchesTenant && matchesPlan;
+  const hasFilters = Boolean(
+    productFilter !== 'All Products' ||
+      typeFilter !== 'All Types' ||
+      tenantFilter !== 'All Tenants' ||
+      planFilter !== 'All Plans' ||
+      statusParam ||
+      dateRange ||
+      toDate ||
+      searchQuery.trim()
+  );
+
+  const {
+    data: paginatedRes,
+    isLoading: isListLoading,
+    isFetching: isListFetching,
+    refetch: refetchPaginated,
+  } = useGetActivationQueuePaginatedQuery(scopeParams, {
+    skip: hasFilters,
+    refetchOnMountOrArgChange: true,
+  });
+
+  const {
+    data: filteredRes,
+    isLoading: isFilterLoading,
+    isFetching: isFilterFetching,
+    refetch: refetchFiltered,
+  } = useFilterActivationQueueQuery(scopeParams, {
+    skip: !hasFilters,
+    refetchOnMountOrArgChange: true,
+  });
+
+  const { data: kpiData, refetch: refetchKpi } = useGetActivationQueueKPIQuery(
+    {
+      Product_Id: scopeParams.Product_Id,
+      Request_Type: scopeParams.Request_Type,
+      Customer_Id: scopeParams.Customer_Id,
+      Plan_Id: scopeParams.Plan_Id,
+      from_date: scopeParams.from_date,
+      to_date: scopeParams.to_date,
+      search: scopeParams.search,
+    },
+    { refetchOnMountOrArgChange: true }
+  );
+
+  const activeRes = hasFilters ? filteredRes : paginatedRes;
+  const isLoading = isListLoading || isFilterLoading || isListFetching || isFilterFetching;
+
+  const requests: LiveQueueRecord[] = useMemo(() => {
+    const raw = Array.isArray(activeRes) ? activeRes : activeRes?.results || activeRes?.data || [];
+    return raw.map(mapBackendToQueue);
+  }, [activeRes]);
+
+  const totalCount = Number(activeRes?.count ?? requests.length);
+  const pageSizeNum = Number(rowsPerPage) || 10;
+  const totalPages = Math.max(1, Number(activeRes?.total_pages ?? Math.ceil(totalCount / pageSizeNum)));
+
+  useEffect(() => {
+    if (requests.length > 0) {
+      setSelectedRequest((prev) =>
+        prev && requests.some((r) => r.id === prev.id) ? prev : requests[0]
+      );
+    } else {
+      setSelectedRequest(null);
+    }
+  }, [requests]);
+
+  const refetchAll = () => {
+    if (hasFilters) {
+      refetchFiltered();
+    } else {
+      refetchPaginated();
+    }
+    refetchKpi();
+  };
+
+  const handleQueueAction = async (
+    req: LiveQueueRecord,
+    action: 'approve_activate' | 'reject' | 'move_to_review'
+  ) => {
+    if (!req.backendId) return;
+    try {
+      const res: any = await triggerQueueAction({
+        action,
+        id: req.backendId,
+        reason: action === 'reject' ? 'Rejected from Activation Queue' : undefined,
+      }).unwrap();
+      toast.success(
+        action === 'approve_activate'
+          ? `Request ${req.id} approved & license activated`
+          : action === 'reject'
+            ? `Request ${req.id} rejected`
+            : `Request ${req.id} moved to review`
+      );
+      setOpenActionRowId(null);
+      if (res?.data) {
+        setSelectedRequest(mapBackendToQueue(res.data));
+      }
+      refetchAll();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || `Failed to run ${action}`);
+    }
+  };
+
+  const handleDeleteRequest = async (req: LiveQueueRecord) => {
+    if (!req.backendId) return;
+    try {
+      await deleteQueueRequest({ id: req.backendId }).unwrap();
+      toast.success(`Deleted request ${req.id}`);
+      setOpenActionRowId(null);
+      refetchAll();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to delete request');
+    }
+  };
+
+  const handleExport = async () => {
+    const ok = await downloadActivationQueueExportCsv({
+      Product_Id: scopeParams.Product_Id,
+      Request_Type: scopeParams.Request_Type,
+      Customer_Id: scopeParams.Customer_Id,
+      Plan_Id: scopeParams.Plan_Id,
+      Status: scopeParams.Status,
+      from_date: scopeParams.from_date,
+      to_date: scopeParams.to_date,
+      search: scopeParams.search,
     });
-  }, [requests, statusSubTab, searchQuery, productFilter, typeFilter, tenantFilter, planFilter]);
+    if (ok) toast.success('Activation queue exported to CSV');
+  };
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
-      setSelectedIds(filteredRequests.map((r) => r.id));
+      setSelectedIds(requests.map((r) => r.id));
     } else {
       setSelectedIds([]);
     }
@@ -86,30 +314,6 @@ export function ActivationQueueScreen() {
     );
     const item = requests.find((r) => r.id === id);
     if (item) setSelectedRequest(item);
-  };
-
-  const handleApprove = (id: string) => {
-    setRequests((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'Approved' as const } : r))
-    );
-    setSelectedRequest((prev) => (prev.id === id ? { ...prev, status: 'Approved' } : prev));
-    toast.success(`Request ${id} approved & license activated`);
-  };
-
-  const handleReject = (id: string) => {
-    setRequests((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'Rejected' as const } : r))
-    );
-    setSelectedRequest((prev) => (prev.id === id ? { ...prev, status: 'Rejected' } : prev));
-    toast.error(`Request ${id} rejected`);
-  };
-
-  const handleMoveToReview = (id: string) => {
-    setRequests((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status: 'In Review' as const } : r))
-    );
-    setSelectedRequest((prev) => (prev.id === id ? { ...prev, status: 'In Review' } : prev));
-    toast.info(`Request ${id} moved to In Review`);
   };
 
   const getPriorityPill = (priority: PriorityLevel) => {
@@ -134,6 +338,22 @@ export function ActivationQueueScreen() {
     );
   };
 
+  const getQueueStatusBadge = (status: string) => {
+    const s = status.toLowerCase();
+    if (s === 'approved') return 'bg-[#dcfce7] text-[#15803d]';
+    if (s === 'in review') return 'bg-[#e0f2fe] text-[#0284c7]';
+    if (s === 'rejected') return 'bg-[#fee2e2] text-[#dc2626]';
+    return 'bg-[#fef3c7] text-[#b45309]';
+  };
+
+  const tabCounts = kpiData?.tab_counts || {};
+  const productOptions: any[] = lookups?.products || [];
+  const customerOptions: any[] = lookups?.customers || [];
+  const planOptions: any[] = lookups?.plans || [];
+
+  const startIndex = totalCount === 0 ? 0 : (currentPage - 1) * pageSizeNum + 1;
+  const endIndex = Math.min(totalCount, currentPage * pageSizeNum);
+
   return (
     <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-[1700px] mx-auto w-full">
       {/* 1. Header & Breadcrumb */}
@@ -151,9 +371,17 @@ export function ActivationQueueScreen() {
             Review and process pending license and add-on activation requests.
           </p>
         </div>
+
+        <Button
+          onClick={handleExport}
+          className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
+        >
+          <Download className="h-4 w-4 stroke-[2.5]" />
+          <span>Export Queue</span>
+        </Button>
       </div>
 
-      {/* 2. Top Metric Cards (5 Cards matching Image) */}
+      {/* 2. Top Metric Cards (Live KPI API) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
           <div className="w-12 h-12 flex items-center justify-center bg-[#f3e8ff] dark:bg-purple-950/60 text-[#8b5cf6] rounded-xl shrink-0">
@@ -161,7 +389,9 @@ export function ActivationQueueScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Requests</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">42</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {Number(kpiData?.total_requests ?? 0).toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
@@ -171,7 +401,9 @@ export function ActivationQueueScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending Review</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">18</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {Number(kpiData?.pending_review_count ?? 0).toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
@@ -181,7 +413,9 @@ export function ActivationQueueScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Approved (Today)</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">20</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {Number(kpiData?.approved_today_count ?? 0).toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
@@ -191,7 +425,9 @@ export function ActivationQueueScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Rejected</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">3</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {Number(kpiData?.rejected_count ?? 0).toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
@@ -201,7 +437,9 @@ export function ActivationQueueScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg. Processing Time</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">12 mins</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {kpiData?.avg_processing_time_label || '0 mins'}
+            </p>
           </div>
         </div>
       </div>
@@ -209,23 +447,26 @@ export function ActivationQueueScreen() {
       {/* 3. Horizontal Sub-Menus / Tabs */}
       <PurchaseActivationTabs activeTab="Activation Queue" />
 
-      {/* 3.1 Status Sub-tabs matching Image */}
-      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold px-1">
+      {/* 3.1 Status Sub-tabs */}
+      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold px-1 overflow-x-auto">
         {[
-          { label: 'All Requests (42)', key: 'All Requests' },
-          { label: 'Pending (18)', key: 'Pending' },
-          { label: 'In Review (6)', key: 'In Review' },
-          { label: 'Approved (20)', key: 'Approved' },
-          { label: 'Rejected (3)', key: 'Rejected' },
+          { label: `All Requests (${Number(tabCounts.all_requests ?? kpiData?.total_requests ?? 0).toLocaleString('en-IN')})`, key: 'All Requests' },
+          { label: `Pending (${Number(tabCounts.pending ?? 0).toLocaleString('en-IN')})`, key: 'Pending' },
+          { label: `In Review (${Number(tabCounts.in_review ?? 0).toLocaleString('en-IN')})`, key: 'In Review' },
+          { label: `Approved (${Number(tabCounts.approved ?? 0).toLocaleString('en-IN')})`, key: 'Approved' },
+          { label: `Rejected (${Number(tabCounts.rejected ?? 0).toLocaleString('en-IN')})`, key: 'Rejected' },
         ].map((tab) => {
           const isActive = statusSubTab === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setStatusSubTab(tab.key)}
+              onClick={() => {
+                setStatusSubTab(tab.key);
+                setCurrentPage(1);
+              }}
               className={cn(
-                'pb-2.5 transition-colors relative cursor-pointer',
+                'pb-2.5 transition-colors relative cursor-pointer whitespace-nowrap',
                 isActive
                   ? 'text-[#6222cc] dark:text-[#a78bfa] font-bold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -242,78 +483,105 @@ export function ActivationQueueScreen() {
 
       {/* 4. Filters Bar */}
       <div className="flex flex-wrap items-end gap-3 text-xs">
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
           <select
             value={productFilter}
-            onChange={(e) => setProductFilter(e.target.value)}
+            onChange={(e) => {
+              setProductFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Products">All Products</option>
-            <option value="Pegatto CRM">Pegatto CRM</option>
-            <option value="Pegatto Education">Pegatto Education</option>
-            <option value="Pegatto IT">Pegatto IT</option>
-            <option value="Pegatto People">Pegatto People</option>
-            <option value="Pegatto Retail">Pegatto Retail</option>
-            <option value="Pegatto Real Estate">Pegatto Real Estate</option>
+            {productOptions.map((p: any) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.Product_Name}
+              </option>
+            ))}
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[110px]">
+        <div className="flex flex-col gap-1 min-w-[120px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Request Type</span>
           <select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            onChange={(e) => {
+              setTypeFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Types">All Types</option>
             <option value="Activation">Activation</option>
             <option value="Add-on">Add-on</option>
+            <option value="Upgrade">Upgrade</option>
+            <option value="Renewal">Renewal</option>
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1 min-w-[140px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Customer / Tenant</span>
+          <select
+            value={tenantFilter}
+            onChange={(e) => {
+              setTenantFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          >
+            <option value="All Tenants">All Tenants</option>
+            {customerOptions.map((c: any) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.Organization_Name || c.Contact_Name || c.Account_Id}
+              </option>
+            ))}
           </select>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[125px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Customer / Tenant</span>
-          <select
-            value={tenantFilter}
-            onChange={(e) => setTenantFilter(e.target.value)}
-            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
-          >
-            <option value="All Tenants">All Tenants</option>
-            <option value="Euro Textiles">Euro Textiles</option>
-            <option value="Sunrise School">Sunrise School</option>
-            <option value="Prodian Infotech">Prodian Infotech</option>
-            <option value="Apex Solutions">Apex Solutions</option>
-            <option value="Indra Store">Indra Store</option>
-            <option value="City Builders">City Builders</option>
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-1 min-w-[110px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
           <select
             value={planFilter}
-            onChange={(e) => setPlanFilter(e.target.value)}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Plans">All Plans</option>
-            <option value="Standard">Standard</option>
-            <option value="Professional">Professional</option>
-            <option value="Enterprise">Enterprise</option>
+            {planOptions.map((pl: any) => (
+              <option key={pl.id} value={String(pl.id)}>
+                {pl.Plan_Name}
+              </option>
+            ))}
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[180px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Date Range</span>
-          <div className="flex items-center gap-2 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-xs shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="bg-transparent border-none outline-hidden text-xs text-slate-800 dark:text-slate-200 font-medium w-full"
-            />
-          </div>
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">From Date</span>
+          <input
+            type="date"
+            value={dateRange}
+            onChange={(e) => {
+              setDateRange(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">To Date</span>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 ml-auto">
@@ -324,8 +592,11 @@ export function ActivationQueueScreen() {
               setTypeFilter('All Types');
               setTenantFilter('All Tenants');
               setPlanFilter('All Plans');
-              setDateRange('01 Nov 2026 – 19 Nov 2026');
+              setStatusSubTab('All Requests');
+              setDateRange('');
+              setToDate('');
               setSearchQuery('');
+              setCurrentPage(1);
               toast.info('Filters have been reset');
             }}
             className="text-xs font-semibold text-[#6222cc] hover:underline px-2 cursor-pointer pb-1"
@@ -333,7 +604,11 @@ export function ActivationQueueScreen() {
             Reset
           </button>
           <Button
-            onClick={() => toast.success('Filters applied')}
+            onClick={() => {
+              setCurrentPage(1);
+              refetchAll();
+              toast.success('Filters applied');
+            }}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs px-5 py-2 rounded-lg shadow-xs cursor-pointer"
           >
             Apply
@@ -347,29 +622,60 @@ export function ActivationQueueScreen() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <Input
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
             placeholder="Search by request ID, customer, tenant or product..."
             className="pl-9 text-xs h-9 bg-white dark:bg-slate-900 rounded-lg border-slate-200 dark:border-slate-800 shadow-2xs"
           />
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-2 self-end sm:self-auto relative">
           <Button
             variant="outline"
-            onClick={() => toast.success('Exporting activation queue')}
+            onClick={handleExport}
             className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-[#6222cc]" />
             <span>Export</span>
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => toast.info('Customize columns modal')}
-            className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>Columns</span>
-          </Button>
+          <div className="relative">
+            <Button
+              variant="outline"
+              onClick={() => setIsColumnsOpen((v) => !v)}
+              className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>Columns</span>
+            </Button>
+            {isColumnsOpen && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg p-2.5 z-30 text-xs space-y-1.5">
+                {[
+                  { key: 'reqId', label: 'Request ID' },
+                  { key: 'customer', label: 'Customer / Tenant' },
+                  { key: 'product', label: 'Product' },
+                  { key: 'plan', label: 'Plan / Edition' },
+                  { key: 'type', label: 'Request Type' },
+                  { key: 'requestedOn', label: 'Requested On' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'priority', label: 'Priority' },
+                ].map((col) => (
+                  <label key={col.key} className="flex items-center gap-2 cursor-pointer py-0.5">
+                    <input
+                      type="checkbox"
+                      checked={(visibleCols as any)[col.key]}
+                      onChange={() =>
+                        setVisibleCols((prev: any) => ({ ...prev, [col.key]: !prev[col.key] }))
+                      }
+                      className="rounded border-slate-300 text-[#6222cc]"
+                    />
+                    <span className="text-slate-700 dark:text-slate-200">{col.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -384,33 +690,38 @@ export function ActivationQueueScreen() {
                   <th className="p-3.5 w-10 text-center">
                     <input
                       type="checkbox"
-                      checked={
-                        selectedIds.length > 0 && selectedIds.length === filteredRequests.length
-                      }
+                      checked={selectedIds.length > 0 && selectedIds.length === requests.length}
                       onChange={handleSelectAll}
                       className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                     />
                   </th>
-                  <th className="p-3.5 font-bold">Request ID</th>
-                  <th className="p-3.5 font-bold">Customer / Tenant</th>
-                  <th className="p-3.5 font-bold">Product</th>
-                  <th className="p-3.5 font-bold">Plan / Edition</th>
-                  <th className="p-3.5 font-bold">Request Type</th>
-                  <th className="p-3.5 font-bold">Requested On</th>
-                  <th className="p-3.5 font-bold">Status</th>
-                  <th className="p-3.5 font-bold">Priority</th>
+                  {visibleCols.reqId && <th className="p-3.5 font-bold">Request ID</th>}
+                  {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
+                  {visibleCols.product && <th className="p-3.5 font-bold">Product</th>}
+                  {visibleCols.plan && <th className="p-3.5 font-bold">Plan / Edition</th>}
+                  {visibleCols.type && <th className="p-3.5 font-bold">Request Type</th>}
+                  {visibleCols.requestedOn && <th className="p-3.5 font-bold">Requested On</th>}
+                  {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
+                  {visibleCols.priority && <th className="p-3.5 font-bold">Priority</th>}
                   <th className="p-3.5 font-bold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filteredRequests.length === 0 ? (
+                {isLoading ? (
                   <tr>
                     <td colSpan={10} className="p-8 text-center text-slate-400">
-                      No queue requests found matching your filters.
+                      <Loader2 className="h-5 w-5 animate-spin inline mr-2 text-[#6222cc]" />
+                      Loading activation queue...
+                    </td>
+                  </tr>
+                ) : requests.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-slate-400">
+                      No activation requests found matching your filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredRequests.map((req) => {
+                  requests.map((req) => {
                     const isSelected = selectedRequest?.id === req.id;
                     const isChecked = selectedIds.includes(req.id);
 
@@ -433,52 +744,63 @@ export function ActivationQueueScreen() {
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => handleToggleSelect(req.id)}
+                            onChange={() => {}}
                             className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                           />
                         </td>
-                        <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                          {req.id}
-                        </td>
-                        <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
-                          {req.customerTenant}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
-                              getProductBadgeStyle(req.product)
-                            )}
-                          >
-                            {req.product}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
-                          {req.planEdition}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
-                          {req.requestType}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {req.requestedOn}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
-                              req.status === 'Pending' && 'bg-[#fef3c7] text-[#b45309]',
-                              req.status === 'In Review' && 'bg-[#e0f2fe] text-[#0284c7]',
-                              req.status === 'Approved' && 'bg-[#dcfce7] text-[#15803d]',
-                              req.status === 'Rejected' && 'bg-[#fee2e2] text-[#dc2626]'
-                            )}
-                          >
-                            {req.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          {getPriorityPill(req.priority)}
-                        </td>
-                        <td className="p-3.5 text-center">
+                        {visibleCols.reqId && (
+                          <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2 whitespace-nowrap">
+                            {req.id}
+                          </td>
+                        )}
+                        {visibleCols.customer && (
+                          <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {req.customerTenant}
+                          </td>
+                        )}
+                        {visibleCols.product && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
+                                getProductBadgeStyle(req.product)
+                              )}
+                            >
+                              {req.product}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.plan && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 font-medium">
+                            {req.planEdition}
+                          </td>
+                        )}
+                        {visibleCols.type && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
+                            {req.requestType}
+                          </td>
+                        )}
+                        {visibleCols.requestedOn && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {req.requestedOn}
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
+                                getQueueStatusBadge(req.status)
+                              )}
+                            >
+                              {req.status}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.priority && (
+                          <td className="p-3.5">{getPriorityPill(req.priority)}</td>
+                        )}
+                        <td className="p-3.5 text-center relative">
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
@@ -493,15 +815,19 @@ export function ActivationQueueScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.info(`Edit ${req.id}`)}
-                              title="Edit"
-                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toast.info(`Action menu for ${req.id}`)}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (openActionRowId === req.id) {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                } else {
+                                  setOpenActionRowId(req.id);
+                                  setActionMenuPos({
+                                    top: rect.bottom + 4,
+                                    left: Math.max(12, rect.right - 175),
+                                  });
+                                }
+                              }}
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
@@ -516,16 +842,85 @@ export function ActivationQueueScreen() {
             </table>
           </div>
 
+          {openActionRowId && actionMenuPos && (() => {
+            const activeRow = requests.find((r) => r.id === openActionRowId);
+            if (!activeRow) return null;
+            return (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => {
+                    setOpenActionRowId(null);
+                    setActionMenuPos(null);
+                  }}
+                />
+                <div
+                  style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
+                  className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-50 text-left text-xs"
+                >
+                  {activeRow.status !== 'Approved' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleQueueAction(activeRow, 'approve_activate')}
+                      className="w-full px-3 py-1.5 text-left text-emerald-600 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Approve & Activate</span>
+                    </button>
+                  )}
+                  {activeRow.status !== 'In Review' && activeRow.status !== 'Approved' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleQueueAction(activeRow, 'move_to_review')}
+                      className="w-full px-3 py-1.5 text-left text-[#6222cc] hover:bg-purple-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      <span>Move to Review</span>
+                    </button>
+                  )}
+                  {activeRow.status !== 'Rejected' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleQueueAction(activeRow, 'reject')}
+                      className="w-full px-3 py-1.5 text-left text-amber-600 hover:bg-amber-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Reject</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteRequest(activeRow)}
+                    className="w-full px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer font-medium"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+
           {/* Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 gap-3">
             <div className="font-medium text-slate-600 dark:text-slate-400">
-              Showing 1-8 of 42 requests
+              Showing {startIndex}-{endIndex} of {totalCount.toLocaleString('en-IN')} requests
             </div>
 
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer">
+                <select
+                  value={rowsPerPage}
+                  onChange={(e) => {
+                    setRowsPerPage(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer"
+                >
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
@@ -535,55 +930,48 @@ export function ActivationQueueScreen() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage(1)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
+                {Array.from({ length: Math.min(5, totalPages) }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={cn(
+                      'w-6 h-6 rounded-md text-xs flex items-center justify-center cursor-pointer',
+                      currentPage === pageNum
+                        ? 'font-bold bg-[#6222cc] text-white shadow-xs'
+                        : 'font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    )}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  className="w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center bg-[#6222cc] text-white shadow-xs"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  3
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  4
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  5
-                </button>
-                <button
-                  type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(totalPages)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsRight className="h-4 w-4" />
                 </button>
@@ -594,153 +982,156 @@ export function ActivationQueueScreen() {
 
         {/* Right Side Details Panel */}
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
-          {/* Header */}
           <div className="flex items-center justify-between pb-1">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
               Request Details
             </h3>
-            <span
-              className={cn(
-                'text-[11px] font-semibold px-2.5 py-0.5 rounded-full shadow-2xs',
-                selectedRequest.status === 'Pending' && 'bg-[#fef3c7] text-[#b45309]',
-                selectedRequest.status === 'In Review' && 'bg-[#e0f2fe] text-[#0284c7]',
-                selectedRequest.status === 'Approved' && 'bg-[#dcfce7] text-[#15803d]',
-                selectedRequest.status === 'Rejected' && 'bg-[#fee2e2] text-[#dc2626]'
-              )}
-            >
-              {selectedRequest.status}
-            </span>
+            {selectedRequest && (
+              <span
+                className={cn(
+                  'text-[11px] font-semibold px-2.5 py-0.5 rounded-full shadow-2xs',
+                  getQueueStatusBadge(selectedRequest.status)
+                )}
+              >
+                {selectedRequest.status}
+              </span>
+            )}
           </div>
 
-          {/* Subheader */}
-          <div className="flex items-center gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
-            <div className="w-9 h-9 rounded-lg bg-[#f3e8ff] dark:bg-purple-950/60 text-[#8b5cf6] flex items-center justify-center shrink-0">
-              <Layers className="h-4 w-4 stroke-[2.5]" />
-            </div>
-            <div>
-              <p className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">
-                {selectedRequest.id}
-              </p>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                {selectedRequest.product} &rsaquo; Activation Request
-              </p>
-            </div>
-          </div>
-
-          {/* Key-Value Details */}
-          <div className="space-y-1.5 text-xs">
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Customer / Tenant</span>
-              <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedRequest.customerTenant}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Plan / Edition</span>
-              <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedRequest.planEdition}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Request Type</span>
-              <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedRequest.requestType}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Requested On</span>
-              <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedRequest.requestedOn}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Requested By</span>
-              <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedRequest.requestedBy}
-              </span>
-            </div>
-          </div>
-
-          {/* Activation Process Timeline */}
-          <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-              Activation Process
-            </h4>
-            <div className="space-y-2 text-xs">
-              {/* Step 1 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full bg-[#6222cc] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-3 w-3 stroke-[3]" />
+          {!selectedRequest ? (
+            <p className="text-xs text-slate-400 py-8 text-center">
+              Select a request from the queue to view details.
+            </p>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="w-9 h-9 rounded-lg bg-[#f3e8ff] dark:bg-purple-950/60 text-[#8b5cf6] flex items-center justify-center shrink-0">
+                  <Layers className="h-4 w-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <p className="font-bold text-slate-900 dark:text-slate-100">Request Received</p>
-                  <p className="text-[11px] text-slate-500">19 Nov 2026, 10:20 AM</p>
+                  <p className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">
+                    {selectedRequest.id}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {selectedRequest.product} &rsaquo; {selectedRequest.requestType} Request
+                  </p>
                 </div>
               </div>
-              <div className="w-0.5 h-3.5 bg-[#6222cc] ml-2.5 -my-1" />
 
-              {/* Step 2 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full border-2 border-[#6222cc] bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 mt-0.5">
-                  <div className="w-2 h-2 rounded-full bg-[#6222cc]" />
+              <div className="space-y-1.5 text-xs">
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Customer / Tenant</span>
+                  <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedRequest.customerTenant}
+                  </span>
                 </div>
-                <div>
-                  <p className="font-bold text-slate-900 dark:text-slate-100">Under Review</p>
-                  <p className="text-[11px] text-slate-500">In progress (by Super Admin)</p>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Plan / Edition</span>
+                  <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedRequest.planEdition}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Request Type</span>
+                  <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedRequest.requestType}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Requested On</span>
+                  <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedRequest.requestedOn}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">Requested By</span>
+                  <span className="col-span-8 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedRequest.requestedBy}
+                  </span>
+                </div>
+                {selectedRequest.licenseKey && (
+                  <div className="grid grid-cols-12 gap-1 py-0.5">
+                    <span className="col-span-4 text-slate-600 dark:text-slate-400 font-medium">License Key</span>
+                    <span className="col-span-8 font-mono font-bold text-[#6222cc]">
+                      : {selectedRequest.licenseKey}
+                    </span>
+                  </div>
+                )}
+                {selectedRequest.rejectionReason && (
+                  <div className="grid grid-cols-12 gap-1 py-0.5">
+                    <span className="col-span-4 text-rose-600 font-medium">Reason</span>
+                    <span className="col-span-8 text-rose-600">: {selectedRequest.rejectionReason}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Activation Process Timeline */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Activation Process
+                </h4>
+                <div className="space-y-2 text-xs">
+                  {selectedRequest.processTimeline.map((step, i) => (
+                    <React.Fragment key={i}>
+                      <div className="flex items-start gap-2.5">
+                        {step.status === 'completed' ? (
+                          <div className="w-5 h-5 rounded-full bg-[#6222cc] text-white flex items-center justify-center shrink-0 mt-0.5">
+                            <Check className="h-3 w-3 stroke-[3]" />
+                          </div>
+                        ) : step.status === 'in-progress' ? (
+                          <div className="w-5 h-5 rounded-full border-2 border-[#6222cc] bg-white dark:bg-slate-900 flex items-center justify-center shrink-0 mt-0.5">
+                            <div className="w-2 h-2 rounded-full bg-[#6222cc]" />
+                          </div>
+                        ) : (
+                          <div className="w-5 h-5 rounded-full border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 mt-0.5" />
+                        )}
+                        <div>
+                          <p className="font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                          <p className="text-[11px] text-slate-500">{step.detail || '-'}</p>
+                        </div>
+                      </div>
+                      {i < selectedRequest.processTimeline.length - 1 && (
+                        <div className="w-0.5 h-3.5 bg-slate-200 dark:bg-slate-700 ml-2.5 -my-1" />
+                      )}
+                    </React.Fragment>
+                  ))}
                 </div>
               </div>
-              <div className="w-0.5 h-3.5 bg-slate-200 dark:bg-slate-700 ml-2.5 -my-1" />
 
-              {/* Step 3 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-slate-700 dark:text-slate-300">Approval & Provisioning</p>
-                  <p className="text-[11px] text-slate-400">-</p>
-                </div>
+              {/* Bottom Action Buttons */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <Button
+                  size="sm"
+                  disabled={isActionRunning || selectedRequest.status === 'Approved'}
+                  onClick={() => handleQueueAction(selectedRequest, 'approve_activate')}
+                  className="text-xs bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold flex items-center gap-1 justify-center shadow-xs cursor-pointer"
+                >
+                  <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <span>Approve</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isActionRunning || selectedRequest.status === 'Rejected'}
+                  onClick={() => handleQueueAction(selectedRequest, 'reject')}
+                  className="text-xs border-rose-300 text-rose-600 hover:bg-rose-50 font-semibold flex items-center gap-1 justify-center cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <span>Reject</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isActionRunning || selectedRequest.status === 'In Review' || selectedRequest.status === 'Approved'}
+                  onClick={() => handleQueueAction(selectedRequest, 'move_to_review')}
+                  className="text-xs border-purple-200 dark:border-purple-900 text-[#6222cc] dark:text-purple-300 hover:bg-purple-50 font-semibold flex items-center gap-1 justify-center cursor-pointer shadow-2xs"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>Review</span>
+                </Button>
               </div>
-              <div className="w-0.5 h-3.5 bg-slate-200 dark:bg-slate-700 ml-2.5 -my-1" />
-
-              {/* Step 4 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-slate-700 dark:text-slate-300">Activation & Notification</p>
-                  <p className="text-[11px] text-slate-400">-</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Action Buttons (3 buttons matching Image) */}
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              size="sm"
-              onClick={() => handleApprove(selectedRequest.id)}
-              className="text-xs bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold flex items-center gap-1 justify-center shadow-xs cursor-pointer"
-            >
-              <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Approve & Activate</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleReject(selectedRequest.id)}
-              className="text-xs border-rose-300 text-rose-600 hover:bg-rose-50 font-semibold flex items-center gap-1 justify-center cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Reject</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleMoveToReview(selectedRequest.id)}
-              className="text-xs border-purple-200 dark:border-purple-900 text-[#6222cc] dark:text-purple-300 hover:bg-purple-50 font-semibold flex items-center gap-1 justify-center cursor-pointer shadow-2xs"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              <span>Move to Review</span>
-            </Button>
-          </div>
+            </>
+          )}
         </div>
       </div>
     </div>

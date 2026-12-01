@@ -156,7 +156,10 @@ function toIsoReleaseDate(value?: string): string | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   const parsed = new Date(trimmed);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString().slice(0, 10);
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 interface ProductMasterScreenProps {
@@ -1339,16 +1342,14 @@ export function ProductMasterScreen({
                     <label className="font-semibold text-slate-700">
                       Release Date
                     </label>
-                    <div className="relative">
-                      <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                      <Input
-                        value={productForm.release_date || '10 Nov 2026'}
-                        onChange={(e) =>
-                          setProductForm({ ...productForm, release_date: e.target.value })
-                        }
-                        className="h-8.5 pl-8 pr-2 text-xs bg-white border-slate-200 rounded-lg"
-                      />
-                    </div>
+                    <Input
+                      type="date"
+                      value={toIsoReleaseDate(productForm.release_date) || ''}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, release_date: e.target.value })
+                      }
+                      className="h-8.5 px-2.5 text-xs bg-white border-slate-200 rounded-lg cursor-pointer"
+                    />
                   </div>
 
                   <div className="space-y-1">

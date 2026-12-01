@@ -1,4 +1,4 @@
-﻿import { baseApi } from '../baseApi';
+import { baseApi } from '../baseApi';
 import type { EditionProduct } from './productEditionApi';
 
 type ConfigurationSections = Record<
@@ -11,6 +11,7 @@ const url = 'superadmin/ProductConfigurationCRUD/';
 const extraOptions = { skipHostFallback: true };
 
 const productConfigurationApi = baseApi.injectEndpoints({
+  overrideExisting: true,
   endpoints: builder => ({
     getConfigurationProducts: builder.query<EditionProduct[], void>({
       query: () => 'superadmin/ProductMasterdropdownlist/',

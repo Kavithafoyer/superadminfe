@@ -54,7 +54,9 @@ import {
   useGetCustomerAuditHistoryQuery,
   useGetTicketsListQuery,
   useGetProductDropdownQuery,
+  useGetCustomerOverviewAnalyticsQuery,
   useGetCustomerUsageHealthAnalyticsQuery,
+  useGetPurchaseActivationListWithoutPaginationQuery,
   buildUniqueProductLabels,
   downloadAccountsExportCsv,
   type CustomerUsageHealthFilterParams,
@@ -129,8 +131,8 @@ const mapAccountToCustomer = (acc: any): CustomerRecord => {
   else if (industryStr.includes('real')) industryIcon = 'real-estate';
   else if (industryStr.includes('people') || industryStr.includes('hrm')) industryIcon = 'people';
 
-  const rawArr = acc.Annual_Contract_ARR || acc.arr || '12,00,000';
-  const numericArr = Number(String(rawArr).replace(/[^0-9]/g, '')) || 1200000;
+  const rawArr = acc.Annual_Contract_ARR ?? acc.arr ?? 0;
+  const numericArr = Number(String(rawArr).replace(/[^0-9.]/g, '')) || 0;
 
   const productName = acc.Primary_Product || 'Pegatto CRM';
   const planName = acc.Subscribed_Plan || 'Professional';
@@ -170,7 +172,7 @@ const mapAccountToCustomer = (acc: any): CustomerRecord => {
         icon: industryIcon === 'education' ? 'graduation-cap' : 'laptop',
       },
     ],
-    addonsList: ['AI Lead Scoring', 'WhatsApp CRM', 'Analytics Pro'],
+    addonsList: Array.isArray(acc.addonsList) ? acc.addonsList : [],
     accountOwner: acc.Account_Owner || 'Ananya Sharma (VP Accounts)',
     slaTier: acc.SLA_Tier || '24/7 Mission-Critical Gold',
     notes: acc.Description || '',
@@ -359,6 +361,16 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   );
 
   // 7. Live Customer Usage, Health & Usage Trend Analytics API
+  const { data: overviewAnalytics } = useGetCustomerOverviewAnalyticsQuery(
+    customerPk ? { customerId: String(customerPk) } : undefined,
+    { skip: !customerPk, refetchOnMountOrArgChange: true }
+  );
+
+  const { data: customerPurchases = [] } = useGetPurchaseActivationListWithoutPaginationQuery(
+    customerPk ? { Customer_Id: customerPk } : undefined,
+    { skip: !customerPk, refetchOnMountOrArgChange: true }
+  );
+
   const {
     data: usageHealth,
     isLoading: isUsageHealthLoading,
@@ -572,8 +584,11 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         status: String(sub.status || customer.status || 'Active'),
       }));
     }
+    if (overviewAnalytics?.subscribed_products && overviewAnalytics.subscribed_products.length > 0) {
+      return overviewAnalytics.subscribed_products;
+    }
     return customer.subscribedProducts || [];
-  }, [customerSubscriptions, customer]);
+  }, [customerSubscriptions, overviewAnalytics, customer]);
 
   const liveAddonsList = useMemo(() => {
     const names = new Set<string>();
@@ -584,14 +599,25 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         }
       }
     }
+    for (const pur of customerPurchases as any[]) {
+      if (Array.isArray(pur?.allocated_addons_details)) {
+        for (const addon of pur.allocated_addons_details) {
+          if (addon?.Addon_Name) names.add(String(addon.Addon_Name));
+        }
+      }
+    }
+    if (names.size === 0 && Array.isArray(overviewAnalytics?.addons)) {
+      overviewAnalytics.addons.forEach((a) => names.add(String(a)));
+    }
     if (names.size > 0) return Array.from(names);
     return customer.addonsList || [];
-  }, [customerSubscriptions, customer]);
+  }, [customerSubscriptions, customerPurchases, overviewAnalytics, customer]);
 
-  // Live Subscription & Renewal summary derived from Subscriptions + Renewals + Customer Health
+  // Live Subscription & Renewal summary derived from CustomerOverviewAnalytics + Subscriptions + Renewals + Purchases
   const primarySubscription = customerSubscriptions[0] as any;
   const primaryRenewal = renewalsData[0] as any;
   const currentPlanDisplay =
+    overviewAnalytics?.kpis?.plan ||
     (primarySubscription &&
       getSubscriptionValue(
         primarySubscription.Plan_Name || primarySubscription.Plan_Id,
@@ -599,37 +625,63 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         customer.plan || 'Professional'
       )) ||
     primaryRenewal?.Plan_Name ||
+    (customerPurchases[0] as any)?.plan_edition_display ||
     customer.plan ||
     'Professional';
 
-  const rawRenewalOrSubAmt = Number(
-    primaryRenewal?.RenewalAmount ??
-      primaryRenewal?.PlanNetAmount ??
-      primarySubscription?.NetAmount ??
-      primarySubscription?.Total_Amount ??
-      customer.arrValue ??
-      0
+  const subscriptionsTotal = (customerSubscriptions as any[]).reduce(
+    (sum, s) => sum + (Number(s?.NetAmount ?? s?.Total_Amount ?? s?.Amount ?? 0) || 0),
+    0
   );
+  const renewalsTotal = (renewalsData as any[]).reduce(
+    (sum, r) => sum + (Number(r?.RenewalAmount ?? r?.PlanNetAmount ?? 0) || 0),
+    0
+  );
+  const purchasesTotal = (customerPurchases as any[])
+    .filter((p) => !/fail|cancel/i.test(String(p?.Activation_Status || '')) && !/fail|refund/i.test(String(p?.Payment_Status || '')))
+    .reduce((sum, p) => sum + (Number(p?.Amount ?? 0) || 0), 0);
+
+  const apiArr = Number(overviewAnalytics?.kpis?.arr ?? 0);
+  const rawRenewalOrSubAmt =
+    apiArr > 0
+      ? apiArr
+      : subscriptionsTotal > 0
+        ? subscriptionsTotal
+        : renewalsTotal > 0
+          ? renewalsTotal
+          : purchasesTotal > 0
+            ? purchasesTotal
+            : Number(customer.arrValue || 0);
   const annualArrDisplay =
-    rawRenewalOrSubAmt > 0
-      ? `₹${rawRenewalOrSubAmt.toLocaleString('en-IN')}`
-      : `₹${Number(customer.arrValue || 0).toLocaleString('en-IN')}`;
+    overviewAnalytics?.kpis?.arr_formatted ||
+    `₹${Math.round(rawRenewalOrSubAmt).toLocaleString('en-IN')}`;
 
   const nextRenewalDisplay =
+    overviewAnalytics?.kpis?.next_renewal ||
     (primaryRenewal?.RenewalDate ? String(primaryRenewal.RenewalDate).slice(0, 10) : null) ||
     (primarySubscription?.end_date ? String(primarySubscription.end_date).slice(0, 10) : null) ||
     customer.nextRenewal ||
     'Confirmed';
 
   const daysUntilRenewalComputed = useMemo(() => {
+    if (
+      overviewAnalytics?.kpis?.days_until_renewal !== undefined &&
+      overviewAnalytics?.kpis?.days_until_renewal !== null
+    ) {
+      return overviewAnalytics.kpis.days_until_renewal;
+    }
     if (!nextRenewalDisplay || nextRenewalDisplay === 'Confirmed') return daysUntilRenewal;
     const d = new Date(nextRenewalDisplay);
     if (isNaN(d.getTime())) return daysUntilRenewal;
     return Math.ceil((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  }, [nextRenewalDisplay, daysUntilRenewal]);
+  }, [overviewAnalytics, nextRenewalDisplay, daysUntilRenewal]);
 
   const licensedSeatsDisplay =
-    activeUsersMetric?.total !== undefined ? activeUsersMetric.total : customer.users;
+    overviewAnalytics?.kpis?.licensed_seats !== undefined
+      ? overviewAnalytics.kpis.licensed_seats
+      : activeUsersMetric?.total !== undefined
+        ? activeUsersMetric.total
+        : customer.users;
 
   const renewalLikelyPassed =
     healthChecklist.find((item) => item.key === 'renewal_likely')?.passed ??

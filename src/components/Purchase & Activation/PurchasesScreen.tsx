@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   ShoppingCart,
   Check,
@@ -18,57 +18,188 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Loader2,
+  Zap,
+  RotateCcw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
-import { INITIAL_PURCHASES } from './purchaseActivationData';
-import { PurchaseRecord } from './purchaseActivationTypes';
+import { PurchaseRecord, ProductType, PlanEdition } from './purchaseActivationTypes';
 import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
 import { RegisterPurchaseModal } from './RegisterPurchaseModal';
+import {
+  useGetPurchaseActivationPaginatedQuery,
+  useFilterPurchaseActivationQuery,
+  useGetPurchaseActivationKPIQuery,
+  useGetPurchaseActivationLookupsQuery,
+  usePurchaseActivationActionMutation,
+  useDeletePurchaseActivationMutation,
+  downloadPurchaseActivationExportCsv,
+} from '@/service/api/superAdminService';
+
+interface LivePurchaseRecord extends PurchaseRecord {
+  backendId?: number;
+}
+
+function mapBackendPurchase(row: any): LivePurchaseRecord {
+  const timelineRaw = Array.isArray(row.Activation_Timeline) ? row.Activation_Timeline : [];
+  const timeline =
+    timelineRaw.length > 0
+      ? timelineRaw.map((t: any) => ({
+          title: t.step || t.title || 'Step',
+          date: t.timestamp || t.date || '',
+          completed: String(t.status || '').toLowerCase() === 'completed' || Boolean(t.completed),
+        }))
+      : [
+          { title: 'Purchase Received', date: row.Purchase_Date || 'Recorded', completed: true },
+          {
+            title: 'Payment Confirmed',
+            date: row.Payment_Status === 'Paid' ? row.Purchase_Date || 'Confirmed' : 'Pending',
+            completed: row.Payment_Status === 'Paid',
+          },
+          {
+            title: 'Activation Completed',
+            date: row.Activation_Status === 'Activated' ? row.Activation_Date || 'Activated' : 'Pending',
+            completed: row.Activation_Status === 'Activated',
+          },
+        ];
+
+  return {
+    backendId: Number(row.id),
+    id: row.Purchase_Id || row.Purchase_Code || `PUR-${row.id}`,
+    customerTenant: row.customer_name || row.Customer_Name || 'Unknown Customer',
+    product: (row.product_name || row.Product_Name || 'Pegatto CRM') as ProductType,
+    planEdition: (row.plan_edition_display || row.Plan_Edition_Name || row.plan_name || 'Standard') as PlanEdition,
+    purchaseDate: row.Purchase_Date || '-',
+    amount: Number(row.Amount || 0),
+    paymentStatus: (row.Payment_Status || 'Pending') as any,
+    activationStatus: (row.Activation_Status || 'Pending') as any,
+    channel: row.Purchase_Channel || 'Direct',
+    invoiceNo: row.invoice_code || undefined,
+    activationDate: row.Activation_Date || (row.Activation_Status === 'Activated' ? 'Activated' : 'Pending'),
+    validity: row.license_validity_label || '1 Year License',
+    timeline,
+  };
+}
 
 export function PurchasesScreen() {
-  const [purchases, setPurchases] = useState<PurchaseRecord[]>(INITIAL_PURCHASES);
-  const [selectedPurchase, setSelectedPurchase] = useState<PurchaseRecord>(INITIAL_PURCHASES[0]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([INITIAL_PURCHASES[0].id]);
+  const [selectedPurchase, setSelectedPurchase] = useState<LivePurchaseRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isColumnsOpen, setIsColumnsOpen] = useState(false);
+  const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
+  const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [visibleCols, setVisibleCols] = useState({
+    purchaseId: true,
+    customer: true,
+    product: true,
+    plan: true,
+    date: true,
+    amount: true,
+    paymentStatus: true,
+    activationStatus: true,
+  });
 
   // Filters
   const [productFilter, setProductFilter] = useState('All Products');
   const [planFilter, setPlanFilter] = useState('All Plans');
   const [channelFilter, setChannelFilter] = useState('All Channels');
   const [statusFilter, setStatusFilter] = useState('All Status');
-  const [fromDate, setFromDate] = useState('01 Oct 2026');
-  const [toDate, setToDate] = useState('19 Nov 2026');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState('10');
 
-  // Filter logic
-  const filteredPurchases = useMemo(() => {
-    return purchases.filter((item) => {
-      const matchesSearch =
-        item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.customerTenant.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.product.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (item.invoiceNo && item.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase()));
+  const filterPayload = useMemo(
+    () => ({
+      Product_Id: productFilter !== 'All Products' ? productFilter : undefined,
+      Plan_Id: planFilter !== 'All Plans' ? planFilter : undefined,
+      Purchase_Channel: channelFilter !== 'All Channels' ? channelFilter : undefined,
+      Activation_Status: statusFilter !== 'All Status' ? statusFilter : undefined,
+      from_date: fromDate || undefined,
+      to_date: toDate || undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    }),
+    [productFilter, planFilter, channelFilter, statusFilter, fromDate, toDate, searchQuery, currentPage, rowsPerPage]
+  );
 
-      const matchesProduct = productFilter === 'All Products' || item.product === productFilter;
-      const matchesPlan = planFilter === 'All Plans' || item.planEdition === planFilter;
-      const matchesStatus =
-        statusFilter === 'All Status' ||
-        item.activationStatus.toLowerCase() === statusFilter.toLowerCase();
-      const matchesChannel =
-        channelFilter === 'All Channels' ||
-        (item.channel && item.channel.toLowerCase() === channelFilter.toLowerCase());
+  const hasActiveFilter =
+    productFilter !== 'All Products' ||
+    planFilter !== 'All Plans' ||
+    channelFilter !== 'All Channels' ||
+    statusFilter !== 'All Status' ||
+    Boolean(fromDate) ||
+    Boolean(toDate) ||
+    Boolean(searchQuery.trim());
 
-      return matchesSearch && matchesProduct && matchesPlan && matchesStatus && matchesChannel;
-    });
-  }, [purchases, searchQuery, productFilter, planFilter, statusFilter, channelFilter]);
+  const { data: kpiData } = useGetPurchaseActivationKPIQuery(filterPayload, {
+    refetchOnMountOrArgChange: true,
+  });
+  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
+  const {
+    data: paginatedResponse,
+    isLoading: isPaginatedLoading,
+    refetch: refetchPaginated,
+  } = useGetPurchaseActivationPaginatedQuery(
+    { page: currentPage, page_size: Number(rowsPerPage) || 10 },
+    { skip: hasActiveFilter, refetchOnMountOrArgChange: true }
+  );
+  const {
+    data: filteredResponse,
+    isLoading: isFilteredLoading,
+    refetch: refetchFiltered,
+  } = useFilterPurchaseActivationQuery(filterPayload, {
+    skip: !hasActiveFilter,
+    refetchOnMountOrArgChange: true,
+  });
+  const [triggerAction, { isLoading: isActionRunning }] = usePurchaseActivationActionMutation();
+  const [deletePurchase] = useDeletePurchaseActivationMutation();
+
+  const activeResponse = hasActiveFilter ? filteredResponse : paginatedResponse;
+  const isPurchasesLoading = hasActiveFilter ? isFilteredLoading : isPaginatedLoading;
+  const refetchPurchases = () => {
+    if (hasActiveFilter) refetchFiltered();
+    else refetchPaginated();
+  };
+
+  const filteredPurchases: LivePurchaseRecord[] = useMemo(() => {
+    const raw = Array.isArray(activeResponse)
+      ? activeResponse
+      : activeResponse?.results || activeResponse?.data || [];
+    return raw.map(mapBackendPurchase);
+  }, [activeResponse]);
+
+  useEffect(() => {
+    if (!openActionRowId && !isColumnsOpen) return;
+    const handleOutsideClick = () => {
+      setOpenActionRowId(null);
+      setActionMenuPos(null);
+      setIsColumnsOpen(false);
+    };
+    document.addEventListener('click', handleOutsideClick);
+    return () => document.removeEventListener('click', handleOutsideClick);
+  }, [openActionRowId, isColumnsOpen]);
+
+  const totalCount = Number(activeResponse?.count ?? filteredPurchases.length);
+  const totalPages = Math.max(1, Math.ceil(totalCount / (Number(rowsPerPage) || 10)));
+
+  useEffect(() => {
+    if (filteredPurchases.length > 0) {
+      setSelectedPurchase((prev) =>
+        prev && filteredPurchases.some((p) => p.id === prev.id) ? prev : filteredPurchases[0]
+      );
+    } else {
+      setSelectedPurchase(null);
+    }
+  }, [filteredPurchases]);
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
@@ -82,7 +213,7 @@ export function PurchasesScreen() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-    const item = purchases.find((p) => p.id === id);
+    const item = filteredPurchases.find((p) => p.id === id);
     if (item) setSelectedPurchase(item);
   };
 
@@ -91,31 +222,46 @@ export function PurchasesScreen() {
     setPlanFilter('All Plans');
     setChannelFilter('All Channels');
     setStatusFilter('All Status');
-    setFromDate('01 Oct 2026');
-    setToDate('19 Nov 2026');
+    setFromDate('');
+    setToDate('');
     setSearchQuery('');
+    setCurrentPage(1);
     toast.info('Filters have been reset');
   };
 
-  const handleExport = () => {
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      ['Purchase ID,Customer,Product,Plan,Date,Amount,Payment,Activation']
-        .concat(
-          filteredPurchases.map(
-            (p) =>
-              `${p.id},"${p.customerTenant}",${p.product},${p.planEdition},${p.purchaseDate},${p.amount},${p.paymentStatus},${p.activationStatus}`
-          )
-        )
-        .join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', 'purchases_export.csv');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success('Purchases exported to CSV');
+  const handleExport = async () => {
+    const { page: _p, page_size: _ps, ...exportFilters } = filterPayload;
+    const ok = await downloadPurchaseActivationExportCsv(exportFilters);
+    if (ok) toast.success('All matching purchases exported to CSV');
+  };
+
+  const handleDeletePurchase = async (purchase: LivePurchaseRecord) => {
+    if (!purchase.backendId) return;
+    try {
+      await deletePurchase({ id: purchase.backendId }).unwrap();
+      toast.success(`Deleted purchase ${purchase.id}`);
+      setOpenActionRowId(null);
+      refetchPurchases();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to delete purchase');
+    }
+  };
+
+  const handleRowAction = async (
+    purchase: LivePurchaseRecord,
+    action: 'activate' | 'retry' | 'mark_paid' | 'cancel'
+  ) => {
+    try {
+      await triggerAction({
+        action,
+        id: purchase.backendId,
+        Purchase_Id: purchase.id,
+      }).unwrap();
+      toast.success(`Action "${action}" completed for ${purchase.id}`);
+      refetchPurchases();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to execute action');
+    }
   };
 
   return (
@@ -154,7 +300,9 @@ export function PurchasesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Purchases</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,248</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.total_purchases ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -165,7 +313,9 @@ export function PurchasesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Activated</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,156</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.activated_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -176,7 +326,9 @@ export function PurchasesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending Activation</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">42</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.pending_activation_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -187,7 +339,9 @@ export function PurchasesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">14</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.failed_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -198,7 +352,9 @@ export function PurchasesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Revenue</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">₹4,86,400</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {kpiData?.total_revenue_formatted ?? '₹0'}
+            </p>
           </div>
         </div>
       </div>
@@ -216,12 +372,11 @@ export function PurchasesScreen() {
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Products">All Products</option>
-            <option value="Pegatto CRM">Pegatto CRM</option>
-            <option value="Pegatto Education">Pegatto Education</option>
-            <option value="Pegatto IT">Pegatto IT</option>
-            <option value="Pegatto People">Pegatto People</option>
-            <option value="Pegatto Retail">Pegatto Retail</option>
-            <option value="Pegatto Real Estate">Pegatto Real Estate</option>
+            {(lookups?.products || []).map((p: any) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.Product_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -229,13 +384,18 @@ export function PurchasesScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
           <select
             value={planFilter}
-            onChange={(e) => setPlanFilter(e.target.value)}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Plans">All Plans</option>
-            <option value="Standard">Standard</option>
-            <option value="Professional">Professional</option>
-            <option value="Enterprise">Enterprise</option>
+            {(lookups?.plans || []).map((pl: any) => (
+              <option key={pl.id} value={String(pl.id)}>
+                {pl.Plan_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -243,13 +403,18 @@ export function PurchasesScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Purchase Channel</span>
           <select
             value={channelFilter}
-            onChange={(e) => setChannelFilter(e.target.value)}
+            onChange={(e) => {
+              setChannelFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Channels">All Channels</option>
-            <option value="Direct Web">Direct Web</option>
-            <option value="Sales Partner">Sales Partner</option>
-            <option value="Partner Portal">Partner Portal</option>
+            {(lookups?.purchase_channels || ['Direct', 'Partner', 'Online', 'Sales Team', 'Marketplace']).map((ch: string) => (
+              <option key={ch} value={ch}>
+                {ch}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -267,30 +432,30 @@ export function PurchasesScreen() {
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">From Date</span>
-          <div className="flex items-center gap-2 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-xs shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="bg-transparent border-none outline-hidden text-xs text-slate-800 dark:text-slate-200 font-medium w-24"
-            />
-          </div>
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => {
+              setFromDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">To Date</span>
-          <div className="flex items-center gap-2 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-xs shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="bg-transparent border-none outline-hidden text-xs text-slate-800 dark:text-slate-200 font-medium w-24"
-            />
-          </div>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 ml-auto">
@@ -331,14 +496,50 @@ export function PurchasesScreen() {
             <Download className="h-3.5 w-3.5 text-[#6222cc]" />
             <span>Export</span>
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => toast.info('Customize columns modal')}
-            className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>Columns</span>
-          </Button>
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant="outline"
+              onClick={() => setIsColumnsOpen((v) => !v)}
+              className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>Columns</span>
+            </Button>
+            {isColumnsOpen && (
+              <div className="absolute right-0 mt-1.5 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg p-3 z-30 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200 pb-1 border-b border-slate-100 dark:border-slate-800">
+                  Visible Columns
+                </div>
+                {(
+                  [
+                    ['purchaseId', 'Purchase ID'],
+                    ['customer', 'Customer / Tenant'],
+                    ['product', 'Product'],
+                    ['plan', 'Plan / Edition'],
+                    ['date', 'Purchase Date'],
+                    ['amount', 'Amount (₹)'],
+                    ['paymentStatus', 'Payment Status'],
+                    ['activationStatus', 'Activation Status'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={visibleCols[key]}
+                      onChange={() =>
+                        setVisibleCols((prev) => ({ ...prev, [key]: !prev[key] }))
+                      }
+                      className="accent-[#6222cc] rounded"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -360,19 +561,28 @@ export function PurchasesScreen() {
                       className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                     />
                   </th>
-                  <th className="p-3.5 font-bold">Purchase ID</th>
-                  <th className="p-3.5 font-bold">Customer / Tenant</th>
-                  <th className="p-3.5 font-bold">Product</th>
-                  <th className="p-3.5 font-bold">Plan / Edition</th>
-                  <th className="p-3.5 font-bold">Purchase Date</th>
-                  <th className="p-3.5 font-bold">Amount (₹)</th>
-                  <th className="p-3.5 font-bold">Payment Status</th>
-                  <th className="p-3.5 font-bold">Activation Status</th>
+                  {visibleCols.purchaseId && <th className="p-3.5 font-bold">Purchase ID</th>}
+                  {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
+                  {visibleCols.product && <th className="p-3.5 font-bold">Product</th>}
+                  {visibleCols.plan && <th className="p-3.5 font-bold">Plan / Edition</th>}
+                  {visibleCols.date && <th className="p-3.5 font-bold">Purchase Date</th>}
+                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
+                  {visibleCols.paymentStatus && <th className="p-3.5 font-bold">Payment Status</th>}
+                  {visibleCols.activationStatus && <th className="p-3.5 font-bold">Activation Status</th>}
                   <th className="p-3.5 font-bold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filteredPurchases.length === 0 ? (
+                {isPurchasesLoading ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-slate-500">
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                        Loading purchases...
+                      </span>
+                    </td>
+                  </tr>
+                ) : filteredPurchases.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="p-8 text-center text-slate-400">
                       No purchases found matching your filters.
@@ -406,59 +616,78 @@ export function PurchasesScreen() {
                             className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                           />
                         </td>
-                        <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                          {purchase.id}
-                        </td>
-                        <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
-                          {purchase.customerTenant}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
-                              getProductBadgeStyle(purchase.product)
-                            )}
-                          >
-                            {purchase.product}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
-                          {purchase.planEdition}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {purchase.purchaseDate}
-                        </td>
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
-                          {formatINR(purchase.amount)}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
-                              getStatusBadgeStyle(purchase.paymentStatus)
-                            )}
-                          >
-                            {purchase.paymentStatus}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
-                              getStatusBadgeStyle(purchase.activationStatus)
-                            )}
-                          >
-                            {purchase.activationStatus}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-center">
+                        {visibleCols.purchaseId && (
+                          <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
+                            {purchase.id}
+                          </td>
+                        )}
+                        {visibleCols.customer && (
+                          <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {purchase.customerTenant}
+                          </td>
+                        )}
+                        {visibleCols.product && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
+                                getProductBadgeStyle(purchase.product)
+                              )}
+                            >
+                              {purchase.product}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.plan && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
+                            {purchase.planEdition}
+                          </td>
+                        )}
+                        {visibleCols.date && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {purchase.purchaseDate}
+                          </td>
+                        )}
+                        {visibleCols.amount && (
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
+                            {formatINR(purchase.amount)}
+                          </td>
+                        )}
+                        {visibleCols.paymentStatus && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
+                                getStatusBadgeStyle(purchase.paymentStatus)
+                              )}
+                            >
+                              {purchase.paymentStatus}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.activationStatus && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
+                                getStatusBadgeStyle(purchase.activationStatus)
+                              )}
+                            >
+                              {purchase.activationStatus}
+                            </span>
+                          </td>
+                        )}
+                        <td className="p-3.5 text-center relative">
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedPurchase(purchase)}
+                              onClick={() => {
+                                setIsModalOpen(false);
+                                setSelectedPurchase(purchase);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -466,12 +695,82 @@ export function PurchasesScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.info(`Action menu for ${purchase.id}`)}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (openActionRowId === purchase.id) {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                } else {
+                                  const menuHeight = 190;
+                                  const openUpwards = rect.bottom + menuHeight > window.innerHeight;
+                                  setOpenActionRowId(purchase.id);
+                                  setActionMenuPos({
+                                    top: openUpwards ? rect.top - menuHeight - 4 : rect.bottom + 4,
+                                    left: Math.max(8, rect.right - 176),
+                                  });
+                                }
+                              }}
+                              title="Actions"
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
                             </button>
                           </div>
+                          {openActionRowId === purchase.id && actionMenuPos && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
+                              className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl py-1.5 z-50 text-left text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  handleRowAction(purchase, 'activate');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-purple-50 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Activate &amp; Provision
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  handleRowAction(purchase, 'mark_paid');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+                              >
+                                Mark Paid
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  handleRowAction(purchase, 'retry');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Retry Activation
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  handleRowAction(purchase, 'cancel');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-amber-50 text-amber-700 cursor-pointer"
+                              >
+                                Cancel Purchase
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePurchase(purchase)}
+                                className="w-full px-3 py-1.5 text-left hover:bg-rose-50 text-rose-600 border-t border-slate-100 mt-1 pt-1.5 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -481,10 +780,11 @@ export function PurchasesScreen() {
             </table>
           </div>
 
-          {/* Pagination Footer matching Image */}
+          {/* Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 gap-3">
             <div className="font-medium text-slate-600 dark:text-slate-400">
-              Showing 1-8 of 1,248 purchases
+              Showing {filteredPurchases.length === 0 ? 0 : (currentPage - 1) * Number(rowsPerPage) + 1}-
+              {Math.min(currentPage * Number(rowsPerPage), totalCount)} of {totalCount.toLocaleString()} purchases
             </div>
 
             <div className="flex items-center gap-4">
@@ -492,7 +792,10 @@ export function PurchasesScreen() {
                 <span>Rows per page:</span>
                 <select
                   value={rowsPerPage}
-                  onChange={(e) => setRowsPerPage(e.target.value)}
+                  onChange={(e) => {
+                    setRowsPerPage(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer"
                 >
                   <option value="10">10</option>
@@ -504,55 +807,36 @@ export function PurchasesScreen() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage(1)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
+                <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-[#6222cc] text-white shadow-xs">
+                  {currentPage} / {totalPages}
+                </span>
                 <button
                   type="button"
-                  className="w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center bg-[#6222cc] text-white shadow-xs"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  3
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  4
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  5
-                </button>
-                <button
-                  type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(totalPages)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsRight className="h-4 w-4" />
                 </button>
@@ -561,9 +845,25 @@ export function PurchasesScreen() {
           </div>
         </div>
 
-        {/* Right Side Details: 2 Separate Cards matching Image */}
+        {/* Right Side Details or Inline Register Purchase Panel */}
         <div className="lg:col-span-4 flex flex-col gap-4">
-          {/* Card 1: Purchase Details */}
+          {isModalOpen ? (
+            <RegisterPurchaseModal
+              inline
+              isOpen={isModalOpen}
+              onClose={() => setIsModalOpen(false)}
+              onSuccess={(newP) => {
+                setSelectedPurchase(newP);
+                refetchPurchases();
+              }}
+            />
+          ) : !selectedPurchase ? (
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-6 text-center text-xs text-slate-400">
+              Select a purchase row to view details and timeline.
+            </div>
+          ) : (
+            <>
+              {/* Card 1: Purchase Details */}
           <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4">
             <div className="flex items-center justify-between pb-3">
               <div className="flex items-center gap-1.5">
@@ -615,15 +915,56 @@ export function PurchasesScreen() {
               <div className="flex justify-between items-center">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Activation Date</span>
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {selectedPurchase.activationDate || '19 Nov 2026, 10:24 AM'}
+                  {selectedPurchase.activationDate || '-'}
                 </span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">License Validity</span>
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {selectedPurchase.validity || '19 Nov 2026 – 18 Nov 2027'}
+                  {selectedPurchase.validity || '1 Year License'}
                 </span>
               </div>
+            </div>
+
+            {/* Live Action Buttons (PurchaseActivationAction/) */}
+            <div className="flex flex-wrap items-center gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800">
+              {selectedPurchase.activationStatus !== 'Activated' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isActionRunning}
+                  onClick={() => handleRowAction(selectedPurchase, 'activate')}
+                  className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-[11px] h-7 px-2.5 gap-1 cursor-pointer"
+                >
+                  <Zap className="h-3 w-3" />
+                  Activate &amp; Provision
+                </Button>
+              )}
+              {selectedPurchase.paymentStatus !== 'Paid' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isActionRunning}
+                  onClick={() => handleRowAction(selectedPurchase, 'mark_paid')}
+                  className="text-[11px] h-7 px-2.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                >
+                  Mark Paid
+                </Button>
+              )}
+              {selectedPurchase.activationStatus === 'Failed' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isActionRunning}
+                  onClick={() => handleRowAction(selectedPurchase, 'retry')}
+                  className="text-[11px] h-7 px-2.5 gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Retry
+                </Button>
+              )}
             </div>
           </div>
 
@@ -634,86 +975,57 @@ export function PurchasesScreen() {
             </h3>
 
             <div className="space-y-3">
-              {/* Step 1 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-3 w-3 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Purchase Received</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">19 Nov 2026, 10:20 AM</p>
-                </div>
-              </div>
-
-              {/* Connecting Line */}
-              <div className="w-0.5 h-3.5 bg-[#16a34a] ml-2.5 -my-1.5" />
-
-              {/* Step 2 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-3 w-3 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Payment Confirmed</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">19 Nov 2026, 10:22 AM</p>
-                </div>
-              </div>
-
-              {/* Connecting Line */}
-              <div className="w-0.5 h-3.5 bg-[#16a34a] ml-2.5 -my-1.5" />
-
-              {/* Step 3 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-3 w-3 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">License Provisioned</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">19 Nov 2026, 10:23 AM</p>
-                </div>
-              </div>
-
-              {/* Connecting Line */}
-              <div className="w-0.5 h-3.5 bg-[#16a34a] ml-2.5 -my-1.5" />
-
-              {/* Step 4 */}
-              <div className="flex items-start gap-2.5">
-                <div className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-3 w-3 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Add-ons Activated (3)</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">19 Nov 2026, 10:24 AM</p>
-                </div>
-              </div>
-
-              {/* Connecting Line */}
-              <div className="w-0.5 h-3.5 bg-[#16a34a] ml-2.5 -my-1.5" />
-
-              {/* Step 5: Highlight Capsule */}
-              <div className="bg-[#dcfce7] dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800 rounded-xl px-3 py-2 flex items-center gap-2.5">
-                <div className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
-                  <Check className="h-3 w-3 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Activation Completed</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">19 Nov 2026, 10:24 AM</p>
-                </div>
-              </div>
+              {(selectedPurchase.timeline || []).map((step, idx, arr) => {
+                const isLastCompleted = idx === arr.length - 1 && step.completed;
+                return (
+                  <React.Fragment key={`${step.title}-${idx}`}>
+                    {isLastCompleted ? (
+                      <div className="bg-[#dcfce7] dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800 rounded-xl px-3 py-2 flex items-center gap-2.5">
+                        <div className="w-5 h-5 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                            {step.date || 'Completed'}
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-2.5">
+                        <div
+                          className={cn(
+                            'w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 text-white',
+                            step.completed ? 'bg-[#16a34a]' : 'bg-amber-400'
+                          )}
+                        >
+                          {step.completed ? <Check className="h-3 w-3 stroke-[3]" /> : <Clock className="h-3 w-3" />}
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
+                            {step.date || (step.completed ? 'Completed' : 'Pending')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    {idx < arr.length - 1 && (
+                      <div
+                        className={cn(
+                          'w-0.5 h-3.5 ml-2.5 -my-1.5',
+                          step.completed ? 'bg-[#16a34a]' : 'bg-slate-300 dark:bg-slate-700'
+                        )}
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
           </div>
+            </>
+          )}
         </div>
       </div>
-
-      {/* Modal */}
-      <RegisterPurchaseModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSuccess={(newP) => {
-          setPurchases((prev) => [newP, ...prev]);
-          setSelectedPurchase(newP);
-        }}
-      />
     </div>
   );
 }
