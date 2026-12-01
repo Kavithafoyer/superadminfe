@@ -58,10 +58,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { INITIAL_LIMITS_QUOTAS, LimitQuotaRecord } from './tenantData';
+import {
+  useGetTenantResourceQuotasQuery,
+  useGetTenantLifecycleListQuery,
+} from '@/service/api/superAdminService';
 
 export function TenantUsageLimitsScreen() {
-  const [selectedProduct, setSelectedProduct] = useState('Pegatto Education');
-  const [selectedTenant, setSelectedTenant] = useState('Bright Future School');
+  const { data: apiQuotas } = useGetTenantResourceQuotasQuery({});
+  const { data: apiTenants } = useGetTenantLifecycleListQuery({});
+
+  const [selectedProduct, setSelectedProduct] = useState('All Products');
+  const [selectedTenant, setSelectedTenant] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState('Last 30 Days');
 
   // Sub Tab state
@@ -69,111 +76,35 @@ export function TenantUsageLimitsScreen() {
     'overview' | 'limits' | 'trends' | 'modules' | 'addons' | 'alerts'
   >('overview');
 
-  const [limitsQuotas, setLimitsQuotas] = useState<LimitQuotaRecord[]>(INITIAL_LIMITS_QUOTAS);
+  const [limitsQuotas, setLimitsQuotas] = useState<LimitQuotaRecord[]>([]);
 
-  // Limits Tab Search & Filters
-  const [limitsSearch, setLimitsSearch] = useState('');
-  const [limitsCategory, setLimitsCategory] = useState('All');
-  const [editingLimitItem, setEditingLimitItem] = useState<LimitQuotaRecord | null>(null);
+  const avgPercent = limitsQuotas.length > 0
+    ? Math.round(limitsQuotas.reduce((acc, curr) => acc + (curr.percentUsed || 0), 0) / limitsQuotas.length)
+    : 0;
 
-  // Trends Tab State
-  const [trendMetric, setTrendMetric] = useState<'storage' | 'users' | 'api' | 'students'>('storage');
+  const storageItem = limitsQuotas.find(
+    (l) => l.iconType === 'storage' || l.resource.toLowerCase().includes('storage')
+  );
 
-  // Alerts Tab State
-  const [alertRules, setAlertRules] = useState([
-    {
-      id: 'al-1',
-      title: 'Storage Capacity Warning',
-      resource: 'Storage (GB)',
-      threshold: '90%',
-      channel: 'Email + SMS',
-      recipient: 'admin@bfschool.edu.in',
-      severity: 'Warning',
-      enabled: true,
-    },
-    {
-      id: 'al-2',
-      title: 'User Limit Hard Ceiling',
-      resource: 'Users (Seats)',
-      threshold: '95%',
-      channel: 'In-app Banner + Push',
-      recipient: 'Super Admin Portal',
-      severity: 'Critical',
-      enabled: true,
-    },
-    {
-      id: 'al-3',
-      title: 'API Rate Spike Detection',
-      resource: 'API Calls',
-      threshold: '80,000 req/mo',
-      channel: 'Webhook (Slack)',
-      recipient: '#secops-alerts',
-      severity: 'Warning',
-      enabled: true,
-    },
-    {
-      id: 'al-4',
-      title: 'WhatsApp Message Balance Exhaustion',
-      resource: 'WhatsApp Units',
-      threshold: '< 200 remaining',
-      channel: 'SMS to Principal',
-      recipient: '+91 98400 12345',
-      severity: 'Critical',
-      enabled: true,
-    },
-  ]);
+  React.useEffect(() => {
+    if (apiTenants?.data && Array.isArray(apiTenants.data) && apiTenants.data.length > 0) {
+      setSelectedTenant((prev) => prev || apiTenants.data[0].tenant_name);
+    }
+  }, [apiTenants]);
 
-  const [alertHistory, setAlertHistory] = useState([
-    {
-      id: 'ah-1',
-      dateTime: '18 Nov 2026, 11:20 AM',
-      title: 'User limit reached 95% capacity',
-      resource: 'Users',
-      threshold: '95%',
-      triggerValue: '142 / 150 Users',
-      severity: 'Warning',
-      deliveredTo: 'admin@bfschool.edu.in',
-      status: 'Active',
-    },
-    {
-      id: 'ah-2',
-      dateTime: '16 Nov 2026, 04:45 PM',
-      title: 'Storage exceeded 85% safety threshold',
-      resource: 'Storage',
-      threshold: '85%',
-      triggerValue: '180 GB / 200 GB (90%)',
-      severity: 'Warning',
-      deliveredTo: 'IT Desk & Billing Admin',
-      status: 'Acknowledged',
-    },
-    {
-      id: 'ah-3',
-      dateTime: '12 Nov 2026, 09:15 AM',
-      title: 'API rate burst limit exceeded',
-      resource: 'API Calls',
-      threshold: '1,000 req/min',
-      triggerValue: '1,240 req/min',
-      severity: 'Critical',
-      deliveredTo: '#secops-alerts',
-      status: 'Resolved',
-    },
-    {
-      id: 'ah-4',
-      dateTime: '05 Nov 2026, 02:30 PM',
-      title: 'WhatsApp notification quota below 500',
-      resource: 'WhatsApp Units',
-      threshold: '500 units',
-      triggerValue: '350 units left',
-      severity: 'Info',
-      deliveredTo: 'Accounts Officer',
-      status: 'Resolved',
-    },
-  ]);
-
-  const [isCreateAlertOpen, setIsCreateAlertOpen] = useState(false);
-  const [newAlertTitle, setNewAlertTitle] = useState('');
-  const [newAlertResource, setNewAlertResource] = useState('Storage');
-  const [newAlertThreshold, setNewAlertThreshold] = useState('85%');
+  React.useEffect(() => {
+    if (apiQuotas?.data && Array.isArray(apiQuotas.data) && apiQuotas.data.length > 0) {
+      const mapped: LimitQuotaRecord[] = apiQuotas.data.map((q: any) => ({
+        resource: q.resource,
+        iconType: (q.icon_type || 'users') as any,
+        planLimit: q.plan_limit,
+        currentUsage: q.current_usage,
+        percentUsed: q.percent_used || 0,
+        status: (q.status || 'Normal') as any,
+      }));
+      setLimitsQuotas(mapped);
+    }
+  }, [apiQuotas]);
 
   const renderResourceIcon = (icon: LimitQuotaRecord['iconType']) => {
     switch (icon) {
@@ -204,9 +135,14 @@ export function TenantUsageLimitsScreen() {
             <Cloud className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              Tenant Usage &amp; Limits
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                Tenant Health & Usage
+              </h1>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Monitor and maintain tenant
+              </span>
+            </div>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Monitor tenant resource consumption, subscription limits and usage trends
             </p>
@@ -240,10 +176,15 @@ export function TenantUsageLimitsScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="bg-transparent font-semibold text-slate-800 border-none outline-none cursor-pointer"
             >
-              <option value="Bright Future School">Bright Future School</option>
-              <option value="NextGen IT Solutions">NextGen IT Solutions</option>
-              <option value="City Retail Mart">City Retail Mart</option>
-              <option value="Shree Properties">Shree Properties</option>
+              {apiTenants?.data && apiTenants.data.length > 0 ? (
+                apiTenants.data.map((t: any) => (
+                  <option key={t.id} value={t.tenant_name}>
+                    {t.tenant_name}
+                  </option>
+                ))
+              ) : (
+                <option value="">No Tenants Found</option>
+              )}
             </select>
           </div>
 
@@ -396,7 +337,7 @@ export function TenantUsageLimitsScreen() {
                     />
                     <path
                       className="text-emerald-500"
-                      strokeDasharray="78, 100"
+                      strokeDasharray={`${avgPercent}, 100`}
                       strokeWidth="3.5"
                       strokeLinecap="round"
                       stroke="currentColor"
@@ -405,7 +346,7 @@ export function TenantUsageLimitsScreen() {
                     />
                   </svg>
                   <div className="absolute flex flex-col items-center justify-center text-center">
-                    <span className="text-lg font-bold text-slate-900">78%</span>
+                    <span className="text-lg font-bold text-slate-900">{avgPercent}%</span>
                     <span className="text-[10px] font-semibold text-slate-500 uppercase">Usage</span>
                   </div>
                 </div>
@@ -415,17 +356,17 @@ export function TenantUsageLimitsScreen() {
                   <div className="flex items-center gap-2">
                     <div className="w-3 h-3 rounded-sm bg-emerald-500 shrink-0" />
                     <span className="text-slate-500 font-medium">Used:</span>
-                    <span className="font-bold text-slate-900">180 GB</span>
+                    <span className="font-bold text-slate-900">{storageItem?.currentUsage || '0 GB'}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 rounded-sm bg-slate-200 shrink-0" />
-                    <span className="text-slate-500 font-medium">Available:</span>
-                    <span className="font-bold text-slate-900">50 GB</span>
+                    <div className="w-3 h-3 rounded-sm bg-slate-300 shrink-0" />
+                    <span className="text-slate-500 font-medium">Status:</span>
+                    <span className="font-bold text-slate-900">{storageItem?.status || 'Normal'}</span>
                   </div>
                   <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                     <div className="w-3 h-0.5 bg-slate-400 shrink-0" />
                     <span className="text-slate-500 font-medium">Limit:</span>
-                    <span className="font-bold text-slate-900">200 GB</span>
+                    <span className="font-bold text-slate-900">{storageItem?.planLimit || 'Standard'}</span>
                   </div>
                 </div>
               </div>
@@ -439,70 +380,33 @@ export function TenantUsageLimitsScreen() {
               </div>
 
               <div className="space-y-2.5 text-xs">
-                {/* Users */}
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                      <Users className="h-3.5 w-3.5 text-[#6366f1]" /> Users
-                    </span>
-                    <span className="font-bold text-slate-900">142 / 150 (95%)</span>
+                {limitsQuotas.length > 0 ? (
+                  limitsQuotas.slice(0, 5).map((item, idx) => (
+                    <div key={idx}>
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                          {renderResourceIcon(item.iconType)} {item.resource}
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {item.currentUsage} / {item.planLimit} ({item.percentUsed}%)
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                        <div
+                          className={cn(
+                            'h-full rounded-full',
+                            item.percentUsed >= 90 ? 'bg-rose-500' : 'bg-[#4F46E5]'
+                          )}
+                          style={{ width: `${Math.min(item.percentUsed, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="py-8 text-center text-slate-400 text-xs">
+                    No resource usage data found.
                   </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-[#6366f1] h-full rounded-full" style={{ width: '95%' }} />
-                  </div>
-                </div>
-
-                {/* Students */}
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                      <GraduationCap className="h-3.5 w-3.5 text-[#6222cc]" /> Students
-                    </span>
-                    <span className="font-bold text-slate-900">2,436 / 3,000 (81%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-[#6366f1] h-full rounded-full" style={{ width: '81%' }} />
-                  </div>
-                </div>
-
-                {/* Storage */}
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                      <Database className="h-3.5 w-3.5 text-emerald-600" /> Storage
-                    </span>
-                    <span className="font-bold text-slate-900">180 / 200 GB (90%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-amber-500 h-full rounded-full" style={{ width: '90%' }} />
-                  </div>
-                </div>
-
-                {/* API Calls */}
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                      <Code className="h-3.5 w-3.5 text-purple-600" /> API Calls
-                    </span>
-                    <span className="font-bold text-slate-900">48,500 / 100,000 (49%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-purple-400 h-full rounded-full" style={{ width: '49%' }} />
-                  </div>
-                </div>
-
-                {/* Add-ons */}
-                <div>
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                      <Puzzle className="h-3.5 w-3.5 text-pink-600" /> Add-ons
-                    </span>
-                    <span className="font-bold text-slate-900">6 / 10 (60%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div className="bg-[#6366f1] h-full rounded-full" style={{ width: '60%' }} />
-                  </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -574,7 +478,7 @@ export function TenantUsageLimitsScreen() {
 
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-slate-50/80 text-slate-700 font-semibold border-b border-slate-200 text-[11px]">
+                  <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
                     <tr>
                       <th className="py-2.5 px-3">Resource / Module</th>
                       <th className="py-2.5 px-3">Plan Limit</th>
@@ -584,31 +488,39 @@ export function TenantUsageLimitsScreen() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                    {limitsQuotas.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-2 font-bold text-slate-900">
-                            {renderResourceIcon(item.iconType)}
-                            <span>{item.resource}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 font-semibold text-slate-700">{item.planLimit}</td>
-                        <td className="py-3 px-3 font-bold text-slate-900">{item.currentUsage}</td>
-                        <td className="py-3 px-3 font-semibold text-slate-700">{item.percentUsed}%</td>
-                        <td className="py-3 px-3 text-center">
-                          <span
-                            className={cn(
-                              'px-2.5 py-0.5 rounded-md text-[11px] font-bold',
-                              item.status === 'Near Limit'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-[#dcfce7] text-[#15803d]'
-                            )}
-                          >
-                            {item.status}
-                          </span>
+                    {limitsQuotas.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-8 text-center text-slate-400 font-medium">
+                          No limits or quotas configured for this tenant.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      limitsQuotas.map((item, idx) => (
+                        <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2 font-bold text-slate-900">
+                              {renderResourceIcon(item.iconType)}
+                              <span>{item.resource}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 font-semibold text-slate-700">{item.planLimit}</td>
+                          <td className="py-3 px-3 font-bold text-slate-900">{item.currentUsage}</td>
+                          <td className="py-3 px-3 font-semibold text-slate-700">{item.percentUsed}%</td>
+                          <td className="py-3 px-3 text-center">
+                            <span
+                              className={cn(
+                                'px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+                                item.status === 'Near Limit'
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              )}
+                            >
+                              {item.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -802,8 +714,8 @@ export function TenantUsageLimitsScreen() {
                               item.percentUsed >= 90
                                 ? 'bg-amber-500'
                                 : item.percentUsed >= 80
-                                ? 'bg-[#6366f1]'
-                                : 'bg-emerald-500'
+                                  ? 'bg-[#6366f1]'
+                                  : 'bg-emerald-500'
                             )}
                             style={{ width: `${item.percentUsed}%` }}
                           />
@@ -1372,8 +1284,8 @@ export function TenantUsageLimitsScreen() {
                             ah.severity === 'Critical'
                               ? 'bg-rose-100 text-rose-700'
                               : ah.severity === 'Warning'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-blue-100 text-[#6222cc]'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-blue-100 text-[#6222cc]'
                           )}
                         >
                           {ah.severity}
@@ -1387,8 +1299,8 @@ export function TenantUsageLimitsScreen() {
                             ah.status === 'Resolved'
                               ? 'bg-[#dcfce7] text-[#15803d]'
                               : ah.status === 'Acknowledged'
-                              ? 'bg-blue-50 text-[#6222cc]'
-                              : 'bg-[#fef3c7] text-[#b45309]'
+                                ? 'bg-blue-50 text-[#6222cc]'
+                                : 'bg-[#fef3c7] text-[#b45309]'
                           )}
                         >
                           {ah.status}

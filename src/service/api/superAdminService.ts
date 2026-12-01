@@ -4255,6 +4255,121 @@ export const superAdminApi = baseApi.injectEndpoints({
       invalidatesTags: ["ProductMasters"],
     }),
 
+    // -----------------------------------------------------------------------
+    // TENANT MANAGEMENT LIFECYCLE 5-STAGE ENDPOINTS
+    // -----------------------------------------------------------------------
+    getTenantApplications: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+      query: (params) => ({
+        url: 'tenant-management/applications/',
+        params,
+      }),
+      providesTags: ['TenantApplications'],
+    }),
+    reviewTenantApplication: builder.mutation<any, { id: string | number; status: 'Approved' | 'Rejected'; review_notes?: string }>({
+      query: ({ id, status, review_notes }) => ({
+        url: `tenant-management/applications/${id}/review/`,
+        method: 'POST',
+        body: { status, review_notes },
+      }),
+      invalidatesTags: ['TenantApplications', 'TenantOnboardings', 'TenantLifecycles', 'TenantSummary'],
+    }),
+    getTenantOnboardingList: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+      query: (params) => ({
+        url: 'tenant-management/onboarding/',
+        params,
+      }),
+      providesTags: ['TenantOnboardings'],
+    }),
+    advanceTenantOnboarding: builder.mutation<any, {
+      id: string | number;
+      action: string;
+      checklist_data?: any;
+      subdomain?: string;
+      custom_domain?: string;
+      database_name?: string;
+      database_engine?: string;
+      admin_email?: string;
+      admin_username?: string;
+    }>({
+      query: ({ id, ...body }) => ({
+        url: `tenant-management/onboarding/${id}/advance/`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['TenantOnboardings', 'TenantLifecycles', 'TenantSummary', 'TenantApplications'],
+    }),
+    getTenantLifecycleList: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+      query: (params) => ({
+        url: 'tenant-management/tenants/',
+        params,
+      }),
+      providesTags: ['TenantLifecycles'],
+    }),
+    syncTenantInstances: builder.mutation<any, void>({
+      query: () => ({
+        url: 'tenant-management/tenants/sync-instances/',
+        method: 'POST',
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
+    }),
+    getTenantResourceQuotas: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+      query: (params) => ({
+        url: 'tenant-management/usage-quotas/',
+        params,
+      }),
+      providesTags: ['TenantQuotas'],
+    }),
+    getTenantSuspensions: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+      query: (params) => ({
+        url: 'tenant-management/suspensions/',
+        params,
+      }),
+      providesTags: ['TenantSuspensions'],
+    }),
+    toggleTenantSuspension: builder.mutation<any, { tenant_name: string; status: 'Suspended' | 'Active'; reason?: string }>({
+      query: (payload) => ({
+        url: 'tenant-management/suspensions/toggle/',
+        method: 'POST',
+        body: payload,
+      }),
+      invalidatesTags: ['TenantSuspensions', 'TenantLifecycles', 'TenantSummary'],
+    }),
+    getTenantExportDeletionJobs: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+      query: (params) => ({
+        url: 'tenant-management/export-deletion-jobs/',
+        params,
+      }),
+      providesTags: ['TenantExportDeletion'],
+    }),
+    createTenantExportDeletionJob: builder.mutation<any, Partial<any>>({
+      query: (payload) => ({
+        url: 'tenant-management/export-deletion-jobs/',
+        method: 'POST',
+        body: payload,
+      }),
+      invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
+    }),
+    getTenantRetentionSettings: builder.query<{ status: boolean; count: number; data: any[] }, void>({
+      query: () => 'tenant-management/retention-settings/',
+      providesTags: ['TenantRetention'],
+    }),
+    updateTenantRetentionSetting: builder.mutation<any, { tenant_name: string; data_retention: string; post_retention_action: string }>({
+      query: (payload) => ({
+        url: 'tenant-management/retention-settings/',
+        method: 'POST',
+        body: payload,
+      }),
+      invalidatesTags: ['TenantRetention'],
+    }),
+    getTenantPolicyVersions: builder.query<{ status: boolean; count: number; data: any[] }, void>({
+      query: () => 'tenant-management/policy-versions/',
+      providesTags: ['TenantPolicies'],
+    }),
+    getTenantDashboardSummary: builder.query<{ status: boolean; summary: any }, void>({
+      query: () => 'tenant-management/dashboard-summary/',
+      providesTags: ['TenantSummary'],
+    }),
+
     // Product Category Master Endpoints (Integrated with Live Django Backend)
     getProductCategoryList: builder.query<
       any,
@@ -5215,6 +5330,22 @@ export const {
   useFilterActivationRecordQuery,
   useGetActivationRecordKPIQuery,
   useActivationRecordActionMutation,
+  // Tenant Management 5-Stage Lifecycle Hooks
+  useGetTenantApplicationsQuery,
+  useReviewTenantApplicationMutation,
+  useGetTenantOnboardingListQuery,
+  useAdvanceTenantOnboardingMutation,
+  useGetTenantLifecycleListQuery,
+  useSyncTenantInstancesMutation,
+  useGetTenantResourceQuotasQuery,
+  useGetTenantSuspensionsQuery,
+  useToggleTenantSuspensionMutation,
+  useGetTenantExportDeletionJobsQuery,
+  useCreateTenantExportDeletionJobMutation,
+  useGetTenantRetentionSettingsQuery,
+  useUpdateTenantRetentionSettingMutation,
+  useGetTenantPolicyVersionsQuery,
+  useGetTenantDashboardSummaryQuery,
 } = superAdminApi;
 
 /**

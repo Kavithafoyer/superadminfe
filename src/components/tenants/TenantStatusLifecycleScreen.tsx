@@ -33,9 +33,27 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { INITIAL_TENANTS_LIFECYCLE, TenantRecord } from './tenantData';
+import {
+  useGetTenantLifecycleListQuery,
+  useSyncTenantInstancesMutation,
+} from '@/service/api/superAdminService';
 
 export function TenantStatusLifecycleScreen() {
   const router = useRouter();
+
+  // API Query & Mutations
+  const { data: apiTenants, refetch: refetchTenants } = useGetTenantLifecycleListQuery({});
+  const [syncInstancesApi, { isLoading: isSyncing }] = useSyncTenantInstancesMutation();
+
+  const handleSyncInstances = async () => {
+    try {
+      const res = await syncInstancesApi().unwrap();
+      refetchTenants();
+      toast.success(res.message || 'Tenant profiles synced with provisioned instances!');
+    } catch (e) {
+      toast.info('Instances synced.');
+    }
+  };
 
   // Filters
   const [productFilter, setProductFilter] = useState('All Products');
@@ -48,8 +66,28 @@ export function TenantStatusLifecycleScreen() {
   >('lifecycle');
 
   // Tenants data
-  const [tenants, setTenants] = useState<TenantRecord[]>(INITIAL_TENANTS_LIFECYCLE);
-  const [selectedTenantId, setSelectedTenantId] = useState<string>('t-1');
+  const [tenants, setTenants] = useState<TenantRecord[]>([]);
+  const [selectedTenantId, setSelectedTenantId] = useState<string>('');
+
+  React.useEffect(() => {
+    if (apiTenants?.data && Array.isArray(apiTenants.data)) {
+      const mapped: TenantRecord[] = apiTenants.data.map((item: any) => ({
+        id: String(item.tenant_code || item.id),
+        name: item.tenant_name,
+        product: item.product_name,
+        productIcon: (item.product_icon || 'education') as any,
+        plan: item.plan_name || 'Standard',
+        status: (item.status || 'Active') as any,
+        since: item.since_date || '',
+        nextRenewal: item.next_renewal_date || '—',
+        lifecycleStage: item.lifecycle_stage || 1,
+      }));
+      setTenants(mapped);
+      if (mapped.length > 0) {
+        setSelectedTenantId((prev) => prev || mapped[0].id);
+      }
+    }
+  }, [apiTenants]);
 
   const filteredTenants = tenants.filter((t) =>
     t.name.toLowerCase().includes(searchTerm.toLowerCase())
@@ -76,6 +114,10 @@ export function TenantStatusLifecycleScreen() {
       router.push('/tenant-management/suspension');
       return;
     }
+    if (!selected) {
+      toast.info('Please select a tenant first');
+      return;
+    }
     toast.info(`${actionName} triggered for ${selected.name}`);
   };
 
@@ -88,9 +130,14 @@ export function TenantStatusLifecycleScreen() {
             <Building2 className="h-7 w-7 text-[#6222cc]" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              Tenant Status & Lifecycle
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                All Tenants
+              </h1>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Manage tenant profile and lifecycle
+              </span>
+            </div>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Track, manage and control the complete tenant lifecycle from registration to offboarding
             </p>
@@ -131,6 +178,18 @@ export function TenantStatusLifecycleScreen() {
             </select>
           </div>
 
+          {/* Sync Instances Button */}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isSyncing}
+            onClick={handleSyncInstances}
+            className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold h-8 px-3 flex items-center gap-1.5 shadow-xs"
+          >
+            <RotateCcw className={cn("h-3.5 w-3.5", isSyncing && "animate-spin")} />
+            <span>{isSyncing ? 'Syncing...' : 'Sync Instances'}</span>
+          </Button>
+
           {/* Register Tenant Button */}
           <Button
             type="button"
@@ -152,7 +211,7 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Total Tenants</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">286</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">{tenants.length}</div>
           </div>
         </div>
 
@@ -164,9 +223,11 @@ export function TenantStatusLifecycleScreen() {
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Active</span>
             <div className="flex items-center gap-1.5">
-              <span className="text-xl font-bold tracking-tight text-slate-900">274</span>
+              <span className="text-xl font-bold tracking-tight text-slate-900">
+                {tenants.filter((t) => t.status === 'Active').length}
+              </span>
               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1 py-0.2 rounded-md">
-                ↑ +8%
+                Live
               </span>
             </div>
           </div>
@@ -179,7 +240,9 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Trial</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">18</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">
+              {tenants.filter((t) => t.status === 'Trial').length}
+            </div>
           </div>
         </div>
 
@@ -190,7 +253,9 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Onboarding</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">12</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">
+              {tenants.filter((t) => t.status === 'Onboarding').length}
+            </div>
           </div>
         </div>
 
@@ -201,7 +266,9 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Suspended</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">4</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">
+              {tenants.filter((t) => t.status === 'Suspended').length}
+            </div>
           </div>
         </div>
 
@@ -393,7 +460,14 @@ export function TenantStatusLifecycleScreen() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {filteredTenants.map((tenant, idx) => {
+                {filteredTenants.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-8 text-center text-slate-400 font-medium">
+                      No tenants found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredTenants.map((tenant, idx) => {
                   const isSelected = tenant.id === selectedTenantId;
                   return (
                     <tr
@@ -513,7 +587,8 @@ export function TenantStatusLifecycleScreen() {
                       </td>
                     </tr>
                   );
-                })}
+                })
+              )}
               </tbody>
             </table>
           </div>

@@ -21,6 +21,7 @@ import {
   ArrowRight,
   Sparkles,
   Rocket,
+  Globe,
   Upload,
   Download,
   Trash2,
@@ -58,6 +59,16 @@ import {
   ExportHistoryRecord,
 } from './tenantData';
 import { TenantRetentionPolicyScreen } from './TenantRetentionPolicyScreen';
+import {
+  useGetTenantApplicationsQuery,
+  useReviewTenantApplicationMutation,
+  useGetTenantOnboardingListQuery,
+  useAdvanceTenantOnboardingMutation,
+  useGetTenantLifecycleListQuery,
+  useGetTenantExportDeletionJobsQuery,
+  useCreateTenantExportDeletionJobMutation,
+  useGetTenantDashboardSummaryQuery,
+} from '@/service/api/superAdminService';
 
 export interface TenantManagementScreenProps {
   initialTab?: 'registration' | 'onboarding' | 'lifecycle' | 'export-deletion' | 'settings';
@@ -83,11 +94,146 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
     router.push(`/tenant-management/${key}`);
   };
 
-  // Shared Data States
-  const [pendingTenants, setPendingTenants] = useState<PendingTenant[]>(INITIAL_PENDING_TENANTS);
-  const [selectedPendingTenantId, setSelectedPendingTenantId] = useState<string>('pt-1');
-  const [tenantsLifecycle, setTenantsLifecycle] = useState<TenantRecord[]>(INITIAL_TENANTS_LIFECYCLE);
-  const [exportHistory, setExportHistory] = useState<ExportHistoryRecord[]>(INITIAL_EXPORT_HISTORY);
+  // API Integration Hooks
+  const { data: apiApps, refetch: refetchApps } = useGetTenantApplicationsQuery({});
+  const [reviewApplicationApi] = useReviewTenantApplicationMutation();
+  const { data: apiOnboarding } = useGetTenantOnboardingListQuery({});
+  const { data: apiTenants } = useGetTenantLifecycleListQuery({});
+  const { data: apiExports, refetch: refetchExports } = useGetTenantExportDeletionJobsQuery({});
+  const { data: apiSummary } = useGetTenantDashboardSummaryQuery();
+  const [createExportJobApi] = useCreateTenantExportDeletionJobMutation();
+
+  // Shared Data States - Dynamic and initialized empty
+  const [pendingTenants, setPendingTenants] = useState<PendingTenant[]>([]);
+  const [selectedPendingTenantId, setSelectedPendingTenantId] = useState<string>('');
+  const [tenantsLifecycle, setTenantsLifecycle] = useState<TenantRecord[]>([]);
+  const [exportHistory, setExportHistory] = useState<ExportHistoryRecord[]>([]);
+
+  // Step-by-Step Onboarding Pipeline States
+  const [advanceOnboardingApi, { isLoading: isAdvancingOnboarding }] = useAdvanceTenantOnboardingMutation();
+  const [selectedOnboardingId, setSelectedOnboardingId] = useState<number | string>('');
+  const [subdomainInput, setSubdomainInput] = useState('');
+  const [customDomainInput, setCustomDomainInput] = useState('');
+  const [dbNameInput, setDbNameInput] = useState('');
+  const [adminEmailInput, setAdminEmailInput] = useState('');
+  const [adminUsernameInput, setAdminUsernameInput] = useState('');
+  const [searchOnboarding, setSearchOnboarding] = useState('');
+
+  const onboardingList = Array.isArray(apiOnboarding?.data) ? apiOnboarding.data : [];
+  const selectedOnboarding =
+    onboardingList.find((p: any) => String(p.id) === String(selectedOnboardingId)) ||
+    onboardingList[0] ||
+    null;
+
+  React.useEffect(() => {
+    if (selectedOnboarding) {
+      if (!selectedOnboardingId) {
+        setSelectedOnboardingId(selectedOnboarding.id);
+      }
+      setSubdomainInput(
+        selectedOnboarding.subdomain ||
+        selectedOnboarding.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '') ||
+        ''
+      );
+      setCustomDomainInput(selectedOnboarding.custom_domain || '');
+      setDbNameInput(
+        selectedOnboarding.database_name ||
+        `tenant_${selectedOnboarding.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '_')}` ||
+        ''
+      );
+      setAdminEmailInput(selectedOnboarding.admin_email || '');
+      setAdminUsernameInput(
+        selectedOnboarding.admin_username ||
+        `admin_${selectedOnboarding.subdomain || 'tenant'}`
+      );
+    }
+  }, [selectedOnboarding?.id]);
+
+  const handleSelectOnboardingTenant = (item: any) => {
+    setSelectedOnboardingId(item.id);
+    setSubdomainInput(item.subdomain || item.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '') || '');
+    setCustomDomainInput(item.custom_domain || '');
+    setDbNameInput(item.database_name || `tenant_${item.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '_')}` || '');
+    setAdminEmailInput(item.admin_email || '');
+    setAdminUsernameInput(item.admin_username || `admin_${item.subdomain || 'tenant'}`);
+  };
+
+  const handleStepAction = async (action: string) => {
+    if (!selectedOnboarding) {
+      toast.error('Please select a tenant from the onboarding list');
+      return;
+    }
+    try {
+      const res = await advanceOnboardingApi({
+        id: selectedOnboarding.id,
+        action,
+        subdomain: subdomainInput,
+        custom_domain: customDomainInput,
+        database_name: dbNameInput,
+        admin_email: adminEmailInput,
+        admin_username: adminUsernameInput,
+      }).unwrap();
+      toast.success(res?.message || 'Step action completed successfully!');
+    } catch (e: any) {
+      toast.error(`Step action failed: ${e?.data?.message || 'Server error'}`);
+    }
+  };
+
+  // Sync API Data into local state
+  React.useEffect(() => {
+    if (apiApps?.data && Array.isArray(apiApps.data)) {
+      const mapped: PendingTenant[] = apiApps.data.map((item: any) => ({
+        id: String(item.application_no || item.id),
+        name: item.organization_name,
+        product: item.product_name,
+        productIcon: item.product_icon || 'education',
+        plan: item.plan_name,
+        requestedOn: item.created_at ? new Date(item.created_at).toLocaleDateString('en-GB') : '—',
+        status: item.status || 'Pending',
+        contactPerson: item.contact_person,
+        email: item.email,
+        mobile: item.mobile,
+        expectedUsers: item.expected_users || 10,
+      }));
+      setPendingTenants(mapped);
+      if (mapped.length > 0) {
+        setSelectedPendingTenantId((prev) => prev || mapped[0].id);
+      }
+    }
+  }, [apiApps]);
+
+  React.useEffect(() => {
+    if (apiTenants?.data && Array.isArray(apiTenants.data)) {
+      const mapped: TenantRecord[] = apiTenants.data.map((item: any) => ({
+        id: String(item.tenant_code || item.id),
+        name: item.tenant_name,
+        product: item.product_name,
+        productIcon: item.product_icon || 'education',
+        plan: item.plan_name || 'Standard',
+        status: (item.status || 'Active') as any,
+        since: item.since_date || '',
+        nextRenewal: item.next_renewal_date || '—',
+        lifecycleStage: item.lifecycle_stage || 1,
+      }));
+      setTenantsLifecycle(mapped);
+    }
+  }, [apiTenants]);
+
+  React.useEffect(() => {
+    if (apiExports?.data && Array.isArray(apiExports.data)) {
+      const mapped: ExportHistoryRecord[] = apiExports.data.map((job: any) => ({
+        id: String(job.job_id || job.id),
+        tenant: job.tenant_name,
+        action: (job.action || 'Export') as any,
+        dataScope: job.data_scope || 'All Data',
+        dateTime: job.completed_at || job.created_at || '—',
+        status: (job.status || 'Completed') as any,
+        initiatedBy: job.initiated_by || 'Super Admin',
+        fileSize: job.file_size || '—',
+      }));
+      setExportHistory(mapped);
+    }
+  }, [apiExports]);
 
   // Filters & Sub-Tabs
   const [selectedProductFilter, setSelectedProductFilter] = useState('Pegatto Education');
@@ -147,14 +293,24 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
   };
 
   // Actions
-  const handleApproveTenant = (id: string, name: string) => {
-    setPendingTenants((prev) => prev.filter((t) => t.id !== id));
-    toast.success(`${name} has been approved and moved to Onboarding!`);
+  const handleApproveTenant = async (id: string, name: string) => {
+    try {
+      await reviewApplicationApi({ id, status: 'Approved' }).unwrap();
+      setPendingTenants((prev) => prev.filter((t) => t.id !== id));
+      toast.success(`${name} has been approved and moved to Onboarding!`);
+    } catch (e: any) {
+      toast.error(`Failed to approve ${name}: ${e?.data?.message || 'Server error'}`);
+    }
   };
 
-  const handleRejectTenant = (id: string, name: string) => {
-    setPendingTenants((prev) => prev.filter((t) => t.id !== id));
-    toast.error(`${name} registration has been rejected.`);
+  const handleRejectTenant = async (id: string, name: string) => {
+    try {
+      await reviewApplicationApi({ id, status: 'Rejected' }).unwrap();
+      setPendingTenants((prev) => prev.filter((t) => t.id !== id));
+      toast.error(`${name} registration has been rejected.`);
+    } catch (e: any) {
+      toast.error(`Failed to reject ${name}: ${e?.data?.message || 'Server error'}`);
+    }
   };
 
   return (
@@ -229,7 +385,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">Pending Approvals</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">12</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {apiSummary?.summary?.pending_applications ?? pendingTenants.length}
+                </p>
               </div>
             </div>
 
@@ -240,9 +398,11 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div className="flex-1">
                 <p className="text-xs font-semibold text-slate-500">Approved</p>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-2xl font-bold text-slate-900">286</span>
+                  <span className="text-2xl font-bold text-slate-900">
+                    {apiSummary?.summary?.active_tenants ?? tenantsLifecycle.filter((t) => t.status === 'Active').length}
+                  </span>
                   <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                    ↑ +8%
+                    Active
                   </span>
                 </div>
               </div>
@@ -254,7 +414,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">In Onboarding</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">18</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {apiOnboarding?.count ?? apiOnboarding?.data?.length ?? 0}
+                </p>
               </div>
             </div>
 
@@ -263,8 +425,10 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500">Onboarded (30 Days)</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">142</p>
+                <p className="text-xs font-semibold text-slate-500">Total Tenants</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {apiSummary?.summary?.total_tenants ?? tenantsLifecycle.length}
+                </p>
               </div>
             </div>
 
@@ -273,8 +437,8 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 <Clock className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500">Avg. Onboarding Time</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">1.8 Days</p>
+                <p className="text-xs font-semibold text-slate-500">Avg. Onboarding</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">&lt; 1 Day</p>
               </div>
             </div>
           </div>
@@ -358,203 +522,442 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
             </div>
           </div>
 
-          {/* Bottom Grid: Pending Approvals (Table) + Onboarding Progress */}
+          {/* Bottom Grid: Active Onboarding Pipelines + Interactive Step-by-Step Setup */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left 8 cols: Pending Approvals (12) Table */}
-            <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-3.5">
+            {/* Left 6 cols: Active Onboarding Pipelines Table */}
+            <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <FileText className="h-4.5 w-4.5 text-[#6222cc]" />
-                  <h3 className="text-sm font-bold text-slate-900">Pending Approvals (12)</h3>
+                  <Rocket className="h-4.5 w-4.5 text-indigo-600" />
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Approved Tenants in Onboarding ({onboardingList.length})
+                  </h3>
                 </div>
 
-                <div className="flex items-center gap-2 max-w-sm ml-auto">
+                <div className="flex items-center gap-2 max-w-xs ml-auto">
                   <div className="relative flex-1">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                     <Input
-                      value={searchPending}
-                      onChange={(e) => setSearchPending(e.target.value)}
-                      placeholder="Search by organization, email..."
+                      value={searchOnboarding}
+                      onChange={(e) => setSearchOnboarding(e.target.value)}
+                      placeholder="Search onboarding tenants..."
                       className="pl-8 pr-3 py-1 text-xs h-8 bg-white border-slate-200 rounded-lg placeholder:text-slate-400"
                     />
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 px-2.5 text-xs bg-white border-slate-200 hover:bg-slate-50 text-slate-700 gap-1 rounded-lg"
-                  >
-                    <Filter className="h-3 w-3 text-[#6222cc]" />
-                    <span>Filters</span>
-                  </Button>
                 </div>
               </div>
 
-              {/* Table */}
-              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs">
-                <table className="w-full text-left text-xs">
+              {/* Onboarding Table */}
+              <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[500px]">
                   <thead>
                     <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200 text-[11px]">
-                      <th className="py-2.5 px-3 w-8 text-center">
-                        <input type="checkbox" className="rounded border-slate-300" />
-                      </th>
-                      <th className="py-2.5 px-2 w-8 text-center">#</th>
-                      <th className="py-2.5 px-3">Organization Name</th>
-                      <th className="py-2.5 px-3">Product</th>
-                      <th className="py-2.5 px-3">Plan</th>
-                      <th className="py-2.5 px-3">Requested On</th>
+                      <th className="py-2.5 px-2.5 w-7 text-center">#</th>
+                      <th className="py-2.5 px-3">Organization</th>
+                      <th className="py-2.5 px-3">Current Step</th>
+                      <th className="py-2.5 px-3 text-center">Progress</th>
                       <th className="py-2.5 px-3 text-center">Status</th>
-                      <th className="py-2.5 px-3 text-center w-24">Actions</th>
+                      <th className="py-2.5 px-3 text-center w-20">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pendingTenants.map((pt, idx) => (
-                      <tr
-                        key={pt.id}
-                        onClick={() => setSelectedPendingTenantId(pt.id)}
-                        className={cn(
-                          'hover:bg-slate-50/80 transition-colors cursor-pointer',
-                          selectedPendingTenantId === pt.id ? 'bg-blue-50/40' : ''
-                        )}
-                      >
-                        <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <input type="checkbox" className="rounded border-slate-300" />
-                        </td>
-                        <td className="py-2.5 px-2 text-center text-slate-500 font-semibold text-[11px]">
-                          {idx + 1}
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-900">{pt.name}</td>
-                        <td className="py-2.5 px-3 text-slate-700">
-                          <div className="flex items-center gap-1.5">
-                            {renderProductIcon(pt.productIcon)}
-                            <span>{pt.product}</span>
-                          </div>
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-600">{pt.plan}</td>
-                        <td className="py-2.5 px-3 text-slate-600 text-[11px]">{pt.requestedOn}</td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                            {pt.status}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => toast.info(`Viewing details of ${pt.name}`)}
-                              className="p-1 text-slate-500 hover:text-[#6222cc]"
-                              title="View"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleApproveTenant(pt.id, pt.name)}
-                              className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                              title="Approve"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRejectTenant(pt.id, pt.name)}
-                              className="p-1 text-red-500 hover:bg-red-50 rounded"
-                              title="Reject"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                    {onboardingList
+                      .filter((p: any) =>
+                        !searchOnboarding ||
+                        p.tenant_name?.toLowerCase().includes(searchOnboarding.toLowerCase()) ||
+                        p.subdomain?.toLowerCase().includes(searchOnboarding.toLowerCase())
+                      )
+                      .map((p: any, idx: number) => {
+                        const isSelected = String(selectedOnboarding?.id) === String(p.id);
+                        return (
+                          <tr
+                            key={p.id}
+                            onClick={() => handleSelectOnboardingTenant(p)}
+                            className={cn(
+                              'hover:bg-indigo-50/40 transition-colors cursor-pointer',
+                              isSelected ? 'bg-indigo-50/70 border-l-4 border-l-indigo-600 font-medium' : ''
+                            )}
+                          >
+                            <td className="py-2.5 px-2 text-center text-slate-500 font-semibold text-[11px]">
+                              {idx + 1}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <p className="font-semibold text-slate-900 leading-tight">{p.tenant_name}</p>
+                              <p className="text-[10px] text-slate-500 font-mono mt-0.5">
+                                {p.subdomain ? `${p.subdomain}.crm.pegatto.com` : 'Subdomain pending'}
+                              </p>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700">
+                              <span className="inline-flex px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-800">
+                                {p.current_step || 'Subdomain Creation'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <div className="w-16 mx-auto bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                                <div
+                                  className="bg-emerald-500 h-1.5 rounded-full transition-all"
+                                  style={{ width: `${p.step_progress || 25}%` }}
+                                />
+                              </div>
+                              <span className="text-[10px] font-bold text-slate-600 mt-0.5 block">
+                                {p.step_progress || 25}%
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <span
+                                className={cn(
+                                  'inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold',
+                                  p.provisioning_status === 'Activated'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : p.provisioning_status === 'Ready to Activate'
+                                      ? 'bg-purple-100 text-purple-800'
+                                      : 'bg-blue-100 text-blue-800'
+                                )}
+                              >
+                                {p.provisioning_status || 'Configuring'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <Button
+                                size="sm"
+                                variant={isSelected ? 'default' : 'outline'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSelectOnboardingTenant(p);
+                                }}
+                                className={cn(
+                                  'h-7 px-2 text-[11px] rounded-md gap-1',
+                                  isSelected
+                                    ? 'bg-indigo-600 hover:bg-indigo-700 text-white'
+                                    : 'border-slate-300 text-slate-700 hover:bg-slate-50'
+                                )}
+                              >
+                                <Settings className="h-3 w-3" />
+                                <span>Setup</span>
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    {onboardingList.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-500 text-xs">
+                          No approved tenants currently in onboarding pipeline.
                         </td>
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
 
-            {/* Right 4 cols: Onboarding Progress */}
-            <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-4">
-              <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <Rocket className="h-4.5 w-4.5 text-[#6222cc]" />
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900">Onboarding Progress</h3>
-                  <p className="text-[11px] text-slate-500">Track onboarding status for approved tenants</p>
-                </div>
-              </div>
+            {/* Right 6 cols: Step-by-Step Guided Tenant Provisioning Workspace */}
+            <div className="lg:col-span-6 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-4">
+              {selectedOnboarding ? (
+                <>
+                  {/* Active Tenant Header Banner */}
+                  <div className="flex items-center justify-between gap-3 p-3.5 bg-slate-50/80 border border-slate-200 rounded-xl">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <Building2 className="h-4.5 w-4.5 text-indigo-600" />
+                        <h4 className="text-sm font-bold text-slate-900">{selectedOnboarding.tenant_name}</h4>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                          {selectedOnboarding.product_name || 'Education'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Current Step: <strong className="text-slate-800">{selectedOnboarding.current_step || 'Subdomain Creation'}</strong> | Status:{' '}
+                        <strong className="text-slate-800">{selectedOnboarding.provisioning_status || 'Configuring'}</strong>
+                      </p>
+                    </div>
 
-              {/* Selected Tenant Summary & Donut Gauge */}
-              <div className="p-3 border border-slate-200/70 rounded-xl bg-slate-50/50 flex items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
-                    <Building2 className="h-4 w-4 text-[#6222cc]" />
-                    <span>Bright Future School</span>
+                    {/* Donut Gauge */}
+                    <div className="relative w-14 h-14 shrink-0">
+                      <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
+                        <path
+                          className="text-slate-200"
+                          strokeWidth="3.8"
+                          stroke="currentColor"
+                          fill="none"
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                        />
+                        <path
+                          className="text-emerald-500"
+                          strokeDasharray={`${selectedOnboarding.step_progress || 25}, 100`}
+                          strokeWidth="3.8"
+                          strokeLinecap="round"
+                          stroke="currentColor"
+                          fill="none"
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                        <span className="text-[11px] font-extrabold text-slate-900 leading-none">
+                          {selectedOnboarding.step_progress || 25}%
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-slate-500">
-                    Product: Pegatto Education | Plan: Standard
-                  </p>
-                </div>
 
-                {/* Donut Gauge 60% */}
-                <div className="relative w-16 h-16 shrink-0">
-                  <svg className="w-full h-full transform -rotate-90" viewBox="0 0 36 36">
-                    <path
-                      className="text-slate-200"
-                      strokeWidth="3.8"
-                      stroke="currentColor"
-                      fill="none"
-                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    />
-                    <path
-                      className="text-emerald-500"
-                      strokeDasharray="60, 100"
-                      strokeWidth="3.8"
-                      strokeLinecap="round"
-                      stroke="currentColor"
-                      fill="none"
-                      d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-xs font-extrabold text-slate-900 leading-none">60%</span>
-                    <span className="text-[7px] text-slate-500 font-medium">Completed</span>
+                  {/* 1-Click Fast Track Button */}
+                  <div className="flex items-center justify-between gap-3 p-3 bg-indigo-50/60 border border-indigo-200/80 rounded-xl">
+                    <div>
+                      <p className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                        <Zap className="h-4 w-4 text-indigo-600" />
+                        <span>Automated 1-Click Provisioning</span>
+                      </p>
+                      <p className="text-[11px] text-indigo-700/90 mt-0.5">
+                        Instantly creates subdomain, database, runs migrations and activates Go-Live.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={isAdvancingOnboarding}
+                      onClick={() => handleStepAction('provision_all')}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg shrink-0 shadow-xs gap-1.5"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>{isAdvancingOnboarding ? 'Provisioning...' : 'Provision All'}</span>
+                    </Button>
                   </div>
-                </div>
-              </div>
 
-              {/* Vertical Progress Timeline */}
-              <div className="space-y-2 text-xs">
-                {[
-                  { text: 'Tenant Created', done: true },
-                  { text: 'Product & Plan Assigned', done: true },
-                  { text: 'Initial Configuration', done: true },
-                  { text: 'User Creation & Training (In Progress)', inProgress: true },
-                  { text: 'Data Setup (Optional)', pending: true },
-                  { text: 'Go-Live & Activation', pending: true },
-                ].map((item, idx) => (
-                  <div
-                    key={idx}
-                    className={cn(
-                      'p-2 rounded-lg flex items-center gap-2.5 transition-all',
-                      item.inProgress
-                        ? 'bg-purple-50 text-purple-900 font-bold border border-purple-200'
-                        : item.done
-                        ? 'text-slate-800 font-medium'
-                        : 'text-slate-400'
-                    )}
-                  >
-                    {item.done && <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />}
-                    {item.inProgress && (
-                      <span className="w-4 h-4 rounded-full border-2 border-purple-600 flex items-center justify-center shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-purple-600" />
-                      </span>
-                    )}
-                    {item.pending && (
-                      <span className="w-4 h-4 rounded-full border-2 border-slate-300 shrink-0" />
-                    )}
-                    <span>{item.text}</span>
+                  {/* Step-by-Step Provisioning Cards */}
+                  <div className="space-y-3">
+                    {/* STEP 1: SUBDOMAIN CREATION */}
+                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={cn(
+                            "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
+                            selectedOnboarding.checklist_data?.subdomain_created ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                          )}>
+                            {selectedOnboarding.checklist_data?.subdomain_created ? <Check className="h-3.5 w-3.5" /> : '1'}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">Step 1: Subdomain Configuration</p>
+                            <p className="text-[10px] text-slate-500">Route and map incoming tenant web requests</p>
+                          </div>
+                        </div>
+                        {selectedOnboarding.checklist_data?.subdomain_created ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" /> Configured
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                            Pending
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Subdomain Prefix</label>
+                          <div className="flex items-center">
+                            <Input
+                              value={subdomainInput}
+                              onChange={(e) => setSubdomainInput(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                              placeholder="acmecorp"
+                              className="text-xs h-8 rounded-r-none font-mono"
+                            />
+                            <span className="text-[10px] bg-slate-100 border border-l-0 border-slate-200 px-2 h-8 flex items-center text-slate-500 font-mono rounded-r-md">
+                              .crm.pegatto.com
+                            </span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Custom Domain (Optional)</label>
+                          <Input
+                            value={customDomainInput}
+                            onChange={(e) => setCustomDomainInput(e.target.value)}
+                            placeholder="e.g. crm.acme.com"
+                            className="text-xs h-8 font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          size="sm"
+                          disabled={isAdvancingOnboarding || !subdomainInput}
+                          onClick={() => handleStepAction('create_subdomain')}
+                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white rounded-md px-3 gap-1"
+                        >
+                          <Globe className="h-3 w-3" />
+                          <span>Save & Create Subdomain</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* STEP 2: DATABASE CREATION */}
+                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={cn(
+                            "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
+                            selectedOnboarding.checklist_data?.database_created ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                          )}>
+                            {selectedOnboarding.checklist_data?.database_created ? <Check className="h-3.5 w-3.5" /> : '2'}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">Step 2: Database Provisioning</p>
+                            <p className="text-[10px] text-slate-500">Dedicated PostgreSQL schema / database identifier</p>
+                          </div>
+                        </div>
+                        {selectedOnboarding.checklist_data?.database_created ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" /> Provisioned
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                            Pending
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Database Name</label>
+                          <Input
+                            value={dbNameInput}
+                            onChange={(e) => setDbNameInput(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                            placeholder="tenant_acme"
+                            className="text-xs h-8 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Database Engine</label>
+                          <div className="h-8 px-2.5 bg-slate-100 border border-slate-200 rounded-md text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                            <Database className="h-3.5 w-3.5 text-indigo-600" />
+                            <span>PostgreSQL 15 (Multi-Tenant Schema)</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          size="sm"
+                          disabled={isAdvancingOnboarding || !dbNameInput}
+                          onClick={() => handleStepAction('create_database')}
+                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white rounded-md px-3 gap-1"
+                        >
+                          <Database className="h-3 w-3" />
+                          <span>Provision Database</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* STEP 3: MIGRATIONS & SEEDING */}
+                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={cn(
+                            "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
+                            selectedOnboarding.checklist_data?.migrations_completed ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                          )}>
+                            {selectedOnboarding.checklist_data?.migrations_completed ? <Check className="h-3.5 w-3.5" /> : '3'}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">Step 3: Schema Migrations & Initial Admin</p>
+                            <p className="text-[10px] text-slate-500">Apply database models, modules, and superuser</p>
+                          </div>
+                        </div>
+                        {selectedOnboarding.checklist_data?.migrations_completed ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" /> Migrated
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                            Pending
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Admin Email</label>
+                          <Input
+                            value={adminEmailInput}
+                            onChange={(e) => setAdminEmailInput(e.target.value)}
+                            placeholder="admin@company.com"
+                            className="text-xs h-8"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Admin Username</label>
+                          <Input
+                            value={adminUsernameInput}
+                            onChange={(e) => setAdminUsernameInput(e.target.value)}
+                            placeholder="admin_company"
+                            className="text-xs h-8 font-mono"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-1">
+                        <Button
+                          size="sm"
+                          disabled={isAdvancingOnboarding}
+                          onClick={() => handleStepAction('run_migrations')}
+                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white rounded-md px-3 gap-1"
+                        >
+                          <Layers className="h-3 w-3" />
+                          <span>Run Migrations & Seed Admin</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* STEP 4: GO-LIVE & ACTIVATION */}
+                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={cn(
+                            "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
+                            selectedOnboarding.provisioning_status === 'Activated' ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                          )}>
+                            {selectedOnboarding.provisioning_status === 'Activated' ? <Check className="h-3.5 w-3.5" /> : '4'}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">Step 4: Go-Live & Tenant Activation</p>
+                            <p className="text-[10px] text-slate-500">Publish tenant live into global directory & start monitoring</p>
+                          </div>
+                        </div>
+                        {selectedOnboarding.provisioning_status === 'Activated' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" /> Live & Active
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                            Ready to Launch
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1">
+                        <p className="text-[11px] text-slate-500">
+                          {selectedOnboarding.provisioning_status === 'Activated'
+                            ? 'Tenant is fully activated and running in production.'
+                            : 'All prerequisites verified. Click Activate to launch tenant.'}
+                        </p>
+                        <Button
+                          size="sm"
+                          disabled={isAdvancingOnboarding || selectedOnboarding.provisioning_status === 'Activated'}
+                          onClick={() => handleStepAction('activate')}
+                          className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg px-4 gap-1.5 shadow-xs"
+                        >
+                          <Rocket className="h-3.5 w-3.5" />
+                          <span>{selectedOnboarding.provisioning_status === 'Activated' ? 'Activated' : 'Activate Tenant'}</span>
+                        </Button>
+                      </div>
+                    </div>
                   </div>
-                ))}
-              </div>
+                </>
+              ) : (
+                <div className="p-12 text-center text-slate-500 space-y-2">
+                  <Rocket className="h-8 w-8 text-slate-300 mx-auto" />
+                  <p className="text-xs font-semibold">Select an onboarding tenant from the list to view its setup workspace.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -825,6 +1228,13 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         </td>
                       </tr>
                     ))}
+                    {pendingTenants.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-slate-500 text-xs">
+                          No pending applications found.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -837,76 +1247,86 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 <h3 className="text-sm font-bold text-slate-900">Tenant Details (Selected)</h3>
               </div>
 
-              <div className="space-y-3 text-xs">
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Organization Name</span>
-                  <span className="col-span-2 font-bold text-slate-900">{selectedPendingTenant.name}</span>
+              {selectedPendingTenant ? (
+                <>
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Organization Name</span>
+                      <span className="col-span-2 font-bold text-slate-900">{selectedPendingTenant.name}</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Contact Person</span>
+                      <span className="col-span-2 text-slate-800 font-semibold">{selectedPendingTenant.contactPerson}</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Email</span>
+                      <span className="col-span-2 text-indigo-600 font-medium">{selectedPendingTenant.email}</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Mobile</span>
+                      <span className="col-span-2 text-slate-800">{selectedPendingTenant.mobile}</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Product (Edition)</span>
+                      <span className="col-span-2 font-semibold text-slate-900">
+                        Pegatto {selectedPendingTenant.product} ({selectedPendingTenant.plan})
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Expected Users</span>
+                      <span className="col-span-2 text-slate-800 font-bold">{selectedPendingTenant.expectedUsers}</span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <span className="text-slate-500 font-medium">Registered On</span>
+                      <span className="col-span-2 text-slate-600">{selectedPendingTenant.requestedOn}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleApproveTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
+                      className="flex-1 h-8.5 text-xs font-semibold text-emerald-700 border-emerald-500 hover:bg-emerald-50 gap-1 rounded-lg"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Approve</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => handleRejectTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
+                      className="flex-1 h-8.5 text-xs font-semibold text-rose-700 border-rose-300 hover:bg-rose-50 gap-1 rounded-lg"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Reject</span>
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => toast.info('Full details view')}
+                      className="flex-1 h-8.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50 gap-1 rounded-lg"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-indigo-600" />
+                      <span>View & Edit</span>
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="py-12 text-center text-slate-500 space-y-2">
+                  <Building2 className="h-8 w-8 text-slate-300 mx-auto" />
+                  <p className="text-xs font-semibold text-slate-600">No application selected</p>
+                  <p className="text-[11px] text-slate-400">Select an application from the table to view its details.</p>
                 </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Contact Person</span>
-                  <span className="col-span-2 text-slate-800 font-semibold">{selectedPendingTenant.contactPerson}</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Email</span>
-                  <span className="col-span-2 text-[#6366f1] font-medium">{selectedPendingTenant.email}</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Mobile</span>
-                  <span className="col-span-2 text-slate-800">{selectedPendingTenant.mobile}</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Product (Edition)</span>
-                  <span className="col-span-2 font-semibold text-slate-900">
-                    Pegatto {selectedPendingTenant.product} ({selectedPendingTenant.plan})
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Expected Users</span>
-                  <span className="col-span-2 text-slate-800 font-bold">{selectedPendingTenant.expectedUsers}</span>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                  <span className="text-slate-500 font-medium">Registered On</span>
-                  <span className="col-span-2 text-slate-600">{selectedPendingTenant.requestedOn}</span>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleApproveTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
-                  className="flex-1 h-8.5 text-xs font-semibold text-emerald-700 bg-emerald-50/60 border-emerald-300 hover:bg-emerald-100 gap-1 rounded-lg"
-                >
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Approve</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleRejectTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
-                  className="flex-1 h-8.5 text-xs font-semibold text-rose-700 bg-rose-50/60 border-rose-300 hover:bg-rose-100 gap-1 rounded-lg"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span>Reject</span>
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => toast.info('Full details view')}
-                  className="flex-1 h-8.5 text-xs font-semibold text-[#6366f1] bg-purple-50/60 border-purple-200 hover:bg-purple-100 gap-1 rounded-lg"
-                >
-                  <Eye className="h-3.5 w-3.5 text-[#6366f1]" />
-                  <span>View &amp; Edit</span>
-                </Button>
-              </div>
+              )}
             </div>
           </div>
         </div>
@@ -1174,12 +1594,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                               t.status === 'Active'
                                 ? 'bg-emerald-100 text-emerald-700'
                                 : t.status === 'Onboarding'
-                                ? 'bg-purple-100 text-purple-700'
-                                : t.status === 'Trial'
-                                ? 'bg-blue-100 text-[#6222cc]'
-                                : t.status === 'Suspended'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-700'
+                                  ? 'bg-purple-100 text-purple-700'
+                                  : t.status === 'Trial'
+                                    ? 'bg-blue-100 text-[#6222cc]'
+                                    : t.status === 'Suspended'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-rose-100 text-rose-700'
                             )}
                           >
                             {t.status}
@@ -1199,12 +1619,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                                     ? t.status === 'Active'
                                       ? 'bg-emerald-500'
                                       : t.status === 'Onboarding'
-                                      ? 'bg-purple-500'
-                                      : t.status === 'Trial'
-                                      ? 'bg-blue-500'
-                                      : t.status === 'Suspended'
-                                      ? 'bg-amber-500'
-                                      : 'bg-rose-500'
+                                        ? 'bg-purple-500'
+                                        : t.status === 'Trial'
+                                          ? 'bg-blue-500'
+                                          : t.status === 'Suspended'
+                                            ? 'bg-amber-500'
+                                            : 'bg-rose-500'
                                     : 'bg-slate-200'
                                 )}
                               />
