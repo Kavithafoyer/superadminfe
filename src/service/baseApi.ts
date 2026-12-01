@@ -1,19 +1,35 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import { refreshAccessToken } from "./tokenRefresh";
 
-import { getTenantName, normalizeApiUrl } from "./tenant";
-export { getTenantName, normalizeApiUrl } from "./tenant";
+// Safe tenant extraction: defaults to 'pegatto_superadmin' as per SuperAdmin specification
+export const getTenantName = (): string => {
+  if (typeof window === 'undefined') return 'pegatto_superadmin';
+  const hostname = window.location.hostname;
+  if (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname.startsWith('192.168.') ||
+    hostname.includes('localhost')
+  ) {
+    return 'pegatto_superadmin';
+  }
+  const parts = hostname.split('.');
+  if (parts.length > 2 && parts[0] !== 'www' && parts[0] !== 'superadmin') {
+    return parts[0];
+  }
+  return 'pegatto_superadmin';
+};
 
 /**
  * Base RTK Query API slice for the application.
  * Follows the pattern: [main backend url] / [tenant] / [backend path] / [endpoint]
- * e.g. https://backend.crmfarm.app/crmfarmsa/superadmin/SubscriptionInsightsAPI/
+ * e.g. http://127.0.0.1:8001/pegatto_superadmin/superadmin/SubscriptionInsightsAPI/
  */
 export const baseApi = createApi({
   reducerPath: "baseApi",
-  baseQuery: async (args, api, extraOptions: { skipAuth?: boolean }) => {
-    const tenantName = getTenantName();
-    const primaryHost = normalizeApiUrl();
+  baseQuery: async (args, api, extraOptions) => {
+    const tenantName = getTenantName() || 'pegatto_superadmin';
+    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
 
     const executeQuery = (host: string) => {
       const baseUrl = `${host}/${tenantName}/`;
