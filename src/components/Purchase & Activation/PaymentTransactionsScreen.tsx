@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
-  CreditCard,
   IndianRupee,
   RefreshCw,
   XCircle,
@@ -12,7 +11,6 @@ import {
   LayoutGrid,
   Eye,
   MoreVertical,
-  Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -20,22 +18,111 @@ import {
   ChevronsRight,
   Receipt,
   Layers,
+  Loader2,
+  Trash2,
+  RotateCcw,
+  Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
-import { INITIAL_PAYMENT_TXNS } from './purchaseActivationData';
 import { PaymentTxnRecord } from './purchaseActivationTypes';
 import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
+import { CreatePaymentTransactionModal } from './CreatePaymentTransactionModal';
+import {
+  useGetPurchasePaymentTransactionPaginatedQuery,
+  useFilterPurchasePaymentTransactionQuery,
+  useGetPurchasePaymentTransactionKPIQuery,
+  usePurchasePaymentTransactionActionMutation,
+  useDeletePurchasePaymentTransactionMutation,
+  useGetPurchaseActivationLookupsQuery,
+  downloadPurchasePaymentTransactionExportCsv,
+} from '@/service/api/superAdminService';
+
+interface LivePaymentTxnRecord extends PaymentTxnRecord {
+  backendId?: number;
+  productName?: string;
+  planEdition?: string;
+  transactionType?: string;
+  refundedAmount?: number;
+  failureReason?: string;
+}
+
+function formatDateTime(raw?: string): string {
+  if (!raw || raw === '-') return '-';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
+  const rawStatus = String(row.Status || row.Payment_Status || 'Pending');
+  const status: PaymentTxnRecord['status'] =
+    rawStatus.toLowerCase() === 'paid' || rawStatus.toLowerCase() === 'success'
+      ? 'Success'
+      : (rawStatus as any);
+  const prod = row.product_name || row.Product_Name || 'Pegatto CRM';
+  const plan = row.plan_edition_display || row.Plan_Edition_Name || row.plan_name || '';
+  const timelineRaw = Array.isArray(row.Payment_Timeline) ? row.Payment_Timeline : [];
+
+  return {
+    backendId: Number(row.id),
+    id: row.Transaction_Id || row.Transaction_Code || row.Transaction_No || `TXN-${row.id}`,
+    orderId: row.Order_Id || row.purchase_code || `ORD-${row.id}`,
+    customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
+    productPlan: row.product_plan_display || (plan ? `${prod} – ${plan}` : prod),
+    productName: prod,
+    planEdition: plan || '-',
+    transactionType: row.Transaction_Type || 'Purchase',
+    paymentMethod: row.Payment_Method || row.Payment_Mode || 'Online / UPI',
+    amount: Number(row.Amount || 0),
+    refundedAmount: Number(row.Refunded_Amount || 0),
+    dateTime: formatDateTime(row.Transaction_Date || row.Payment_Date),
+    status,
+    paymentRefNo: row.Payment_Ref_No || '-',
+    invoiceNo: row.invoice_no || row.purchase_code || '-',
+    failureReason: row.Failure_Reason || '',
+    timeline:
+      timelineRaw.length > 0
+        ? timelineRaw.map((t: any) => ({
+            title: t.step || t.title || 'Step',
+            date: formatDateTime(t.timestamp || t.date),
+            completed: String(t.status || '').toLowerCase() === 'completed' || Boolean(t.completed),
+          }))
+        : [
+            { title: 'Payment Initiated', date: formatDateTime(row.Transaction_Date), completed: true },
+            { title: `Payment ${status}`, date: formatDateTime(row.Transaction_Date), completed: status === 'Success' },
+          ],
+  };
+}
 
 export function PaymentTransactionsScreen() {
-  const [transactions, setTransactions] = useState<PaymentTxnRecord[]>(INITIAL_PAYMENT_TXNS);
-  const [selectedTxn, setSelectedTxn] = useState<PaymentTxnRecord>(INITIAL_PAYMENT_TXNS[0]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([INITIAL_PAYMENT_TXNS[0].id]);
+  const [selectedTxn, setSelectedTxn] = useState<LivePaymentTxnRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isColumnsOpen, setIsColumnsOpen] = useState(false);
+  const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
+  const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [visibleCols, setVisibleCols] = useState({
+    txnId: true,
+    orderId: true,
+    customer: true,
+    productPlan: true,
+    amount: true,
+    method: true,
+    status: true,
+    dateTime: true,
+  });
 
-  // Sub-tabs: All Transactions (1,248), Successful (1,186), Failed (14), Refunded (32), Pending (16)
+  // Sub-tabs
   const [statusSubTab, setStatusSubTab] = useState('All Transactions');
 
   // Filters
@@ -43,34 +130,171 @@ export function PaymentTransactionsScreen() {
   const [typeFilter, setTypeFilter] = useState('All Types');
   const [methodFilter, setMethodFilter] = useState('All Methods');
   const [tenantFilter, setTenantFilter] = useState('All Tenants');
-  const [dateRange, setDateRange] = useState('01 Oct 2026 – 19 Nov 2026');
+  const [dateRange, setDateRange] = useState('');
+  const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState('10');
 
-  const filteredTxns = useMemo(() => {
-    return transactions.filter((item) => {
-      // Sub-tab filter
-      if (statusSubTab === 'Successful' && item.status !== 'Success') return false;
-      if (statusSubTab === 'Failed' && item.status !== 'Failed') return false;
-      if (statusSubTab === 'Refunded' && item.status !== 'Refunded') return false;
-      if (statusSubTab === 'Pending' && item.status !== 'Pending') return false;
+  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
+  const [runTxnAction, { isLoading: isActionRunning }] = usePurchasePaymentTransactionActionMutation();
+  const [deleteTxn] = useDeletePurchasePaymentTransactionMutation();
 
-      const matchesSearch =
-        item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.orderId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.customerTenant.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.productPlan.toLowerCase().includes(searchQuery.toLowerCase());
+  const statusParam = useMemo(() => {
+    if (statusSubTab === 'Successful') return 'Success';
+    if (statusSubTab === 'All Transactions') return undefined;
+    return statusSubTab;
+  }, [statusSubTab]);
 
-      const matchesProduct = productFilter === 'All Products' || item.productPlan.includes(productFilter);
-      const matchesMethod = methodFilter === 'All Methods' || item.paymentMethod.includes(methodFilter);
-      const matchesTenant = tenantFilter === 'All Tenants' || item.customerTenant === tenantFilter;
+  const scopeParams = useMemo(
+    () => ({
+      Product_Id: productFilter !== 'All Products' ? productFilter : undefined,
+      Transaction_Type: typeFilter !== 'All Types' ? typeFilter : undefined,
+      Payment_Method: methodFilter !== 'All Methods' ? methodFilter : undefined,
+      Customer_Id: tenantFilter !== 'All Tenants' ? tenantFilter : undefined,
+      Status: statusParam,
+      from_date: dateRange || undefined,
+      to_date: toDate || undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    }),
+    [
+      productFilter,
+      typeFilter,
+      methodFilter,
+      tenantFilter,
+      statusParam,
+      dateRange,
+      toDate,
+      searchQuery,
+      currentPage,
+      rowsPerPage,
+    ]
+  );
 
-      return matchesSearch && matchesProduct && matchesMethod && matchesTenant;
+  const hasFilters = Boolean(
+    productFilter !== 'All Products' ||
+      typeFilter !== 'All Types' ||
+      methodFilter !== 'All Methods' ||
+      tenantFilter !== 'All Tenants' ||
+      statusParam ||
+      dateRange ||
+      toDate ||
+      searchQuery.trim()
+  );
+
+  const {
+    data: paginatedRes,
+    isLoading: isListLoading,
+    isFetching: isListFetching,
+    refetch: refetchPaginated,
+  } = useGetPurchasePaymentTransactionPaginatedQuery(scopeParams, {
+    skip: hasFilters,
+    refetchOnMountOrArgChange: true,
+  });
+
+  const {
+    data: filteredRes,
+    isLoading: isFilterLoading,
+    isFetching: isFilterFetching,
+    refetch: refetchFiltered,
+  } = useFilterPurchasePaymentTransactionQuery(scopeParams, {
+    skip: !hasFilters,
+    refetchOnMountOrArgChange: true,
+  });
+
+  const { data: kpiData, refetch: refetchKpi } = useGetPurchasePaymentTransactionKPIQuery(
+    {
+      Product_Id: scopeParams.Product_Id,
+      Transaction_Type: scopeParams.Transaction_Type,
+      Payment_Method: scopeParams.Payment_Method,
+      Customer_Id: scopeParams.Customer_Id,
+      from_date: scopeParams.from_date,
+      to_date: scopeParams.to_date,
+      search: scopeParams.search,
+    },
+    { refetchOnMountOrArgChange: true }
+  );
+
+  const activeRes = hasFilters ? filteredRes : paginatedRes;
+  const isLoading = isListLoading || isFilterLoading || isListFetching || isFilterFetching;
+
+  const transactions: LivePaymentTxnRecord[] = useMemo(() => {
+    const raw = Array.isArray(activeRes) ? activeRes : activeRes?.results || activeRes?.data || [];
+    return raw.map(mapBackendToPaymentTxn);
+  }, [activeRes]);
+
+  const totalCount = Number(activeRes?.count ?? transactions.length);
+  const pageSizeNum = Number(rowsPerPage) || 10;
+  const totalPages = Math.max(1, Number(activeRes?.total_pages ?? Math.ceil(totalCount / pageSizeNum)));
+
+  useEffect(() => {
+    if (transactions.length > 0) {
+      setSelectedTxn((prev) =>
+        prev && transactions.some((t) => t.id === prev.id) ? prev : transactions[0]
+      );
+    } else {
+      setSelectedTxn(null);
+    }
+  }, [transactions]);
+
+  const refetchAll = () => {
+    if (hasFilters) {
+      refetchFiltered();
+    } else {
+      refetchPaginated();
+    }
+    refetchKpi();
+  };
+
+  const handleTxnAction = async (
+    txn: LivePaymentTxnRecord,
+    action: 'mark_success' | 'mark_failed' | 'refund' | 'retry'
+  ) => {
+    if (!txn.backendId) return;
+    try {
+      const res: any = await runTxnAction({ action, id: txn.backendId }).unwrap();
+      toast.success(`Transaction ${txn.id}: ${action.replace('_', ' ')} completed`);
+      setOpenActionRowId(null);
+      if (res?.data) {
+        setSelectedTxn(mapBackendToPaymentTxn(res.data));
+      }
+      refetchAll();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || `Failed to run ${action}`);
+    }
+  };
+
+  const handleDeleteTxn = async (txn: LivePaymentTxnRecord) => {
+    if (!txn.backendId) return;
+    try {
+      await deleteTxn({ id: txn.backendId }).unwrap();
+      toast.success(`Deleted transaction ${txn.id}`);
+      setOpenActionRowId(null);
+      refetchAll();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to delete transaction');
+    }
+  };
+
+  const handleExport = async () => {
+    const ok = await downloadPurchasePaymentTransactionExportCsv({
+      Product_Id: scopeParams.Product_Id,
+      Transaction_Type: scopeParams.Transaction_Type,
+      Payment_Method: scopeParams.Payment_Method,
+      Customer_Id: scopeParams.Customer_Id,
+      Status: scopeParams.Status,
+      from_date: scopeParams.from_date,
+      to_date: scopeParams.to_date,
+      search: scopeParams.search,
     });
-  }, [transactions, statusSubTab, searchQuery, productFilter, methodFilter, tenantFilter]);
+    if (ok) toast.success('Transactions exported to CSV');
+  };
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
-      setSelectedIds(filteredTxns.map((t) => t.id));
+      setSelectedIds(transactions.map((t) => t.id));
     } else {
       setSelectedIds([]);
     }
@@ -83,6 +307,13 @@ export function PaymentTransactionsScreen() {
     const item = transactions.find((t) => t.id === id);
     if (item) setSelectedTxn(item);
   };
+
+  const tabCounts = kpiData?.tab_counts || {};
+  const productOptions: any[] = lookups?.products || [];
+  const customerOptions: any[] = lookups?.customers || [];
+
+  const startIndex = totalCount === 0 ? 0 : (currentPage - 1) * pageSizeNum + 1;
+  const endIndex = Math.min(totalCount, currentPage * pageSizeNum);
 
   return (
     <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-[1700px] mx-auto w-full">
@@ -102,16 +333,26 @@ export function PaymentTransactionsScreen() {
           </p>
         </div>
 
-        <Button
-          onClick={() => toast.success('Transactions exported to CSV')}
-          className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
-        >
-          <Download className="h-4 w-4 stroke-[2.5]" />
-          <span>Export Transactions</span>
-        </Button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <Button
+            variant="outline"
+            onClick={handleExport}
+            className="border-purple-200 dark:border-purple-900/60 text-[#6222cc] hover:bg-purple-50 font-semibold text-xs sm:text-sm px-4 py-2.5 rounded-lg flex items-center gap-2 shadow-2xs transition-all cursor-pointer"
+          >
+            <Download className="h-4 w-4 stroke-[2.2]" />
+            <span>Export Transactions</span>
+          </Button>
+          <Button
+            onClick={() => setIsCreateOpen(true)}
+            className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all cursor-pointer"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Create Payment</span>
+          </Button>
+        </div>
       </div>
 
-      {/* 2. Top Metric Cards (5 Cards matching Image) */}
+      {/* 2. Top Metric Cards (Live KPI API) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
           <div className="w-12 h-12 flex items-center justify-center bg-[#f3e8ff] dark:bg-purple-950/60 text-[#8b5cf6] rounded-xl shrink-0">
@@ -119,7 +360,9 @@ export function PaymentTransactionsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Transactions</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,248</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {Number(kpiData?.total_transactions ?? 0).toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
@@ -129,7 +372,9 @@ export function PaymentTransactionsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Received</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">₹4,86,400</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {kpiData?.total_received_formatted || '₹0'}
+            </p>
           </div>
         </div>
 
@@ -139,7 +384,9 @@ export function PaymentTransactionsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Refunded</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">₹12,900</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {kpiData?.refunded_amount_formatted || '₹0'}
+            </p>
           </div>
         </div>
 
@@ -149,7 +396,9 @@ export function PaymentTransactionsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">14</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {Number(kpiData?.failed_count ?? 0).toLocaleString('en-IN')}
+            </p>
           </div>
         </div>
 
@@ -159,7 +408,9 @@ export function PaymentTransactionsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Net Revenue</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">₹4,73,500</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {kpiData?.net_revenue_formatted || '₹0'}
+            </p>
           </div>
         </div>
       </div>
@@ -167,23 +418,26 @@ export function PaymentTransactionsScreen() {
       {/* 3. Horizontal Sub-Menus / Tabs */}
       <PurchaseActivationTabs activeTab="Payment Transactions" />
 
-      {/* 3.1 Status Sub-tabs matching Image */}
-      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold px-1">
+      {/* 3.1 Status Sub-tabs */}
+      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold px-1 overflow-x-auto">
         {[
-          { label: 'All Transactions (1,248)', key: 'All Transactions' },
-          { label: 'Successful (1,186)', key: 'Successful' },
-          { label: 'Failed (14)', key: 'Failed' },
-          { label: 'Refunded (32)', key: 'Refunded' },
-          { label: 'Pending (16)', key: 'Pending' },
+          { label: `All Transactions (${Number(tabCounts.all_transactions ?? kpiData?.total_transactions ?? 0).toLocaleString('en-IN')})`, key: 'All Transactions' },
+          { label: `Successful (${Number(tabCounts.successful ?? kpiData?.successful_count ?? 0).toLocaleString('en-IN')})`, key: 'Successful' },
+          { label: `Failed (${Number(tabCounts.failed ?? kpiData?.failed_count ?? 0).toLocaleString('en-IN')})`, key: 'Failed' },
+          { label: `Refunded (${Number(tabCounts.refunded ?? kpiData?.refunded_count ?? 0).toLocaleString('en-IN')})`, key: 'Refunded' },
+          { label: `Pending (${Number(tabCounts.pending ?? kpiData?.pending_count ?? 0).toLocaleString('en-IN')})`, key: 'Pending' },
         ].map((tab) => {
           const isActive = statusSubTab === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setStatusSubTab(tab.key)}
+              onClick={() => {
+                setStatusSubTab(tab.key);
+                setCurrentPage(1);
+              }}
               className={cn(
-                'pb-2.5 transition-colors relative cursor-pointer',
+                'pb-2.5 transition-colors relative cursor-pointer whitespace-nowrap',
                 isActive
                   ? 'text-[#6222cc] dark:text-[#a78bfa] font-bold'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -200,41 +454,52 @@ export function PaymentTransactionsScreen() {
 
       {/* 4. Filters Bar */}
       <div className="flex flex-wrap items-end gap-3 text-xs">
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
           <select
             value={productFilter}
-            onChange={(e) => setProductFilter(e.target.value)}
+            onChange={(e) => {
+              setProductFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Products">All Products</option>
-            <option value="Pegatto CRM">Pegatto CRM</option>
-            <option value="Pegatto Education">Pegatto Education</option>
-            <option value="Pegatto IT">Pegatto IT</option>
-            <option value="Pegatto People">Pegatto People</option>
-            <option value="Pegatto Retail">Pegatto Retail</option>
-            <option value="Pegatto Real Estate">Pegatto Real Estate</option>
+            {productOptions.map((p: any) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.Product_Name}
+              </option>
+            ))}
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[110px]">
+        <div className="flex flex-col gap-1 min-w-[120px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Transaction Type</span>
           <select
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            onChange={(e) => {
+              setTypeFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Types">All Types</option>
-            <option value="Payment">Payment</option>
+            <option value="Purchase">Purchase</option>
+            <option value="Renewal">Renewal</option>
+            <option value="Add-on">Add-on</option>
+            <option value="Upgrade">Upgrade</option>
             <option value="Refund">Refund</option>
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Payment Method</span>
           <select
             value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
+            onChange={(e) => {
+              setMethodFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Methods">All Methods</option>
@@ -242,37 +507,53 @@ export function PaymentTransactionsScreen() {
             <option value="Credit Card">Credit Card</option>
             <option value="Net Banking">Net Banking</option>
             <option value="UPI">UPI</option>
+            <option value="Bank Transfer">Bank Transfer</option>
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex flex-col gap-1 min-w-[145px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
           <select
             value={tenantFilter}
-            onChange={(e) => setTenantFilter(e.target.value)}
+            onChange={(e) => {
+              setTenantFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Tenants">All Tenants</option>
-            <option value="Euro Textiles">Euro Textiles</option>
-            <option value="Sunrise School">Sunrise School</option>
-            <option value="Prodian Infotech">Prodian Infotech</option>
-            <option value="Apex Solutions">Apex Solutions</option>
-            <option value="Indra Store">Indra Store</option>
-            <option value="City Builders">City Builders</option>
+            {customerOptions.map((c: any) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.Organization_Name || c.Contact_Name || c.Account_Id}
+              </option>
+            ))}
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[180px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Date Range</span>
-          <div className="flex items-center gap-2 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-xs shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="bg-transparent border-none outline-hidden text-xs text-slate-800 dark:text-slate-200 font-medium w-full"
-            />
-          </div>
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">From Date</span>
+          <input
+            type="date"
+            value={dateRange}
+            onChange={(e) => {
+              setDateRange(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">To Date</span>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 ml-auto">
@@ -283,8 +564,11 @@ export function PaymentTransactionsScreen() {
               setTypeFilter('All Types');
               setMethodFilter('All Methods');
               setTenantFilter('All Tenants');
-              setDateRange('01 Oct 2026 – 19 Nov 2026');
+              setStatusSubTab('All Transactions');
+              setDateRange('');
+              setToDate('');
               setSearchQuery('');
+              setCurrentPage(1);
               toast.info('Filters have been reset');
             }}
             className="text-xs font-semibold text-[#6222cc] hover:underline px-2 cursor-pointer pb-1"
@@ -292,7 +576,11 @@ export function PaymentTransactionsScreen() {
             Reset
           </button>
           <Button
-            onClick={() => toast.success('Filters applied')}
+            onClick={() => {
+              setCurrentPage(1);
+              refetchAll();
+              toast.success('Filters applied');
+            }}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs px-5 py-2 rounded-lg shadow-xs cursor-pointer"
           >
             Apply
@@ -306,29 +594,60 @@ export function PaymentTransactionsScreen() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <Input
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
             placeholder="Search by transaction ID, order ID, customer, or amount..."
             className="pl-9 text-xs h-9 bg-white dark:bg-slate-900 rounded-lg border-slate-200 dark:border-slate-800 shadow-2xs"
           />
         </div>
 
-        <div className="flex items-center gap-2 self-end sm:self-auto">
+        <div className="flex items-center gap-2 self-end sm:self-auto relative">
           <Button
             variant="outline"
-            onClick={() => toast.success('Exporting transactions')}
+            onClick={handleExport}
             className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-[#6222cc]" />
             <span>Export</span>
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => toast.info('Customize columns modal')}
-            className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>Columns</span>
-          </Button>
+          <div className="relative">
+            <Button
+              variant="outline"
+              onClick={() => setIsColumnsOpen((v) => !v)}
+              className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>Columns</span>
+            </Button>
+            {isColumnsOpen && (
+              <div className="absolute right-0 mt-1.5 w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg p-2.5 z-30 text-xs space-y-1.5">
+                {[
+                  { key: 'txnId', label: 'Transaction ID' },
+                  { key: 'orderId', label: 'Order ID' },
+                  { key: 'customer', label: 'Customer / Tenant' },
+                  { key: 'productPlan', label: 'Product / Plan' },
+                  { key: 'amount', label: 'Amount (₹)' },
+                  { key: 'method', label: 'Payment Method' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'dateTime', label: 'Date & Time' },
+                ].map((col) => (
+                  <label key={col.key} className="flex items-center gap-2 cursor-pointer py-0.5">
+                    <input
+                      type="checkbox"
+                      checked={(visibleCols as any)[col.key]}
+                      onChange={() =>
+                        setVisibleCols((prev: any) => ({ ...prev, [col.key]: !prev[col.key] }))
+                      }
+                      className="rounded border-slate-300 text-[#6222cc]"
+                    />
+                    <span className="text-slate-700 dark:text-slate-200">{col.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -343,36 +662,41 @@ export function PaymentTransactionsScreen() {
                   <th className="p-3.5 w-10 text-center">
                     <input
                       type="checkbox"
-                      checked={
-                        selectedIds.length > 0 && selectedIds.length === filteredTxns.length
-                      }
+                      checked={selectedIds.length > 0 && selectedIds.length === transactions.length}
                       onChange={handleSelectAll}
                       className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                     />
                   </th>
-                  <th className="p-3.5 font-bold">Transaction ID</th>
-                  <th className="p-3.5 font-bold">Order ID</th>
-                  <th className="p-3.5 font-bold">Customer / Tenant</th>
-                  <th className="p-3.5 font-bold">Product / Plan</th>
-                  <th className="p-3.5 font-bold">Amount (₹)</th>
-                  <th className="p-3.5 font-bold">Payment Method</th>
-                  <th className="p-3.5 font-bold">Status</th>
-                  <th className="p-3.5 font-bold">Date & Time</th>
+                  {visibleCols.txnId && <th className="p-3.5 font-bold">Transaction ID</th>}
+                  {visibleCols.orderId && <th className="p-3.5 font-bold">Order ID</th>}
+                  {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
+                  {visibleCols.productPlan && <th className="p-3.5 font-bold">Product / Plan</th>}
+                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
+                  {visibleCols.method && <th className="p-3.5 font-bold">Payment Method</th>}
+                  {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
+                  {visibleCols.dateTime && <th className="p-3.5 font-bold">Date & Time</th>}
                   <th className="p-3.5 font-bold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filteredTxns.length === 0 ? (
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-slate-400">
+                      <Loader2 className="h-5 w-5 animate-spin inline mr-2 text-[#6222cc]" />
+                      Loading payment transactions...
+                    </td>
+                  </tr>
+                ) : transactions.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="p-8 text-center text-slate-400">
                       No transactions found matching your filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredTxns.map((txn) => {
+                  transactions.map((txn) => {
                     const isSelected = selectedTxn?.id === txn.id;
                     const isChecked = selectedIds.includes(txn.id);
-                    const prodName = txn.productPlan.split('–')[0]?.trim() || txn.productPlan;
+                    const prodName = txn.productName || txn.productPlan.split('–')[0]?.trim() || txn.productPlan;
 
                     return (
                       <tr
@@ -393,49 +717,65 @@ export function PaymentTransactionsScreen() {
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => handleToggleSelect(txn.id)}
+                            onChange={() => {}}
                             className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                           />
                         </td>
-                        <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                          {txn.id}
-                        </td>
-                        <td className="p-3.5 font-medium text-slate-700 dark:text-slate-300">
-                          {txn.orderId}
-                        </td>
-                        <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
-                          {txn.customerTenant}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
-                              getProductBadgeStyle(prodName)
-                            )}
-                          >
-                            {txn.productPlan}
-                          </span>
-                        </td>
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
-                          {txn.amount.toLocaleString('en-IN')}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
-                          {txn.paymentMethod}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
-                              getStatusBadgeStyle(txn.status)
-                            )}
-                          >
-                            {txn.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {txn.dateTime}
-                        </td>
-                        <td className="p-3.5 text-center">
+                        {visibleCols.txnId && (
+                          <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2 whitespace-nowrap">
+                            {txn.id}
+                          </td>
+                        )}
+                        {visibleCols.orderId && (
+                          <td className="p-3.5 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                            {txn.orderId}
+                          </td>
+                        )}
+                        {visibleCols.customer && (
+                          <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {txn.customerTenant}
+                          </td>
+                        )}
+                        {visibleCols.productPlan && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
+                                getProductBadgeStyle(prodName)
+                              )}
+                            >
+                              {txn.productPlan}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.amount && (
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 tabular-nums">
+                            {txn.amount.toLocaleString('en-IN')}
+                          </td>
+                        )}
+                        {visibleCols.method && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
+                            {txn.paymentMethod}
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
+                                getStatusBadgeStyle(txn.status)
+                              )}
+                            >
+                              {txn.status}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.dateTime && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {txn.dateTime}
+                          </td>
+                        )}
+                        <td className="p-3.5 text-center relative">
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
@@ -450,7 +790,19 @@ export function PaymentTransactionsScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.info(`Action menu for ${txn.id}`)}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (openActionRowId === txn.id) {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                } else {
+                                  setOpenActionRowId(txn.id);
+                                  setActionMenuPos({
+                                    top: rect.bottom + 4,
+                                    left: Math.max(12, rect.right - 165),
+                                  });
+                                }
+                              }}
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
@@ -465,16 +817,96 @@ export function PaymentTransactionsScreen() {
             </table>
           </div>
 
+          {openActionRowId && actionMenuPos && (() => {
+            const activeRow = transactions.find((t) => t.id === openActionRowId);
+            if (!activeRow) return null;
+            return (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => {
+                    setOpenActionRowId(null);
+                    setActionMenuPos(null);
+                  }}
+                />
+                <div
+                  style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
+                  className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-50 text-left text-xs"
+                >
+                  {activeRow.status !== 'Success' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleTxnAction(activeRow, 'mark_success')}
+                      className="w-full px-3 py-1.5 text-left text-emerald-600 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Mark Success</span>
+                    </button>
+                  )}
+                  {activeRow.status !== 'Failed' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleTxnAction(activeRow, 'mark_failed')}
+                      className="w-full px-3 py-1.5 text-left text-amber-600 hover:bg-amber-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>Mark Failed</span>
+                    </button>
+                  )}
+                  {activeRow.status === 'Success' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleTxnAction(activeRow, 'refund')}
+                      className="w-full px-3 py-1.5 text-left text-orange-600 hover:bg-orange-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Mark Refunded</span>
+                    </button>
+                  )}
+                  {activeRow.status === 'Failed' && (
+                    <button
+                      type="button"
+                      disabled={isActionRunning}
+                      onClick={() => handleTxnAction(activeRow, 'retry')}
+                      className="w-full px-3 py-1.5 text-left text-[#6222cc] hover:bg-purple-50 flex items-center gap-2 cursor-pointer font-medium"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Retry Payment</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTxn(activeRow)}
+                    className="w-full px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 flex items-center gap-2 cursor-pointer font-medium"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+
           {/* Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 gap-3">
             <div className="font-medium text-slate-600 dark:text-slate-400">
-              Showing 1-8 of 1,248 transactions
+              Showing {startIndex}-{endIndex} of {totalCount.toLocaleString('en-IN')} transactions
             </div>
 
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer">
+                <select
+                  value={rowsPerPage}
+                  onChange={(e) => {
+                    setRowsPerPage(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer"
+                >
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
@@ -484,55 +916,48 @@ export function PaymentTransactionsScreen() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage(1)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
+                {Array.from({ length: Math.min(5, totalPages) }, (_, idx) => idx + 1).map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => setCurrentPage(pageNum)}
+                    className={cn(
+                      'w-6 h-6 rounded-md text-xs flex items-center justify-center cursor-pointer',
+                      currentPage === pageNum
+                        ? 'font-bold bg-[#6222cc] text-white shadow-xs'
+                        : 'font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    )}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  className="w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center bg-[#6222cc] text-white shadow-xs"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  3
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  4
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  5
-                </button>
-                <button
-                  type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(totalPages)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsRight className="h-4 w-4" />
                 </button>
@@ -541,134 +966,198 @@ export function PaymentTransactionsScreen() {
           </div>
         </div>
 
-        {/* Right Side Details Panel */}
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
-          {/* Header */}
+        {/* Right Side Details Panel or Create Payment Panel */}
+        <div className="lg:col-span-4">
+          {isCreateOpen ? (
+            <CreatePaymentTransactionModal
+              inline
+              isOpen={isCreateOpen}
+              onClose={() => setIsCreateOpen(false)}
+              onSuccess={(created) => {
+                if (created) setSelectedTxn(mapBackendToPaymentTxn(created));
+                refetchAll();
+              }}
+            />
+          ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           <div className="flex items-center justify-between pb-1">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
               Transaction Details
             </h3>
-            <span className="bg-[#16a34a] text-white text-[11px] font-semibold px-2.5 py-0.5 rounded-full shadow-2xs">
-              {selectedTxn.status}
-            </span>
-          </div>
-
-          {/* Subheader */}
-          <div className="flex items-center gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
-            <div className="w-9 h-9 rounded-lg bg-[#f3e8ff] dark:bg-purple-950/60 text-[#8b5cf6] flex items-center justify-center shrink-0">
-              <Receipt className="h-4 w-4 stroke-[2.5]" />
-            </div>
-            <div>
-              <p className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">
-                {selectedTxn.id}
-              </p>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Order ID: {selectedTxn.orderId}
-              </p>
-            </div>
-          </div>
-
-          {/* Key-Value Details */}
-          <div className="space-y-1.5 text-xs">
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Customer / Tenant</span>
-              <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedTxn.customerTenant}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Product</span>
-              <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedTxn.productPlan.split('–')[0]?.trim()}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Plan / Edition</span>
-              <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedTxn.productPlan.split('–')[1]?.trim() || 'Professional'}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Amount</span>
-              <span className="col-span-7 font-bold text-slate-900 dark:text-slate-100">
-                : {formatINR(selectedTxn.amount)}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Payment Method</span>
-              <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedTxn.paymentMethod}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Transaction Date</span>
-              <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedTxn.dateTime}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Status</span>
-              <span className="col-span-7 font-semibold text-[#16a34a]">
-                : {selectedTxn.status}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Payment Ref. No.</span>
-              <span className="col-span-7 font-mono font-bold text-slate-900 dark:text-slate-100">
-                : {selectedTxn.paymentRefNo}
-              </span>
-            </div>
-            <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Invoice</span>
-              <button
-                type="button"
-                onClick={() => toast.success(`Downloading invoice ${selectedTxn.invoiceNo}`)}
-                className="col-span-7 text-left font-semibold text-[#6222cc] hover:underline cursor-pointer"
+            {selectedTxn && (
+              <span
+                className={cn(
+                  'text-[11px] font-semibold px-2.5 py-0.5 rounded-full shadow-2xs',
+                  getStatusBadgeStyle(selectedTxn.status)
+                )}
               >
-                : {selectedTxn.invoiceNo} (Download)
-              </button>
-            </div>
+                {selectedTxn.status}
+              </span>
+            )}
           </div>
 
-          {/* Payment Timeline */}
-          <div className="bg-[#f8f5fe] dark:bg-purple-950/20 rounded-xl p-3.5 border border-purple-100/80 dark:border-purple-900/40 space-y-2.5">
-            <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-              Payment Timeline
-            </h4>
-            <div className="space-y-2">
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
+          {!selectedTxn ? (
+            <p className="text-xs text-slate-400 py-8 text-center">
+              Select a transaction from the table to view details.
+            </p>
+          ) : (
+            <>
+              <div className="flex items-center gap-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="w-9 h-9 rounded-lg bg-[#f3e8ff] dark:bg-purple-950/60 text-[#8b5cf6] flex items-center justify-center shrink-0">
+                  <Receipt className="h-4 w-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Payment Initiated</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:18 AM</p>
+                  <p className="font-extrabold text-slate-900 dark:text-slate-100 text-sm">
+                    {selectedTxn.id}
+                  </p>
+                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Order ID: {selectedTxn.orderId}
+                  </p>
                 </div>
               </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
 
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
+              <div className="space-y-1.5 text-xs">
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Customer / Tenant</span>
+                  <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.customerTenant}
+                  </span>
                 </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Payment Successful</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:20 AM</p>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Product</span>
+                  <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.productName || selectedTxn.productPlan.split('–')[0]?.trim()}
+                  </span>
                 </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Plan / Edition</span>
+                  <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.planEdition || '-'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Amount</span>
+                  <span className="col-span-7 font-bold text-slate-900 dark:text-slate-100">
+                    : {formatINR(selectedTxn.amount)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Payment Method</span>
+                  <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.paymentMethod}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Transaction Date</span>
+                  <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.dateTime}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Status</span>
+                  <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.status}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Payment Ref. No.</span>
+                  <span className="col-span-7 font-mono font-bold text-slate-900 dark:text-slate-100">
+                    : {selectedTxn.paymentRefNo}
+                  </span>
+                </div>
+                <div className="grid grid-cols-12 gap-1 py-0.5">
+                  <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Invoice</span>
+                  <span className="col-span-7 font-semibold text-[#6222cc]">
+                    : {selectedTxn.invoiceNo}
+                  </span>
+                </div>
+                {selectedTxn.failureReason && (
+                  <div className="grid grid-cols-12 gap-1 py-0.5">
+                    <span className="col-span-5 text-rose-600 font-medium">Failure Reason</span>
+                    <span className="col-span-7 text-rose-600">: {selectedTxn.failureReason}</span>
+                  </div>
+                )}
               </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
 
-              <div className="bg-[#dcfce7] dark:bg-emerald-950/50 border border-emerald-200/80 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">License Activated</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:21 AM</p>
+              {/* Payment Timeline */}
+              <div className="bg-[#f8f5fe] dark:bg-purple-950/20 rounded-xl p-3.5 border border-purple-100/80 dark:border-purple-900/40 space-y-2.5">
+                <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  Payment Timeline
+                </h4>
+                <div className="space-y-2">
+                  {selectedTxn.timeline.map((step, i) => (
+                    <React.Fragment key={i}>
+                      <div className="flex items-start gap-2">
+                        <div
+                          className={cn(
+                            'w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5',
+                            step.completed ? 'bg-[#16a34a] text-white' : 'bg-amber-400 text-white'
+                          )}
+                        >
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400">{step.date || '-'}</p>
+                        </div>
+                      </div>
+                      {i < selectedTxn.timeline.length - 1 && (
+                        <div className="w-0.5 h-3 bg-[#16a34a]/50 ml-2 -my-1" />
+                      )}
+                    </React.Fragment>
+                  ))}
                 </div>
               </div>
-            </div>
-          </div>
+
+              {/* Action Buttons */}
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                {selectedTxn.status !== 'Success' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isActionRunning}
+                    onClick={() => handleTxnAction(selectedTxn, 'mark_success')}
+                    className="text-xs border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-semibold cursor-pointer"
+                  >
+                    Mark Success
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isActionRunning}
+                    onClick={() => handleTxnAction(selectedTxn, 'refund')}
+                    className="text-xs border-orange-200 text-orange-700 hover:bg-orange-50 font-semibold cursor-pointer"
+                  >
+                    Refund
+                  </Button>
+                )}
+                {selectedTxn.status === 'Failed' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isActionRunning}
+                    onClick={() => handleTxnAction(selectedTxn, 'retry')}
+                    className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold cursor-pointer"
+                  >
+                    Retry
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isActionRunning}
+                    onClick={() => handleTxnAction(selectedTxn, 'mark_failed')}
+                    className="text-xs border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold cursor-pointer"
+                  >
+                    Mark Failed
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+          )}
         </div>
       </div>
     </div>

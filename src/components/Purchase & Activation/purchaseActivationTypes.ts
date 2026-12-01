@@ -1,28 +1,28 @@
 export type ProductType =
-  | 'Pegatto CRM'
-  | 'Pegatto Education'
-  | 'Pegatto IT'
-  | 'Pegatto People'
-  | 'Pegatto Retail'
-  | 'Pegatto Real Estate';
+  | "Pegatto CRM"
+  | "Pegatto Education"
+  | "Pegatto IT"
+  | "Pegatto People"
+  | "Pegatto Retail"
+  | "Pegatto Real Estate";
 
-export type PlanEdition = 'Standard' | 'Professional' | 'Enterprise';
+export type PlanEdition = "Standard" | "Professional" | "Enterprise";
 
-export type PaymentStatus = 'Paid' | 'Pending' | 'Failed' | 'Refunded';
+export type PaymentStatus = "Paid" | "Pending" | "Failed" | "Refunded";
 
-export type ActivationStatus = 'Activated' | 'Pending' | 'Failed' | 'Active';
+export type ActivationStatus = "Activated" | "Pending" | "Failed" | "Active";
 
-export type RequestStatus = 'Pending' | 'In Review' | 'Approved' | 'Rejected';
+export type RequestStatus = "Pending" | "In Review" | "Approved" | "Rejected";
 
-export type PriorityLevel = 'High' | 'Medium' | 'Low';
+export type PriorityLevel = "High" | "Medium" | "Low";
 
 export type SubMenuTab =
-  | 'Purchases'
-  | 'Activations'
-  | 'Activation Queue'
-  | 'Payment Transactions'
-  | 'Invoices'
-  | 'Usage';
+  | "Purchases"
+  | "Activations"
+  | "Activation Queue"
+  | "Payment Transactions"
+  | "Invoices"
+  | "Usage";
 
 export type QueueRecord = ActivationQueueRecord;
 export type PaymentTxnRecord = PaymentTransactionRecord;
@@ -56,7 +56,7 @@ export interface ActivationRecord {
   planEdition: PlanEdition;
   activatedOn: string;
   validity: string;
-  status: 'Active' | 'Failed' | 'Pending' | 'Renewed';
+  status: "Active" | "Failed" | "Pending" | "Renewed";
   purchaseId: string;
   licenseKey: string;
   entitlements: {
@@ -78,7 +78,7 @@ export interface ActivationQueueRecord {
   customerTenant: string;
   product: ProductType;
   planEdition: PlanEdition;
-  requestType: 'Activation' | 'Add-on';
+  requestType: "Activation" | "Add-on";
   requestedOn: string;
   status: RequestStatus;
   priority: PriorityLevel;
@@ -86,7 +86,7 @@ export interface ActivationQueueRecord {
   processTimeline: {
     title: string;
     detail: string;
-    status: 'completed' | 'in-progress' | 'pending';
+    status: "completed" | "in-progress" | "pending";
   }[];
 }
 
@@ -98,7 +98,7 @@ export interface PaymentTransactionRecord {
   productPlan: string; // e.g. Pegatto CRM – Professional
   amount: number;
   paymentMethod: string; // Razorpay (UPI), Credit Card, Net Banking, UPI, Razorpay (Card)
-  status: 'Success' | 'Failed' | 'Refunded' | 'Pending';
+  status: "Success" | "Failed" | "Refunded" | "Pending";
   dateTime: string;
   paymentRefNo: string;
   invoiceNo: string;
@@ -117,7 +117,7 @@ export interface InvoiceRecord {
   invoiceDate: string;
   dueDate: string;
   amount: number;
-  status: 'Paid' | 'Pending' | 'Overdue' | 'Draft' | 'Cancelled';
+  status: "Paid" | "Pending" | "Overdue" | "Draft" | "Cancelled";
   amountExclTax: number;
   gst18: number;
   paymentInfo?: {
@@ -132,5 +132,3 @@ export interface InvoiceRecord {
     completed: boolean;
   }[];
 }
-
-

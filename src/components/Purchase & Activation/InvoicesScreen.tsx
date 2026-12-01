@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   FileText,
   Check,
@@ -19,6 +19,9 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Loader2,
+  X,
+  Printer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -29,44 +32,243 @@ import { INITIAL_INVOICES } from './purchaseActivationData';
 import { InvoiceRecord } from './purchaseActivationTypes';
 import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
 import { CreateInvoiceModal } from './CreateInvoiceModal';
+import { StandardInvoiceTemplate, printStandardInvoice } from './StandardInvoiceTemplate';
+import {
+  useGetPurchaseInvoicePaginatedQuery,
+  useSearchPurchaseInvoiceQuery,
+  useFilterPurchaseInvoiceQuery,
+  useGetPurchaseInvoiceKPIQuery,
+  usePurchaseInvoiceActionMutation,
+  useDeletePurchaseInvoiceMutation,
+  useGetPurchaseActivationLookupsQuery,
+  useGetCompanyDetailsQuery,
+  downloadPurchaseInvoiceExportCsv,
+  downloadSinglePurchaseInvoiceCsv,
+} from '@/service/api/superAdminService';
+
+interface LiveInvoiceRecord extends InvoiceRecord {
+  backendId?: number;
+}
+
+function mapBackendToInvoice(row: any): LiveInvoiceRecord {
+  const status: InvoiceRecord['status'] = (row.Status || row.Payment_Status || 'Pending') as any;
+  const totalAmt = Number(row.Total_Amount ?? row.NetAmount ?? 0);
+  const exclTax = Number(row.Amount_Excl_Tax ?? Math.round(totalAmt / 1.18));
+  const taxAmt = Number(row.Tax_Amount ?? Math.max(0, totalAmt - exclTax));
+  const prod = row.Product_Name || (row.Product_Id?.Product_Name) || 'Pegatto CRM';
+  const plan = row.Plan_Edition_Name || (row.Plan_Id?.Plan_Name) || '';
+  const timelineRaw = Array.isArray(row.Invoice_Timeline) ? row.Invoice_Timeline : [];
+
+  return {
+    backendId: Number(row.id),
+    id: row.Invoice_No || row.Invoice_Code || row.Invoice_Id || `INV-${row.id}`,
+    customerTenant: row.Customer_Name || 'Unknown',
+    productPlan: plan ? `${prod} – ${plan}` : prod,
+    invoiceDate: row.Invoice_Date || '-',
+    dueDate: row.Due_Date || row.Invoice_Date || '-',
+    amount: totalAmt,
+    status,
+    amountExclTax: exclTax,
+    gst18: taxAmt,
+    paymentInfo: {
+      status,
+      date: row.Payment_Date || (status === 'Paid' ? 'Paid' : 'Pending'),
+      method: row.Payment_Method || 'Online Gateway',
+      transactionId: row.Payment_Ref_No || '-',
+    },
+    timeline:
+      timelineRaw.length > 0
+        ? timelineRaw.map((t: any) => ({
+            title: t.step || t.title || 'Step',
+            date: t.timestamp || t.date || '',
+            completed: String(t.status || '').toLowerCase() === 'completed' || Boolean(t.completed),
+          }))
+        : [
+            { title: 'Invoice Generated', date: row.Invoice_Date || '-', completed: true },
+            { title: 'Payment Status', date: status, completed: status === 'Paid' },
+          ],
+  };
+}
 
 export function InvoicesScreen() {
-  const [invoices, setInvoices] = useState<InvoiceRecord[]>(INITIAL_INVOICES);
-  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceRecord>(INITIAL_INVOICES[0]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([INITIAL_INVOICES[0].id]);
+  const { data: companyDetails } = useGetCompanyDetailsQuery();
+  const [selectedInvoice, setSelectedInvoice] = useState<LiveInvoiceRecord | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [pdfPreviewInvoice, setPdfPreviewInvoice] = useState<any | null>(null);
+  const [isColumnsOpen, setIsColumnsOpen] = useState(false);
+  const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
+  const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [visibleCols, setVisibleCols] = useState({
+    invoiceNo: true,
+    customer: true,
+    productPlan: true,
+    invoiceDate: true,
+    dueDate: true,
+    amount: true,
+    status: true,
+  });
 
-  // Sub-tabs: All Invoices (1,248), Paid (1,186), Pending (32), Overdue (14), Draft (6), Cancelled (10)
+  // Sub-tabs
   const [statusSubTab, setStatusSubTab] = useState('All Invoices');
 
   // Filters
   const [productFilter, setProductFilter] = useState('All Products');
   const [planFilter, setPlanFilter] = useState('All Plans');
   const [tenantFilter, setTenantFilter] = useState('All Tenants');
-  const [dateRange, setDateRange] = useState('01 Oct 2026 – 19 Nov 2026');
+  const [dateRange, setDateRange] = useState('');
+  const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState('10');
 
-  const filteredInvoices = useMemo(() => {
-    return invoices.filter((item) => {
-      // Sub-tab filter
-      if (statusSubTab === 'Paid' && item.status !== 'Paid') return false;
-      if (statusSubTab === 'Pending' && item.status !== 'Pending') return false;
-      if (statusSubTab === 'Overdue' && item.status !== 'Overdue') return false;
-      if (statusSubTab === 'Draft' && item.status !== 'Draft') return false;
-      if (statusSubTab === 'Cancelled' && item.status !== 'Cancelled') return false;
+  const filterPayload = useMemo(
+    () => ({
+      Product_Id: productFilter !== 'All Products' ? productFilter : undefined,
+      Plan_Id: planFilter !== 'All Plans' ? planFilter : undefined,
+      Customer_Id: tenantFilter !== 'All Tenants' ? tenantFilter : undefined,
+      Status: statusSubTab !== 'All Invoices' ? statusSubTab : undefined,
+      from_date: dateRange || undefined,
+      to_date: toDate || undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    }),
+    [productFilter, planFilter, tenantFilter, statusSubTab, dateRange, toDate, searchQuery, currentPage, rowsPerPage]
+  );
 
-      const matchesSearch =
-        item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.customerTenant.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.productPlan.toLowerCase().includes(searchQuery.toLowerCase());
+  const hasDropdownOrDateFilter =
+    productFilter !== 'All Products' ||
+    planFilter !== 'All Plans' ||
+    tenantFilter !== 'All Tenants' ||
+    statusSubTab !== 'All Invoices' ||
+    Boolean(dateRange) ||
+    Boolean(toDate);
 
-      const matchesProduct = productFilter === 'All Products' || item.productPlan.includes(productFilter);
-      const matchesPlan = planFilter === 'All Plans' || item.productPlan.includes(planFilter);
-      const matchesTenant = tenantFilter === 'All Tenants' || item.customerTenant === tenantFilter;
+  const hasSearchOnly = !hasDropdownOrDateFilter && Boolean(searchQuery.trim());
 
-      return matchesSearch && matchesProduct && matchesPlan && matchesTenant;
-    });
-  }, [invoices, statusSubTab, searchQuery, productFilter, planFilter, tenantFilter]);
+  const { data: kpiData } = useGetPurchaseInvoiceKPIQuery(filterPayload, {
+    refetchOnMountOrArgChange: true,
+  });
+  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
+  const {
+    data: paginatedRes,
+    isLoading: isPaginatedLoading,
+    refetch: refetchPaginated,
+  } = useGetPurchaseInvoicePaginatedQuery(
+    {
+      Status: statusSubTab !== 'All Invoices' ? statusSubTab : undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    },
+    { skip: hasDropdownOrDateFilter || hasSearchOnly, refetchOnMountOrArgChange: true }
+  );
+  const {
+    data: searchRes,
+    isLoading: isSearchLoading,
+    refetch: refetchSearch,
+  } = useSearchPurchaseInvoiceQuery(
+    {
+      search: searchQuery.trim(),
+      Status: statusSubTab !== 'All Invoices' ? statusSubTab : undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    },
+    { skip: !hasSearchOnly, refetchOnMountOrArgChange: true }
+  );
+  const {
+    data: filteredRes,
+    isLoading: isFilteredLoading,
+    refetch: refetchFiltered,
+  } = useFilterPurchaseInvoiceQuery(filterPayload, {
+    skip: !hasDropdownOrDateFilter,
+    refetchOnMountOrArgChange: true,
+  });
+  const [triggerInvoiceAction, { isLoading: isActionRunning }] = usePurchaseInvoiceActionMutation();
+  const [deleteInvoice] = useDeletePurchaseInvoiceMutation();
+
+  useEffect(() => {
+    if (!openActionRowId && !isColumnsOpen) return;
+    const closeMenus = () => {
+      setOpenActionRowId(null);
+      setActionMenuPos(null);
+      setIsColumnsOpen(false);
+    };
+    document.addEventListener('click', closeMenus);
+    return () => document.removeEventListener('click', closeMenus);
+  }, [openActionRowId, isColumnsOpen]);
+
+  const activeRes = hasDropdownOrDateFilter ? filteredRes : hasSearchOnly ? searchRes : paginatedRes;
+  const isInvoicesLoading = hasDropdownOrDateFilter
+    ? isFilteredLoading
+    : hasSearchOnly
+      ? isSearchLoading
+      : isPaginatedLoading;
+  const refetchInvoices = () => {
+    if (hasDropdownOrDateFilter) refetchFiltered();
+    else if (hasSearchOnly) refetchSearch();
+    else refetchPaginated();
+  };
+
+  const filteredInvoices: LiveInvoiceRecord[] = useMemo(() => {
+    const raw = Array.isArray(activeRes) ? activeRes : activeRes?.results || activeRes?.data || [];
+    return raw.map(mapBackendToInvoice);
+  }, [activeRes]);
+
+  const totalCount = Number(activeRes?.count ?? filteredInvoices.length);
+  const totalPages = Math.max(1, Math.ceil(totalCount / (Number(rowsPerPage) || 10)));
+
+  useEffect(() => {
+    if (filteredInvoices.length > 0) {
+      setSelectedInvoice((prev) =>
+        prev && filteredInvoices.some((inv) => inv.id === prev.id) ? prev : filteredInvoices[0]
+      );
+    } else {
+      setSelectedInvoice(null);
+    }
+  }, [filteredInvoices]);
+
+  const handleInvoiceAction = async (
+    inv: LiveInvoiceRecord,
+    action: 'view_pdf' | 'download' | 'send' | 'mark_paid' | 'cancel'
+  ) => {
+    if (action === 'download' && inv.backendId) {
+      const ok = await downloadSinglePurchaseInvoiceCsv(inv.backendId, inv.id);
+      if (ok) toast.success(`Downloaded ${inv.id}`);
+      return;
+    }
+    try {
+      const res: any = await triggerInvoiceAction({
+        action,
+        id: inv.backendId,
+        Invoice_No: inv.id,
+      }).unwrap();
+      if (action === 'view_pdf') {
+        setPdfPreviewInvoice(res?.data || inv);
+        return;
+      }
+      toast.success(`Action "${action}" completed for ${inv.id}`);
+      refetchInvoices();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || `Failed to run ${action}`);
+    }
+  };
+
+  const handlePrintInvoicePdf = (data: any) => {
+    printStandardInvoice(data, companyDetails);
+  };
+
+  const handleDeleteInvoice = async (inv: LiveInvoiceRecord) => {
+    if (!inv.backendId) return;
+    try {
+      await deleteInvoice({ id: inv.backendId }).unwrap();
+      toast.success(`Deleted invoice ${inv.id}`);
+      setOpenActionRowId(null);
+      refetchInvoices();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to delete invoice');
+    }
+  };
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
@@ -80,7 +282,7 @@ export function InvoicesScreen() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-    const item = invoices.find((inv) => inv.id === id);
+    const item = filteredInvoices.find((inv) => inv.id === id);
     if (item) setSelectedInvoice(item);
   };
 
@@ -119,7 +321,9 @@ export function InvoicesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Invoices</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,248</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.total_invoices ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -129,7 +333,9 @@ export function InvoicesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Paid</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,186</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.paid_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -139,7 +345,9 @@ export function InvoicesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">32</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.pending_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -149,7 +357,9 @@ export function InvoicesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Overdue</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">14</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.overdue_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -159,7 +369,9 @@ export function InvoicesScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Invoiced Amount</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">₹4,86,400</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {kpiData?.total_invoiced_amount_formatted ?? '₹0'}
+            </p>
           </div>
         </div>
       </div>
@@ -167,22 +379,25 @@ export function InvoicesScreen() {
       {/* 3. Horizontal Sub-Menus / Tabs */}
       <PurchaseActivationTabs activeTab="Invoices" />
 
-      {/* 3.1 Status Sub-tabs matching Image */}
-      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold px-1">
+      {/* 3.1 Status Sub-tabs */}
+      <div className="flex items-center gap-6 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold px-1 overflow-x-auto">
         {[
-          { label: 'All Invoices (1,248)', key: 'All Invoices' },
-          { label: 'Paid (1,186)', key: 'Paid' },
-          { label: 'Pending (32)', key: 'Pending' },
-          { label: 'Overdue (14)', key: 'Overdue' },
-          { label: 'Draft (6)', key: 'Draft' },
-          { label: 'Cancelled (10)', key: 'Cancelled' },
+          { label: `All Invoices (${kpiData?.tab_counts?.all_invoices ?? kpiData?.total_invoices ?? 0})`, key: 'All Invoices' },
+          { label: `Paid (${kpiData?.tab_counts?.paid ?? kpiData?.paid_count ?? 0})`, key: 'Paid' },
+          { label: `Pending (${kpiData?.tab_counts?.pending ?? kpiData?.pending_count ?? 0})`, key: 'Pending' },
+          { label: `Overdue (${kpiData?.tab_counts?.overdue ?? kpiData?.overdue_count ?? 0})`, key: 'Overdue' },
+          { label: `Draft (${kpiData?.tab_counts?.draft ?? kpiData?.draft_count ?? 0})`, key: 'Draft' },
+          { label: `Cancelled (${kpiData?.tab_counts?.cancelled ?? kpiData?.cancelled_count ?? 0})`, key: 'Cancelled' },
         ].map((tab) => {
           const isActive = statusSubTab === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setStatusSubTab(tab.key)}
+              onClick={() => {
+                setStatusSubTab(tab.key);
+                setCurrentPage(1);
+              }}
               className={cn(
                 'pb-2.5 transition-colors relative cursor-pointer',
                 isActive
@@ -209,12 +424,11 @@ export function InvoicesScreen() {
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Products">All Products</option>
-            <option value="Pegatto CRM">Pegatto CRM</option>
-            <option value="Pegatto Education">Pegatto Education</option>
-            <option value="Pegatto IT">Pegatto IT</option>
-            <option value="Pegatto People">Pegatto People</option>
-            <option value="Pegatto Retail">Pegatto Retail</option>
-            <option value="Pegatto Real Estate">Pegatto Real Estate</option>
+            {(lookups?.products || []).map((p: any) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.Product_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -222,13 +436,18 @@ export function InvoicesScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
           <select
             value={planFilter}
-            onChange={(e) => setPlanFilter(e.target.value)}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Plans">All Plans</option>
-            <option value="Standard">Standard</option>
-            <option value="Professional">Professional</option>
-            <option value="Enterprise">Enterprise</option>
+            {(lookups?.plans || []).map((pl: any) => (
+              <option key={pl.id} value={String(pl.id)}>
+                {pl.Plan_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -236,30 +455,39 @@ export function InvoicesScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
           <select
             value={tenantFilter}
-            onChange={(e) => setTenantFilter(e.target.value)}
+            onChange={(e) => {
+              setTenantFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Tenants">All Tenants</option>
-            <option value="Euro Textiles">Euro Textiles</option>
-            <option value="Sunrise School">Sunrise School</option>
-            <option value="Prodian Infotech">Prodian Infotech</option>
-            <option value="Apex Solutions">Apex Solutions</option>
-            <option value="Indra Store">Indra Store</option>
-            <option value="City Builders">City Builders</option>
+            {(lookups?.customers || []).map((c: any) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.Organization_Name || c.Contact_Name}
+              </option>
+            ))}
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[180px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Invoice Period</span>
-          <div className="flex items-center gap-2 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-xs shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="bg-transparent border-none outline-hidden text-xs text-slate-800 dark:text-slate-200 font-medium w-full"
-            />
-          </div>
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">From Date</span>
+          <input
+            type="date"
+            value={dateRange}
+            onChange={(e) => setDateRange(e.target.value)}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">To Date</span>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 ml-auto">
@@ -269,8 +497,11 @@ export function InvoicesScreen() {
               setProductFilter('All Products');
               setPlanFilter('All Plans');
               setTenantFilter('All Tenants');
-              setDateRange('01 Oct 2026 – 19 Nov 2026');
+              setStatusSubTab('All Invoices');
+              setDateRange('');
+              setToDate('');
               setSearchQuery('');
+              setCurrentPage(1);
               toast.info('Filters have been reset');
             }}
             className="text-xs font-semibold text-[#6222cc] hover:underline px-2 cursor-pointer pb-1"
@@ -278,7 +509,11 @@ export function InvoicesScreen() {
             Reset
           </button>
           <Button
-            onClick={() => toast.success('Filters applied')}
+            onClick={() => {
+              setCurrentPage(1);
+              refetchInvoices();
+              toast.success('Filters applied');
+            }}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs px-5 py-2 rounded-lg shadow-xs cursor-pointer"
           >
             Apply
@@ -301,20 +536,54 @@ export function InvoicesScreen() {
         <div className="flex items-center gap-2 self-end sm:self-auto">
           <Button
             variant="outline"
-            onClick={() => toast.success('Exporting invoices')}
+            onClick={async () => {
+              const { page: _p, page_size: _ps, ...exportFilters } = filterPayload;
+              const ok = await downloadPurchaseInvoiceExportCsv(exportFilters);
+              if (ok) toast.success('All matching invoices exported to CSV');
+            }}
             className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-[#6222cc]" />
             <span>Export</span>
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => toast.info('Customize columns modal')}
-            className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>Columns</span>
-          </Button>
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant="outline"
+              onClick={() => setIsColumnsOpen((v) => !v)}
+              className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>Columns</span>
+            </Button>
+            {isColumnsOpen && (
+              <div className="absolute right-0 mt-1.5 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg p-3 z-30 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200 pb-1 border-b border-slate-100 dark:border-slate-800">
+                  Visible Columns
+                </div>
+                {(
+                  [
+                    ['invoiceNo', 'Invoice No.'],
+                    ['customer', 'Customer / Tenant'],
+                    ['productPlan', 'Product / Plan'],
+                    ['invoiceDate', 'Invoice Date'],
+                    ['dueDate', 'Due Date'],
+                    ['amount', 'Amount (₹)'],
+                    ['status', 'Status'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleCols[key]}
+                      onChange={() => setVisibleCols((prev) => ({ ...prev, [key]: !prev[key] }))}
+                      className="accent-[#6222cc] rounded"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -336,18 +605,27 @@ export function InvoicesScreen() {
                       className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                     />
                   </th>
-                  <th className="p-3.5 font-bold">Invoice No.</th>
-                  <th className="p-3.5 font-bold">Customer / Tenant</th>
-                  <th className="p-3.5 font-bold">Product / Plan</th>
-                  <th className="p-3.5 font-bold">Invoice Date</th>
-                  <th className="p-3.5 font-bold">Due Date</th>
-                  <th className="p-3.5 font-bold">Amount (₹)</th>
-                  <th className="p-3.5 font-bold">Status</th>
+                  {visibleCols.invoiceNo && <th className="p-3.5 font-bold">Invoice No.</th>}
+                  {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
+                  {visibleCols.productPlan && <th className="p-3.5 font-bold">Product / Plan</th>}
+                  {visibleCols.invoiceDate && <th className="p-3.5 font-bold">Invoice Date</th>}
+                  {visibleCols.dueDate && <th className="p-3.5 font-bold">Due Date</th>}
+                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
+                  {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
                   <th className="p-3.5 font-bold text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filteredInvoices.length === 0 ? (
+                {isInvoicesLoading ? (
+                  <tr>
+                    <td colSpan={9} className="p-8 text-center text-slate-500">
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                        Loading invoices...
+                      </span>
+                    </td>
+                  </tr>
+                ) : filteredInvoices.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="p-8 text-center text-slate-400">
                       No invoices found matching your filters.
@@ -382,49 +660,66 @@ export function InvoicesScreen() {
                             className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                           />
                         </td>
-                        <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                          {inv.id}
-                        </td>
-                        <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
-                          {inv.customerTenant}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
-                              getProductBadgeStyle(prodName)
-                            )}
-                          >
-                            {inv.productPlan}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {inv.invoiceDate}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {inv.dueDate}
-                        </td>
-                        <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
-                          {inv.amount.toLocaleString('en-IN')}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
-                              getStatusBadgeStyle(inv.status)
-                            )}
-                          >
-                            {inv.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-center">
+                        {visibleCols.invoiceNo && (
+                          <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
+                            {inv.id}
+                          </td>
+                        )}
+                        {visibleCols.customer && (
+                          <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {inv.customerTenant}
+                          </td>
+                        )}
+                        {visibleCols.productPlan && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
+                                getProductBadgeStyle(prodName)
+                              )}
+                            >
+                              {inv.productPlan}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.invoiceDate && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {inv.invoiceDate}
+                          </td>
+                        )}
+                        {visibleCols.dueDate && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {inv.dueDate}
+                          </td>
+                        )}
+                        {visibleCols.amount && (
+                          <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
+                            {inv.amount.toLocaleString('en-IN')}
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
+                                getStatusBadgeStyle(inv.status)
+                              )}
+                            >
+                              {inv.status}
+                            </span>
+                          </td>
+                        )}
+                        <td className="p-3.5 text-center relative">
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedInvoice(inv)}
+                              onClick={() => {
+                                setIsModalOpen(false);
+                                setSelectedInvoice(inv);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -432,7 +727,7 @@ export function InvoicesScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.success(`Downloading ${inv.id}`)}
+                              onClick={() => handleInvoiceAction(inv, 'download')}
                               title="Download"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -440,12 +735,97 @@ export function InvoicesScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.info(`Action menu for ${inv.id}`)}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (openActionRowId === inv.id) {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                } else {
+                                  const menuHeight = 190;
+                                  const openUpwards = rect.bottom + menuHeight > window.innerHeight;
+                                  setOpenActionRowId(inv.id);
+                                  setActionMenuPos({
+                                    top: openUpwards ? rect.top - menuHeight - 4 : rect.bottom + 4,
+                                    left: Math.max(8, rect.right - 176),
+                                  });
+                                }
+                              }}
+                              title="Actions"
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
                             </button>
                           </div>
+                          {openActionRowId === inv.id && actionMenuPos && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
+                              className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl py-1.5 z-50 text-left text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleInvoiceAction(inv, 'view_pdf');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-purple-50 text-[#6222cc] font-semibold cursor-pointer"
+                              >
+                                View PDF
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleInvoiceAction(inv, 'mark_paid');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-emerald-50 text-emerald-700 cursor-pointer"
+                              >
+                                Mark Paid
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleInvoiceAction(inv, 'send');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-purple-50 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Send Invoice Email
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleInvoiceAction(inv, 'download');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Download CSV
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleInvoiceAction(inv, 'cancel');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-amber-50 text-amber-700 cursor-pointer"
+                              >
+                                Cancel Invoice
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteInvoice(inv)}
+                                className="w-full px-3 py-1.5 text-left hover:bg-rose-50 text-rose-600 border-t border-slate-100 mt-1 pt-1.5 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -458,13 +838,21 @@ export function InvoicesScreen() {
           {/* Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 gap-3">
             <div className="font-medium text-slate-600 dark:text-slate-400">
-              Showing 1-8 of 1,248 invoices
+              Showing {filteredInvoices.length === 0 ? 0 : (currentPage - 1) * Number(rowsPerPage) + 1}-
+              {Math.min(currentPage * Number(rowsPerPage), totalCount)} of {totalCount.toLocaleString()} invoices
             </div>
 
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer">
+                <select
+                  value={rowsPerPage}
+                  onChange={(e) => {
+                    setRowsPerPage(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer"
+                >
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
@@ -474,55 +862,36 @@ export function InvoicesScreen() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage(1)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
+                <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-[#6222cc] text-white shadow-xs">
+                  {currentPage} / {totalPages}
+                </span>
                 <button
                   type="button"
-                  className="w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center bg-[#6222cc] text-white shadow-xs"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  3
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  4
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  5
-                </button>
-                <button
-                  type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(totalPages)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsRight className="h-4 w-4" />
                 </button>
@@ -531,8 +900,24 @@ export function InvoicesScreen() {
           </div>
         </div>
 
-        {/* Right Side Details Panel */}
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
+        {/* Right Side Details or Inline Create Invoice Panel */}
+        <div className="lg:col-span-4 flex flex-col gap-4">
+          {isModalOpen ? (
+            <CreateInvoiceModal
+              inline
+              isOpen={isModalOpen}
+              onClose={() => setIsModalOpen(false)}
+              onSuccess={(newInv) => {
+                setSelectedInvoice(newInv);
+                refetchInvoices();
+              }}
+            />
+          ) : !selectedInvoice ? (
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-6 text-center text-xs text-slate-400">
+              Select an invoice row to view details.
+            </div>
+          ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           {/* Header */}
           <div className="flex items-center justify-between pb-1">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -606,19 +991,19 @@ export function InvoicesScreen() {
             <div className="grid grid-cols-12 gap-1 py-0.5">
               <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Payment Date</span>
               <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedInvoice.paymentInfo?.date || '19 Nov 2026, 10:20 AM'}
+                : {selectedInvoice.paymentInfo?.date || '-'}
               </span>
             </div>
             <div className="grid grid-cols-12 gap-1 py-0.5">
               <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Payment Method</span>
               <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {selectedInvoice.paymentInfo?.method || 'Razorpay (UPI)'}
+                : {selectedInvoice.paymentInfo?.method || '-'}
               </span>
             </div>
             <div className="grid grid-cols-12 gap-1 py-0.5">
               <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Transaction ID</span>
               <span className="col-span-7 font-mono font-bold text-slate-900 dark:text-slate-100">
-                : {selectedInvoice.paymentInfo?.transactionId || 'RZP8FZ7K9A2'}
+                : {selectedInvoice.paymentInfo?.transactionId || '-'}
               </span>
             </div>
           </div>
@@ -629,46 +1014,71 @@ export function InvoicesScreen() {
               Invoice Timeline
             </h4>
             <div className="space-y-2">
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Invoice Created</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:18 AM</p>
-                </div>
-              </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
-
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Payment Received</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:20 AM</p>
-                </div>
-              </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
-
-              <div className="bg-[#dcfce7] dark:bg-emerald-950/50 border border-emerald-200/80 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Invoice Closed</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:21 AM</p>
-                </div>
-              </div>
+              {(selectedInvoice.timeline || []).map((step, idx, arr) => {
+                const isLastCompleted = idx === arr.length - 1 && step.completed;
+                return (
+                  <React.Fragment key={`${step.title}-${idx}`}>
+                    {isLastCompleted ? (
+                      <div className="bg-[#dcfce7] dark:bg-emerald-950/50 border border-emerald-200/80 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+                        <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400">{step.date || 'Completed'}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-2">
+                        <div
+                          className={cn(
+                            'w-4 h-4 rounded-full text-white flex items-center justify-center shrink-0 mt-0.5',
+                            step.completed ? 'bg-[#16a34a]' : 'bg-amber-400'
+                          )}
+                        >
+                          {step.completed ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : <Clock className="h-2.5 w-2.5" />}
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                            {step.date || (step.completed ? 'Completed' : 'Pending')}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    {idx < arr.length - 1 && (
+                      <div
+                        className={cn(
+                          'w-0.5 h-3 ml-2 -my-1',
+                          step.completed ? 'bg-[#16a34a]' : 'bg-slate-300 dark:bg-slate-700'
+                        )}
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
           </div>
 
-          {/* Action Buttons (Row of 3 buttons matching Image) */}
+          {selectedInvoice.status !== 'Paid' && (
+            <Button
+              type="button"
+              size="sm"
+              disabled={isActionRunning}
+              onClick={() => handleInvoiceAction(selectedInvoice, 'mark_paid')}
+              className="w-full bg-[#16a34a] hover:bg-[#15803d] text-white text-xs h-8 font-semibold cursor-pointer"
+            >
+              Mark as Paid
+            </Button>
+          )}
+
+          {/* Action Buttons (Row of 3 buttons) */}
           <div className="grid grid-cols-3 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.info(`Viewing PDF for ${selectedInvoice.id}`)}
+              disabled={isActionRunning}
+              onClick={() => handleInvoiceAction(selectedInvoice, 'view_pdf')}
               className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold flex items-center gap-1.5 justify-center cursor-pointer shadow-2xs"
             >
               <Eye className="h-3.5 w-3.5" />
@@ -677,7 +1087,8 @@ export function InvoicesScreen() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.success(`Downloading ${selectedInvoice.id}`)}
+              disabled={isActionRunning}
+              onClick={() => handleInvoiceAction(selectedInvoice, 'download')}
               className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold flex items-center gap-1.5 justify-center cursor-pointer shadow-2xs"
             >
               <Download className="h-3.5 w-3.5" />
@@ -686,7 +1097,8 @@ export function InvoicesScreen() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.success(`Invoice emailed to ${selectedInvoice.customerTenant}`)}
+              disabled={isActionRunning}
+              onClick={() => handleInvoiceAction(selectedInvoice, 'send')}
               className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold flex items-center gap-1.5 justify-center cursor-pointer shadow-2xs"
             >
               <Mail className="h-3.5 w-3.5" />
@@ -694,17 +1106,55 @@ export function InvoicesScreen() {
             </Button>
           </div>
         </div>
+          )}
+        </div>
       </div>
 
-      {/* Modal */}
-      <CreateInvoiceModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSuccess={(newInv) => {
-          setInvoices((prev) => [newInv, ...prev]);
-          setSelectedInvoice(newInv);
-        }}
-      />
+      {/* Tax Invoice PDF Preview Modal */}
+      {pdfPreviewInvoice && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+          onClick={() => setPdfPreviewInvoice(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-50 dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-6 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Tax Invoice — {pdfPreviewInvoice.Invoice_No || pdfPreviewInvoice.id}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {companyDetails?.company_name || pdfPreviewInvoice.organization_name || 'Pegatto Retail'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handlePrintInvoicePdf(pdfPreviewInvoice)}
+                  className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs h-8 px-3 gap-1.5 cursor-pointer"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Print / Save PDF
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setPdfPreviewInvoice(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-6 overflow-y-auto">
+              <StandardInvoiceTemplate invoice={pdfPreviewInvoice} companyDetails={companyDetails} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

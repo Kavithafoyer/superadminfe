@@ -137,12 +137,18 @@ const mapAccountToCustomer = (
     acc.Industry ||
     '—';
   const resolvedPlan = acc.Subscribed_Plan || acc.plan || '—';
-  const rawStatus = String(
-    acc.Client_Status ||
-      acc.Status_Flag ||
-      acc.Account_Status ||
-      (acc.Active_Flag !== false ? 'Active' : 'Expiring')
-  );
+  const rawStatusCandidate = String(
+    acc.Client_Status ??
+      acc.Status_Flag ??
+      acc.Account_Status ??
+      (acc.Active_Flag !== false ? 'Active' : 'Inactive')
+  ).trim();
+  const rawStatus =
+    rawStatusCandidate.toLowerCase() === 'false' || rawStatusCandidate === '0' || !rawStatusCandidate
+      ? 'Inactive'
+      : rawStatusCandidate.toLowerCase() === 'true' || rawStatusCandidate === '1'
+        ? 'Active'
+        : rawStatusCandidate;
 
   return {
     id: String(acc.id || acc.Account_Id || ''),
@@ -2933,14 +2939,14 @@ export function CustomerMasterScreen({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
-                        Customer ID <span className="text-red-500">*</span>
+                        Customer ID <span className="text-slate-400 font-normal">(Auto-generated)</span>
                       </label>
                       <Input
-                        value={formState.customerId || ''}
-                        onChange={(e) => setFormState({ ...formState, customerId: e.target.value.toUpperCase() })}
-                        placeholder="e.g. CUST-8812"
-                        className="h-8.5 font-mono text-xs bg-white border-slate-200 rounded-lg uppercase font-semibold"
-                        required
+                        value={drawerMode === 'add_customer' ? '' : formState.customerId || ''}
+                        readOnly
+                        disabled
+                        placeholder="Auto generated"
+                        className="h-8.5 font-mono text-xs bg-slate-100 text-slate-500 border-slate-200 rounded-lg uppercase font-semibold cursor-not-allowed"
                       />
                     </div>
 

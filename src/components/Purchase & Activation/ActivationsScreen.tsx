@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Play,
   Clock,
@@ -28,14 +28,78 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { INITIAL_ACTIVATIONS } from './purchaseActivationData';
-import { ActivationRecord } from './purchaseActivationTypes';
+import { ActivationRecord, ProductType, PlanEdition } from './purchaseActivationTypes';
 import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
 import { ActivateLicenseModal } from './ActivateLicenseModal';
+import {
+  useGetActivationRecordPaginatedQuery,
+  useSearchActivationRecordQuery,
+  useFilterActivationRecordQuery,
+  useGetActivationRecordKPIQuery,
+  useGetPurchaseActivationLookupsQuery,
+  useActivationRecordActionMutation,
+  useDeleteActivationRecordMutation,
+  downloadActivationRecordExportCsv,
+} from '@/service/api/superAdminService';
+
+interface LiveActivationRecord extends ActivationRecord {
+  backendId?: number;
+}
+
+function formatDateTime(raw?: string): string {
+  if (!raw || raw === '-') return '-';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function mapBackendToActivation(row: any): LiveActivationRecord {
+  const addons = Array.isArray(row.allocated_addons_details)
+    ? row.allocated_addons_details.map((a: any) => a.Addon_Name || a.Addon_Code).filter(Boolean)
+    : [];
+  const timelineRaw = Array.isArray(row.Activation_Timeline) ? row.Activation_Timeline : [];
+  const status = row.Status || 'Active';
+
+  return {
+    backendId: Number(row.id),
+    id: row.Activation_Id || row.Activation_Code || `ACT-${row.id}`,
+    purchaseId: row.purchase_code || '-',
+    customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
+    product: (row.product_name || row.Product_Name || 'Pegatto CRM') as ProductType,
+    planEdition: (row.plan_edition_display || row.Plan_Edition_Name || row.plan_name || 'Standard') as PlanEdition,
+    licenseKey: row.license_key_display || row.License_Key || 'PENDING-KEY',
+    activatedOn: formatDateTime(row.Activated_On || row.Created_Date),
+    validity: row.validity_label || (row.Valid_From && row.Valid_To ? `${row.Valid_From} - ${row.Valid_To}` : '1 Year License'),
+    status: status as ActivationRecord['status'],
+    entitlements: {
+      users: `${Number(row.Assigned_Users || 0)} / ${Number(row.Entitled_Users || 0)}`,
+      storage: `${Number(row.Storage_Limit_GB || 100)} GB`,
+      coreModules: row.Core_Modules || 'Included',
+      addOns: addons.length > 0 ? addons.join(', ') : '0 Add-ons',
+    },
+    timeline:
+      timelineRaw.length > 0
+        ? timelineRaw.map((t: any) => ({
+            title: t.step || t.title || 'Step',
+            date: formatDateTime(t.timestamp || t.date),
+            completed: String(t.status || '').toLowerCase() === 'completed' || Boolean(t.completed),
+          }))
+        : [
+            { title: 'License Provisioned', date: formatDateTime(row.Activated_On), completed: true },
+            { title: `Status: ${status}`, date: formatDateTime(row.Activated_On), completed: status === 'Active' },
+          ],
+  };
+}
 
 export function ActivationsScreen() {
-  const [activations, setActivations] = useState<ActivationRecord[]>(INITIAL_ACTIVATIONS);
-  const [selectedActivation, setSelectedActivation] = useState<ActivationRecord>(INITIAL_ACTIVATIONS[0]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([INITIAL_ACTIVATIONS[0].id]);
+  const [selectedActivation, setSelectedActivation] = useState<LiveActivationRecord>(INITIAL_ACTIVATIONS[0]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Filters
@@ -43,28 +107,130 @@ export function ActivationsScreen() {
   const [planFilter, setPlanFilter] = useState('All Plans');
   const [tenantFilter, setTenantFilter] = useState('All Tenants');
   const [statusFilter, setStatusFilter] = useState('All Status');
-  const [dateRange, setDateRange] = useState('01 Oct 2026 – 19 Nov 2026');
+  const [dateRange, setDateRange] = useState('');
+  const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState('10');
+  const [isColumnsOpen, setIsColumnsOpen] = useState(false);
+  const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
+  const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [visibleCols, setVisibleCols] = useState({
+    activationId: true,
+    customer: true,
+    product: true,
+    plan: true,
+    activatedOn: true,
+    validity: true,
+    status: true,
+  });
 
-  const filteredActivations = useMemo(() => {
-    return activations.filter((item) => {
-      const matchesSearch =
-        item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.customerTenant.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.licenseKey.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.purchaseId.toLowerCase().includes(searchQuery.toLowerCase());
+  const scopeParams = useMemo(
+    () => ({
+      Product_Id: productFilter !== 'All Products' ? productFilter : undefined,
+      Plan_Id: planFilter !== 'All Plans' ? planFilter : undefined,
+      Customer_Id: tenantFilter !== 'All Tenants' ? tenantFilter : undefined,
+      Status: statusFilter !== 'All Status' ? statusFilter : undefined,
+      from_date: dateRange || undefined,
+      to_date: toDate || undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: Number(rowsPerPage) || 10,
+    }),
+    [productFilter, planFilter, tenantFilter, statusFilter, dateRange, toDate, searchQuery, currentPage, rowsPerPage]
+  );
 
-      const matchesProduct = productFilter === 'All Products' || item.product === productFilter;
-      const matchesPlan = planFilter === 'All Plans' || item.planEdition === planFilter;
-      const matchesStatus =
-        statusFilter === 'All Status' ||
-        item.status.toLowerCase() === statusFilter.toLowerCase();
-      const matchesTenant =
-        tenantFilter === 'All Tenants' || item.customerTenant === tenantFilter;
+  const hasDropdownOrDateFilter = Boolean(
+    productFilter !== 'All Products' ||
+      planFilter !== 'All Plans' ||
+      tenantFilter !== 'All Tenants' ||
+      statusFilter !== 'All Status' ||
+      dateRange ||
+      toDate
+  );
+  const hasSearchOnly = !hasDropdownOrDateFilter && Boolean(searchQuery.trim());
 
-      return matchesSearch && matchesProduct && matchesPlan && matchesStatus && matchesTenant;
-    });
-  }, [activations, searchQuery, productFilter, planFilter, statusFilter, tenantFilter]);
+  const { data: kpiData, refetch: refetchKpi } = useGetActivationRecordKPIQuery(
+    {
+      Product_Id: scopeParams.Product_Id,
+      Plan_Id: scopeParams.Plan_Id,
+      Customer_Id: scopeParams.Customer_Id,
+      from_date: scopeParams.from_date,
+      to_date: scopeParams.to_date,
+      search: scopeParams.search,
+    },
+    { refetchOnMountOrArgChange: true }
+  );
+  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
+  const { data: paginatedRes, refetch: refetchPaginated } = useGetActivationRecordPaginatedQuery(
+    { page: currentPage, page_size: Number(rowsPerPage) || 10 },
+    { skip: hasDropdownOrDateFilter || hasSearchOnly, refetchOnMountOrArgChange: true }
+  );
+  const { data: searchRes, refetch: refetchSearch } = useSearchActivationRecordQuery(
+    { search: searchQuery.trim(), page: currentPage, page_size: Number(rowsPerPage) || 10 },
+    { skip: !hasSearchOnly, refetchOnMountOrArgChange: true }
+  );
+  const { data: filteredRes, refetch: refetchFiltered } = useFilterActivationRecordQuery(
+    scopeParams,
+    { skip: !hasDropdownOrDateFilter, refetchOnMountOrArgChange: true }
+  );
+  const [triggerRecordAction, { isLoading: isActionRunning }] = useActivationRecordActionMutation();
+  const [deleteActivationRecord] = useDeleteActivationRecordMutation();
+
+  const tabRes = hasDropdownOrDateFilter ? filteredRes : hasSearchOnly ? searchRes : paginatedRes;
+  const refetchTab = () => {
+    if (hasDropdownOrDateFilter) refetchFiltered();
+    else if (hasSearchOnly) refetchSearch();
+    else refetchPaginated();
+    refetchKpi();
+  };
+
+  useEffect(() => {
+    if (!openActionRowId && !isColumnsOpen) return;
+    const closeMenus = () => {
+      setOpenActionRowId(null);
+      setActionMenuPos(null);
+      setIsColumnsOpen(false);
+    };
+    document.addEventListener('click', closeMenus);
+    return () => document.removeEventListener('click', closeMenus);
+  }, [openActionRowId, isColumnsOpen]);
+
+  const activations: LiveActivationRecord[] = useMemo(() => {
+    const raw = Array.isArray(tabRes) ? tabRes : tabRes?.results || tabRes?.data || [];
+    return raw.map(mapBackendToActivation);
+  }, [tabRes]);
+
+  useEffect(() => {
+    if (activations.length > 0) {
+      setSelectedActivation((prev) =>
+        prev && activations.some((a) => a.id === prev.id) ? prev : activations[0]
+      );
+    }
+  }, [activations]);
+
+  const filteredActivations = activations;
+  const totalCount = Number(tabRes?.count ?? filteredActivations.length);
+  const totalPages = Math.max(1, Math.ceil(totalCount / (Number(rowsPerPage) || 10)));
+
+  const handleActivationAction = async (
+    rec: LiveActivationRecord,
+    action: 'deactivate' | 'revoke' | 'renew' | 'activate'
+  ) => {
+    try {
+      const res: any = await triggerRecordAction({
+        action,
+        ...(rec.backendId ? { id: rec.backendId } : { Activation_Id: rec.id }),
+      }).unwrap();
+      toast.success(`Action "${action}" completed for ${rec.id}`);
+      if (res?.data) {
+        setSelectedActivation(mapBackendToActivation(res.data));
+      }
+      refetchTab();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || `Failed to run ${action}`);
+    }
+  };
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
@@ -123,7 +289,9 @@ export function ActivationsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Activations</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,156</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.total_activations ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -134,7 +302,9 @@ export function ActivationsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Active</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">1,072</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.active_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -145,7 +315,9 @@ export function ActivationsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">42</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.pending_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -156,7 +328,9 @@ export function ActivationsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">14</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.failed_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -167,7 +341,9 @@ export function ActivationsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Renewed</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">268</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.renewed_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
 
@@ -178,7 +354,9 @@ export function ActivationsScreen() {
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Expiring (30 Days)</p>
-            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">36</p>
+            <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
+              {(kpiData?.expiring_30_days_count ?? 0).toLocaleString()}
+            </p>
           </div>
         </div>
       </div>
@@ -196,12 +374,11 @@ export function ActivationsScreen() {
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Products">All Products</option>
-            <option value="Pegatto CRM">Pegatto CRM</option>
-            <option value="Pegatto Education">Pegatto Education</option>
-            <option value="Pegatto IT">Pegatto IT</option>
-            <option value="Pegatto People">Pegatto People</option>
-            <option value="Pegatto Retail">Pegatto Retail</option>
-            <option value="Pegatto Real Estate">Pegatto Real Estate</option>
+            {(lookups?.products || []).map((p: any) => (
+              <option key={p.id} value={String(p.id)}>
+                {p.Product_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -209,13 +386,18 @@ export function ActivationsScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
           <select
             value={planFilter}
-            onChange={(e) => setPlanFilter(e.target.value)}
+            onChange={(e) => {
+              setPlanFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Plans">All Plans</option>
-            <option value="Standard">Standard</option>
-            <option value="Professional">Professional</option>
-            <option value="Enterprise">Enterprise</option>
+            {(lookups?.plans || []).map((pl: any) => (
+              <option key={pl.id} value={String(pl.id)}>
+                {pl.Plan_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -223,16 +405,18 @@ export function ActivationsScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
           <select
             value={tenantFilter}
-            onChange={(e) => setTenantFilter(e.target.value)}
+            onChange={(e) => {
+              setTenantFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Tenants">All Tenants</option>
-            <option value="Euro Textiles">Euro Textiles</option>
-            <option value="Sunrise School">Sunrise School</option>
-            <option value="Prodian Infotech">Prodian Infotech</option>
-            <option value="Apex Solutions">Apex Solutions</option>
-            <option value="Indra Store">Indra Store</option>
-            <option value="City Builders">City Builders</option>
+            {(lookups?.customers || []).map((c: any) => (
+              <option key={c.id} value={String(c.id)}>
+                {c.Organization_Name || c.Contact_Name}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -240,27 +424,46 @@ export function ActivationsScreen() {
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Activation Status</span>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
           >
             <option value="All Status">All Status</option>
             <option value="Active">Active</option>
             <option value="Pending">Pending</option>
             <option value="Failed">Failed</option>
+            <option value="Deactivated">Deactivated</option>
+            <option value="Revoked">Revoked</option>
+            <option value="Expiring">Expiring (30 Days)</option>
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[180px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Date Range</span>
-          <div className="flex items-center gap-2 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1.5 bg-white dark:bg-slate-800 text-xs shadow-2xs">
-            <Calendar className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            <input
-              type="text"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="bg-transparent border-none outline-hidden text-xs text-slate-800 dark:text-slate-200 font-medium w-full"
-            />
-          </div>
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">From Date</span>
+          <input
+            type="date"
+            value={dateRange}
+            onChange={(e) => {
+              setDateRange(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1 min-w-[135px]">
+          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">To Date</span>
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => {
+              setToDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
+          />
         </div>
 
         <div className="flex items-center gap-2.5 ml-auto">
@@ -271,8 +474,10 @@ export function ActivationsScreen() {
               setPlanFilter('All Plans');
               setTenantFilter('All Tenants');
               setStatusFilter('All Status');
-              setDateRange('01 Oct 2026 – 19 Nov 2026');
+              setDateRange('');
+              setToDate('');
               setSearchQuery('');
+              setCurrentPage(1);
               toast.info('Filters have been reset');
             }}
             className="text-xs font-semibold text-[#6222cc] hover:underline px-2 cursor-pointer pb-1"
@@ -303,20 +508,61 @@ export function ActivationsScreen() {
         <div className="flex items-center gap-2 self-end sm:self-auto">
           <Button
             variant="outline"
-            onClick={() => toast.success('Exporting activations')}
+            onClick={async () => {
+              const ok = await downloadActivationRecordExportCsv({
+                Product_Id: scopeParams.Product_Id,
+                Plan_Id: scopeParams.Plan_Id,
+                Customer_Id: scopeParams.Customer_Id,
+                Status: scopeParams.Status,
+                from_date: scopeParams.from_date,
+                to_date: scopeParams.to_date,
+                search: scopeParams.search,
+              });
+              if (ok) toast.success('Activations exported to CSV');
+            }}
             className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-[#6222cc]" />
             <span>Export</span>
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => toast.info('Customize columns modal')}
-            className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
-          >
-            <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>Columns</span>
-          </Button>
+          <div className="relative" onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant="outline"
+              onClick={() => setIsColumnsOpen((v) => !v)}
+              className="text-xs h-9 px-3.5 gap-1.5 text-[#6222cc] border-purple-200 dark:border-purple-900/60 bg-white dark:bg-slate-900 font-semibold shadow-2xs hover:bg-purple-50/50 cursor-pointer"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>Columns</span>
+            </Button>
+            {isColumnsOpen && (
+              <div className="absolute right-0 mt-1.5 w-52 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg p-3 z-30 space-y-2">
+                <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200 pb-1 border-b border-slate-100 dark:border-slate-800">
+                  Visible Columns
+                </div>
+                {(
+                  [
+                    ['activationId', 'Activation ID'],
+                    ['customer', 'Customer / Tenant'],
+                    ['product', 'Product'],
+                    ['plan', 'Plan / Edition'],
+                    ['activatedOn', 'Activated On'],
+                    ['validity', 'Validity'],
+                    ['status', 'Status'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={visibleCols[key]}
+                      onChange={() => setVisibleCols((prev) => ({ ...prev, [key]: !prev[key] }))}
+                      className="accent-[#6222cc] rounded"
+                    />
+                    <span>{label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -338,13 +584,13 @@ export function ActivationsScreen() {
                       className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                     />
                   </th>
-                  <th className="p-3.5 font-bold">Activation ID</th>
-                  <th className="p-3.5 font-bold">Customer / Tenant</th>
-                  <th className="p-3.5 font-bold">Product</th>
-                  <th className="p-3.5 font-bold">Plan / Edition</th>
-                  <th className="p-3.5 font-bold">Activated On</th>
-                  <th className="p-3.5 font-bold">Validity</th>
-                  <th className="p-3.5 font-bold">Status</th>
+                  {visibleCols.activationId && <th className="p-3.5 font-bold">Activation ID</th>}
+                  {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
+                  {visibleCols.product && <th className="p-3.5 font-bold">Product</th>}
+                  {visibleCols.plan && <th className="p-3.5 font-bold">Plan / Edition</th>}
+                  {visibleCols.activatedOn && <th className="p-3.5 font-bold">Activated On</th>}
+                  {visibleCols.validity && <th className="p-3.5 font-bold">Validity</th>}
+                  {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
                   <th className="p-3.5 font-bold text-center">Actions</th>
                 </tr>
               </thead>
@@ -383,49 +629,66 @@ export function ActivationsScreen() {
                             className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                           />
                         </td>
-                        <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                          {activation.id}
-                        </td>
-                        <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
-                          {activation.customerTenant}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
-                              getProductBadgeStyle(activation.product)
-                            )}
-                          >
-                            {activation.product}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
-                          {activation.planEdition}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {activation.activatedOn}
-                        </td>
-                        <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
-                          {activation.validity}
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={cn(
-                              'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
-                              getStatusBadgeStyle(activation.status)
-                            )}
-                          >
-                            {activation.status}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-center">
+                        {visibleCols.activationId && (
+                          <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
+                            {activation.id}
+                          </td>
+                        )}
+                        {visibleCols.customer && (
+                          <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
+                            {activation.customerTenant}
+                          </td>
+                        )}
+                        {visibleCols.product && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap',
+                                getProductBadgeStyle(activation.product)
+                              )}
+                            >
+                              {activation.product}
+                            </span>
+                          </td>
+                        )}
+                        {visibleCols.plan && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 font-normal">
+                            {activation.planEdition}
+                          </td>
+                        )}
+                        {visibleCols.activatedOn && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {activation.activatedOn}
+                          </td>
+                        )}
+                        {visibleCols.validity && (
+                          <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap font-normal">
+                            {activation.validity}
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td className="p-3.5">
+                            <span
+                              className={cn(
+                                'inline-block px-3 py-0.5 rounded-full text-[11px] font-semibold',
+                                getStatusBadgeStyle(activation.status)
+                              )}
+                            >
+                              {activation.status}
+                            </span>
+                          </td>
+                        )}
+                        <td className="p-3.5 text-center relative">
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedActivation(activation)}
+                              onClick={() => {
+                                setIsModalOpen(false);
+                                setSelectedActivation(activation);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -433,20 +696,68 @@ export function ActivationsScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.info(`Edit ${activation.id}`)}
-                              title="Edit"
-                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => toast.info(`Action menu for ${activation.id}`)}
+                              onClick={(e) => {
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                if (openActionRowId === activation.id) {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                } else {
+                                  const menuHeight = 140;
+                                  const openUpwards = rect.bottom + menuHeight > window.innerHeight;
+                                  setOpenActionRowId(activation.id);
+                                  setActionMenuPos({
+                                    top: openUpwards ? rect.top - menuHeight - 4 : rect.bottom + 4,
+                                    left: Math.max(8, rect.right - 176),
+                                  });
+                                }
+                              }}
+                              title="Actions"
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
                             </button>
                           </div>
+                          {openActionRowId === activation.id && actionMenuPos && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
+                              className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl py-1.5 z-50 text-left text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleActivationAction(activation, 'renew');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-purple-50 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Renew License
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleCopyKey(activation.licenseKey);
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Copy License Key
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  handleActivationAction(activation, 'revoke');
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-rose-50 text-rose-600 border-t border-slate-100 mt-1 pt-1.5 cursor-pointer"
+                              >
+                                Revoke License
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );
@@ -459,13 +770,21 @@ export function ActivationsScreen() {
           {/* Pagination Footer */}
           <div className="flex flex-col sm:flex-row items-center justify-between p-3.5 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 gap-3">
             <div className="font-medium text-slate-600 dark:text-slate-400">
-              Showing 1-8 of 1,156 activations
+              Showing {filteredActivations.length === 0 ? 0 : (currentPage - 1) * Number(rowsPerPage) + 1}-
+              {Math.min(currentPage * Number(rowsPerPage), totalCount)} of {totalCount.toLocaleString()} activations
             </div>
 
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer">
+                <select
+                  value={rowsPerPage}
+                  onChange={(e) => {
+                    setRowsPerPage(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 text-xs bg-white dark:bg-slate-800 cursor-pointer"
+                >
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
@@ -475,55 +794,36 @@ export function ActivationsScreen() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage(1)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
+                <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-[#6222cc] text-white shadow-xs">
+                  {currentPage} / {totalPages}
+                </span>
                 <button
                   type="button"
-                  className="w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center bg-[#6222cc] text-white shadow-xs"
-                >
-                  1
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  2
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  3
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  4
-                </button>
-                <button
-                  type="button"
-                  className="w-6 h-6 rounded-md font-medium text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  5
-                </button>
-                <button
-                  type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage(totalPages)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronsRight className="h-4 w-4" />
                 </button>
@@ -532,8 +832,20 @@ export function ActivationsScreen() {
           </div>
         </div>
 
-        {/* Right Side Details Panel */}
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
+        {/* Right Side Details or Inline Activate License Panel */}
+        <div className="lg:col-span-4 flex flex-col gap-4">
+          {isModalOpen ? (
+            <ActivateLicenseModal
+              inline
+              isOpen={isModalOpen}
+              onClose={() => setIsModalOpen(false)}
+              onSuccess={(newA) => {
+                setSelectedActivation(newA);
+                refetchTab();
+              }}
+            />
+          ) : (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           {/* Header */}
           <div className="flex items-center justify-between pb-1">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -653,48 +965,27 @@ export function ActivationsScreen() {
               Activation Timeline
             </h4>
             <div className="space-y-2">
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Purchase Completed</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:20 AM</p>
-                </div>
-              </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
-
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">License Provisioned</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:22 AM</p>
-                </div>
-              </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
-
-              <div className="flex items-start gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0 mt-0.5">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Add-ons Activated (2)</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:23 AM</p>
-                </div>
-              </div>
-              <div className="w-0.5 h-3 bg-[#16a34a] ml-2 -my-1" />
-
-              <div className="bg-[#dcfce7] dark:bg-emerald-950/50 border border-emerald-200/80 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
-                <div className="w-4 h-4 rounded-full bg-[#16a34a] text-white flex items-center justify-center shrink-0">
-                  <Check className="h-2.5 w-2.5 stroke-[3]" />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">Activation Completed</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">19 Nov 2026, 10:24 AM</p>
-                </div>
-              </div>
+              {selectedActivation.timeline.map((step, i) => (
+                <React.Fragment key={i}>
+                  <div className="flex items-start gap-2">
+                    <div
+                      className={cn(
+                        'w-4 h-4 rounded-full flex items-center justify-center shrink-0 mt-0.5',
+                        step.completed ? 'bg-[#16a34a] text-white' : 'bg-amber-400 text-white'
+                      )}
+                    >
+                      <Check className="h-2.5 w-2.5 stroke-[3]" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900 dark:text-slate-100">{step.title}</p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400">{step.date || '-'}</p>
+                    </div>
+                  </div>
+                  {i < selectedActivation.timeline.length - 1 && (
+                    <div className="w-0.5 h-3 bg-[#16a34a]/50 ml-2 -my-1" />
+                  )}
+                </React.Fragment>
+              ))}
             </div>
           </div>
 
@@ -703,7 +994,8 @@ export function ActivationsScreen() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.warning(`Deactivating ${selectedActivation.id}`)}
+              disabled={isActionRunning}
+              onClick={() => handleActivationAction(selectedActivation, 'deactivate')}
               className="text-xs px-2 border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold cursor-pointer"
             >
               Deactivate
@@ -711,7 +1003,8 @@ export function ActivationsScreen() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.error(`Revoking ${selectedActivation.id}`)}
+              disabled={isActionRunning}
+              onClick={() => handleActivationAction(selectedActivation, 'revoke')}
               className="text-xs px-2 border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold cursor-pointer"
             >
               Revoke
@@ -719,31 +1012,24 @@ export function ActivationsScreen() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => toast.info(`Renewing ${selectedActivation.id}`)}
+              disabled={isActionRunning}
+              onClick={() => handleActivationAction(selectedActivation, 'renew')}
               className="text-xs px-2 border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold cursor-pointer"
             >
               Renew
             </Button>
             <Button
               size="sm"
-              onClick={() => toast.success(`Edit activation ${selectedActivation.id}`)}
+              onClick={() => setIsModalOpen(true)}
               className="text-xs px-2 bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold cursor-pointer shadow-xs"
             >
-              Edit Activation
+              New Activation
             </Button>
           </div>
         </div>
+          )}
+        </div>
       </div>
-
-      {/* Modal */}
-      <ActivateLicenseModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSuccess={(newA) => {
-          setActivations((prev) => [newA, ...prev]);
-          setSelectedActivation(newA);
-        }}
-      />
     </div>
   );
 }
