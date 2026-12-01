@@ -30,7 +30,7 @@ export async function refreshAccessToken(): Promise<string | null> {
   isRefreshing = true;
 
   refreshPromise = (async () => {
-    const tenant = getTenantName() || 'crmfarmsa';
+    const tenant = getTenantName() || 'pegatto_superadmin';
     const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
 
     const sendRefreshReq = async (host: string) => {
