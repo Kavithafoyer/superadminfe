@@ -1,7 +1,24 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  PlanRecord,
+  useFilterPlansQuery,
+  useCreatePlanMutation,
+  useGetProductMasterLookupsQuery,
+  useGetProductFeaturesListQuery,
+  useFilterProductFeaturesQuery,
+  useGetPlanLimitsListQuery,
+  useGetUsageAnalyticsQuery,
+  downloadProductFeatureExportCsv,
+} from '@/service/api/superAdminService';
+import {
+  MarketplaceAddon,
+  useGetMarketplaceAddonsPaginatedQuery,
+  useSearchMarketplaceAddonsPaginatedQuery,
+  useFilterMarketplaceAddonsQuery,
+} from '@/service/api/marketplaceAddonApi';
 import {
   Box,
   Zap,
@@ -40,11 +57,13 @@ import {
   DollarSign,
   Copy,
   ExternalLink,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PlanSideFormPanel } from './PlanSideFormPanel';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -59,16 +78,20 @@ export interface PlanItem {
   id: string;
   name: string;
   code: string;
+  productName?: string;
   description: string;
   icon: React.ElementType;
   monthlyPrice: string;
   annualPrice: string;
+  yearlyDiscount?: string;
   period: string;
   subtext: string;
   userSeats: number;
   maxUsers: number;
   storageGb: number;
+  trialDays?: number;
   apiCallQuota: string;
+  features?: string[];
   buttonLabel: string;
   buttonVariant: 'outline' | 'solid';
   isPopular: boolean;
@@ -84,91 +107,142 @@ export function SubscriptionPlansScreen() {
 
   // Billing Cycle Toggle: 'monthly' | 'annual'
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'annual'>('monthly');
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [tabFilters, setTabFilters] = useState<
+    Record<'plans' | 'features' | 'addons' | 'limits', { product: string; plan: string }>
+  >({
+    plans: { product: 'ALL', plan: 'ALL' },
+    features: { product: 'ALL', plan: 'ALL' },
+    addons: { product: 'ALL', plan: 'ALL' },
+    limits: { product: 'ALL', plan: 'ALL' },
+  });
+  const productFilter = tabFilters[activeTab].product;
+  const planFilter = tabFilters[activeTab].plan;
+  const setProductFilter = (product: string) =>
+    setTabFilters((prev) => ({
+      ...prev,
+      [activeTab]: { ...prev[activeTab], product },
+    }));
+  const setPlanFilter = (plan: string) =>
+    setTabFilters((prev) => ({
+      ...prev,
+      [activeTab]: { ...prev[activeTab], plan },
+    }));
 
-  // Search in feature matrix / add-ons
+  const { data: lookupsData } = useGetProductMasterLookupsQuery();
+  const { data: allPlansForDropdown } = useFilterPlansQuery({});
+  const {
+    data: planFilterRes,
+    refetch: refetchPlans,
+    isLoading: isPlansLoading,
+    isFetching: isPlansFetching,
+  } = useFilterPlansQuery(
+    {
+      ...(productFilter !== 'ALL' ? { Product: productFilter } : {}),
+      ...(planFilter !== 'ALL' ? { search: planFilter } : {}),
+    },
+    { refetchOnMountOrArgChange: true }
+  );
+  const isPlansBusy = isPlansLoading || isPlansFetching;
+  const [createPlanApi] = useCreatePlanMutation();
   const [featureSearch, setFeatureSearch] = useState('');
   const [addonSearch, setAddonSearch] = useState('');
+  const hasFeatureFilter = Boolean(featureSearch.trim()) || productFilter !== 'ALL';
+  const {
+    data: productFeaturesListRaw = [],
+    isLoading: isFeaturesListLoading,
+    isFetching: isFeaturesListFetching,
+  } = useGetProductFeaturesListQuery(
+    undefined,
+    { skip: activeTab !== 'features' || hasFeatureFilter, refetchOnMountOrArgChange: true }
+  );
+  const {
+    data: productFeaturesFilteredRaw = [],
+    isLoading: isFeaturesFilterLoading,
+    isFetching: isFeaturesFilterFetching,
+  } = useFilterProductFeaturesQuery(
+    {
+      ...(productFilter !== 'ALL' ? { Product_Id: Number(productFilter) } : {}),
+      ...(featureSearch.trim() ? { Feature_Name: featureSearch.trim() } : {}),
+    },
+    { skip: activeTab !== 'features' || !hasFeatureFilter, refetchOnMountOrArgChange: true }
+  );
+  const isFeaturesBusy = hasFeatureFilter
+    ? isFeaturesFilterLoading || isFeaturesFilterFetching
+    : isFeaturesListLoading || isFeaturesListFetching;
+  const productFeaturesRaw = hasFeatureFilter ? productFeaturesFilteredRaw : productFeaturesListRaw;
 
-  // Plans state
-  const [plans, setPlans] = useState<PlanItem[]>([
-    {
-      id: 'starter',
-      name: 'Starter',
-      code: 'SUB-PLN-01',
-      description: 'Essential features for small teams and early-stage companies.',
-      icon: Box,
-      monthlyPrice: '$19',
-      annualPrice: '$15',
-      period: '/month',
-      subtext: 'per tenant (up to 10 users)',
-      userSeats: 10,
-      maxUsers: 25,
-      storageGb: 10,
-      apiCallQuota: '10,000 Calls / Day',
-      buttonLabel: 'Choose Starter',
-      buttonVariant: 'outline',
-      isPopular: false,
-      status: 'Active',
-    },
-    {
-      id: 'professional',
-      name: 'Professional',
-      code: 'SUB-PLN-02',
-      description: 'Grow and manage your business with more flexibility and analytics.',
-      icon: Zap,
-      monthlyPrice: '$49',
-      annualPrice: '$39',
-      period: '/month',
-      subtext: 'per tenant (up to 50 users)',
-      userSeats: 50,
-      maxUsers: 100,
-      storageGb: 50,
-      apiCallQuota: '50,000 Calls / Day',
-      buttonLabel: 'Choose Professional',
-      buttonVariant: 'solid',
-      isPopular: true,
-      badge: 'Most Popular',
-      status: 'Active',
-    },
-    {
-      id: 'business',
-      name: 'Business',
-      code: 'SUB-PLN-03',
-      description: 'Advanced capabilities for multi-team organizations with high throughput.',
-      icon: Building2,
-      monthlyPrice: '$99',
-      annualPrice: '$79',
-      period: '/month',
-      subtext: 'per tenant (up to 200 users)',
-      userSeats: 200,
-      maxUsers: 500,
-      storageGb: 200,
-      apiCallQuota: '200,000 Calls / Day',
-      buttonLabel: 'Choose Business',
-      buttonVariant: 'outline',
-      isPopular: false,
-      status: 'Active',
-    },
-    {
-      id: 'enterprise',
-      name: 'Enterprise',
-      code: 'SUB-PLN-04',
-      description: 'Maximum control, dedicated security, tailored limits and bespoke SLA.',
-      icon: Crown,
-      monthlyPrice: 'Custom',
-      annualPrice: 'Custom',
-      period: '',
-      subtext: 'Tailored to your requirements (500+ users).',
-      userSeats: 500,
-      maxUsers: 2000,
-      storageGb: 1000,
-      apiCallQuota: 'Unlimited / Dedicated Gateway',
-      buttonLabel: 'Contact Sales',
-      buttonVariant: 'outline',
-      isPopular: false,
-      status: 'Active',
-    },
-  ]);
+  const {
+    data: planLimitsRaw = [],
+    isLoading: isPlanLimitsLoading,
+    isFetching: isPlanLimitsFetching,
+  } = useGetPlanLimitsListQuery(undefined, {
+    skip: activeTab !== 'limits',
+    refetchOnMountOrArgChange: true,
+  });
+  const {
+    data: usageAnalyticsData,
+    isLoading: isUsageAnalyticsLoading,
+    isFetching: isUsageAnalyticsFetching,
+  } = useGetUsageAnalyticsQuery(undefined, {
+    skip: activeTab !== 'limits',
+    refetchOnMountOrArgChange: true,
+  });
+  const isLimitsTabBusy =
+    isPlansBusy ||
+    isPlanLimitsLoading ||
+    isPlanLimitsFetching ||
+    isUsageAnalyticsLoading ||
+    isUsageAnalyticsFetching;
+
+  const trimmedAddonSearch = addonSearch.trim();
+  const hasAddonProductFilter = productFilter !== 'ALL';
+  const addonsListQuery = useGetMarketplaceAddonsPaginatedQuery(
+    { page: 1, page_size: 50 },
+    { skip: activeTab !== 'addons' || Boolean(trimmedAddonSearch) || hasAddonProductFilter, refetchOnMountOrArgChange: true }
+  );
+  const addonsSearchQuery = useSearchMarketplaceAddonsPaginatedQuery(
+    { search: trimmedAddonSearch, page: 1 },
+    { skip: activeTab !== 'addons' || !trimmedAddonSearch, refetchOnMountOrArgChange: true }
+  );
+  const addonsFilterQuery = useFilterMarketplaceAddonsQuery(
+    { page: 1, Product: productFilter },
+    { skip: activeTab !== 'addons' || Boolean(trimmedAddonSearch) || !hasAddonProductFilter, refetchOnMountOrArgChange: true }
+  );
+  const activeAddonQuery = trimmedAddonSearch
+    ? addonsSearchQuery
+    : hasAddonProductFilter
+      ? addonsFilterQuery
+      : addonsListQuery;
+  const liveAddons: MarketplaceAddon[] = (activeAddonQuery.currentData?.results ?? [])
+    .filter((a) => !a.Is_Deleted)
+    .filter((a) => {
+      if (!hasAddonProductFilter || !trimmedAddonSearch) return true;
+      return (a.products_details ?? []).some((p) => String(p.id) === productFilter);
+    })
+    .filter((a) => {
+      if (planFilter === 'ALL') return true;
+      return (a.plans_details ?? []).some(
+        (ep) => ep.Plan_Name.trim().toLowerCase() === planFilter.trim().toLowerCase()
+      );
+    });
+  const productOptions: any[] = Array.isArray(lookupsData) ? lookupsData : [];
+  const planNameOptions: string[] = Array.from(
+    new Set(
+      (
+        (Array.isArray(allPlansForDropdown)
+          ? allPlansForDropdown
+          : (allPlansForDropdown as any)?.results || (allPlansForDropdown as any)?.data || []) as any[]
+      )
+        .filter((p) => productFilter === 'ALL' || String(p.Product_id || '') === productFilter)
+        .map((p) => String(p.Plan_Name || p.name || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  // Plans state (populated exclusively from API)
+  const [plans, setPlans] = useState<PlanItem[]>([]);
 
   // Create Plan Quick Modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -185,6 +259,67 @@ export function SubscriptionPlansScreen() {
     isPopular: false,
     badge: '',
   });
+
+  useEffect(() => {
+    if (!planFilterRes) return;
+    const raw: PlanRecord[] = Array.isArray(planFilterRes)
+      ? planFilterRes
+      : (planFilterRes as any)?.results || (planFilterRes as any)?.data || [];
+    if (!Array.isArray(raw)) {
+      setPlans([]);
+      return;
+    }
+
+    const icons = [Box, Zap, Building2, Crown];
+    const mapped: PlanItem[] = raw.map((p: any, idx: number) => {
+      const cur = String(p.Currency_Type || p.currency || 'INR').split(' ')[0].toUpperCase();
+      const sym = cur === 'USD' ? '$' : cur === 'EUR' ? '€' : cur === 'GBP' ? '£' : '₹';
+      const monthly = Number(p.Planmonth_price ?? p.monthly_price ?? p.UnitPrice ?? p.price ?? 0);
+      const yearly = Number(p.Planyear_price ?? p.yearly_price ?? (monthly > 0 ? Math.round(monthly * 10) : 0));
+      const seats = Number(p.No_Of_Users ?? p.noofuser ?? p.Base_Users ?? 10);
+      const storage = Number(p.AllocatedStorage ?? p.storage ?? p.Basestorage_Size ?? 10);
+      const trialDays = Number(p.Trialperiod ?? p.trailperiod ?? 0);
+      const productName = p.Product_name || p.Product || 'Global';
+      const features = Array.isArray(p.features) ? p.features : [];
+      const yearlyDiscount =
+        monthly > 0 && yearly > 0 && yearly < monthly * 12
+          ? `Save ${Math.round((1 - yearly / (monthly * 12)) * 100)}%`
+          : '';
+      const isFree = String(p.Plantype || p.plantype || '').toLowerCase() === 'free' || (monthly === 0 && yearly === 0);
+      const name = p.Plan_Name || p.name || `Plan ${idx + 1}`;
+      const isPopular = /pro|popular/i.test(name);
+
+      return {
+        id: String(p.id),
+        name,
+        code: p.Plan_Id || p.Plan_Code || p.code || `PLA-${p.id}`,
+        productName,
+        description: p.Description || p.PlanDetails || `${productName} subscription tier`,
+        icon: icons[idx % icons.length],
+        monthlyPrice: isFree ? `${sym}0` : `${sym}${monthly.toLocaleString('en-IN')}`,
+        annualPrice: isFree ? `${sym}0` : `${sym}${yearly.toLocaleString('en-IN')}`,
+        yearlyDiscount,
+        period: isFree ? '' : billingCycle === 'annual' ? '/year' : '/month',
+        subtext: isFree
+          ? 'Free Forever'
+          : billingCycle === 'monthly' && yearly > 0
+            ? `or ${sym}${yearly.toLocaleString('en-IN')} / year`
+            : `per tenant (up to ${seats} users)`,
+        userSeats: seats,
+        maxUsers: seats * 2,
+        storageGb: storage,
+        trialDays,
+        apiCallQuota: trialDays > 0 ? `${trialDays} Days Trial` : 'Standard SLA',
+        features,
+        buttonLabel: `Choose ${name}`,
+        buttonVariant: isPopular ? 'solid' : 'outline',
+        isPopular,
+        badge: isFree ? 'Free Forever' : isPopular ? 'Most Popular' : undefined,
+        status: p.Is_Active_Flg === false || p.is_active === false ? 'Draft' : 'Active',
+      };
+    });
+    setPlans(mapped);
+  }, [planFilterRes, billingCycle]);
 
   // Feature Comparison Rows
   const featureRows = [
@@ -446,37 +581,31 @@ export function SubscriptionPlansScreen() {
   };
 
   // Handle Quick Create Plan Submit
-  const handleCreatePlanSubmit = (e: React.FormEvent) => {
+  const handleCreatePlanSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPlanForm.name.trim() || !newPlanForm.code.trim()) {
       toast.error('Please enter plan code and name');
       return;
     }
 
-    const created: PlanItem = {
-      id: `plan-${Date.now()}`,
-      name: newPlanForm.name,
-      code: newPlanForm.code.toUpperCase(),
-      description: newPlanForm.description || 'Custom configured subscription plan tier.',
-      icon: Zap,
-      monthlyPrice: `$${newPlanForm.monthlyPrice}`,
-      annualPrice: `$${newPlanForm.annualPrice}`,
-      period: '/month',
-      subtext: `per tenant (up to ${newPlanForm.userSeats} users)`,
-      userSeats: Number(newPlanForm.userSeats),
-      maxUsers: Number(newPlanForm.maxUsers),
-      storageGb: Number(newPlanForm.storageGb),
-      apiCallQuota: newPlanForm.apiQuota,
-      buttonLabel: `Choose ${newPlanForm.name}`,
-      buttonVariant: newPlanForm.isPopular ? 'solid' : 'outline',
-      isPopular: newPlanForm.isPopular,
-      badge: newPlanForm.badge || undefined,
-      status: 'Active',
-    };
-
-    setPlans((prev) => [...prev, created]);
-    setIsCreateModalOpen(false);
-    toast.success(`Plan "${created.name}" created successfully!`);
+    try {
+      await createPlanApi({
+        Plan_Name: newPlanForm.name.trim(),
+        Plan_Id: newPlanForm.code.trim().toUpperCase(),
+        Description: newPlanForm.description || 'Custom configured subscription plan tier.',
+        Planmonth_price: Number(newPlanForm.monthlyPrice || 0),
+        Planyear_price: Number(newPlanForm.annualPrice || 0),
+        No_Of_Users: Number(newPlanForm.userSeats || 25),
+        AllocatedStorage: Number(newPlanForm.storageGb || 25),
+        Currency_Type: 'USD',
+        Is_Active_Flg: true,
+      } as any).unwrap();
+      setIsCreateModalOpen(false);
+      toast.success(`Plan "${newPlanForm.name}" created successfully!`);
+      refetchPlans();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to create plan');
+    }
   };
 
   return (
@@ -508,25 +637,61 @@ export function SubscriptionPlansScreen() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="bg-white hover:bg-purple-50 text-[#6222cc] border-purple-200 font-semibold text-xs h-9 px-3.5 rounded-lg shadow-2xs gap-1.5 cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Quick Create</span>
-          </Button>
+        {/* Product & Plan Filters */}
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs">
+            <span className="text-slate-500 font-medium">Product</span>
+            <select
+              value={productFilter}
+              onChange={(e) => {
+                const nextProd = e.target.value;
+                setTabFilters((prev) => ({
+                  ...prev,
+                  [activeTab]: { product: nextProd, plan: 'ALL' },
+                }));
+              }}
+              className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer text-xs"
+            >
+              <option value="ALL">All Products</option>
+              {productOptions.map((prod: any) => (
+                <option key={prod.id} value={String(prod.id)}>
+                  {prod.Product_Name}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <Button
-            type="button"
-            onClick={() => router.push('/subscriptions/create')}
-            className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs sm:text-sm h-9 px-4 rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Create Plan</span>
-          </Button>
+          <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs">
+            <span className="text-slate-500 font-medium">Plan</span>
+            <select
+              value={planFilter}
+              onChange={(e) => setPlanFilter(e.target.value)}
+              className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer text-xs"
+            >
+              <option value="ALL">All Plans</option>
+              {planNameOptions.map((pName) => (
+                <option key={pName} value={pName}>
+                  {pName}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {(productFilter !== 'ALL' || planFilter !== 'ALL') && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setTabFilters((prev) => ({
+                  ...prev,
+                  [activeTab]: { product: 'ALL', plan: 'ALL' },
+                }));
+              }}
+              className="h-8 px-3 text-xs font-semibold text-[#6222cc] border-purple-200 hover:bg-purple-50 cursor-pointer"
+            >
+              Reset
+            </Button>
+          )}
         </div>
       </div>
 
@@ -595,19 +760,32 @@ export function SubscriptionPlansScreen() {
           TAB 1: PLANS (CARDS + QUICK SPEC GRID)
          ============================================================== */}
       {activeTab === 'plans' && (
-        <div className="space-y-6">
+        <div className={cn(editingPlanId ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start' : 'space-y-6')}>
+          <div className={cn(editingPlanId ? 'lg:col-span-7 space-y-6' : 'space-y-6')}>
+          {isPlansBusy ? (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="h-6 w-6 animate-spin text-[#6222cc]" />
+              <span className="text-xs font-medium">Loading subscription plans...</span>
+            </div>
+          ) : plans.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs py-16 text-center text-xs text-slate-500">
+              No subscription plans found for the selected filter.
+            </div>
+          ) : (
+          <>
           {/* 4 PLAN CARDS GRID */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-1">
             {plans.map((plan) => {
               const Icon = plan.icon;
-              const isSelectedPopular = plan.isPopular;
+              const isSelectedPopular = selectedPlanId ? selectedPlanId === plan.id : plan.isPopular;
               const displayPrice = billingCycle === 'monthly' ? plan.monthlyPrice : plan.annualPrice;
 
               return (
                 <div
                   key={plan.id}
+                  onClick={() => setSelectedPlanId(plan.id)}
                   className={cn(
-                    'relative rounded-2xl p-5 flex flex-col justify-between transition-all duration-200',
+                    'relative rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 cursor-pointer',
                     isSelectedPopular
                       ? 'bg-[#fcfaff] border-2 border-[#6222cc] shadow-md shadow-purple-500/10'
                       : 'bg-white border border-slate-200/90 shadow-2xs hover:border-slate-300'
@@ -624,30 +802,42 @@ export function SubscriptionPlansScreen() {
 
                   <div>
                     {/* Icon and Code Row */}
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="p-2.5 bg-purple-50 text-[#6222cc] rounded-xl border border-purple-100/70 inline-block shadow-2xs">
                         <Icon className="h-5 w-5 stroke-[1.8]" />
                       </div>
-                      <span className="text-[10px] font-mono text-slate-400 font-semibold">
-                        {plan.code}
-                      </span>
+                      <div className="text-right">
+                        {plan.productName && (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-[#6222cc] border border-purple-100 mb-0.5">
+                            {plan.productName}
+                          </span>
+                        )}
+                        <div className="text-[10px] font-mono text-slate-400 font-semibold">
+                          {plan.code}
+                        </div>
+                      </div>
                     </div>
 
                     <h3 className="text-base sm:text-lg font-bold text-slate-900 mt-3.5">
                       {plan.name}
                     </h3>
-                    <p className="text-xs text-slate-500 mt-1 min-h-[34px] leading-relaxed">
+                    <p className="text-xs text-slate-500 mt-1 min-h-[34px] leading-relaxed line-clamp-2">
                       {plan.description}
                     </p>
 
                     {/* Price Display */}
-                    <div className="mt-3.5 flex items-baseline gap-1">
+                    <div className="mt-3.5 flex items-baseline gap-1 flex-wrap">
                       <span className="text-2xl sm:text-[28px] font-extrabold text-slate-900">
                         {displayPrice}
                       </span>
                       {plan.period && (
                         <span className="text-xs font-normal text-slate-500">
                           {plan.period}
+                        </span>
+                      )}
+                      {plan.yearlyDiscount && (
+                        <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#dcfce7] text-[#15803d]">
+                          {plan.yearlyDiscount}
                         </span>
                       )}
                     </div>
@@ -672,21 +862,32 @@ export function SubscriptionPlansScreen() {
                       <div className="flex items-center justify-between text-slate-600">
                         <span className="flex items-center gap-1.5">
                           <Zap className="h-3.5 w-3.5 text-slate-400" />
-                          <span>API Limit:</span>
+                          <span>Trial / SLA:</span>
                         </span>
                         <span className="font-semibold text-slate-800 truncate max-w-[120px] text-right">
                           {plan.apiCallQuota}
                         </span>
                       </div>
                     </div>
+
+                    {Array.isArray(plan.features) && plan.features.length > 0 && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-1.5">
+                        {plan.features.slice(0, 3).map((feat, fIdx) => (
+                          <div key={fIdx} className="flex items-start gap-1.5 text-[11px] text-slate-600">
+                            <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <span className="truncate">{feat}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Bottom Action Button */}
-                  <div className="pt-5 mt-auto space-y-2">
-                    {plan.buttonVariant === 'solid' ? (
+                  <div className="pt-5 mt-auto space-y-2" onClick={(e) => e.stopPropagation()}>
+                    {isSelectedPopular ? (
                       <Button
                         type="button"
-                        onClick={() => router.push(`/subscriptions/view/${plan.id}`)}
+                        onClick={() => setSelectedPlanId(plan.id)}
                         className="w-full bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs h-9 rounded-lg shadow-xs cursor-pointer"
                       >
                         {plan.buttonLabel}
@@ -695,7 +896,7 @@ export function SubscriptionPlansScreen() {
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => router.push(`/subscriptions/view/${plan.id}`)}
+                        onClick={() => setSelectedPlanId(plan.id)}
                         className="w-full bg-white hover:bg-purple-50/70 border border-[#6222cc] text-[#6222cc] font-semibold text-xs h-9 rounded-lg shadow-2xs cursor-pointer"
                       >
                         {plan.buttonLabel}
@@ -705,7 +906,7 @@ export function SubscriptionPlansScreen() {
                     <div className="flex items-center justify-center gap-3 pt-1">
                       <button
                         type="button"
-                        onClick={() => router.push(`/subscriptions/edit/${plan.id}`)}
+                        onClick={() => setEditingPlanId(plan.id)}
                         className="text-[11px] font-medium text-slate-500 hover:text-[#6222cc] flex items-center gap-1 cursor-pointer"
                       >
                         <Edit2 className="h-3 w-3" />
@@ -727,12 +928,15 @@ export function SubscriptionPlansScreen() {
             })}
           </div>
 
-          {/* QUICK COMPARISON PREVIEW */}
+          {/* PLAN MANAGEMENT TABLE (like Plans & Pricing) */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden mt-6">
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">High-Level Feature Summary</h3>
-                <p className="text-xs text-slate-500">Key module availability per plan tier.</p>
+              <div className="flex items-center gap-2">
+                <Layers className="h-4 w-4 text-[#6222cc]" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Plan Management</h3>
+                  <p className="text-xs text-slate-500">All configured subscription plans, pricing, and limits.</p>
+                </div>
               </div>
               <Button
                 type="button"
@@ -747,29 +951,78 @@ export function SubscriptionPlansScreen() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-purple-50/40 text-slate-900 border-b border-slate-200 font-bold text-xs">
-                    <th className="py-3 px-5 w-[32%] text-slate-800">Features</th>
-                    <th className="py-3 px-4 w-[17%] text-center text-slate-800">Starter</th>
-                    <th className="py-3 px-4 w-[17%] text-center text-slate-800">Professional</th>
-                    <th className="py-3 px-4 w-[17%] text-center text-slate-800">Business</th>
-                    <th className="py-3 px-4 w-[17%] text-center text-slate-800">Enterprise</th>
+                  <tr className="bg-slate-50/80 text-slate-700 border-b border-slate-200 font-semibold text-[11px]">
+                    <th className="py-2.5 px-3 w-10 text-center font-bold text-slate-900">#</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Plan Name</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Plan Code</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Product</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Price (Monthly)</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Price (Yearly)</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Users Limit</th>
+                    <th className="py-2.5 px-3 font-bold text-slate-900">Storage</th>
+                    <th className="py-2.5 px-3 text-center font-bold text-slate-900">Status</th>
+                    <th className="py-2.5 px-3 text-center font-bold text-slate-900">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {featureRows.slice(0, 6).map((row, idx) => {
-                    const IconComponent = row.icon;
+                <tbody className="divide-y divide-slate-100 font-medium">
+                  {plans.map((pl, idx) => {
+                    const PlanIcon = pl.icon;
                     return (
-                      <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
-                        <td className="py-2.5 px-5 text-slate-800 font-medium">
-                          <div className="flex items-center gap-2.5">
-                            <IconComponent className="h-4 w-4 text-slate-500 shrink-0" />
-                            <span>{row.feature}</span>
+                      <tr
+                        key={pl.id}
+                        onClick={() => setSelectedPlanId(pl.id)}
+                        className={cn(
+                          'hover:bg-slate-50/70 transition-colors cursor-pointer',
+                          selectedPlanId === pl.id && 'bg-purple-50/50'
+                        )}
+                      >
+                        <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-[11px]">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          <div className="flex items-center gap-2">
+                            <PlanIcon className="h-4 w-4 text-[#6222cc] shrink-0" />
+                            <span>{pl.name}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-4 text-center">{renderCell(row.starter)}</td>
-                        <td className="py-2.5 px-4 text-center">{renderCell(row.professional)}</td>
-                        <td className="py-2.5 px-4 text-center">{renderCell(row.business)}</td>
-                        <td className="py-2.5 px-4 text-center">{renderCell(row.enterprise)}</td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-700">{pl.code}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{pl.productName || 'Global'}</td>
+                        <td className="py-2.5 px-3 text-slate-800 font-semibold">{pl.monthlyPrice}</td>
+                        <td className="py-2.5 px-3 text-slate-800 font-semibold">{pl.annualPrice}</td>
+                        <td className="py-2.5 px-3 text-slate-700">{pl.userSeats} users</td>
+                        <td className="py-2.5 px-3 text-slate-600">{pl.storageGb} GB</td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span
+                            className={cn(
+                              'inline-block px-2.5 py-0.5 rounded-md text-[11px] font-semibold',
+                              pl.status === 'Active'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-amber-50 text-amber-700'
+                            )}
+                          >
+                            {pl.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPlanId(pl.id)}
+                              className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
+                              title="Edit Plan"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/subscriptions/view/${pl.id}`)}
+                              className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
+                              title="Overview"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     );
                   })}
@@ -777,6 +1030,19 @@ export function SubscriptionPlansScreen() {
               </table>
             </div>
           </div>
+          </>
+          )}
+          </div>
+          {editingPlanId && (
+            <div className="lg:col-span-5">
+              <PlanSideFormPanel
+                mode="edit"
+                planId={editingPlanId}
+                onClose={() => setEditingPlanId(null)}
+                onSaved={() => refetchPlans()}
+              />
+            </div>
+          )}
         </div>
       )}
 
@@ -789,7 +1055,7 @@ export function SubscriptionPlansScreen() {
             <div>
               <h3 className="text-base font-bold text-slate-900">Full Feature Entitlement Matrix</h3>
               <p className="text-xs text-slate-500">
-                Detailed comparison of modules, SLAs, governance, and quotas across all commercial plans.
+                Live product features from ProductFeaturelistwithoutpaginaton mapped across your plans.
               </p>
             </div>
 
@@ -799,7 +1065,7 @@ export function SubscriptionPlansScreen() {
                 <Input
                   value={featureSearch}
                   onChange={(e) => setFeatureSearch(e.target.value)}
-                  placeholder="Filter feature..."
+                  placeholder="Filter feature or product..."
                   className="pl-8 h-8 text-xs rounded-lg"
                 />
               </div>
@@ -808,7 +1074,13 @@ export function SubscriptionPlansScreen() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => toast.success('Feature matrix exported')}
+                onClick={async () => {
+                  const ok = await downloadProductFeatureExportCsv({
+                    Product_Id: productFilter !== 'ALL' ? productFilter : undefined,
+                    Feature_Name: featureSearch.trim() || undefined,
+                  });
+                  if (ok) toast.success('Product features exported to CSV');
+                }}
                 className="h-8 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5 mr-1" />
@@ -821,36 +1093,86 @@ export function SubscriptionPlansScreen() {
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 text-slate-800 font-bold border-b border-slate-200">
-                  <th className="py-3 px-4 w-[30%]">Module &amp; Feature Capability</th>
-                  <th className="py-3 px-4 w-[17.5%] text-center">Starter</th>
-                  <th className="py-3 px-4 w-[17.5%] text-center">Professional</th>
-                  <th className="py-3 px-4 w-[17.5%] text-center">Business</th>
-                  <th className="py-3 px-4 w-[17.5%] text-center">Enterprise</th>
+                  <th className="py-3 px-4 min-w-[240px]">Feature &amp; Product</th>
+                  {plans.map((pl) => (
+                    <th key={pl.id} className="py-3 px-4 text-center min-w-[130px]">
+                      <div className="font-bold text-slate-900">{pl.name}</div>
+                      {pl.productName && (
+                        <div className="text-[10px] font-medium text-[#6222cc]">{pl.productName}</div>
+                      )}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredFeatures.map((row, idx) => {
-                  const IconComponent = row.icon;
-                  return (
-                    <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                {(() => {
+                  if (isFeaturesBusy) {
+                    return (
+                      <tr>
+                        <td colSpan={plans.length + 1} className="py-12 text-center text-slate-500">
+                          <div className="inline-flex items-center gap-2">
+                            <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                            <span>Loading product features...</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  const liveList = (Array.isArray(productFeaturesRaw) ? productFeaturesRaw : []).filter((f: any) => {
+                    const q = featureSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      String(f.Feature_Name || '').toLowerCase().includes(q) ||
+                      String(f.product_name || '').toLowerCase().includes(q) ||
+                      String(f.Feature_Code || '').toLowerCase().includes(q) ||
+                      String(f.Description || '').toLowerCase().includes(q)
+                    );
+                  });
+
+                  if (liveList.length === 0) {
+                    return (
+                      <tr>
+                        <td colSpan={plans.length + 1} className="py-8 text-center text-slate-400">
+                          No product features found matching your filter.
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  return liveList.map((feat: any, idx: number) => (
+                    <tr key={feat.id ?? idx} className="hover:bg-slate-50/50 transition-colors">
                       <td className="py-3 px-4 text-slate-800 font-medium">
                         <div className="flex items-center gap-2.5">
                           <div className="p-1.5 rounded-md bg-purple-50 text-[#6222cc] shrink-0">
-                            <IconComponent className="h-3.5 w-3.5" />
+                            <Package className="h-3.5 w-3.5" />
                           </div>
                           <div>
-                            <span className="block font-semibold text-slate-900">{row.feature}</span>
-                            <span className="text-[10px] text-slate-400">{row.category}</span>
+                            <span className="block font-semibold text-slate-900">
+                              {feat.Feature_Name}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              {feat.product_name || 'Global'} • {feat.Feature_Code}
+                              {feat.Description ? ` — ${feat.Description}` : ''}
+                            </span>
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-center">{renderCell(row.starter)}</td>
-                      <td className="py-3 px-4 text-center">{renderCell(row.professional)}</td>
-                      <td className="py-3 px-4 text-center">{renderCell(row.business)}</td>
-                      <td className="py-3 px-4 text-center">{renderCell(row.enterprise)}</td>
+                      {plans.map((pl) => {
+                        const included = (pl.features || []).some(
+                          (pf) =>
+                            String(pf).trim().toLowerCase() ===
+                            String(feat.Feature_Name || '').trim().toLowerCase()
+                        );
+                        return (
+                          <td key={pl.id} className="py-3 px-4 text-center">
+                            {renderCell(included ? 'check' : 'dash')}
+                          </td>
+                        );
+                      })}
                     </tr>
-                  );
-                })}
+                  ));
+                })()}
               </tbody>
             </table>
           </div>
@@ -882,65 +1204,140 @@ export function SubscriptionPlansScreen() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-3">
-              {filteredAddons.map((addon) => {
-                const AddonIcon = addon.icon;
-                return (
-                  <div
-                    key={addon.id}
-                    className="p-4 rounded-xl border border-slate-200/90 hover:border-purple-200 bg-white shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="p-2 rounded-xl bg-purple-50 text-[#6222cc] border border-purple-100/80">
-                          <AddonIcon className="h-5 w-5" />
-                        </div>
-                        <span className="font-mono text-[10px] text-slate-400 font-semibold bg-slate-50 px-2 py-0.5 rounded border border-slate-100">
-                          {addon.code}
-                        </span>
-                      </div>
+            {activeAddonQuery.isLoading || activeAddonQuery.isFetching ? (
+              <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
+                <Loader2 className="h-5 w-5 animate-spin text-[#6222cc]" />
+                <span>Loading add-ons and feature details...</span>
+              </div>
+            ) : liveAddons.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500">
+                No add-ons found for the selected filter.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-3">
+                {liveAddons.map((addon) => {
+                  const currencySym =
+                    addon.Currency_code?.toUpperCase() === 'INR'
+                      ? '₹'
+                      : addon.Currency_code?.toUpperCase() === 'EUR'
+                        ? '€'
+                        : addon.Currency_code?.toUpperCase() === 'GBP'
+                          ? '£'
+                          : '$';
+                  const numericPrice = Number(addon.Price ?? 0);
+                  const priceLabel = Number.isFinite(numericPrice)
+                    ? `${currencySym}${numericPrice.toLocaleString()}`
+                    : `${currencySym}${addon.Price ?? '0'}`;
+                  const cycleLabel = addon.Billing_Cycle
+                    ? `/${addon.Billing_Cycle.toLowerCase()}`
+                    : '';
+                  const featuresList = Array.isArray(addon.Features)
+                    ? addon.Features.filter((f) => Boolean(f && f.trim()))
+                    : [];
+                  const eligiblePlans = addon.plans_details ?? [];
+                  const productNames = (addon.products_details ?? []).map((p) => p.Product_Name);
 
-                      <h4 className="font-bold text-slate-900 text-sm mt-3">{addon.name}</h4>
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                        {addon.description}
-                      </p>
-
-                      <div className="mt-3.5 pt-2 border-t border-slate-100 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-slate-500">Add-on Price:</span>
-                        <span className="font-extrabold text-slate-900 text-sm">{addon.price}</span>
-                      </div>
-
-                      <div className="mt-2.5">
-                        <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                          Eligible Plans:
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {addon.eligiblePlans.map((ep) => (
-                            <span
-                              key={ep}
-                              className="text-[10px] font-medium bg-purple-50 text-[#6222cc] px-2 py-0.5 rounded border border-purple-100/70"
-                            >
-                              {ep}
+                  return (
+                    <div
+                      key={addon.id}
+                      className="p-4 rounded-xl border border-slate-200/90 hover:border-purple-200 bg-white shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="p-2 rounded-xl bg-purple-50 text-[#6222cc] border border-purple-100/80">
+                            <Sparkles className="h-5 w-5" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                            {productNames.map((pname) => (
+                              <span
+                                key={pname}
+                                className="text-[10px] font-semibold bg-purple-50 text-[#6222cc] px-2 py-0.5 rounded border border-purple-100"
+                              >
+                                {pname}
+                              </span>
+                            ))}
+                            <span className="font-mono text-[10px] text-slate-400 font-semibold bg-slate-50 px-2 py-0.5 rounded border border-slate-100">
+                              {addon.Addon_Code || addon.AddonMaster_Id || `ADD-${addon.id}`}
                             </span>
-                          ))}
+                          </div>
                         </div>
+
+                        <h4 className="font-bold text-slate-900 text-sm mt-3">
+                          {addon.Addon_Name}
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                          {addon.Description || 'No description provided.'}
+                        </p>
+
+                        <div className="mt-3 pt-2.5 border-t border-slate-100">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
+                            Included Features ({featuresList.length})
+                          </span>
+                          {featuresList.length > 0 ? (
+                            <ul className="space-y-1.5">
+                              {featuresList.map((feat, idx) => (
+                                <li
+                                  key={`${addon.id}-feat-${idx}`}
+                                  className="flex items-start gap-2 text-xs text-slate-700"
+                                >
+                                  <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5 stroke-[2.5]" />
+                                  <span className="leading-snug">{feat}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic">
+                              No features configured
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-3.5 pt-2 border-t border-slate-100 flex items-center justify-between">
+                          <span className="text-xs font-semibold text-slate-500">Add-on Price:</span>
+                          <span className="font-extrabold text-slate-900 text-sm">
+                            {priceLabel}
+                            {cycleLabel && (
+                              <span className="text-xs font-medium text-slate-500 ml-0.5">
+                                {cycleLabel}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+
+                        {eligiblePlans.length > 0 && (
+                          <div className="mt-2.5">
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                              Eligible Plans:
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {eligiblePlans.map((ep) => (
+                                <span
+                                  key={ep.id}
+                                  className="text-[10px] font-medium bg-purple-50 text-[#6222cc] px-2 py-0.5 rounded border border-purple-100/70"
+                                >
+                                  {ep.Plan_Name}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-4 mt-auto">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => router.push('/addon-marketplace/pricing')}
+                          className="w-full text-xs h-8 border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#6222cc] cursor-pointer"
+                        >
+                          Manage in Marketplace &rarr;
+                        </Button>
                       </div>
                     </div>
-
-                    <div className="pt-4 mt-auto">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => router.push('/addon-marketplace/pricing')}
-                        className="w-full text-xs h-8 border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#6222cc] cursor-pointer"
-                      >
-                        Manage in Marketplace &rarr;
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -975,131 +1372,230 @@ export function SubscriptionPlansScreen() {
             </Button>
           </div>
 
-          {/* 4 HIGHLIGHT LIMIT CARDS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">User Seats Max</span>
-                <Users className="h-4 w-4 text-[#6222cc]" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900">10 &rarr; 500+</div>
-              <p className="text-[11px] text-slate-500">Starter: 10 &bull; Pro: 50 &bull; Biz: 200</p>
+          {isLimitsTabBusy ? (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="h-6 w-6 animate-spin text-[#6222cc]" />
+              <span className="text-xs font-medium">Loading plan quotas &amp; usage limits...</span>
             </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Storage Ceiling</span>
-                <HardDrive className="h-4 w-4 text-emerald-600" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900">10 GB &rarr; 1 TB+</div>
-              <p className="text-[11px] text-slate-500">Auto-scalable object store with SLA</p>
+          ) : plans.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs py-16 text-center text-xs text-slate-500">
+              No plans available for the selected filter.
             </div>
+          ) : (
+            <>
+              {/* HIGHLIGHT LIMIT CARDS FROM LIVE PLANS & USAGE ANALYTICS */}
+              {(() => {
+                const seatValues = plans.map((p) => p.userSeats);
+                const storageValues = plans.map((p) => p.storageGb);
+                const activeCount = plans.filter((p) => p.status === 'Active').length;
+                const planIdSet = new Set(plans.map((p) => String(p.id)));
+                const matchingLimitsCount = planLimitsRaw.filter(
+                  (lim: any) => !lim.Plan_Id || planIdSet.has(String(lim.Plan_Id))
+                ).length;
+                const totalAllocatedStorage = usageAnalyticsData?.total_storage_gb;
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">User Seats Range</span>
+                        <Users className="h-4 w-4 text-[#6222cc]" />
+                      </div>
+                      <div className="text-2xl font-bold text-slate-900">
+                        {Math.min(...seatValues)} &rarr; {Math.max(...seatValues)}
+                      </div>
+                      <p className="text-[11px] text-slate-500">Across {plans.length} filtered plan(s)</p>
+                    </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Daily API Quota</span>
-                <Zap className="h-4 w-4 text-amber-600" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900">10K &rarr; 200K+</div>
-              <p className="text-[11px] text-slate-500">Dedicated ingress gateway on Enterprise</p>
-            </div>
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Storage Ceiling</span>
+                        <HardDrive className="h-4 w-4 text-emerald-600" />
+                      </div>
+                      <div className="text-2xl font-bold text-slate-900">
+                        {Math.min(...storageValues)} GB &rarr; {Math.max(...storageValues)} GB
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {typeof totalAllocatedStorage === 'number'
+                          ? `Total fleet usage: ${totalAllocatedStorage.toLocaleString()} GB`
+                          : 'Allocated storage across plans'}
+                      </p>
+                    </div>
 
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Overage Protection</span>
-                <ShieldCheck className="h-4 w-4 text-blue-600" />
-              </div>
-              <div className="text-2xl font-bold text-slate-900">+20% Burst</div>
-              <p className="text-[11px] text-slate-500">7-day grace period before throttling</p>
-            </div>
-          </div>
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Plan Limit Rules</span>
+                        <Zap className="h-4 w-4 text-amber-600" />
+                      </div>
+                      <div className="text-2xl font-bold text-slate-900">
+                        {matchingLimitsCount}
+                      </div>
+                      <p className="text-[11px] text-slate-500">From PlanLimitlistwithoutpaginaton</p>
+                    </div>
 
-          {/* DETAILED USAGE LIMITS COMPARISON TABLE */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Plan Quota Enforcement Matrix</h3>
-                <p className="text-xs text-slate-500">Hard ceilings and overage rules by subscription tier.</p>
-              </div>
+                    <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Plans</span>
+                        <ShieldCheck className="h-4 w-4 text-blue-600" />
+                      </div>
+                      <div className="text-2xl font-bold text-slate-900">
+                        {activeCount} / {plans.length}
+                      </div>
+                      <p className="text-[11px] text-slate-500">Live plans currently enabled</p>
+                    </div>
+                  </div>
+                );
+              })()}
 
-              <span className="bg-purple-50 text-[#6222cc] border border-purple-200 text-xs px-2.5 py-1 rounded-md font-semibold">
-                Updated Q4 2026
-              </span>
-            </div>
+              {/* DETAILED USAGE LIMITS COMPARISON TABLE */}
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+                <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">Plan Quota Enforcement Matrix</h3>
+                    <p className="text-xs text-slate-500">Live capacities and limits configured per subscription plan.</p>
+                  </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-purple-50/40 text-slate-900 border-b border-slate-200 font-bold text-xs">
-                    <th className="py-3 px-4 w-[28%] text-slate-800">Operational Metric</th>
-                    <th className="py-3 px-3 text-center text-slate-800">Starter</th>
-                    <th className="py-3 px-3 text-center text-slate-800">Professional</th>
-                    <th className="py-3 px-3 text-center text-slate-800">Business</th>
-                    <th className="py-3 px-3 text-center text-slate-800">Enterprise</th>
-                    <th className="py-3 px-4 text-slate-800">Overage / Throttle Policy</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {usageLimits.map((limit, idx) => {
-                    const LimitIcon = limit.icon;
-                    return (
-                      <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
+                  <span className="bg-purple-50 text-[#6222cc] border border-purple-200 text-xs px-2.5 py-1 rounded-md font-semibold">
+                    {plans.length} Live Plan{plans.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-purple-50/40 text-slate-900 border-b border-slate-200 font-bold text-xs">
+                        <th className="py-3 px-4 w-[24%] text-slate-800">Operational Metric</th>
+                        {plans.map((pl) => (
+                          <th key={pl.id} className="py-3 px-3 text-center text-slate-800">
+                            <div>{pl.name}</div>
+                            {pl.productName && (
+                              <div className="text-[10px] font-medium text-[#6222cc]">{pl.productName}</div>
+                            )}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      <tr className="hover:bg-slate-50/60 transition-colors">
                         <td className="py-3 px-4 text-slate-900 font-semibold">
                           <div className="flex items-center gap-2.5">
                             <div className="p-1.5 rounded-md bg-purple-50 text-[#6222cc] shrink-0">
-                              <LimitIcon className="h-4 w-4" />
+                              <Users className="h-4 w-4" />
                             </div>
-                            <span>{limit.metric}</span>
+                            <span>User Seats Limit</span>
                           </div>
                         </td>
-                        <td className="py-3 px-3 text-center font-medium text-slate-700 bg-slate-50/30">
-                          {limit.starter}
-                        </td>
-                        <td className="py-3 px-3 text-center font-bold text-slate-900 bg-purple-50/20">
-                          {limit.professional}
-                        </td>
-                        <td className="py-3 px-3 text-center font-bold text-slate-900">
-                          {limit.business}
-                        </td>
-                        <td className="py-3 px-3 text-center font-extrabold text-[#6222cc]">
-                          {limit.enterprise}
-                        </td>
-                        <td className="py-3 px-4 text-slate-600">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={cn(
-                                'h-1.5 w-1.5 rounded-full shrink-0',
-                                limit.hardCap ? 'bg-amber-500' : 'bg-emerald-500'
-                              )}
-                            />
-                            <span className="text-[11px]">{limit.overagePolicy}</span>
-                          </div>
-                        </td>
+                        {plans.map((pl) => (
+                          <td key={pl.id} className="py-3 px-3 text-center font-semibold text-slate-800">
+                            {pl.userSeats} seats
+                          </td>
+                        ))}
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                      <tr className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-3 px-4 text-slate-900 font-semibold">
+                          <div className="flex items-center gap-2.5">
+                            <div className="p-1.5 rounded-md bg-purple-50 text-[#6222cc] shrink-0">
+                              <HardDrive className="h-4 w-4" />
+                            </div>
+                            <span>Storage Allocation</span>
+                          </div>
+                        </td>
+                        {plans.map((pl) => (
+                          <td key={pl.id} className="py-3 px-3 text-center font-semibold text-slate-800">
+                            {pl.storageGb} GB
+                          </td>
+                        ))}
+                      </tr>
+                      <tr className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-3 px-4 text-slate-900 font-semibold">
+                          <div className="flex items-center gap-2.5">
+                            <div className="p-1.5 rounded-md bg-purple-50 text-[#6222cc] shrink-0">
+                              <Zap className="h-4 w-4" />
+                            </div>
+                            <span>Trial / SLA</span>
+                          </div>
+                        </td>
+                        {plans.map((pl) => (
+                          <td key={pl.id} className="py-3 px-3 text-center font-semibold text-slate-800">
+                            {pl.apiCallQuota}
+                          </td>
+                        ))}
+                      </tr>
+                      <tr className="hover:bg-slate-50/60 transition-colors">
+                        <td className="py-3 px-4 text-slate-900 font-semibold">
+                          <div className="flex items-center gap-2.5">
+                            <div className="p-1.5 rounded-md bg-purple-50 text-[#6222cc] shrink-0">
+                              <DollarSign className="h-4 w-4" />
+                            </div>
+                            <span>Monthly / Annual Price</span>
+                          </div>
+                        </td>
+                        {plans.map((pl) => (
+                          <td key={pl.id} className="py-3 px-3 text-center font-bold text-[#6222cc]">
+                            {pl.monthlyPrice} / {pl.annualPrice}
+                          </td>
+                        ))}
+                      </tr>
+                      {Array.from(
+                        new Set(
+                          planLimitsRaw
+                            .map((lim: any) => String(lim.Limit_Name || '').trim())
+                            .filter(Boolean)
+                        )
+                      ).map((limitName) => (
+                        <tr key={limitName} className="hover:bg-slate-50/60 transition-colors">
+                          <td className="py-3 px-4 text-slate-900 font-semibold">
+                            <div className="flex items-center gap-2.5">
+                              <div className="p-1.5 rounded-md bg-purple-50 text-[#6222cc] shrink-0">
+                                <SlidersHorizontal className="h-4 w-4" />
+                              </div>
+                              <span>{limitName}</span>
+                            </div>
+                          </td>
+                          {plans.map((pl) => {
+                            const match = planLimitsRaw.find(
+                              (lim: any) =>
+                                String(lim.Limit_Name || '').trim() === limitName &&
+                                (String(lim.Plan_Id || '') === String(pl.id) ||
+                                  String(lim.plan_name || lim.Plan_Name || '').trim().toLowerCase() ===
+                                    pl.name.trim().toLowerCase())
+                            );
+                            if (!match) {
+                              return (
+                                <td key={pl.id} className="py-3 px-3 text-center text-slate-400">
+                                  &mdash;
+                                </td>
+                              );
+                            }
+                            return (
+                              <td key={pl.id} className="py-3 px-3 text-center font-semibold text-slate-800">
+                                {match.Is_Unlimited ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                                    Unlimited
+                                  </span>
+                                ) : (
+                                  `${match.Limit_Value ?? '—'}${match.Unit ? ` ${match.Unit}` : ''}`
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
-            {/* Bottom Actions inside table container */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 text-slate-600">
-                <Info className="h-4 w-4 text-[#6222cc] shrink-0" />
-                <span>
-                  Tenants hitting hard caps receive instant email alerts and have a 7-day grace period to upgrade.
-                </span>
+                {/* Bottom Actions inside table container */}
+                <div className="p-4 border-t border-slate-100 bg-slate-50/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-slate-600">
+                    <Info className="h-4 w-4 text-[#6222cc] shrink-0" />
+                    <span>
+                      Tenants hitting hard caps receive instant email alerts and have a 7-day grace period to upgrade.
+                    </span>
+                  </div>
+                </div>
               </div>
-
-              <Button
-                type="button"
-                onClick={() => toast.success('Quota policy configuration saved!')}
-                className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8 px-3 rounded-lg font-semibold self-end sm:self-auto cursor-pointer"
-              >
-                Save Limits Configuration
-              </Button>
-            </div>
-          </div>
+            </>
+          )}
         </div>
       )}
 

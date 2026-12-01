@@ -1,7 +1,23 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  useFilterSubscriptionLifecycleQuery,
+  useGetSubscriptionLifecycleKPIQuery,
+  downloadSubscriptionLifecycleExportCsv,
+  useGetProductMasterLookupsQuery,
+  useFilterPlansQuery,
+  useGetSubscriptionHistoryListQuery,
+  useGetInvoiceFullListQuery,
+  useActivateSubscriptionMutation,
+  useChangeSubscriptionPlanMutation,
+  useCancelSubscriptionMutation,
+  useSuspendSubscriptionMutation,
+  useReactivateSubscriptionMutation,
+  useUpdateSubscriptionAutoRenewalMutation,
+  useGetSubscriptionUsageOverviewQuery,
+} from '@/service/api/superAdminService';
 import {
   Users,
   CheckCircle2,
@@ -22,11 +38,23 @@ import {
   XCircle,
   ArrowUpRight,
   Check,
+  Loader2,
+  PlayCircle,
+  RotateCcw,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SubscriptionCreateSidePanel } from './SubscriptionCreateSidePanel';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 export interface SubscriptionLifecycleItem {
   id: string;
@@ -46,145 +74,6 @@ export interface SubscriptionLifecycleItem {
   autoRenewal: boolean;
 }
 
-const INITIAL_SUBSCRIPTIONS: SubscriptionLifecycleItem[] = [
-  {
-    id: 'sub-1',
-    subscriptionNo: 'SUB-0008421',
-    tenantCustomer: 'BrightSchool Pvt. Ltd.',
-    tenantCode: 'TEN-EDU-0045',
-    product: 'Education',
-    planEdition: 'Professional',
-    cycle: 'Annual',
-    startDate: '01 Jan 2026',
-    currentPeriodEnd: '31 Dec 2026',
-    status: 'Active',
-    usersLicensed: 'Up to 100',
-    priceFormatted: '₹1,49,900 / year',
-    nextRenewal: '31 Dec 2026',
-    paymentStatus: 'Paid',
-    autoRenewal: true,
-  },
-  {
-    id: 'sub-2',
-    subscriptionNo: 'SUB-0008419',
-    tenantCustomer: 'RetailMart India',
-    tenantCode: 'TEN-RTL-0012',
-    product: 'Retail',
-    planEdition: 'Business',
-    cycle: 'Monthly',
-    startDate: '15 Jan 2026',
-    currentPeriodEnd: '14 Feb 2026',
-    status: 'Active',
-    usersLicensed: 'Up to 250',
-    priceFormatted: '₹2,999 / month',
-    nextRenewal: '14 Feb 2026',
-    paymentStatus: 'Paid',
-    autoRenewal: true,
-  },
-  {
-    id: 'sub-3',
-    subscriptionNo: 'SUB-0008415',
-    tenantCustomer: 'RealSpace Builders',
-    tenantCode: 'TEN-REA-0089',
-    product: 'Real Estate',
-    planEdition: 'Enterprise',
-    cycle: 'Annual',
-    startDate: '01 Oct 2025',
-    currentPeriodEnd: '30 Sep 2026',
-    status: 'Active',
-    usersLicensed: 'Unlimited',
-    priceFormatted: 'Custom / year',
-    nextRenewal: '30 Sep 2026',
-    paymentStatus: 'Paid',
-    autoRenewal: true,
-  },
-  {
-    id: 'sub-4',
-    subscriptionNo: 'SUB-0008413',
-    tenantCustomer: 'CoreTech Solutions',
-    tenantCode: 'TEN-IT-0033',
-    product: 'IT',
-    planEdition: 'Professional',
-    cycle: 'Monthly',
-    startDate: '05 Jan 2026',
-    currentPeriodEnd: '04 Feb 2026',
-    status: 'Trial',
-    usersLicensed: 'Up to 50',
-    priceFormatted: 'Free Trial',
-    nextRenewal: '04 Feb 2026',
-    paymentStatus: 'Pending',
-    autoRenewal: false,
-  },
-  {
-    id: 'sub-5',
-    subscriptionNo: 'SUB-0008408',
-    tenantCustomer: 'PeopleFirst HR',
-    tenantCode: 'TEN-PEO-0067',
-    product: 'People',
-    planEdition: 'Standard',
-    cycle: 'Annual',
-    startDate: '10 Dec 2025',
-    currentPeriodEnd: '09 Dec 2026',
-    status: 'Expiring',
-    usersLicensed: 'Up to 25',
-    priceFormatted: '₹9,990 / year',
-    nextRenewal: '09 Dec 2026',
-    paymentStatus: 'Pending',
-    autoRenewal: false,
-  },
-  {
-    id: 'sub-6',
-    subscriptionNo: 'SUB-0008401',
-    tenantCustomer: 'SalesEdge LLP',
-    tenantCode: 'TEN-CRM-0078',
-    product: 'CRM',
-    planEdition: 'Standard',
-    cycle: 'Monthly',
-    startDate: '20 Dec 2025',
-    currentPeriodEnd: '19 Jan 2026',
-    status: 'Renewal Due',
-    usersLicensed: 'Up to 25',
-    priceFormatted: '₹499 / month',
-    nextRenewal: '19 Jan 2026',
-    paymentStatus: 'Pending',
-    autoRenewal: true,
-  },
-  {
-    id: 'sub-7',
-    subscriptionNo: 'SUB-0008398',
-    tenantCustomer: 'EduLearn Academy',
-    tenantCode: 'TEN-EDU-0099',
-    product: 'Education',
-    planEdition: 'Standard',
-    cycle: 'Monthly',
-    startDate: '01 Nov 2025',
-    currentPeriodEnd: '30 Nov 2025',
-    status: 'Cancelled',
-    usersLicensed: 'Up to 10',
-    priceFormatted: '₹0 / month',
-    nextRenewal: '—',
-    paymentStatus: 'Paid',
-    autoRenewal: false,
-  },
-  {
-    id: 'sub-8',
-    subscriptionNo: 'SUB-0008390',
-    tenantCustomer: 'TrendRetail Stores',
-    tenantCode: 'TEN-RTL-0054',
-    product: 'Retail',
-    planEdition: 'Professional',
-    cycle: 'Annual',
-    startDate: '01 Apr 2025',
-    currentPeriodEnd: '31 Mar 2026',
-    status: 'Suspended',
-    usersLicensed: 'Up to 50',
-    priceFormatted: '₹24,990 / year',
-    nextRenewal: '31 Mar 2026',
-    paymentStatus: 'Overdue',
-    autoRenewal: false,
-  },
-];
-
 export function SubscriptionLifecycleScreen() {
   const router = useRouter();
 
@@ -193,29 +82,333 @@ export function SubscriptionLifecycleScreen() {
     'all' | 'active' | 'trial' | 'expiring' | 'renewal_due' | 'cancelled' | 'suspended'
   >('all');
 
-  // Subscriptions State
-  const [subscriptions, setSubscriptions] = useState<SubscriptionLifecycleItem[]>(INITIAL_SUBSCRIPTIONS);
-  const [selectedSubId, setSelectedSubId] = useState<string>('sub-1');
+  // Subscriptions State (API-driven only)
+  const [subscriptions, setSubscriptions] = useState<SubscriptionLifecycleItem[]>([]);
+  const [selectedSubId, setSelectedSubId] = useState<string>('');
 
   // Filters State
   const [filterProduct, setFilterProduct] = useState('All Products');
   const [filterPlan, setFilterPlan] = useState('All Plans');
   const [filterStatus, setFilterStatus] = useState('All Status');
   const [filterCycle, setFilterCycle] = useState('All Cycles');
-  const [periodDate, setPeriodDate] = useState('01 Jan 2026 – 31 Jan 2026');
+  const [periodDate, setPeriodDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
 
   // Right details tab
   const [detailsTab, setDetailsTab] = useState<'overview' | 'lifecycle' | 'usage' | 'invoices' | 'history'>('overview');
+  const [showCreatePlanSide, setShowCreatePlanSide] = useState(false);
 
-  const selectedSub = subscriptions.find((s) => s.id === selectedSubId) || subscriptions[0];
+  // Lifecycle Action Modal State
+  const [actionModal, setActionModal] = useState<null | 'change_plan' | 'suspend' | 'reactivate' | 'cancel'>(null);
+  const [actionReason, setActionReason] = useState('');
+  const [selectedNewPlanId, setSelectedNewPlanId] = useState('');
 
-  const handleCreateSubscription = () => {
-    toast.info('Opening New Subscription wizard');
+  const hasPlanFilter = filterPlan !== 'All Plans';
+  const hasSearch = Boolean(searchQuery.trim());
+
+  const { data: productLookups = [] } = useGetProductMasterLookupsQuery();
+  const { data: planLookupsRaw } = useFilterPlansQuery({});
+  const planOptions = useMemo(() => {
+    const raw = Array.isArray(planLookupsRaw)
+      ? planLookupsRaw
+      : (planLookupsRaw as any)?.results || (planLookupsRaw as any)?.data || [];
+    return Array.isArray(raw) ? raw : [];
+  }, [planLookupsRaw]);
+
+  const effectiveStatusFilter =
+    activeTab !== 'all'
+      ? activeTab
+      : filterStatus !== 'All Status'
+        ? filterStatus
+        : undefined;
+
+  const lifecycleFilterParams = useMemo(
+    () => ({
+      Product: filterProduct !== 'All Products' ? filterProduct : undefined,
+      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
+      Status: effectiveStatusFilter,
+      Billing_Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: rowsPerPage,
+    }),
+    [filterProduct, filterPlan, effectiveStatusFilter, filterCycle, searchQuery, currentPage, rowsPerPage]
+  );
+
+  const {
+    data: lifecycleRes,
+    isLoading: isListLoading,
+    isFetching: isListFetching,
+    refetch: refetchList,
+  } = useFilterSubscriptionLifecycleQuery(lifecycleFilterParams, {
+    refetchOnMountOrArgChange: true,
+  });
+
+  const { data: lifecycleKpi, refetch: refetchLifecycleKpi } = useGetSubscriptionLifecycleKPIQuery(
+    {
+      Product: filterProduct !== 'All Products' ? filterProduct : undefined,
+      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
+      Billing_Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
+    },
+    { refetchOnMountOrArgChange: true }
+  );
+
+  const [showColumnsMenu, setShowColumnsMenu] = useState(false);
+  const [visibleCols, setVisibleCols] = useState({
+    product: true,
+    planEdition: true,
+    cycle: true,
+    startDate: true,
+    currentPeriodEnd: true,
+    status: true,
+  });
+  const isSubsBusy = isListLoading || isListFetching;
+
+  const [activateSubscription, { isLoading: isActivating }] = useActivateSubscriptionMutation();
+  const [changeSubscriptionPlan, { isLoading: isChangingPlan }] = useChangeSubscriptionPlanMutation();
+  const [cancelSubscription, { isLoading: isCancelling }] = useCancelSubscriptionMutation();
+  const [suspendSubscription, { isLoading: isSuspending }] = useSuspendSubscriptionMutation();
+  const [reactivateSubscription, { isLoading: isReactivating }] = useReactivateSubscriptionMutation();
+  const [updateAutoRenewal, { isLoading: isUpdatingAutoRenewal }] = useUpdateSubscriptionAutoRenewalMutation();
+
+  const liveRows = useMemo(() => {
+    const src = lifecycleRes?.results || lifecycleRes;
+    return Array.isArray(src) ? src : [];
+  }, [lifecycleRes]);
+
+  useEffect(() => {
+    const mapped: SubscriptionLifecycleItem[] = liveRows.map((row: any, idx: number) => {
+      const rawStatus = String(row.Status || row.status || (row.SubInvoicePaidFlag ? 'Active' : 'Pending'));
+      const low = rawStatus.toLowerCase();
+      const endDateStr = row.End_Date || row.end_date || row.Trial_End_Date || '-';
+      const endMs = endDateStr && endDateStr !== '-' ? new Date(endDateStr).getTime() : NaN;
+      const daysLeft = !Number.isNaN(endMs) ? Math.ceil((endMs - Date.now()) / (1000 * 60 * 60 * 24)) : null;
+
+      let statusNorm: SubscriptionLifecycleItem['status'] = 'Active';
+      if (low === 'cancelled') statusNorm = 'Cancelled';
+      else if (low === 'suspended') statusNorm = 'Suspended';
+      else if (low === 'trial' || Boolean(row.is_trial)) statusNorm = 'Trial';
+      else if (low.includes('renewal') || (daysLeft !== null && daysLeft >= 0 && daysLeft <= 7)) statusNorm = 'Renewal Due';
+      else if (low.includes('expir') || (daysLeft !== null && daysLeft >= 0 && daysLeft <= 30)) statusNorm = 'Expiring';
+
+      return {
+        id: String(row.id ?? idx),
+        subscriptionNo: row.Subscription_Id || `SUB-${row.id}`,
+        tenantCustomer: row.Customer_Name || 'Valued Customer',
+        tenantCode: `TEN-${row.Customer_Id || row.id}`,
+        product: row.Product_Name || 'CRM',
+        planEdition: row.Plan_Name || 'Professional',
+        cycle: String(row.SubscriptionPeriod || row.Plantype || row.Billing_Cycle || '').toLowerCase().includes('month') ? 'Monthly' : 'Annual',
+        startDate: row.Start_Date || row.start_date || row.SubscriptionDate || '-',
+        currentPeriodEnd: endDateStr,
+        status: statusNorm,
+        usersLicensed: `Up to ${Number(row.No_Of_Users || row.Base_Users || 10)}`,
+        priceFormatted: `₹${Number(row.SuscriptionAmount || row.Amount || 0).toLocaleString('en-IN')}`,
+        nextRenewal: endDateStr,
+        paymentStatus: row.SubInvoicePaidFlag ? 'Paid' : 'Pending',
+        autoRenewal: row.Auto_Renewal_Flag !== undefined ? Boolean(row.Auto_Renewal_Flag) : row.auto_renew !== false,
+      };
+    });
+    setSubscriptions(mapped);
+    setSelectedSubId((prev) => (mapped.some((m) => m.id === prev) ? prev : mapped[0]?.id || ''));
+  }, [liveRows]);
+
+  const filteredSubscriptions = useMemo(() => {
+    if (!periodDate.trim()) return subscriptions;
+    const pq = periodDate.trim().toLowerCase();
+    return subscriptions.filter(
+      (sub) =>
+        sub.startDate.toLowerCase().includes(pq) ||
+        sub.currentPeriodEnd.toLowerCase().includes(pq)
+    );
+  }, [subscriptions, periodDate]);
+
+  const selectedSub =
+    filteredSubscriptions.find((s) => s.id === selectedSubId) ||
+    filteredSubscriptions[0] ||
+    subscriptions[0];
+
+  const selectedNumericId = selectedSub?.id && /^\d+$/.test(selectedSub.id) ? Number(selectedSub.id) : 0;
+
+  const {
+    data: usageOverviewData,
+    isLoading: isUsageLoading,
+    isFetching: isUsageFetching,
+  } = useGetSubscriptionUsageOverviewQuery(
+    { Subscription_Id: selectedNumericId },
+    { skip: detailsTab !== 'usage' || !selectedNumericId, refetchOnMountOrArgChange: true }
+  );
+
+  const {
+    data: historyListRaw = [],
+    isLoading: isHistoryLoading,
+    isFetching: isHistoryFetching,
+    refetch: refetchHistory,
+  } = useGetSubscriptionHistoryListQuery(undefined, {
+    skip: detailsTab !== 'history',
+    refetchOnMountOrArgChange: true,
+  });
+
+  const {
+    data: invoiceListRaw = [],
+    isLoading: isInvoicesLoading,
+    isFetching: isInvoicesFetching,
+  } = useGetInvoiceFullListQuery(undefined, {
+    skip: detailsTab !== 'invoices',
+    refetchOnMountOrArgChange: true,
+  });
+
+  const selectedSubInvoices = useMemo(() => {
+    if (!selectedSub) return [];
+    const list = Array.isArray(invoiceListRaw) ? invoiceListRaw : [];
+    return list.filter(
+      (inv: any) =>
+        String(inv.Subscription_Id || '') === String(selectedSub.id) ||
+        String(inv.Subscription_No || '') === selectedSub.subscriptionNo ||
+        String(inv.Customer_Name || '').toLowerCase() === selectedSub.tenantCustomer.toLowerCase()
+    );
+  }, [invoiceListRaw, selectedSub]);
+
+  const selectedSubHistory = useMemo(() => {
+    if (!selectedSub) return [];
+    return (Array.isArray(historyListRaw) ? historyListRaw : []).filter(
+      (h: any) =>
+        String(h.Subscription_Id || '') === String(selectedSub.id) ||
+        String(h.Subscription_Id || '') === selectedSub.subscriptionNo
+    );
+  }, [historyListRaw, selectedSub]);
+
+  const kpiStats = useMemo(() => {
+    if (lifecycleKpi && typeof lifecycleKpi.total_subscriptions === 'number') {
+      const total = lifecycleKpi.total_subscriptions;
+      const active = lifecycleKpi.active_count ?? 0;
+      const trial = lifecycleKpi.trial_count ?? 0;
+      const expiring = lifecycleKpi.expiring_due_count ?? 0;
+      const pct = (n: number) => (total > 0 ? ((n / total) * 100).toFixed(1) : '0.0');
+      const renewalRate = String(lifecycleKpi.retention_rate ?? '0.0');
+      return { total, active, trial, expiring, pct, renewalRate };
+    }
+    const total = subscriptions.length;
+    const active = subscriptions.filter((s) => s.status === 'Active').length;
+    const trial = subscriptions.filter((s) => s.status === 'Trial').length;
+    const expiring = subscriptions.filter((s) => s.status === 'Expiring' || s.status === 'Renewal Due').length;
+    const pct = (n: number) => (total > 0 ? ((n / total) * 100).toFixed(1) : '0.0');
+    const renewalRate = total > 0 ? (((total - subscriptions.filter((s) => s.status === 'Cancelled').length) / total) * 100).toFixed(1) : '0.0';
+    return { total, active, trial, expiring, pct, renewalRate };
+  }, [lifecycleKpi, subscriptions]);
+
+  const handleActivate = async () => {
+    if (!selectedNumericId) return;
+    try {
+      await activateSubscription({ Subscription_Id: selectedNumericId }).unwrap();
+      toast.success(`Subscription ${selectedSub?.subscriptionNo} activated`);
+      refetchList();
+      refetchLifecycleKpi();
+      if (detailsTab === 'history') refetchHistory();
+    } catch (err: any) {
+      toast.error(err?.data?.detail || err?.data?.Error || 'Failed to activate subscription');
+    }
   };
 
-  const handleExport = () => {
-    toast.success('Subscriptions exported to CSV');
+  const handleToggleAutoRenewal = async () => {
+    if (!selectedNumericId || !selectedSub) return;
+    try {
+      await updateAutoRenewal({
+        Subscription_Id: selectedNumericId,
+        Auto_Renewal_Flag: !selectedSub.autoRenewal,
+      }).unwrap();
+      toast.success(`Auto-renewal ${!selectedSub.autoRenewal ? 'enabled' : 'disabled'}`);
+      refetchList();
+      refetchLifecycleKpi();
+      if (detailsTab === 'history') refetchHistory();
+    } catch (err: any) {
+      toast.error(err?.data?.detail || err?.data?.Error || 'Failed to update auto-renewal');
+    }
+  };
+
+  const handleSubmitActionModal = async () => {
+    if (!selectedNumericId || !actionModal) return;
+    try {
+      if (actionModal === 'change_plan') {
+        if (!selectedNewPlanId) {
+          toast.error('Please select a target plan');
+          return;
+        }
+        await changeSubscriptionPlan({
+          Subscription_Id: selectedNumericId,
+          New_Plan_Id: Number(selectedNewPlanId),
+        }).unwrap();
+        toast.success(`Plan changed for ${selectedSub?.subscriptionNo}`);
+      } else if (actionModal === 'suspend') {
+        if (!actionReason.trim()) {
+          toast.error('Suspension reason is required');
+          return;
+        }
+        await suspendSubscription({
+          Subscription_Id: selectedNumericId,
+          Remarks: actionReason.trim(),
+        }).unwrap();
+        toast.warning(`Suspended ${selectedSub?.subscriptionNo}`);
+      } else if (actionModal === 'reactivate') {
+        if (!actionReason.trim()) {
+          toast.error('Reactivation reason is required');
+          return;
+        }
+        await reactivateSubscription({
+          Subscription_Id: selectedNumericId,
+          Remarks: actionReason.trim(),
+        }).unwrap();
+        toast.success(`Reactivated ${selectedSub?.subscriptionNo}`);
+      } else if (actionModal === 'cancel') {
+        if (!actionReason.trim()) {
+          toast.error('Cancellation reason is required');
+          return;
+        }
+        await cancelSubscription({
+          Subscription_Id: selectedNumericId,
+          Cancellation_Reason: actionReason.trim(),
+        }).unwrap();
+        toast.error(`Cancelled ${selectedSub?.subscriptionNo}`);
+      }
+      setActionModal(null);
+      setActionReason('');
+      setSelectedNewPlanId('');
+      refetchList();
+      refetchLifecycleKpi();
+      if (detailsTab === 'history') refetchHistory();
+    } catch (err: any) {
+      toast.error(
+        err?.data?.detail ||
+          err?.data?.Cancellation_Reason ||
+          err?.data?.Remarks ||
+          err?.data?.New_Plan_Id ||
+          err?.data?.Error ||
+          'Action failed'
+      );
+    }
+  };
+
+  const handleCreateSubscription = () => {
+    setShowCreatePlanSide(true);
+  };
+
+  const handleApplyFilters = () => {
+    refetchList();
+    refetchLifecycleKpi();
+    toast.success('Subscription filters applied');
+  };
+
+  const handleExport = async () => {
+    const ok = await downloadSubscriptionLifecycleExportCsv({
+      Product: filterProduct !== 'All Products' ? filterProduct : undefined,
+      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
+      Status: effectiveStatusFilter,
+      Billing_Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
+      search: searchQuery.trim() || undefined,
+    });
+    if (ok) toast.success('Subscriptions exported to CSV');
   };
 
   return (
@@ -250,7 +443,7 @@ export function SubscriptionLifecycleScreen() {
         </Button>
       </div>
 
-      {/* 3. STAT CARDS (5 Cards matching Image 3) */}
+      {/* 3. STAT CARDS (Live API Counts) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         {/* Total Subscriptions */}
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4 flex items-center gap-3.5 shadow-2xs">
@@ -259,7 +452,9 @@ export function SubscriptionLifecycleScreen() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Total Subscriptions</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">8,430</h3>
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
+              {isSubsBusy ? '...' : kpiStats.total.toLocaleString()}
+            </h3>
           </div>
         </div>
 
@@ -271,7 +466,8 @@ export function SubscriptionLifecycleScreen() {
           <div>
             <span className="text-xs font-semibold text-slate-500">Active</span>
             <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              6,894 <span className="text-xs font-medium text-slate-500">(81.8%)</span>
+              {isSubsBusy ? '...' : kpiStats.active.toLocaleString()}{' '}
+              <span className="text-xs font-medium text-slate-500">({kpiStats.pct(kpiStats.active)}%)</span>
             </h3>
           </div>
         </div>
@@ -284,32 +480,36 @@ export function SubscriptionLifecycleScreen() {
           <div>
             <span className="text-xs font-semibold text-slate-500">Trial</span>
             <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              612 <span className="text-xs font-medium text-slate-500">(7.3%)</span>
+              {isSubsBusy ? '...' : kpiStats.trial.toLocaleString()}{' '}
+              <span className="text-xs font-medium text-slate-500">({kpiStats.pct(kpiStats.trial)}%)</span>
             </h3>
           </div>
         </div>
 
-        {/* Expiring (Next 30 Days) */}
+        {/* Expiring / Renewal Due */}
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4 flex items-center gap-3.5 shadow-2xs">
           <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl border border-amber-100/70 shrink-0">
             <Clock className="h-5 w-5 stroke-[1.9]" />
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-500">Expiring (Next 30 Days)</span>
+            <span className="text-xs font-semibold text-slate-500">Expiring / Due</span>
             <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              518 <span className="text-xs font-medium text-slate-500">(6.1%)</span>
+              {isSubsBusy ? '...' : kpiStats.expiring.toLocaleString()}{' '}
+              <span className="text-xs font-medium text-slate-500">({kpiStats.pct(kpiStats.expiring)}%)</span>
             </h3>
           </div>
         </div>
 
-        {/* Renewal Rate */}
+        {/* Retention / Renewal Rate */}
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4 flex items-center gap-3.5 shadow-2xs">
           <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100/70 shrink-0">
             <TrendingUp className="h-5 w-5 stroke-[1.9]" />
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-500">Renewal Rate</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">92.4%</h3>
+            <span className="text-xs font-semibold text-slate-500">Retention Rate</span>
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
+              {isSubsBusy ? '...' : `${kpiStats.renewalRate}%`}
+            </h3>
           </div>
         </div>
       </div>
@@ -329,7 +529,10 @@ export function SubscriptionLifecycleScreen() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id as any)}
+              onClick={() => {
+                setActiveTab(tab.id as any);
+                setCurrentPage(1);
+              }}
               className={cn(
                 'pb-3 font-semibold transition-all relative cursor-pointer whitespace-nowrap',
                 activeTab === tab.id
@@ -357,9 +560,11 @@ export function SubscriptionLifecycleScreen() {
                   className="w-full appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 py-2 font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
                 >
                   <option value="All Products">All Products</option>
-                  <option value="Education">Education</option>
-                  <option value="Retail">Retail</option>
-                  <option value="CRM">CRM</option>
+                  {productLookups.map((p: any) => (
+                    <option key={p.id} value={p.Product_Name}>
+                      {p.Product_Name}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -375,9 +580,17 @@ export function SubscriptionLifecycleScreen() {
                   className="w-full appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 py-2 font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
                 >
                   <option value="All Plans">All Plans</option>
-                  <option value="Standard">Standard</option>
-                  <option value="Professional">Professional</option>
-                  <option value="Enterprise">Enterprise</option>
+                  {Array.from(
+                    new Set(
+                      planOptions
+                        .map((pl: any) => String(pl.Plan_Name || pl.name || '').trim())
+                        .filter(Boolean)
+                    )
+                  ).map((planName) => (
+                    <option key={planName} value={planName}>
+                      {planName}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -436,15 +649,23 @@ export function SubscriptionLifecycleScreen() {
           <div className="flex items-center gap-3 pt-2 sm:pt-0">
             <button
               type="button"
-              onClick={() => toast.info('Filters reset')}
+              onClick={() => {
+                setFilterProduct('All Products');
+                setFilterPlan('All Plans');
+                setFilterStatus('All Status');
+                setFilterCycle('All Cycles');
+                setPeriodDate('');
+                setSearchQuery('');
+                setActiveTab('all');
+              }}
               className="text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
             >
               Reset
             </button>
             <Button
               type="button"
-              onClick={() => toast.success('Subscription filters applied')}
-              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 rounded-lg font-medium shadow-2xs"
+              onClick={handleApplyFilters}
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 rounded-lg font-medium shadow-2xs cursor-pointer"
             >
               Apply
             </Button>
@@ -477,15 +698,45 @@ export function SubscriptionLifecycleScreen() {
                 <Download className="h-3.5 w-3.5 text-slate-500" />
                 <span>Export</span>
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => toast.info('Column layout')}
-                className="bg-white hover:bg-slate-50 text-slate-700 text-xs h-9 px-3 rounded-xl border-slate-200 gap-1.5 shadow-2xs"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
-                <span>Columns</span>
-              </Button>
+              <div className="relative">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowColumnsMenu((prev) => !prev)}
+                  className="bg-white hover:bg-slate-50 text-slate-700 text-xs h-9 px-3 rounded-xl border-slate-200 gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Columns</span>
+                </Button>
+                {showColumnsMenu && (
+                  <div className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-lg p-2.5 z-30 space-y-1.5 text-xs">
+                    <div className="font-bold text-slate-800 pb-1 border-b border-slate-100">Visible Columns</div>
+                    {[
+                      { key: 'product', label: 'Product' },
+                      { key: 'planEdition', label: 'Plan (Edition)' },
+                      { key: 'cycle', label: 'Cycle' },
+                      { key: 'startDate', label: 'Start Date' },
+                      { key: 'currentPeriodEnd', label: 'Current Period End' },
+                      { key: 'status', label: 'Status' },
+                    ].map((col) => (
+                      <label key={col.key} className="flex items-center gap-2 cursor-pointer py-0.5 text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={visibleCols[col.key as keyof typeof visibleCols]}
+                          onChange={() =>
+                            setVisibleCols((prev) => ({
+                              ...prev,
+                              [col.key]: !prev[col.key as keyof typeof visibleCols],
+                            }))
+                          }
+                          className="rounded border-slate-300 accent-[#6222cc] h-3.5 w-3.5"
+                        />
+                        <span>{col.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -499,17 +750,33 @@ export function SubscriptionLifecycleScreen() {
                     </th>
                     <th className="py-3 px-3 font-semibold text-slate-800">Subscription No.</th>
                     <th className="py-3 px-3 font-semibold text-slate-800">Tenant / Customer</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Product</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Plan (Edition)</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Cycle</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Start Date</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Current Period End</th>
-                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Status</th>
+                    {visibleCols.product && <th className="py-3 px-3 font-semibold text-slate-800">Product</th>}
+                    {visibleCols.planEdition && <th className="py-3 px-3 font-semibold text-slate-800">Plan (Edition)</th>}
+                    {visibleCols.cycle && <th className="py-3 px-3 font-semibold text-slate-800">Cycle</th>}
+                    {visibleCols.startDate && <th className="py-3 px-3 font-semibold text-slate-800">Start Date</th>}
+                    {visibleCols.currentPeriodEnd && <th className="py-3 px-3 font-semibold text-slate-800">Current Period End</th>}
+                    {visibleCols.status && <th className="py-3 px-3 text-center font-semibold text-slate-800">Status</th>}
                     <th className="py-3 px-3 text-center font-semibold text-slate-800">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {subscriptions.map((sub) => {
+                  {isSubsBusy ? (
+                    <tr>
+                      <td colSpan={10} className="py-12 text-center text-slate-500">
+                        <div className="inline-flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                          <span>Loading subscriptions...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : filteredSubscriptions.length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="py-12 text-center text-slate-400">
+                        No subscriptions found matching your filters.
+                      </td>
+                    </tr>
+                  ) : (
+                  filteredSubscriptions.map((sub) => {
                     const isSelected = selectedSubId === sub.id;
                     return (
                       <tr
@@ -536,41 +803,53 @@ export function SubscriptionLifecycleScreen() {
                         <td className="py-3 px-3 font-medium text-slate-900 whitespace-nowrap">
                           {sub.tenantCustomer}
                         </td>
-                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
-                          {sub.product}
-                        </td>
-                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
-                          {sub.planEdition}
-                        </td>
-                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
-                          {sub.cycle}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-mono text-[11px]">
-                          {sub.startDate}
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-mono text-[11px]">
-                          {sub.currentPeriodEnd}
-                        </td>
-                        <td className="py-3 px-3 text-center whitespace-nowrap">
-                          <span
-                            className={cn(
-                              'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
-                              sub.status === 'Active'
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : sub.status === 'Trial'
-                                ? 'bg-purple-100 text-purple-700'
-                                : sub.status === 'Expiring'
-                                ? 'bg-orange-100 text-orange-700'
-                                : sub.status === 'Renewal Due'
-                                ? 'bg-amber-100 text-amber-700'
-                                : sub.status === 'Cancelled'
-                                ? 'bg-rose-100 text-rose-700'
-                                : 'bg-blue-100 text-blue-700'
-                            )}
-                          >
-                            {sub.status}
-                          </span>
-                        </td>
+                        {visibleCols.product && (
+                          <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                            {sub.product}
+                          </td>
+                        )}
+                        {visibleCols.planEdition && (
+                          <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                            {sub.planEdition}
+                          </td>
+                        )}
+                        {visibleCols.cycle && (
+                          <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                            {sub.cycle}
+                          </td>
+                        )}
+                        {visibleCols.startDate && (
+                          <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-mono text-[11px]">
+                            {sub.startDate}
+                          </td>
+                        )}
+                        {visibleCols.currentPeriodEnd && (
+                          <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-mono text-[11px]">
+                            {sub.currentPeriodEnd}
+                          </td>
+                        )}
+                        {visibleCols.status && (
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
+                            <span
+                              className={cn(
+                                'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
+                                sub.status === 'Active'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : sub.status === 'Trial'
+                                  ? 'bg-purple-100 text-purple-700'
+                                  : sub.status === 'Expiring'
+                                  ? 'bg-orange-100 text-orange-700'
+                                  : sub.status === 'Renewal Due'
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : sub.status === 'Cancelled'
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : 'bg-blue-100 text-blue-700'
+                              )}
+                            >
+                              {sub.status}
+                            </span>
+                          </td>
+                        )}
                         <td className="py-3 px-3 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-center gap-1">
                             <button
@@ -583,8 +862,12 @@ export function SubscriptionLifecycleScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => toast.info(`Options for ${sub.subscriptionNo}`)}
+                              onClick={() => {
+                                setSelectedSubId(sub.id);
+                                setDetailsTab('history');
+                              }}
                               className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                              title="View history"
                             >
                               <MoreVertical className="h-3.5 w-3.5" />
                             </button>
@@ -592,40 +875,102 @@ export function SubscriptionLifecycleScreen() {
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>
 
             {/* Pagination footer */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-xs text-slate-500">
-              <div>Showing 1-{subscriptions.length} of 8,430 subscriptions</div>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1.5">
-                  <span>Rows per page:</span>
-                  <select className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 font-medium">
-                    <option>10</option>
-                    <option>25</option>
-                  </select>
+            {(() => {
+              const totalCount = Number(lifecycleRes?.count ?? filteredSubscriptions.length);
+              const totalPages = Math.max(1, Math.ceil(totalCount / rowsPerPage));
+              return (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-xs text-slate-500">
+                  <div>
+                    Showing {filteredSubscriptions.length} of {totalCount} subscriptions
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-1.5">
+                      <span>Rows per page:</span>
+                      <select
+                        value={rowsPerPage}
+                        onChange={(e) => {
+                          setRowsPerPage(Number(e.target.value));
+                          setCurrentPage(1);
+                        }}
+                        className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 font-medium cursor-pointer"
+                      >
+                        <option value={10}>10</option>
+                        <option value={25}>25</option>
+                        <option value={50}>50</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={currentPage <= 1}
+                        onClick={() => setCurrentPage(1)}
+                        className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        «
+                      </button>
+                      <button
+                        type="button"
+                        disabled={currentPage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        &lt;
+                      </button>
+                      <span className="h-6 px-2 rounded bg-[#6222cc] text-white font-semibold text-xs flex items-center justify-center shadow-xs">
+                        {currentPage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={currentPage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                        className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        &gt;
+                      </button>
+                      <button
+                        type="button"
+                        disabled={currentPage >= totalPages}
+                        onClick={() => setCurrentPage(totalPages)}
+                        className="p-1 rounded hover:bg-slate-100 text-slate-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        »
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button type="button" className="p-1 rounded hover:bg-slate-100 text-slate-400">«</button>
-                  <button type="button" className="p-1 rounded hover:bg-slate-100 text-slate-400">&lt;</button>
-                  <button type="button" className="h-6 w-6 rounded bg-[#6222cc] text-white font-semibold text-xs flex items-center justify-center shadow-xs">1</button>
-                  <button type="button" className="h-6 w-6 rounded hover:bg-slate-100 text-slate-600 font-medium text-xs flex items-center justify-center">2</button>
-                  <button type="button" className="h-6 w-6 rounded hover:bg-slate-100 text-slate-600 font-medium text-xs flex items-center justify-center">3</button>
-                  <span className="text-slate-400 text-xs px-1">...</span>
-                  <button type="button" className="h-6 w-6 rounded hover:bg-slate-100 text-slate-600 font-medium text-xs flex items-center justify-center">843</button>
-                  <button type="button" className="p-1 rounded hover:bg-slate-100 text-slate-400">&gt;</button>
-                  <button type="button" className="p-1 rounded hover:bg-slate-100 text-slate-400">»</button>
-                </div>
-              </div>
-            </div>
+              );
+            })()}
           </div>
         </div>
 
-        {/* RIGHT COLUMN: SUBSCRIPTION DETAILS (5 COLS) */}
+        {/* RIGHT COLUMN: CREATE PLAN SIDE PANEL OR SUBSCRIPTION DETAILS (5 COLS) */}
         <div className="lg:col-span-5">
+          {showCreatePlanSide ? (
+            <SubscriptionCreateSidePanel
+              onClose={() => setShowCreatePlanSide(false)}
+              onCreated={() => {
+                refetchList();
+              }}
+            />
+          ) : !selectedSub ? (
+            <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-8 text-center text-xs text-slate-500">
+              {isSubsBusy ? (
+                <div className="inline-flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                  <span>Loading subscription details...</span>
+                </div>
+              ) : (
+                'Select a subscription to inspect lifecycle, usage, and history.'
+              )}
+            </div>
+          ) : (
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-base font-bold text-slate-900">
@@ -664,7 +1009,7 @@ export function SubscriptionLifecycleScreen() {
                     type="button"
                     onClick={() => setDetailsTab(tab.id as any)}
                     className={cn(
-                      'pb-2 font-semibold transition-all relative',
+                      'pb-2 font-semibold transition-all relative cursor-pointer',
                       detailsTab === tab.id
                         ? 'text-[#6222cc] border-b-2 border-[#6222cc] -mb-[1px]'
                         : 'text-slate-500 hover:text-slate-800'
@@ -676,130 +1021,286 @@ export function SubscriptionLifecycleScreen() {
               </nav>
             </div>
 
-            {/* 2-Column Metadata Grid matching Image 3 */}
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs pt-1">
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Subscription No.</span>
-                <p className="font-semibold text-slate-900 font-mono">{selectedSub.subscriptionNo}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Tenant Code</span>
-                <p className="font-semibold text-slate-900 font-mono">{selectedSub.tenantCode}</p>
-              </div>
-
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Plan / Edition</span>
-                <p className="font-semibold text-slate-900">{selectedSub.planEdition}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Users (Licensed)</span>
-                <p className="font-semibold text-slate-900">{selectedSub.usersLicensed}</p>
-              </div>
-
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Billing Cycle</span>
-                <p className="font-semibold text-slate-900">{selectedSub.cycle}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Price</span>
-                <p className="font-bold text-slate-900">{selectedSub.priceFormatted}</p>
-              </div>
-
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Start Date</span>
-                <p className="font-semibold text-slate-900 font-mono">{selectedSub.startDate}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Next Renewal</span>
-                <p className="font-semibold text-slate-900 font-mono">{selectedSub.nextRenewal}</p>
-              </div>
-
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Current Period End</span>
-                <p className="font-semibold text-slate-900 font-mono">{selectedSub.currentPeriodEnd}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Payment Status</span>
-                <p className="font-semibold text-emerald-600">{selectedSub.paymentStatus}</p>
-              </div>
-
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Auto Renewal</span>
-                <p className="font-semibold text-emerald-600">{selectedSub.autoRenewal ? 'Yes' : 'No'}</p>
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-slate-500 font-medium">Created On</span>
-                <p className="font-semibold text-slate-400">—</p>
-              </div>
-            </div>
-
-            {/* Subscription Lifecycle Horizontal Stepper */}
-            <div className="pt-3 border-t border-slate-100 space-y-2.5">
-              <h4 className="font-bold text-slate-900 text-xs">Subscription Lifecycle</h4>
-              <div className="grid grid-cols-4 gap-2 pt-1 text-center">
-                {/* Step 1 */}
-                <div className="space-y-1">
-                  <div className="h-6 w-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-                    <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+            {/* TAB CONTENT: OVERVIEW & LIFECYCLE */}
+            {(detailsTab === 'overview' || detailsTab === 'lifecycle') && (
+              <>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs pt-1">
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Subscription No.</span>
+                    <p className="font-semibold text-slate-900 font-mono">{selectedSub.subscriptionNo}</p>
                   </div>
-                  <p className="font-bold text-[11px] text-slate-900">Trial</p>
-                  <p className="text-[10px] text-slate-500 leading-tight">(14 Days)<br />Completed</p>
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Tenant Code</span>
+                    <p className="font-semibold text-slate-900 font-mono">{selectedSub.tenantCode}</p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Plan / Edition</span>
+                    <p className="font-semibold text-slate-900">{selectedSub.planEdition}</p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Users (Licensed)</span>
+                    <p className="font-semibold text-slate-900">{selectedSub.usersLicensed}</p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Billing Cycle</span>
+                    <p className="font-semibold text-slate-900">{selectedSub.cycle}</p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Price</span>
+                    <p className="font-bold text-slate-900">{selectedSub.priceFormatted}</p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Start Date</span>
+                    <p className="font-semibold text-slate-900 font-mono">{selectedSub.startDate}</p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Next Renewal</span>
+                    <p className="font-semibold text-slate-900 font-mono">{selectedSub.nextRenewal}</p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Current Period End</span>
+                    <p className="font-semibold text-slate-900 font-mono">{selectedSub.currentPeriodEnd}</p>
+                  </div>
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Payment Status</span>
+                    <p className="font-semibold text-emerald-600">{selectedSub.paymentStatus}</p>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    <span className="text-slate-500 font-medium">Auto Renewal</span>
+                    <div className="flex items-center gap-2">
+                      <p className={cn('font-semibold', selectedSub.autoRenewal ? 'text-emerald-600' : 'text-slate-500')}>
+                        {selectedSub.autoRenewal ? 'Yes' : 'No'}
+                      </p>
+                      <button
+                        type="button"
+                        disabled={isUpdatingAutoRenewal}
+                        onClick={handleToggleAutoRenewal}
+                        className="text-[10px] font-semibold text-[#6222cc] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        {isUpdatingAutoRenewal ? 'Saving...' : selectedSub.autoRenewal ? 'Disable' : 'Enable'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Step 2 */}
-                <div className="space-y-1">
-                  <div className="h-6 w-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
-                    <Check className="h-3.5 w-3.5 stroke-[2.5]" />
-                  </div>
-                  <p className="font-bold text-[11px] text-slate-900">Active</p>
-                  <p className="text-[10px] text-slate-500 leading-tight">01 Jan 2026<br />– 31 Dec 2026</p>
-                </div>
+                {/* Subscription Lifecycle Horizontal Stepper */}
+                <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                  <h4 className="font-bold text-slate-900 text-xs">Subscription Lifecycle</h4>
+                  <div className="grid grid-cols-4 gap-2 pt-1 text-center">
+                    <div className="space-y-1">
+                      <div className="h-6 w-6 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                      </div>
+                      <p className="font-bold text-[11px] text-slate-900">Trial</p>
+                      <p className="text-[10px] text-slate-500 leading-tight">{selectedSub.status === 'Trial' ? 'In Progress' : 'Completed'}</p>
+                    </div>
 
-                {/* Step 3 */}
-                <div className="space-y-1">
-                  <div className="h-6 w-6 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                    <Clock className="h-3 w-3" />
-                  </div>
-                  <p className="font-bold text-[11px] text-slate-700">Renewal</p>
-                  <p className="text-[10px] text-slate-400 leading-tight">31 Dec 2026<br />(Pending)</p>
-                </div>
+                    <div className="space-y-1">
+                      <div className={cn('h-6 w-6 rounded-full flex items-center justify-center mx-auto', selectedSub.status === 'Active' ? 'bg-emerald-100 text-emerald-600' : 'bg-slate-100 text-slate-500')}>
+                        <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                      </div>
+                      <p className="font-bold text-[11px] text-slate-900">{selectedSub.status}</p>
+                      <p className="text-[10px] text-slate-500 leading-tight">{selectedSub.startDate}<br />– {selectedSub.currentPeriodEnd}</p>
+                    </div>
 
-                {/* Step 4 */}
-                <div className="space-y-1">
-                  <div className="h-6 w-6 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
-                    <RefreshCw className="h-3 w-3" />
+                    <div className="space-y-1">
+                      <div className="h-6 w-6 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                        <Clock className="h-3 w-3" />
+                      </div>
+                      <p className="font-bold text-[11px] text-slate-700">Renewal</p>
+                      <p className="text-[10px] text-slate-400 leading-tight">{selectedSub.nextRenewal}</p>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="h-6 w-6 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                        <RefreshCw className="h-3 w-3" />
+                      </div>
+                      <p className="font-bold text-[11px] text-slate-700">Auto-Renew</p>
+                      <p className="text-[10px] text-slate-400 leading-tight">{selectedSub.autoRenewal ? 'Enabled' : 'Manual'}</p>
+                    </div>
                   </div>
-                  <p className="font-bold text-[11px] text-slate-700">Next Period</p>
-                  <p className="text-[10px] text-slate-400 leading-tight">(Will be created automatically)</p>
                 </div>
+              </>
+            )}
+
+            {/* TAB CONTENT: USAGE (SubscriptionUsageOverview API) */}
+            {detailsTab === 'usage' && (
+              <div className="py-2 space-y-3 text-xs">
+                {isUsageLoading || isUsageFetching ? (
+                  <div className="py-8 flex items-center justify-center gap-2 text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                    <span>Loading usage overview...</span>
+                  </div>
+                ) : !usageOverviewData ? (
+                  <p className="py-8 text-center text-slate-400">No usage data returned for this subscription.</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                      <span className="text-[11px] text-slate-500">Total Users</span>
+                      <p className="text-base font-bold text-slate-900 mt-0.5">
+                        {usageOverviewData.Total_Users ?? usageOverviewData.total_users ?? selectedSub.usersLicensed}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                      <span className="text-[11px] text-slate-500">Total Storage</span>
+                      <p className="text-base font-bold text-slate-900 mt-0.5">
+                        {usageOverviewData.Total_Storage ?? usageOverviewData.total_storage ?? '—'} GB
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                      <span className="text-[11px] text-slate-500">Base / Additional Users</span>
+                      <p className="text-sm font-semibold text-slate-800 mt-0.5">
+                        {usageOverviewData.Base_Users ?? 0} + {usageOverviewData.Additional_Users ?? 0}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                      <span className="text-[11px] text-slate-500">Base / Additional Storage</span>
+                      <p className="text-sm font-semibold text-slate-800 mt-0.5">
+                        {usageOverviewData.Base_Storage ?? 0} + {usageOverviewData.Additional_Storage ?? 0} GB
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
 
-            {/* Bottom Action Buttons matching Image 3 */}
-            <div className="grid grid-cols-4 gap-2 pt-3 border-t border-slate-100">
+            {/* TAB CONTENT: INVOICES (InvoiceFullList API) */}
+            {detailsTab === 'invoices' && (
+              <div className="py-2 space-y-2.5 text-xs">
+                {isInvoicesLoading || isInvoicesFetching ? (
+                  <div className="py-8 flex items-center justify-center gap-2 text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                    <span>Loading invoices...</span>
+                  </div>
+                ) : selectedSubInvoices.length === 0 ? (
+                  <div className="py-6 text-center text-slate-500 space-y-2">
+                    <p>No invoices found for {selectedSub.subscriptionNo}.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {selectedSubInvoices.map((inv: any, idx: number) => (
+                      <div
+                        key={inv.id ?? idx}
+                        className="p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="font-mono font-semibold text-[#6222cc]">
+                            {inv.Invoice_No || inv.Invoice_Id || `INV-${inv.id}`}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {inv.Invoice_Date || inv.Created_Date || '-'}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-bold text-slate-900">
+                            ₹{Number(inv.Total_Amount ?? inv.Amount ?? 0).toLocaleString('en-IN')}
+                          </div>
+                          <span className="text-[10px] font-semibold text-emerald-700">
+                            {inv.Payment_Status || inv.Status || selectedSub.paymentStatus}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => router.push('/purchase-activation/invoices')}
+                  className="w-full text-xs h-8 cursor-pointer"
+                >
+                  Open Billing &amp; Invoices &rarr;
+                </Button>
+              </div>
+            )}
+
+            {/* TAB CONTENT: HISTORY (SubscriptionHistorylistwithoutpaginaton API) */}
+            {detailsTab === 'history' && (
+              <div className="py-2 space-y-2 max-h-72 overflow-y-auto text-xs">
+                {isHistoryLoading || isHistoryFetching ? (
+                  <div className="py-8 flex items-center justify-center gap-2 text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                    <span>Loading subscription history...</span>
+                  </div>
+                ) : selectedSubHistory.length === 0 ? (
+                  <p className="py-8 text-center text-slate-400">No history events recorded for this subscription.</p>
+                ) : (
+                  selectedSubHistory.map((item: any, idx: number) => (
+                    <div key={item.id ?? idx} className="p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">{item.Action || 'Lifecycle Event'}</span>
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {item.Created_Date ? String(item.Created_Date).slice(0, 10) : ''}
+                        </span>
+                      </div>
+                      {item.Remarks && <p className="text-[11px] text-slate-600">{item.Remarks}</p>}
+                      {(item.Old_Status || item.New_Status) && (
+                        <p className="text-[10px] text-slate-500">
+                          {item.Old_Status || '—'} &rarr; <span className="font-semibold text-[#6222cc]">{item.New_Status || '—'}</span>
+                        </p>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {/* Bottom Action Buttons wired to Live Lifecycle APIs */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 border-t border-slate-100">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => toast.info('Upgrade/Downgrade plan modal')}
-                className="text-xs h-9 px-1 gap-1 text-slate-700"
+                disabled={isChangingPlan}
+                onClick={() => {
+                  setSelectedNewPlanId('');
+                  setActionModal('change_plan');
+                }}
+                className="text-xs h-9 px-1 gap-1 text-slate-700 cursor-pointer"
               >
                 <ArrowUpRight className="h-3.5 w-3.5 text-[#6222cc]" />
                 <span>Change Plan</span>
               </Button>
+              {selectedSub.status === 'Suspended' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isReactivating}
+                  onClick={() => {
+                    setActionReason('');
+                    setActionModal('reactivate');
+                  }}
+                  className="text-xs h-9 px-1 gap-1 text-emerald-700 border-emerald-200 hover:bg-emerald-50 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reactivate</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isActivating || selectedSub.status === 'Active'}
+                  onClick={handleActivate}
+                  className="text-xs h-9 px-1 gap-1 text-slate-700 cursor-pointer"
+                >
+                  <PlayCircle className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>{isActivating ? 'Activating...' : 'Activate'}</span>
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => toast.success(`Triggered renewal invoice for ${selectedSub.subscriptionNo}`)}
-                className="text-xs h-9 px-1 gap-1 text-slate-700"
-              >
-                <RefreshCw className="h-3.5 w-3.5 text-[#6222cc]" />
-                <span>Renew Now</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => toast.warning(`Suspended subscription ${selectedSub.subscriptionNo}`)}
-                className="text-xs h-9 px-1 gap-1 text-slate-700"
+                disabled={isSuspending || selectedSub.status === 'Suspended' || selectedSub.status === 'Cancelled'}
+                onClick={() => {
+                  setActionReason('');
+                  setActionModal('suspend');
+                }}
+                className="text-xs h-9 px-1 gap-1 text-slate-700 cursor-pointer"
               >
                 <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
                 <span>Suspend</span>
@@ -807,16 +1308,87 @@ export function SubscriptionLifecycleScreen() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => toast.error(`Initiated cancellation for ${selectedSub.subscriptionNo}`)}
-                className="text-xs h-9 px-1 gap-1 text-rose-600 border-rose-200 hover:bg-rose-50"
+                disabled={isCancelling || selectedSub.status === 'Cancelled'}
+                onClick={() => {
+                  setActionReason('');
+                  setActionModal('cancel');
+                }}
+                className="text-xs h-9 px-1 gap-1 text-rose-600 border-rose-200 hover:bg-rose-50 cursor-pointer"
               >
                 <XCircle className="h-3.5 w-3.5" />
                 <span>Cancel</span>
               </Button>
             </div>
           </div>
+          )}
         </div>
       </div>
+
+      {/* LIFECYCLE ACTION DIALOG */}
+      <Dialog open={Boolean(actionModal)} onOpenChange={(open) => !open && setActionModal(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {actionModal === 'change_plan'
+                ? 'Change Subscription Plan'
+                : actionModal === 'suspend'
+                  ? 'Suspend Subscription'
+                  : actionModal === 'reactivate'
+                    ? 'Reactivate Subscription'
+                    : 'Cancel Subscription'}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedSub
+                ? `Target subscription: ${selectedSub.subscriptionNo} (${selectedSub.tenantCustomer})`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+
+          {actionModal === 'change_plan' ? (
+            <div className="space-y-2 py-2">
+              <label className="text-xs font-semibold text-slate-700">Select New Plan</label>
+              <select
+                value={selectedNewPlanId}
+                onChange={(e) => setSelectedNewPlanId(e.target.value)}
+                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-xs bg-white text-slate-800"
+              >
+                <option value="">-- Choose a Plan --</option>
+                {planOptions.map((pl: any) => (
+                  <option key={pl.id} value={String(pl.id)}>
+                    {pl.Plan_Name || pl.name} ({pl.Product_name || 'Global'})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="space-y-2 py-2">
+              <label className="text-xs font-semibold text-slate-700">
+                {actionModal === 'cancel' ? 'Cancellation Reason' : 'Remarks'}
+              </label>
+              <Input
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Enter reason / remarks..."
+                className="text-xs"
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setActionModal(null)} className="text-xs h-8">
+              Close
+            </Button>
+            <Button
+              type="button"
+              disabled={isChangingPlan || isSuspending || isReactivating || isCancelling}
+              onClick={handleSubmitActionModal}
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8"
+            >
+              {isChangingPlan || isSuspending || isReactivating || isCancelling ? 'Processing...' : 'Confirm'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
