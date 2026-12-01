@@ -167,7 +167,6 @@ export async function getUserDetailsApi(username: string, token: string): Promis
 
   try {
     const res = await tryGet(primaryHost);
-    const res = await tryGet(primaryHost);
     if (res.ok) {
       return await res.json();
     }

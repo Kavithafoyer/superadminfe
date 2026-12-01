@@ -41,6 +41,7 @@ import {
   Rocket,
   Trash2,
   ArrowRight,
+  ShoppingCart,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
