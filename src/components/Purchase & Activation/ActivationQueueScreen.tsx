@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Layers,
   Clock,
@@ -13,7 +14,6 @@ import {
   MoreVertical,
   Check,
   X,
-  RotateCw,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -32,14 +32,19 @@ import {
   useGetActivationQueuePaginatedQuery,
   useFilterActivationQueueQuery,
   useGetActivationQueueKPIQuery,
-  useActivationQueueActionMutation,
   useDeleteActivationQueueMutation,
   useGetPurchaseActivationLookupsQuery,
   downloadActivationQueueExportCsv,
 } from '@/service/api/superAdminService';
+import {
+  useGetApprovalInboxQuery,
+  type ApprovalRequestItem,
+} from '@/service/api/notificationsApi';
 
 interface LiveQueueRecord extends QueueRecord {
   backendId?: number;
+  purchaseId?: string;
+  purchaseCode?: string;
   rejectionReason?: string;
   licenseKey?: string;
   reviewerName?: string;
@@ -64,6 +69,8 @@ function mapBackendToQueue(row: any): LiveQueueRecord {
 
   return {
     backendId: Number(row.id),
+    purchaseId: row.Purchase_Id ? String(row.Purchase_Id) : undefined,
+    purchaseCode: row.purchase_code ? String(row.purchase_code) : undefined,
     id: row.Request_Id || row.Request_Code || `REQ-${row.id}`,
     customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
     requestType: (row.Request_Type || 'Activation') as any,
@@ -79,35 +86,36 @@ function mapBackendToQueue(row: any): LiveQueueRecord {
     processTimeline:
       timelineRaw.length > 0
         ? timelineRaw.map((t: any) => {
-            const st = String(t.status || 'pending').toLowerCase();
-            return {
-              title: t.step || t.title || 'Step',
-              detail: t.detail || formatDateTime(t.timestamp) || '-',
-              status:
-                st === 'completed'
-                  ? 'completed'
-                  : st === 'in_progress' || st === 'in-progress'
-                    ? 'in-progress'
-                    : 'pending',
-            };
-          })
+          const st = String(t.status || 'pending').toLowerCase();
+          return {
+            title: t.step || t.title || 'Step',
+            detail: t.detail || formatDateTime(t.timestamp) || '-',
+            status:
+              st === 'completed'
+                ? 'completed'
+                : st === 'in_progress' || st === 'in-progress'
+                  ? 'in-progress'
+                  : 'pending',
+          };
+        })
         : [
-            { title: 'Request Received', detail: formatDateTime(row.Requested_On), status: 'completed' },
-            {
-              title: 'Under Review',
-              detail: row.reviewer_name || 'Pending Review',
-              status: rawStatus === 'In Review' ? 'in-progress' : rawStatus === 'Approved' ? 'completed' : 'pending',
-            },
-            {
-              title: 'Approval & Provisioning',
-              detail: row.license_key || '-',
-              status: rawStatus === 'Approved' ? 'completed' : 'pending',
-            },
-          ],
+          { title: 'Request Received', detail: formatDateTime(row.Requested_On), status: 'completed' },
+          {
+            title: 'Under Review',
+            detail: row.reviewer_name || 'Pending Review',
+            status: rawStatus === 'In Review' ? 'in-progress' : rawStatus === 'Approved' ? 'completed' : 'pending',
+          },
+          {
+            title: 'Approval & Provisioning',
+            detail: row.license_key || '-',
+            status: rawStatus === 'Approved' ? 'completed' : 'pending',
+          },
+        ],
   };
 }
 
 export function ActivationQueueScreen() {
+  const router = useRouter();
   const [selectedRequest, setSelectedRequest] = useState<LiveQueueRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
@@ -139,7 +147,10 @@ export function ActivationQueueScreen() {
   const [rowsPerPage, setRowsPerPage] = useState('10');
 
   const { data: lookups } = useGetPurchaseActivationLookupsQuery();
-  const [triggerQueueAction, { isLoading: isActionRunning }] = useActivationQueueActionMutation();
+  const { data: approvalInbox = [], refetch: refetchApprovals } = useGetApprovalInboxQuery(
+    { status: 'ALL', scope: 'all' },
+    { refetchOnMountOrArgChange: true }
+  );
   const [deleteQueueRequest] = useDeleteActivationQueueMutation();
 
   const statusParam = statusSubTab === 'All Requests' ? undefined : statusSubTab;
@@ -173,13 +184,13 @@ export function ActivationQueueScreen() {
 
   const hasFilters = Boolean(
     productFilter !== 'All Products' ||
-      typeFilter !== 'All Types' ||
-      tenantFilter !== 'All Tenants' ||
-      planFilter !== 'All Plans' ||
-      statusParam ||
-      dateRange ||
-      toDate ||
-      searchQuery.trim()
+    typeFilter !== 'All Types' ||
+    tenantFilter !== 'All Tenants' ||
+    planFilter !== 'All Plans' ||
+    statusParam ||
+    dateRange ||
+    toDate ||
+    searchQuery.trim()
   );
 
   const {
@@ -237,6 +248,56 @@ export function ActivationQueueScreen() {
     }
   }, [requests]);
 
+  const { approvalByObjectId, approvalByRefCode } = useMemo(() => {
+    const byObj = new Map<string, ApprovalRequestItem>();
+    const byRef = new Map<string, ApprovalRequestItem>();
+
+    for (const item of approvalInbox) {
+      const ct = (item.content_type_label || '').toLowerCase();
+      if (
+        ct &&
+        !ct.includes('activationqueuerequest') &&
+        !ct.includes('purchaseactivation')
+      ) {
+        continue;
+      }
+
+      const objKey = String(item.object_id || '');
+      if (objKey) {
+        const existing = byObj.get(objKey);
+        if (!existing || (existing.status !== 'PENDING' && item.status === 'PENDING')) {
+          byObj.set(objKey, item);
+        }
+      }
+
+      const refKey = String(item.extra_data?.reference_code || '');
+      if (refKey) {
+        const existingRef = byRef.get(refKey);
+        if (!existingRef || (existingRef.status !== 'PENDING' && item.status === 'PENDING')) {
+          byRef.set(refKey, item);
+        }
+      }
+    }
+    return { approvalByObjectId: byObj, approvalByRefCode: byRef };
+  }, [approvalInbox]);
+
+  const getLinkedApproval = (req: LiveQueueRecord | null): ApprovalRequestItem | null => {
+    if (!req) return null;
+    if (req.backendId && approvalByObjectId.has(String(req.backendId))) {
+      return approvalByObjectId.get(String(req.backendId)) ?? null;
+    }
+    if (req.id && approvalByRefCode.has(req.id)) {
+      return approvalByRefCode.get(req.id) ?? null;
+    }
+    if (req.purchaseId && approvalByObjectId.has(req.purchaseId)) {
+      return approvalByObjectId.get(req.purchaseId) ?? null;
+    }
+    if (req.purchaseCode && approvalByRefCode.has(req.purchaseCode)) {
+      return approvalByRefCode.get(req.purchaseCode) ?? null;
+    }
+    return null;
+  };
+
   const refetchAll = () => {
     if (hasFilters) {
       refetchFiltered();
@@ -244,33 +305,17 @@ export function ActivationQueueScreen() {
       refetchPaginated();
     }
     refetchKpi();
+    refetchApprovals();
   };
 
-  const handleQueueAction = async (
-    req: LiveQueueRecord,
-    action: 'approve_activate' | 'reject' | 'move_to_review'
-  ) => {
-    if (!req.backendId) return;
-    try {
-      const res: any = await triggerQueueAction({
-        action,
-        id: req.backendId,
-        reason: action === 'reject' ? 'Rejected from Activation Queue' : undefined,
-      }).unwrap();
-      toast.success(
-        action === 'approve_activate'
-          ? `Request ${req.id} approved & license activated`
-          : action === 'reject'
-            ? `Request ${req.id} rejected`
-            : `Request ${req.id} moved to review`
-      );
-      setOpenActionRowId(null);
-      if (res?.data) {
-        setSelectedRequest(mapBackendToQueue(res.data));
-      }
-      refetchAll();
-    } catch (err: any) {
-      toast.error(err?.data?.Error || `Failed to run ${action}`);
+  const handleNavigateToApproval = (req: LiveQueueRecord) => {
+    const linked = getLinkedApproval(req);
+    setOpenActionRowId(null);
+    setActionMenuPos(null);
+    if (linked) {
+      router.push(`/approvals/${linked.id}`);
+    } else {
+      router.push('/approvals');
     }
   };
 
@@ -744,7 +789,7 @@ export function ActivationQueueScreen() {
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => {}}
+                            onChange={() => { }}
                             className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                           />
                         </td>
@@ -861,30 +906,17 @@ export function ActivationQueueScreen() {
                   {activeRow.status !== 'Approved' && (
                     <button
                       type="button"
-                      disabled={isActionRunning}
-                      onClick={() => handleQueueAction(activeRow, 'approve_activate')}
+                      onClick={() => handleNavigateToApproval(activeRow)}
                       className="w-full px-3 py-1.5 text-left text-emerald-600 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer font-medium"
                     >
                       <Check className="h-3.5 w-3.5" />
-                      <span>Approve & Activate</span>
+                      <span>Approve</span>
                     </button>
                   )}
-                  {activeRow.status !== 'In Review' && activeRow.status !== 'Approved' && (
+                  {activeRow.status !== 'Rejected' && activeRow.status !== 'Approved' && (
                     <button
                       type="button"
-                      disabled={isActionRunning}
-                      onClick={() => handleQueueAction(activeRow, 'move_to_review')}
-                      className="w-full px-3 py-1.5 text-left text-[#6222cc] hover:bg-purple-50 flex items-center gap-2 cursor-pointer font-medium"
-                    >
-                      <RotateCw className="h-3.5 w-3.5" />
-                      <span>Move to Review</span>
-                    </button>
-                  )}
-                  {activeRow.status !== 'Rejected' && (
-                    <button
-                      type="button"
-                      disabled={isActionRunning}
-                      onClick={() => handleQueueAction(activeRow, 'reject')}
+                      onClick={() => handleNavigateToApproval(activeRow)}
                       className="w-full px-3 py-1.5 text-left text-amber-600 hover:bg-amber-50 flex items-center gap-2 cursor-pointer font-medium"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -1098,12 +1130,12 @@ export function ActivationQueueScreen() {
                 </div>
               </div>
 
-              {/* Bottom Action Buttons */}
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              {/* Bottom Action Buttons (Navigate to Document Approval) */}
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <Button
                   size="sm"
-                  disabled={isActionRunning || selectedRequest.status === 'Approved'}
-                  onClick={() => handleQueueAction(selectedRequest, 'approve_activate')}
+                  disabled={selectedRequest.status === 'Approved'}
+                  onClick={() => handleNavigateToApproval(selectedRequest)}
                   className="text-xs bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold flex items-center gap-1 justify-center shadow-xs cursor-pointer"
                 >
                   <Check className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -1112,22 +1144,12 @@ export function ActivationQueueScreen() {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={isActionRunning || selectedRequest.status === 'Rejected'}
-                  onClick={() => handleQueueAction(selectedRequest, 'reject')}
+                  disabled={selectedRequest.status === 'Rejected' || selectedRequest.status === 'Approved'}
+                  onClick={() => handleNavigateToApproval(selectedRequest)}
                   className="text-xs border-rose-300 text-rose-600 hover:bg-rose-50 font-semibold flex items-center gap-1 justify-center cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5 stroke-[2.5]" />
                   <span>Reject</span>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isActionRunning || selectedRequest.status === 'In Review' || selectedRequest.status === 'Approved'}
-                  onClick={() => handleQueueAction(selectedRequest, 'move_to_review')}
-                  className="text-xs border-purple-200 dark:border-purple-900 text-[#6222cc] dark:text-purple-300 hover:bg-purple-50 font-semibold flex items-center gap-1 justify-center cursor-pointer shadow-2xs"
-                >
-                  <RotateCw className="h-3.5 w-3.5" />
-                  <span>Review</span>
                 </Button>
               </div>
             </>

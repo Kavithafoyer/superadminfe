@@ -42,6 +42,8 @@ import {
   Trash2,
   ArrowRight,
   ShoppingCart,
+  Bell,
+  ShieldCheck,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -532,6 +534,16 @@ export const getMenuGroups = (): MenuSection[] => [
   {
     title: 'Administration',
     items: [
+      {
+        icon: Bell,
+        label: 'Notifications',
+        path: '/notifications',
+      },
+      {
+        icon: ShieldCheck,
+        label: 'Approvals',
+        path: '/approvals',
+      },
       {
         icon: User,
         label: 'Profile',

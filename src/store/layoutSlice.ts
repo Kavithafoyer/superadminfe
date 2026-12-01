@@ -66,20 +66,30 @@ const getInitialState = (): LayoutState => {
     }
   }
 
-  const user: UserProfile = (typeof window !== 'undefined' && localStorage.getItem('userData'))
-    ? JSON.parse(localStorage.getItem('userData')!)
-    : {
-      name: 'Admin User',
-      email: 'admin@example.com',
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-      jobTitle: 'System Administrator',
-      role: 'Administrator',
-      phone: '+1 (555) 019-2834',
-      location: 'San Francisco, CA',
-      workspace: 'main-workspace',
-      workspaceRole: 'Owner',
-      bio: 'System Administrator and Lead Architect.',
-    };
+  const defaultUser: UserProfile = {
+    name: 'Admin User',
+    email: 'admin@example.com',
+    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
+    jobTitle: 'System Administrator',
+    role: 'Administrator',
+    phone: '+1 (555) 019-2834',
+    location: 'San Francisco, CA',
+    workspace: 'main-workspace',
+    workspaceRole: 'Owner',
+    bio: 'System Administrator and Lead Architect.',
+  };
+
+  let user: UserProfile = defaultUser;
+  if (typeof window !== 'undefined') {
+    const rawUserData = localStorage.getItem('userData');
+    if (rawUserData) {
+      try {
+        user = JSON.parse(rawUserData) || defaultUser;
+      } catch (e) {
+        console.error('[layoutSlice] Failed to parse userData from localStorage:', e);
+      }
+    }
+  }
 
   let selectedAcademicYear = '';
   if (typeof window !== 'undefined') {

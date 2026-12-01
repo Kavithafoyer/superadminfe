@@ -1,0 +1,384 @@
+import { baseApi } from "../baseApi";
+import { normalizeApiUrl } from "../tenant";
+
+export interface NotificationItem {
+  id: number;
+  title: string;
+  message: string;
+  is_read: boolean;
+  read_at?: string | null;
+  created_at: string;
+  time_ago?: string;
+  type?: string;
+  level?: string;
+  action_url?: string;
+  approval_request?: number | null;
+  workflow?: number | null;
+  payload?: Record<string, any>;
+}
+
+export interface NotificationFeedData {
+  items: NotificationItem[];
+  unreadCount: number;
+}
+
+export interface ApprovalHistoryItem {
+  id: number;
+  request: number;
+  approver: number | null;
+  approver_username?: string | null;
+  step_number: number;
+  action: "APPROVED" | "REJECTED" | "CANCELLED" | string;
+  comments: string;
+  actioned_at: string;
+}
+
+export interface ApprovalRequestItem {
+  id: number;
+  workflow: number;
+  workflow_name?: string;
+  event_code?: string;
+  content_type: number;
+  content_type_label?: string;
+  object_id: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | string;
+  current_step: number;
+  secure_token: string;
+  requested_by: number | null;
+  extra_data: Record<string, any>;
+  created_at: string;
+  updated_at: string;
+  history: ApprovalHistoryItem[];
+}
+
+export interface ApprovalInboxParams {
+  status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "ALL";
+  scope?: "all" | "mine";
+}
+
+export interface ApprovalActionPayload {
+  request_id?: number;
+  id?: number;
+  action: "APPROVE" | "REJECT";
+  comments?: string;
+}
+
+export interface ApprovalSecureActionPayload {
+  token?: string;
+  secure_token?: string;
+  action: "APPROVE" | "REJECT";
+  comments?: string;
+  recipient_user_id?: number;
+}
+
+export interface WorkflowRecipientItem {
+  id: number;
+  workflow: number;
+  user: number;
+  username: string;
+  email: string;
+  recipient_type: "TO" | "CC" | "BCC" | string;
+  step_number: number;
+  is_active: boolean;
+}
+
+export interface NotificationWorkflowDetail {
+  id: number;
+  workflow_name: string;
+  workflow_type: string;
+  event_code?: string;
+  recipients: WorkflowRecipientItem[];
+}
+
+const notificationEndpoint = (path: string) =>
+  `${normalizeApiUrl()}/api/sa/notifications/${path}`;
+
+export function formatNotificationTime(createdAt: string, timeAgo?: string): string {
+  if (timeAgo) return timeAgo;
+  if (!createdAt) return "";
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) return createdAt;
+
+  const diffSeconds = Math.floor((Date.now() - parsed.getTime()) / 1000);
+  if (diffSeconds < 60) return "Just now";
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return parsed.toLocaleDateString();
+}
+
+export function resolveNotificationHref(rawLink?: string): string | undefined {
+  if (!rawLink) return undefined;
+  const trimmed = rawLink.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("/api/sa/notifications/approvals/secure-action/")) {
+    return trimmed.replace(
+      "/api/sa/notifications/approvals/secure-action/",
+      "/approvals/secure-action",
+    );
+  }
+  if (trimmed.startsWith("/")) return trimmed;
+  return undefined;
+}
+
+export function getNotificationTargetUrl(item: NotificationItem): string | undefined {
+  const approvalId =
+    item.approval_request ??
+    (typeof item.payload?.approval_request_id === "number"
+      ? item.payload.approval_request_id
+      : Number(item.payload?.approval_request_id) || null);
+
+  if (approvalId && Number.isFinite(approvalId)) {
+    return `/approvals/${approvalId}`;
+  }
+
+  if (item.action_url && !item.action_url.startsWith("/approvals/secure-action")) {
+    return item.action_url;
+  }
+
+  const eventCode = String(item.payload?.event_code || "").toUpperCase();
+  if (eventCode === "PURCHASE_CREATED") return "/purchase-activation/purchases";
+  if (eventCode === "ACTIVATION_CREATED") return "/purchase-activation/activations";
+  if (eventCode === "ACTIVATION_QUEUE_CREATED") {
+    return "/purchase-activation/activation-queue";
+  }
+  if (eventCode === "PAYMENT_CREATED") {
+    return "/purchase-activation/payment-transactions";
+  }
+
+  return item.action_url;
+}
+
+function toNotificationItem(raw: any, index: number): NotificationItem {
+  const rawTitle =
+    raw?.title ?? raw?.subject ?? raw?.heading ?? raw?.event ?? "";
+  const rawMessage =
+    raw?.message ?? raw?.body ?? raw?.description ?? raw?.detail ?? raw?.text ?? "";
+
+  const title =
+    String(rawTitle || rawMessage || "Notification").trim() || "Notification";
+  const message =
+    rawTitle && rawMessage && String(rawMessage).trim() !== String(rawTitle).trim()
+      ? String(rawMessage).trim()
+      : "";
+
+  const idValue = Number(raw?.id ?? raw?.pk ?? index + 1);
+  const rawLink = raw?.action_url ?? raw?.link ?? raw?.url ?? raw?.redirect_url;
+
+  return {
+    id: Number.isFinite(idValue) ? idValue : index + 1,
+    title,
+    message,
+    is_read: Boolean(raw?.is_read ?? raw?.read ?? raw?.isRead ?? raw?.read_at),
+    read_at: raw?.read_at ?? null,
+    created_at: String(
+      raw?.created_at ?? raw?.timestamp ?? raw?.created ?? raw?.time ?? "",
+    ),
+    time_ago:
+      typeof raw?.time_ago === "string"
+        ? raw.time_ago
+        : typeof raw?.relative_time === "string"
+          ? raw.relative_time
+          : undefined,
+    type: typeof raw?.type === "string" ? raw.type : undefined,
+    level:
+      typeof raw?.level === "string"
+        ? raw.level
+        : typeof raw?.severity === "string"
+          ? raw.severity
+          : undefined,
+    action_url:
+      typeof rawLink === "string" ? resolveNotificationHref(rawLink) : undefined,
+    approval_request:
+      raw?.approval_request !== null &&
+      raw?.approval_request !== undefined &&
+      Number.isFinite(Number(raw.approval_request))
+        ? Number(raw.approval_request)
+        : null,
+    workflow: typeof raw?.workflow === "number" ? raw.workflow : null,
+    payload:
+      raw?.payload && typeof raw.payload === "object" ? raw.payload : undefined,
+  };
+}
+
+function normalizeNotificationFeed(raw: any): NotificationFeedData {
+  const payload = raw?.data && !Array.isArray(raw.data) ? raw.data : raw;
+
+  const rawList: any[] = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.results)
+      ? raw.results
+      : Array.isArray(raw?.notifications)
+        ? raw.notifications
+        : Array.isArray(raw?.items)
+          ? raw.items
+          : Array.isArray(raw?.data)
+            ? raw.data
+            : Array.isArray(payload?.results)
+              ? payload.results
+              : Array.isArray(payload?.notifications)
+                ? payload.notifications
+                : Array.isArray(payload?.items)
+                  ? payload.items
+                  : [];
+
+  const items = rawList.map(toNotificationItem);
+
+  const rawUnread =
+    raw?.unread_count ??
+    raw?.unreadCount ??
+    raw?.unread ??
+    payload?.unread_count ??
+    payload?.unreadCount ??
+    payload?.unread;
+
+  const unreadCount =
+    typeof rawUnread === "number" && Number.isFinite(rawUnread)
+      ? rawUnread
+      : items.filter((item) => !item.is_read).length;
+
+  return { items, unreadCount };
+}
+
+function normalizeApprovalInbox(raw: any): ApprovalRequestItem[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray(raw?.results)
+      ? raw.results
+      : Array.isArray(raw?.data)
+        ? raw.data
+        : [];
+  return list.map((item: any) => ({
+    id: Number(item?.id),
+    workflow: Number(item?.workflow ?? 0),
+    workflow_name: item?.workflow_name || "Approval Workflow",
+    event_code: item?.event_code || "",
+    content_type: Number(item?.content_type ?? 0),
+    content_type_label: item?.content_type_label || "",
+    object_id: String(item?.object_id ?? ""),
+    status: String(item?.status || "PENDING").toUpperCase(),
+    current_step: Number(item?.current_step ?? 1),
+    secure_token: String(item?.secure_token ?? ""),
+    requested_by:
+      item?.requested_by !== undefined && item?.requested_by !== null
+        ? Number(item.requested_by)
+        : null,
+    extra_data:
+      item?.extra_data && typeof item.extra_data === "object"
+        ? item.extra_data
+        : {},
+    created_at: String(item?.created_at ?? ""),
+    updated_at: String(item?.updated_at ?? ""),
+    history: Array.isArray(item?.history) ? item.history : [],
+  }));
+}
+
+export const notificationsApi = baseApi.injectEndpoints({
+  endpoints: (builder) => ({
+    getNotificationFeed: builder.query<
+      NotificationFeedData,
+      { unread?: boolean } | void
+    >({
+      query: (params) => ({
+        url: notificationEndpoint("feed/"),
+        method: "GET",
+        params: params?.unread ? { unread: "true" } : undefined,
+      }),
+      transformResponse: (res: unknown) => normalizeNotificationFeed(res),
+      providesTags: ["Notifications"],
+    }),
+
+    markNotificationRead: builder.mutation<any, number>({
+      query: (id) => ({
+        url: notificationEndpoint(`feed/${id}/read/`),
+        method: "PATCH",
+      }),
+      invalidatesTags: ["Notifications"],
+    }),
+
+    markAllNotificationsRead: builder.mutation<any, void>({
+      query: () => ({
+        url: notificationEndpoint("feed/mark-all-read/"),
+        method: "POST",
+      }),
+      invalidatesTags: ["Notifications"],
+    }),
+
+    getApprovalInbox: builder.query<
+      ApprovalRequestItem[],
+      ApprovalInboxParams | void
+    >({
+      query: (params) => {
+        const qs: Record<string, string> = {};
+        if (params?.status) qs.status = params.status;
+        if (params?.scope === "all") qs.scope = "all";
+        return {
+          url: notificationEndpoint("approvals/"),
+          method: "GET",
+          params: Object.keys(qs).length > 0 ? qs : undefined,
+        };
+      },
+      transformResponse: (res: unknown) => normalizeApprovalInbox(res),
+      providesTags: ["Approvals", "ActivationQueueRequests"],
+    }),
+
+    submitApprovalAction: builder.mutation<
+      { status: boolean; data: ApprovalRequestItem },
+      ApprovalActionPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("approvals/action/"),
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [
+        "Approvals",
+        "Notifications",
+        "ActivationQueueRequests",
+        "PurchaseActivations",
+      ],
+    }),
+
+    submitApprovalSecureAction: builder.mutation<
+      { status: boolean; data: ApprovalRequestItem },
+      ApprovalSecureActionPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("approvals/secure-action/"),
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [
+        "Approvals",
+        "Notifications",
+        "ActivationQueueRequests",
+        "PurchaseActivations",
+      ],
+    }),
+
+    getNotificationWorkflowById: builder.query<
+      NotificationWorkflowDetail,
+      number
+    >({
+      query: (workflowId) => ({
+        url: notificationEndpoint(`workflows/${workflowId}/`),
+        method: "GET",
+      }),
+      providesTags: ["Approvals"],
+    }),
+  }),
+  overrideExisting: false,
+});
+
+export const {
+  useGetNotificationFeedQuery,
+  useMarkNotificationReadMutation,
+  useMarkAllNotificationsReadMutation,
+  useGetApprovalInboxQuery,
+  useSubmitApprovalActionMutation,
+  useSubmitApprovalSecureActionMutation,
+  useGetNotificationWorkflowByIdQuery,
+} = notificationsApi;

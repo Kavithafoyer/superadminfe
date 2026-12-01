@@ -5579,4 +5579,5 @@ export * from "./addonPriceHistoryApi";
 export * from "./dashboardApi";
 export * from "./trialConfigurationApi";
 export * from "./licenseEntitlementsApi";
+export * from "./notificationsApi";
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, Bell, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search } from 'lucide-react';
+import { Menu, Bell, ClipboardCheck, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -25,6 +25,15 @@ import React, { useState } from 'react';
 import { Navigation } from './Navigation';
 import MailConfigurationModal from './MailConfigurationModal';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import {
+  formatNotificationTime,
+  getNotificationTargetUrl,
+  useGetApprovalInboxQuery,
+  useGetNotificationFeedQuery,
+  useMarkAllNotificationsReadMutation,
+  useMarkNotificationReadMutation,
+  type NotificationItem,
+} from '@/service/api/notificationsApi';
 
 export function Header() {
   const {
@@ -42,7 +51,31 @@ export function Header() {
   const pathname = usePathname() || '';
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isMailConfigOpen, setIsMailConfigOpen] = useState(false);
-  const [unreadNotifications, setUnreadNotifications] = useState(4);
+
+  const {
+    data: notificationFeed,
+    isLoading: isLoadingNotifications,
+    isError: isNotificationsError,
+    refetch: refetchNotifications,
+  } = useGetNotificationFeedQuery(undefined, {
+    pollingInterval: 60000,
+    refetchOnFocus: true,
+  });
+  const [markNotificationRead] = useMarkNotificationReadMutation();
+  const [markAllNotificationsRead, { isLoading: isMarkingAllRead }] =
+    useMarkAllNotificationsReadMutation();
+
+  const { data: pendingApprovals = [] } = useGetApprovalInboxQuery(
+    { status: 'PENDING', scope: 'all' },
+    {
+      pollingInterval: 60000,
+      refetchOnFocus: true,
+    }
+  );
+
+  const notifications = notificationFeed?.items ?? [];
+  const unreadNotifications = notificationFeed?.unreadCount ?? 0;
+  const pendingApprovalCount = pendingApprovals.length;
 
   const currentTheme = mode === 'system'
     ? (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
@@ -52,12 +85,39 @@ export function Header() {
     setMode(currentTheme === 'dark' ? 'light' : 'dark');
   };
 
-  const handleClearNotifications = () => {
-    setUnreadNotifications(0);
-    toast.success('All notifications marked as read');
+  const handleNotificationClick = async (notification: NotificationItem) => {
+    if (!notification.is_read) {
+      try {
+        await markNotificationRead(notification.id).unwrap();
+      } catch {
+        toast.error('Failed to mark notification as read');
+      }
+    }
+    const targetUrl = getNotificationTargetUrl(notification);
+    if (targetUrl) {
+      router.push(targetUrl);
+    }
+  };
+
+  const handleClearNotifications = async () => {
+    try {
+      await markAllNotificationsRead().unwrap();
+      toast.success('All notifications marked as read');
+    } catch {
+      toast.error('Failed to mark notifications as read');
+    }
   };
 
   const getBreadcrumbs = () => {
+    if (pathname === '/approvals') {
+      return { parent: 'Administration', current: 'Document Approvals' };
+    }
+    if (pathname.startsWith('/approvals/')) {
+      return { parent: 'Document Approvals', current: `#${pathname.split('/')[2] || 'Detail'}` };
+    }
+    if (pathname === '/notifications') {
+      return { parent: 'Administration', current: 'Notifications' };
+    }
     if (pathname.includes('/addon-marketplace')) {
       let pageTitle = 'Add-on Master';
       if (pathname.includes('/categories')) pageTitle = 'Add-on Categories';
@@ -151,8 +211,31 @@ export function Header() {
             <Search className="h-4 w-4" />
           </Button>
 
+          {/* Document Approvals Button (next to Bell) */}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => router.push('/approvals')}
+            className={cn(
+              'relative h-9 w-9 rounded-full text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer',
+              pathname.startsWith('/approvals') && 'bg-[#f3e8ff] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-300'
+            )}
+            title="Document Approvals"
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            {pendingApprovalCount > 0 && (
+              <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-amber-500 text-[10px] font-bold text-white flex items-center justify-center">
+                {pendingApprovalCount > 99 ? '99+' : pendingApprovalCount}
+              </span>
+            )}
+          </Button>
+
           {/* Notifications Dropdown */}
-          <DropdownMenu>
+          <DropdownMenu
+            onOpenChange={(open) => {
+              if (open) refetchNotifications();
+            }}
+          >
             <DropdownMenuTrigger
               render={
                 <Button
@@ -163,8 +246,8 @@ export function Header() {
                 >
                   <Bell className="h-4 w-4" />
                   {unreadNotifications > 0 && (
-                    <span className="absolute top-1.5 right-1.5 h-4 w-4 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">
-                      {unreadNotifications}
+                    <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center">
+                      {unreadNotifications > 99 ? '99+' : unreadNotifications}
                     </span>
                   )}
                 </Button>
@@ -176,24 +259,87 @@ export function Header() {
                   <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
                   {unreadNotifications > 0 && (
                     <button
+                      type="button"
+                      disabled={isMarkingAllRead}
                       onClick={handleClearNotifications}
-                      className="text-[11px] text-purple-600 hover:underline font-medium"
+                      className="text-[11px] text-purple-600 hover:underline font-medium disabled:opacity-50 cursor-pointer"
                     >
-                      Mark all as read
+                      {isMarkingAllRead ? 'Marking...' : 'Mark all as read'}
                     </button>
                   )}
                 </div>
                 <DropdownMenuSeparator />
-                {[
-                  { id: 1, title: 'Welcome to your new Next.js template!', time: 'Just now' },
-                  { id: 2, title: 'ReusableTable is ready with custom filters & exports', time: '10m ago' },
-                  { id: 3, title: 'Static mock authentication enabled', time: '1h ago' },
-                ].map((n) => (
-                  <DropdownMenuItem key={n.id} className="cursor-pointer gap-1 flex flex-col items-start p-3">
-                    <p className="text-sm font-medium leading-snug">{n.title}</p>
-                    <p className="text-xs text-muted-foreground">{n.time}</p>
-                  </DropdownMenuItem>
-                ))}
+                <ScrollArea className="max-h-80">
+                  {isLoadingNotifications ? (
+                    <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                      Loading notifications...
+                    </div>
+                  ) : isNotificationsError && notifications.length === 0 ? (
+                    <div className="px-3 py-6 text-center space-y-2">
+                      <p className="text-xs text-muted-foreground">
+                        Unable to load notifications.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => refetchNotifications()}
+                        className="text-xs text-purple-600 hover:underline font-medium cursor-pointer"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : notifications.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                      No notifications
+                    </div>
+                  ) : (
+                    notifications.map((n) => {
+                      const timestamp = formatNotificationTime(n.created_at, n.time_ago);
+                      const targetUrl = getNotificationTargetUrl(n);
+                      return (
+                        <DropdownMenuItem
+                          key={n.id}
+                          closeOnClick={Boolean(targetUrl)}
+                          onClick={() => handleNotificationClick(n)}
+                          className={cn(
+                            'cursor-pointer gap-1 flex flex-col items-start p-3 rounded-none border-b border-border/40 last:border-b-0',
+                            !n.is_read && 'bg-purple-50/50 dark:bg-purple-950/20'
+                          )}
+                        >
+                          <div className="flex w-full items-start justify-between gap-2">
+                            <p
+                              className={cn(
+                                'text-sm leading-snug',
+                                n.is_read ? 'font-normal text-muted-foreground' : 'font-medium text-foreground'
+                              )}
+                            >
+                              {n.title}
+                            </p>
+                            {!n.is_read && (
+                              <span className="mt-1.5 h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+                            )}
+                          </div>
+                          {n.message && (
+                            <p className="text-xs text-muted-foreground line-clamp-2">
+                              {n.message}
+                            </p>
+                          )}
+                          {timestamp && (
+                            <p className="text-[11px] text-muted-foreground/80">
+                              {timestamp}
+                            </p>
+                          )}
+                        </DropdownMenuItem>
+                      );
+                    })
+                  )}
+                </ScrollArea>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => router.push('/notifications')}
+                  className="justify-center text-xs font-semibold text-[#6222cc] hover:text-[#5219b0] cursor-pointer py-2"
+                >
+                  View all notifications
+                </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
