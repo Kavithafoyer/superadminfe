@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { NavLink } from './NavLink';
 import {
@@ -37,6 +38,9 @@ import {
   Sliders,
   Activity,
   TrendingUp,
+  Rocket,
+  Trash2,
+  ArrowRight,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -126,49 +130,6 @@ export const getMenuGroups = (): MenuSection[] => [
         ],
       },
       {
-        icon: Building2,
-        label: 'Tenant Management',
-        path: '/tenant-management/onboarding',
-        subItems: [
-          {
-            label: 'Tenants (All)',
-            path: '/tenant-management/all',
-          },
-          {
-            label: 'Tenant Registration',
-            path: '/tenant-management/registration',
-          },
-          {
-            label: 'Approval & Onboarding',
-            path: '/tenant-management/onboarding',
-          },
-          {
-            label: 'Tenant Provisioning',
-            path: '/tenant-management/provisioning',
-          },
-          {
-            label: 'Tenant Status & Lifecycle',
-            path: '/tenant-management/lifecycle',
-          },
-          {
-            label: 'Tenant Usage & Limits',
-            path: '/tenant-management/usage',
-          },
-          {
-            label: 'Tenant Settings',
-            path: '/tenant-management/settings',
-          },
-          {
-            label: 'Tenant Suspension & Reactivation',
-            path: '/tenant-management/suspension',
-          },
-          {
-            label: 'Tenant Data Export & Deletion',
-            path: '/tenant-management/export-deletion',
-          },
-        ],
-      },
-      {
         icon: Users,
         label: 'Customer Management',
         path: '/customer/master',
@@ -194,6 +155,36 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/customer/renewals-expiry',
           },
         ],
+      },
+    ],
+  },
+  {
+    title: 'Tenant Management',
+    items: [
+      {
+        icon: FileText,
+        label: 'Tenant Application',
+        path: '/tenant-management/registration',
+      },
+      {
+        icon: Rocket,
+        label: 'Tenant Onboarding',
+        path: '/tenant-management/onboarding',
+      },
+      {
+        icon: Building2,
+        label: 'All Tenants',
+        path: '/tenant-management/all',
+      },
+      {
+        icon: Activity,
+        label: 'Tenant Health & Usage',
+        path: '/tenant-management/usage',
+      },
+      {
+        icon: Trash2,
+        label: 'Tenant Data Export & Deletion',
+        path: '/tenant-management/export-deletion',
       },
     ],
   },
@@ -408,10 +399,37 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
 
   // Tenant Management aliases & deep routes
   if (targetPath === '/tenant-management/onboarding') {
-    return currentPath === '/tenant-management';
+    return (
+      currentPath === '/tenant-management' ||
+      currentPath === '/tenant-management/onboarding' ||
+      currentPath === '/tenant-management/provisioning'
+    );
+  }
+  if (targetPath === '/tenant-management/registration' || targetPath === '/tenant-management/application') {
+    return (
+      currentPath === '/tenant-management/registration' ||
+      currentPath === '/tenant-management/application'
+    );
+  }
+  if (targetPath === '/tenant-management/all') {
+    return (
+      currentPath === '/tenant-management/all' ||
+      currentPath === '/tenant-management/lifecycle' ||
+      currentPath === '/tenant-management/settings'
+    );
+  }
+  if (targetPath === '/tenant-management/usage' || targetPath === '/tenant-management/health') {
+    return (
+      currentPath === '/tenant-management/usage' ||
+      currentPath === '/tenant-management/health' ||
+      currentPath === '/tenant-management/suspension'
+    );
   }
   if (targetPath === '/tenant-management/export-deletion') {
-    return currentPath === '/tenant-management/retention-policy';
+    return (
+      currentPath === '/tenant-management/export-deletion' ||
+      currentPath === '/tenant-management/retention-policy'
+    );
   }
 
   // Customer Management aliases & deep routes
@@ -432,7 +450,6 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
   const { primaryColor } = useStore();
   const [expandedMenus, setExpandedMenus] = useState<string[]>([
     'Product Management',
-    'Tenant Management',
     'Customer Management',
   ]);
 

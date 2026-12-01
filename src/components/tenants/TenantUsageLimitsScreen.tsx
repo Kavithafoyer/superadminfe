@@ -26,10 +26,17 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { INITIAL_LIMITS_QUOTAS, LimitQuotaRecord } from './tenantData';
+import {
+  useGetTenantResourceQuotasQuery,
+  useGetTenantLifecycleListQuery,
+} from '@/service/api/superAdminService';
 
 export function TenantUsageLimitsScreen() {
-  const [selectedProduct, setSelectedProduct] = useState('Pegatto Education');
-  const [selectedTenant, setSelectedTenant] = useState('Bright Future School');
+  const { data: apiQuotas } = useGetTenantResourceQuotasQuery({});
+  const { data: apiTenants } = useGetTenantLifecycleListQuery({});
+
+  const [selectedProduct, setSelectedProduct] = useState('All Products');
+  const [selectedTenant, setSelectedTenant] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState('Last 30 Days');
 
   // Sub Tab state
@@ -37,7 +44,35 @@ export function TenantUsageLimitsScreen() {
     'overview' | 'limits' | 'trends' | 'modules' | 'addons' | 'alerts'
   >('overview');
 
-  const [limitsQuotas] = useState<LimitQuotaRecord[]>(INITIAL_LIMITS_QUOTAS);
+  const [limitsQuotas, setLimitsQuotas] = useState<LimitQuotaRecord[]>([]);
+
+  const avgPercent = limitsQuotas.length > 0
+    ? Math.round(limitsQuotas.reduce((acc, curr) => acc + (curr.percentUsed || 0), 0) / limitsQuotas.length)
+    : 0;
+
+  const storageItem = limitsQuotas.find(
+    (l) => l.iconType === 'storage' || l.resource.toLowerCase().includes('storage')
+  );
+
+  React.useEffect(() => {
+    if (apiTenants?.data && Array.isArray(apiTenants.data) && apiTenants.data.length > 0) {
+      setSelectedTenant((prev) => prev || apiTenants.data[0].tenant_name);
+    }
+  }, [apiTenants]);
+
+  React.useEffect(() => {
+    if (apiQuotas?.data && Array.isArray(apiQuotas.data) && apiQuotas.data.length > 0) {
+      const mapped: LimitQuotaRecord[] = apiQuotas.data.map((q: any) => ({
+        resource: q.resource,
+        iconType: (q.icon_type || 'users') as any,
+        planLimit: q.plan_limit,
+        currentUsage: q.current_usage,
+        percentUsed: q.percent_used || 0,
+        status: (q.status || 'Normal') as any,
+      }));
+      setLimitsQuotas(mapped);
+    }
+  }, [apiQuotas]);
 
   const renderResourceIcon = (icon: LimitQuotaRecord['iconType']) => {
     switch (icon) {
@@ -66,9 +101,14 @@ export function TenantUsageLimitsScreen() {
             <Cloud className="h-7 w-7 text-indigo-600" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-              Tenant Usage & Limits
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                Tenant Health & Usage
+              </h1>
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">
+                Monitor and maintain tenant
+              </span>
+            </div>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
               Monitor tenant resource consumption, subscription limits and usage trends
             </p>
@@ -102,10 +142,15 @@ export function TenantUsageLimitsScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="bg-transparent font-semibold text-slate-800 border-none outline-hidden cursor-pointer"
             >
-              <option value="Bright Future School">Bright Future School</option>
-              <option value="NextGen IT Solutions">NextGen IT Solutions</option>
-              <option value="City Retail Mart">City Retail Mart</option>
-              <option value="Shree Properties">Shree Properties</option>
+              {apiTenants?.data && apiTenants.data.length > 0 ? (
+                apiTenants.data.map((t: any) => (
+                  <option key={t.id} value={t.tenant_name}>
+                    {t.tenant_name}
+                  </option>
+                ))
+              ) : (
+                <option value="">No Tenants Found</option>
+              )}
             </select>
           </div>
 
@@ -249,7 +294,7 @@ export function TenantUsageLimitsScreen() {
                 />
                 <path
                   className="text-emerald-500"
-                  strokeDasharray="78, 100"
+                  strokeDasharray={`${avgPercent}, 100`}
                   strokeWidth="3.5"
                   strokeLinecap="round"
                   stroke="currentColor"
@@ -258,7 +303,7 @@ export function TenantUsageLimitsScreen() {
                 />
               </svg>
               <div className="absolute flex flex-col items-center justify-center text-center">
-                <span className="text-lg font-bold text-slate-900">78%</span>
+                <span className="text-lg font-bold text-slate-900">{avgPercent}%</span>
                 <span className="text-[10px] font-semibold text-slate-500 uppercase">Usage</span>
               </div>
             </div>
@@ -268,17 +313,17 @@ export function TenantUsageLimitsScreen() {
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-sm bg-emerald-500 shrink-0" />
                 <span className="text-slate-500 font-medium">Used:</span>
-                <span className="font-bold text-slate-900">180 GB</span>
+                <span className="font-bold text-slate-900">{storageItem?.currentUsage || '0 GB'}</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-3 h-3 rounded-sm bg-slate-300 shrink-0" />
-                <span className="text-slate-500 font-medium">Available:</span>
-                <span className="font-bold text-slate-900">50 GB</span>
+                <span className="text-slate-500 font-medium">Status:</span>
+                <span className="font-bold text-slate-900">{storageItem?.status || 'Normal'}</span>
               </div>
               <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                 <div className="w-3 h-0.5 bg-slate-400 shrink-0" />
                 <span className="text-slate-500 font-medium">Limit:</span>
-                <span className="font-bold text-slate-900">200 GB</span>
+                <span className="font-bold text-slate-900">{storageItem?.planLimit || 'Standard'}</span>
               </div>
             </div>
           </div>
@@ -292,70 +337,33 @@ export function TenantUsageLimitsScreen() {
           </div>
 
           <div className="space-y-2.5 text-xs">
-            {/* Users */}
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5 text-purple-600" /> Users
-                </span>
-                <span className="font-bold text-slate-900">142 / 150 (95%)</span>
+            {limitsQuotas.length > 0 ? (
+              limitsQuotas.slice(0, 5).map((item, idx) => (
+                <div key={idx}>
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="font-medium text-slate-700 flex items-center gap-1.5">
+                      {renderResourceIcon(item.iconType)} {item.resource}
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {item.currentUsage} / {item.planLimit} ({item.percentUsed}%)
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                    <div
+                      className={cn(
+                        'h-full rounded-full',
+                        item.percentUsed >= 90 ? 'bg-rose-500' : 'bg-[#4F46E5]'
+                      )}
+                      style={{ width: `${Math.min(item.percentUsed, 100)}%` }}
+                    />
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="py-8 text-center text-slate-400 text-xs">
+                No resource usage data found.
               </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#4F46E5] h-full rounded-full" style={{ width: '95%' }} />
-              </div>
-            </div>
-
-            {/* Students */}
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                  <GraduationCap className="h-3.5 w-3.5 text-blue-600" /> Students
-                </span>
-                <span className="font-bold text-slate-900">2,436 / 3,000 (81%)</span>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#4F46E5] h-full rounded-full" style={{ width: '81%' }} />
-              </div>
-            </div>
-
-            {/* Storage */}
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                  <Database className="h-3.5 w-3.5 text-indigo-600" /> Storage
-                </span>
-                <span className="font-bold text-slate-900">180 / 200 GB (90%)</span>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#4F46E5] h-full rounded-full" style={{ width: '90%' }} />
-              </div>
-            </div>
-
-            {/* API Calls */}
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                  <Code className="h-3.5 w-3.5 text-purple-600" /> API Calls
-                </span>
-                <span className="font-bold text-slate-900">48,500 / 100,000 (49%)</span>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-indigo-300 h-full rounded-full" style={{ width: '49%' }} />
-              </div>
-            </div>
-
-            {/* Add-ons */}
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <span className="font-medium text-slate-700 flex items-center gap-1.5">
-                  <Puzzle className="h-3.5 w-3.5 text-pink-600" /> Add-ons
-                </span>
-                <span className="font-bold text-slate-900">6 / 10 (60%)</span>
-              </div>
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div className="bg-[#4F46E5] h-full rounded-full" style={{ width: '60%' }} />
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -437,7 +445,14 @@ export function TenantUsageLimitsScreen() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {limitsQuotas.map((item, idx) => (
+                {limitsQuotas.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-400 font-medium">
+                      No limits or quotas configured for this tenant.
+                    </td>
+                  </tr>
+                ) : (
+                  limitsQuotas.map((item, idx) => (
                   <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2 font-bold text-slate-900">
@@ -461,7 +476,8 @@ export function TenantUsageLimitsScreen() {
                       </span>
                     </td>
                   </tr>
-                ))}
+                ))
+              )}
               </tbody>
             </table>
           </div>

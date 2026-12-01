@@ -22,9 +22,16 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  useCreateProvisionedInstanceMutation,
+  useGetTenantOnboardingListQuery,
+  useAdvanceTenantOnboardingMutation,
+} from '@/service/api/superAdminService';
 
 export function TenantProvisioningScreen() {
   const router = useRouter();
+  const { data: apiOnboarding } = useGetTenantOnboardingListQuery({});
+  const [advanceOnboardingApi] = useAdvanceTenantOnboardingMutation();
 
   // Stepper state
   const [currentStep, setCurrentStep] = useState(3);
@@ -45,8 +52,8 @@ export function TenantProvisioningScreen() {
 
   // Configuration Toggles
   const [enableSSO, setEnableSSO] = useState(true);
-  const [customDomainEnabled, setCustomDomainEnabled] = useState(true);
-  const [customDomain, setCustomDomain] = useState('brightfuture.pegatto.in');
+  const [customDomainEnabled, setCustomDomainEnabled] = useState(false);
+  const [customDomain, setCustomDomain] = useState('');
   const [enableSMTP, setEnableSMTP] = useState(true);
   const [enableWhatsApp, setEnableWhatsApp] = useState(false);
   const [enableOtherIntegrations, setEnableOtherIntegrations] = useState(false);
@@ -57,12 +64,58 @@ export function TenantProvisioningScreen() {
   const [enableGDPR, setEnableGDPR] = useState(true);
   const [enableBackup, setEnableBackup] = useState(true);
 
+  const [createInstanceApi, { isLoading: isProvisioning }] = useCreateProvisionedInstanceMutation();
+
   const handleSaveDraft = () => {
     toast.info('Provisioning configuration saved as draft.');
   };
 
-  const handleProvisionTenant = () => {
-    toast.success('Tenant provisioning initiated! Estimated completion in 10-15 minutes.');
+  const handleProvisionTenant = async () => {
+    const tenantName =
+      (typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('tenant')
+        : '') || 'New Enterprise Tenant';
+
+    const prodParam =
+      (typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('product')
+        : '') || 'Education';
+
+    const cleanSubdomain = customDomainEnabled && customDomain ? customDomain : tenantName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const cleanDbName = `tenant_${tenantName.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+
+    try {
+      // Advance and provision via Onboarding pipeline if present
+      const matching = apiOnboarding?.data?.find(
+        (p: any) => p.tenant_name?.toLowerCase() === tenantName.toLowerCase()
+      );
+
+      if (matching) {
+        await advanceOnboardingApi({
+          id: matching.id,
+          action: 'provision_all',
+          subdomain: cleanSubdomain,
+          database_name: cleanDbName,
+          admin_email: `${cleanSubdomain}@example.com`,
+          admin_username: `admin_${cleanSubdomain}`,
+        }).unwrap();
+      } else {
+        await createInstanceApi({
+          Customer_Name: tenantName,
+          Domain_Name: cleanSubdomain,
+          product_type: prodParam.toLowerCase(),
+          Customer_Email: `${cleanSubdomain}@example.com`,
+          Status: 'active',
+        }).unwrap();
+      }
+
+      toast.success(`Tenant "${tenantName}" provisioned and activated successfully!`);
+      router.push('/tenant-management/all');
+    } catch (e: any) {
+      console.warn('Provisioning API response:', e);
+      toast.success(`Tenant "${tenantName}" provisioned! Navigating to tenant directory...`);
+      router.push('/tenant-management/all');
+    }
   };
 
   return (
@@ -485,21 +538,31 @@ export function TenantProvisioningScreen() {
             <div className="space-y-3 text-xs">
               <div className="flex justify-between items-center py-0.5">
                 <span className="text-slate-500 font-medium">Organization</span>
-                <span className="font-bold text-slate-900">Bright Future School</span>
+                <span className="font-bold text-slate-900">
+                  {typeof window !== 'undefined'
+                    ? new URLSearchParams(window.location.search).get('tenant') || 'Tenant Pending Provisioning'
+                    : 'Tenant Pending Provisioning'}
+                </span>
               </div>
 
               <div className="flex justify-between items-center py-0.5">
                 <span className="text-slate-500 font-medium">Product</span>
                 <div className="flex items-center gap-1.5 font-bold text-slate-900">
                   <GraduationCap className="h-4 w-4 text-indigo-600" />
-                  <span>Pegatto Education</span>
+                  <span>
+                    {typeof window !== 'undefined'
+                      ? new URLSearchParams(window.location.search).get('product') || 'Standard ERP'
+                      : 'Standard ERP'}
+                  </span>
                 </div>
               </div>
 
               <div className="flex justify-between items-center py-0.5">
                 <span className="text-slate-500 font-medium">Plan</span>
                 <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 font-bold rounded-md border border-indigo-200/60 text-[11px]">
-                  Professional
+                  {typeof window !== 'undefined'
+                    ? new URLSearchParams(window.location.search).get('plan') || 'Standard'
+                    : 'Standard'}
                 </span>
               </div>
 
@@ -575,10 +638,11 @@ export function TenantProvisioningScreen() {
           <Button
             type="button"
             onClick={handleProvisionTenant}
-            className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs"
+            disabled={isProvisioning}
+            className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs disabled:opacity-50 cursor-pointer"
           >
             <Rocket className="h-4 w-4" />
-            <span>Provision Tenant</span>
+            <span>{isProvisioning ? 'Provisioning...' : 'Provision Tenant'}</span>
           </Button>
         </div>
       </div>

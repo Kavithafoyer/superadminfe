@@ -21,13 +21,13 @@ export function getTenantName(): string {
 }
 
 // Base API URL
-export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://backend.crmfarm.in';
+export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001';
 export const SHOW_ALL_MENUS = true;
 
 /**
  * Generic Fetcher function designed for REST queries following:
  * [main backend url] / [tenant] / [backend path] / [endpoint]
- * e.g. https://backend.crmfarm.in/crmfarmsa/superadmin/SubscriptionInsightsAPI/
+ * e.g. http://127.0.0.1:8001/crmfarmsa/superadmin/SubscriptionInsightsAPI/
  */
 export async function fetchFromApi<T = any>(endpoint: string, options?: RequestInit): Promise<T> {
   const token =
@@ -56,8 +56,7 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
   headers.set('Accept', 'application/json');
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
-  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'https://backend.crmfarm.in').replace(/\/$/, '');
-  const fallbackHost = 'https://backend.crmfarm.in';
+  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
 
   const makeRequest = async (host: string) => {
     const url = `${host}/${tenant}/${cleanEndpoint}`;
@@ -68,21 +67,7 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
     });
   };
 
-  let res: Response;
-  try {
-    res = await makeRequest(primaryHost);
-    if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-      console.warn(`[apiClient] Request to ${primaryHost} returned ${res.status}. Retrying on fallback ${fallbackHost}...`);
-      res = await makeRequest(fallbackHost);
-    }
-  } catch (err: any) {
-    if (primaryHost !== fallbackHost) {
-      console.warn(`[apiClient] Request to ${primaryHost} failed (${err.message}). Retrying on fallback ${fallbackHost}...`);
-      res = await makeRequest(fallbackHost);
-    } else {
-      throw err;
-    }
-  }
+  let res: Response = await makeRequest(primaryHost);
 
   if (!res.ok) {
     if (res.status === 401 && !cleanEndpoint.includes('token/refresh') && typeof window !== 'undefined') {
@@ -92,9 +77,6 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
         headers.set('Authorization', `Bearer ${newToken}`);
         try {
           res = await makeRequest(primaryHost);
-          if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-            res = await makeRequest(fallbackHost);
-          }
           if (res.ok) {
             const text = await res.text();
             try {
@@ -146,8 +128,7 @@ export interface LoginResponse {
  */
 export async function loginSuperAdminApi(username: string, password: string): Promise<LoginResponse> {
   const tenant = getTenantName() || 'crmfarmsa';
-  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'https://backend.crmfarm.in').replace(/\/$/, '');
-  const fallbackHost = 'https://backend.crmfarm.in';
+  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
 
   const payload = JSON.stringify({ username, password });
   const headers = {
@@ -165,21 +146,7 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
     });
   };
 
-  let res: Response;
-  try {
-    res = await tryLogin(primaryHost);
-    if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-      console.warn(`[loginSuperAdminApi] Login at ${primaryHost} returned ${res.status}. Retrying on fallback ${fallbackHost}...`);
-      res = await tryLogin(fallbackHost);
-    }
-  } catch (err: any) {
-    if (primaryHost !== fallbackHost) {
-      console.warn(`[loginSuperAdminApi] Login at ${primaryHost} threw (${err.message}). Retrying on fallback ${fallbackHost}...`);
-      res = await tryLogin(fallbackHost);
-    } else {
-      throw err;
-    }
-  }
+  let res: Response = await tryLogin(primaryHost);
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -196,8 +163,7 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
  */
 export async function getUserDetailsApi(username: string, token: string): Promise<any> {
   const tenant = getTenantName() || 'crmfarmsa';
-  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'https://backend.crmfarm.in').replace(/\/$/, '');
-  const fallbackHost = 'https://backend.crmfarm.in';
+  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
 
   const headers = {
     'Content-Type': 'application/json',
@@ -212,10 +178,7 @@ export async function getUserDetailsApi(username: string, token: string): Promis
   };
 
   try {
-    let res = await tryGet(primaryHost);
-    if (!res.ok && primaryHost !== fallbackHost) {
-      res = await tryGet(fallbackHost);
-    }
+    const res = await tryGet(primaryHost);
     if (res.ok) {
       return await res.json();
     }

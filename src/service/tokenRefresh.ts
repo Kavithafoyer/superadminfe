@@ -31,8 +31,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   refreshPromise = (async () => {
     const tenant = getTenantName() || 'crmfarmsa';
-    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'https://backend.crmfarm.in').replace(/\/$/, '');
-    const fallbackHost = 'https://backend.crmfarm.in';
+    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
 
     const sendRefreshReq = async (host: string) => {
       const url = `${host}/${tenant}/token/refresh/`;
@@ -49,21 +48,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     };
 
     try {
-      let res: Response;
-      try {
-        res = await sendRefreshReq(primaryHost);
-        if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-          console.warn(`[tokenRefresh] Primary host ${primaryHost} failed with ${res.status}. Retrying fallback ${fallbackHost}...`);
-          res = await sendRefreshReq(fallbackHost);
-        }
-      } catch (networkErr) {
-        if (primaryHost !== fallbackHost) {
-          console.warn(`[tokenRefresh] Primary host error. Retrying fallback ${fallbackHost}...`);
-          res = await sendRefreshReq(fallbackHost);
-        } else {
-          throw networkErr;
-        }
-      }
+      const res: Response = await sendRefreshReq(primaryHost);
 
       if (res && res.ok) {
         const data = await res.json();

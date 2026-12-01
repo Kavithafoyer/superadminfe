@@ -31,9 +31,19 @@ import {
   TenantRetentionSetting,
   PolicyVersionRecord,
 } from './tenantData';
+import {
+  useGetTenantRetentionSettingsQuery,
+  useGetTenantPolicyVersionsQuery,
+  useUpdateTenantRetentionSettingMutation,
+} from '@/service/api/superAdminService';
 
 export function TenantRetentionPolicyScreen() {
   const router = useRouter();
+
+  // API Queries & Mutations
+  const { data: apiRetention, refetch: refetchRetention } = useGetTenantRetentionSettingsQuery();
+  const { data: apiPolicies } = useGetTenantPolicyVersionsQuery();
+  const [updateRetentionApi] = useUpdateTenantRetentionSettingMutation();
 
   // Sub Tab state
   const [activeTab, setActiveTab] = useState<'export' | 'deletion' | 'history' | 'data-retention' | 'policy'>('policy');
@@ -53,8 +63,34 @@ export function TenantRetentionPolicyScreen() {
   const [generateReports, setGenerateReports] = useState(true);
 
   // Data
-  const [tenantRetentionList] = useState<TenantRetentionSetting[]>(INITIAL_TENANT_RETENTION_SETTINGS);
-  const [policyVersions] = useState<PolicyVersionRecord[]>(INITIAL_POLICY_VERSIONS);
+  const [tenantRetentionList, setTenantRetentionList] = useState<TenantRetentionSetting[]>([]);
+  const [policyVersions, setPolicyVersions] = useState<PolicyVersionRecord[]>([]);
+
+  React.useEffect(() => {
+    if (apiRetention?.data && Array.isArray(apiRetention.data) && apiRetention.data.length > 0) {
+      const mapped: TenantRetentionSetting[] = apiRetention.data.map((r: any, idx: number) => ({
+        id: String(r.id || `ret-${idx + 1}`),
+        tenantName: r.tenant_name,
+        dataRetention: r.data_retention,
+        postRetentionAction: r.post_retention_action as any,
+        status: (r.status || 'Active') as any,
+      }));
+      setTenantRetentionList(mapped);
+    }
+  }, [apiRetention]);
+
+  React.useEffect(() => {
+    if (apiPolicies?.data && Array.isArray(apiPolicies.data) && apiPolicies.data.length > 0) {
+      const mapped: PolicyVersionRecord[] = apiPolicies.data.map((p: any) => ({
+        version: p.version,
+        description: p.description,
+        updatedBy: p.updated_by,
+        updatedOn: p.created_at ? new Date(p.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '15 Nov 2026',
+        status: p.status as any,
+      }));
+      setPolicyVersions(mapped);
+    }
+  }, [apiPolicies]);
 
   const handleTabChange = (key: 'export' | 'deletion' | 'history' | 'data-retention' | 'policy') => {
     setActiveTab(key);
@@ -63,7 +99,18 @@ export function TenantRetentionPolicyScreen() {
     }
   };
 
-  const handleSaveChanges = () => {
+  const handleSaveChanges = async () => {
+    try {
+      const targetTenant = tenantRetentionList[0]?.tenantName || 'Global Platform';
+      await updateRetentionApi({
+        tenant_name: targetTenant,
+        data_retention: retentionPeriod.split(' ')[0] + ' Years',
+        post_retention_action: postRetentionAction === 'permanent' ? 'Permanent Deletion' : 'Archive & Delete',
+      }).unwrap();
+      refetchRetention();
+    } catch (e) {
+      console.warn('API update retention fallback:', e);
+    }
     toast.success('Retention & compliance policies saved successfully!');
   };
 

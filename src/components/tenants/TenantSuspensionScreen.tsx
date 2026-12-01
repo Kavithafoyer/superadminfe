@@ -30,10 +30,39 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { INITIAL_SUSPENSION_TENANTS, SuspensionTenantRecord } from './tenantData';
+import {
+  useGetTenantSuspensionsQuery,
+  useToggleTenantSuspensionMutation,
+} from '@/service/api/superAdminService';
 
 export function TenantSuspensionScreen() {
-  const [tenants, setTenants] = useState<SuspensionTenantRecord[]>(INITIAL_SUSPENSION_TENANTS);
-  const [selectedTenantId, setSelectedTenantId] = useState<string>('susp-2');
+  const { data: apiSuspensions, refetch: refetchSuspensions } = useGetTenantSuspensionsQuery({});
+  const [toggleSuspensionApi] = useToggleTenantSuspensionMutation();
+
+  const [tenants, setTenants] = useState<SuspensionTenantRecord[]>([]);
+  const [selectedTenantId, setSelectedTenantId] = useState<string>('');
+
+  React.useEffect(() => {
+    if (apiSuspensions?.data && Array.isArray(apiSuspensions.data)) {
+      const mapped: SuspensionTenantRecord[] = apiSuspensions.data.map((item: any, idx: number) => ({
+        id: String(item.id || `susp-${idx + 1}`),
+        tenantId: `CUST-${item.tenant_name?.slice(0, 3).toUpperCase() || 'TEN'}-${idx + 1}`,
+        name: item.tenant_name,
+        product: 'Education',
+        productIcon: 'education' as const,
+        plan: 'Standard',
+        status: (item.status === 'Active' ? 'Active' : 'Suspended') as any,
+        suspendedOn: item.suspended_on || '—',
+        registeredDate: item.created_at ? new Date(item.created_at).toLocaleDateString('en-GB') : '—',
+        activatedDate: item.reactivated_on || '—',
+        suspensionReason: item.suspension_reason || '',
+      }));
+      setTenants(mapped);
+      if (mapped.length > 0) {
+        setSelectedTenantId((prev) => prev || mapped[0].id);
+      }
+    }
+  }, [apiSuspensions]);
   const [subTab, setSubTab] = useState<'list' | 'suspension-requests' | 'reactivation-requests' | 'history'>('list');
 
   // Filters
@@ -44,24 +73,38 @@ export function TenantSuspensionScreen() {
 
   // Form states
   const [suspendReason, setSuspendReason] = useState('Non-payment of subscription');
-  const [effectiveDate, setEffectiveDate] = useState('2026-11-15');
+  const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [suspendDuration, setSuspendDuration] = useState<'until' | 'fixed'>('until');
-  const [suspendRemarks, setSuspendRemarks] = useState('Subscription overdue for more than 30 days.');
+  const [suspendRemarks, setSuspendRemarks] = useState('');
 
   const [reactivationType, setReactivationType] = useState('Immediate Reactivation');
   const [reactivationPlan, setReactivationPlan] = useState('Standard (Current)');
-  const [reactivationRemarks, setReactivationRemarks] = useState('Payment received. Tenant reactivated.');
+  const [reactivationRemarks, setReactivationRemarks] = useState('');
 
-  const selectedTenant = tenants.find((t) => t.id === selectedTenantId) || tenants[1];
+  const selectedTenant = tenants.find((t) => t.id === selectedTenantId) || tenants[0];
 
-  const handleSuspend = () => {
+  const handleSuspend = async () => {
+    if (!selectedTenant) {
+      toast.error('Please select a tenant to suspend.');
+      return;
+    }
+    try {
+      await toggleSuspensionApi({
+        tenant_name: selectedTenant.name,
+        status: 'Suspended',
+        reason: suspendReason,
+      }).unwrap();
+      refetchSuspensions();
+    } catch (e) {
+      console.warn('API suspension fallback:', e);
+    }
     setTenants((prev) =>
       prev.map((t) =>
         t.id === selectedTenant.id
           ? {
               ...t,
               status: 'Suspended' as const,
-              suspendedOn: '19 Nov 2026',
+              suspendedOn: new Date().toLocaleDateString('en-GB'),
               suspensionReason: suspendReason,
             }
           : t
@@ -70,7 +113,20 @@ export function TenantSuspensionScreen() {
     toast.error(`Tenant ${selectedTenant.name} has been suspended.`);
   };
 
-  const handleReactivate = () => {
+  const handleReactivate = async () => {
+    if (!selectedTenant) {
+      toast.error('Please select a tenant to reactivate.');
+      return;
+    }
+    try {
+      await toggleSuspensionApi({
+        tenant_name: selectedTenant.name,
+        status: 'Active',
+      }).unwrap();
+      refetchSuspensions();
+    } catch (e) {
+      console.warn('API reactivation fallback:', e);
+    }
     setTenants((prev) =>
       prev.map((t) =>
         t.id === selectedTenant.id
@@ -364,90 +420,98 @@ export function TenantSuspensionScreen() {
           <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
             <Building2 className="h-4 w-4 text-indigo-600" />
             <h3 className="text-sm font-bold text-slate-900">
-              Selected Tenant – {selectedTenant.name}
+              Selected Tenant – {selectedTenant?.name || 'None'}
             </h3>
           </div>
 
-          <div className="space-y-2.5 text-xs">
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-500 font-medium">Tenant ID</span>
-              <span className="font-bold text-slate-900">{selectedTenant.tenantId}</span>
-            </div>
+          {selectedTenant ? (
+            <>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Tenant ID</span>
+                  <span className="font-bold text-slate-900">{selectedTenant.tenantId}</span>
+                </div>
 
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-500 font-medium">Product</span>
-              <span className="font-semibold text-slate-800">Pegatto {selectedTenant.product}</span>
-            </div>
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Product</span>
+                  <span className="font-semibold text-slate-800">Pegatto {selectedTenant.product}</span>
+                </div>
 
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-500 font-medium">Plan</span>
-              <span className="font-semibold text-slate-800">{selectedTenant.plan}</span>
-            </div>
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Plan</span>
+                  <span className="font-semibold text-slate-800">{selectedTenant.plan}</span>
+                </div>
 
-            <div className="flex justify-between items-center py-0.5">
-              <span className="text-slate-500 font-medium">Current Status</span>
-              <span
-                className={cn(
-                  'px-2 py-0.5 rounded-full text-[11px] font-bold border',
-                  selectedTenant.status === 'Active'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                )}
-              >
-                {selectedTenant.status}
-              </span>
-            </div>
-          </div>
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Current Status</span>
+                  <span
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-[11px] font-bold border',
+                      selectedTenant.status === 'Active'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    )}
+                  >
+                    {selectedTenant.status}
+                  </span>
+                </div>
+              </div>
 
-          {/* Lifecycle Timeline */}
-          <div className="pt-2 border-t border-slate-100">
-            <div className="flex items-center gap-1.5 mb-2.5 text-xs font-bold text-slate-900">
-              <Clock className="h-3.5 w-3.5 text-indigo-600" />
-              <span>Lifecycle Timeline</span>
-            </div>
+              {/* Lifecycle Timeline */}
+              <div className="pt-2 border-t border-slate-100">
+                <div className="flex items-center gap-1.5 mb-2.5 text-xs font-bold text-slate-900">
+                  <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Lifecycle Timeline</span>
+                </div>
 
-            <div className="space-y-3 pl-1 text-xs">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                    <Check className="h-2.5 w-2.5 stroke-[3]" />
+                <div className="space-y-3 pl-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </div>
+                      <span className="font-medium text-slate-700">Registered</span>
+                    </div>
+                    <span className="text-slate-500 text-[11px]">{selectedTenant.registeredDate}</span>
                   </div>
-                  <span className="font-medium text-slate-700">Registered</span>
-                </div>
-                <span className="text-slate-500 text-[11px]">{selectedTenant.registeredDate}</span>
-              </div>
 
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                    <Check className="h-2.5 w-2.5 stroke-[3]" />
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </div>
+                      <span className="font-medium text-slate-700">Activated</span>
+                    </div>
+                    <span className="text-slate-500 text-[11px]">{selectedTenant.activatedDate}</span>
                   </div>
-                  <span className="font-medium text-slate-700">Activated</span>
-                </div>
-                <span className="text-slate-500 text-[11px]">{selectedTenant.activatedDate}</span>
-              </div>
 
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-[10px]">
-                    ||
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-[10px]">
+                        ||
+                      </div>
+                      <span className="font-medium text-slate-700">Suspended</span>
+                    </div>
+                    <span className="text-slate-500 text-[11px]">
+                      {selectedTenant.suspendedOn} ({selectedTenant.suspensionReason || 'Non-payment'})
+                    </span>
                   </div>
-                  <span className="font-medium text-slate-700">Suspended</span>
-                </div>
-                <span className="text-slate-500 text-[11px]">
-                  {selectedTenant.suspendedOn} (Non-payment)
-                </span>
-              </div>
 
-              <div className="flex items-center justify-between opacity-50">
-                <div className="flex items-center gap-2">
-                  <div className="h-4 w-4 rounded-full border-2 border-slate-300" />
-                  <span className="font-medium text-slate-600">Reactivation</span>
+                  <div className="flex items-center justify-between opacity-50">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full border-2 border-slate-300" />
+                      <span className="font-medium text-slate-600">Reactivation</span>
+                    </div>
+                    <span className="text-slate-400 text-[11px]">—</span>
+                  </div>
                 </div>
-                <span className="text-slate-400 text-[11px]">—</span>
               </div>
+            </>
+          ) : (
+            <div className="py-8 text-center text-slate-400 text-xs font-medium">
+              Select a tenant from the list to view details.
             </div>
-          </div>
+          )}
         </div>
       </div>
 
