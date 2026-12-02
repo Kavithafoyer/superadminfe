@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, Bell, ClipboardCheck, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search } from 'lucide-react';
+import { Menu, Bell, ClipboardCheck, RefreshCw, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -24,7 +24,6 @@ import { useRouter, usePathname } from 'next/navigation';
 import React, { useState } from 'react';
 import { Navigation } from './Navigation';
 import MailConfigurationModal from './MailConfigurationModal';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   formatNotificationTime,
   getNotificationTargetUrl,
@@ -55,6 +54,7 @@ export function Header() {
   const {
     data: notificationFeed,
     isLoading: isLoadingNotifications,
+    isFetching: isFetchingNotifications,
     isError: isNotificationsError,
     refetch: refetchNotifications,
   } = useGetNotificationFeedQuery(undefined, {
@@ -253,43 +253,69 @@ export function Header() {
                 </Button>
               }
             />
-            <DropdownMenuContent className="w-80" align="end">
+            <DropdownMenuContent className="w-[360px] sm:w-[390px] p-0 overflow-hidden rounded-xl shadow-lg" align="end">
               <DropdownMenuGroup>
-                <div className="flex items-center justify-between px-3 py-2">
-                  <DropdownMenuLabel className="p-0">Notifications</DropdownMenuLabel>
-                  {unreadNotifications > 0 && (
+                {/* Header */}
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  <div className="flex items-center gap-2">
+                    <Bell className="h-4 w-4 text-[#6222cc]" />
+                    <DropdownMenuLabel className="p-0 text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Notifications
+                    </DropdownMenuLabel>
+                    {unreadNotifications > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#f3e8ff] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-300 text-[10px] font-bold">
+                        {unreadNotifications}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {unreadNotifications > 0 && (
+                      <button
+                        type="button"
+                        disabled={isMarkingAllRead}
+                        onClick={handleClearNotifications}
+                        className="text-[11px] text-[#6222cc] hover:underline font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        {isMarkingAllRead ? 'Marking...' : 'Mark all as read'}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      disabled={isMarkingAllRead}
-                      onClick={handleClearNotifications}
-                      className="text-[11px] text-purple-600 hover:underline font-medium disabled:opacity-50 cursor-pointer"
+                      onClick={() => refetchNotifications()}
+                      disabled={isFetchingNotifications}
+                      title="Refresh notifications"
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      {isMarkingAllRead ? 'Marking...' : 'Mark all as read'}
+                      <RefreshCw className={cn('h-3.5 w-3.5', isFetchingNotifications && 'animate-spin')} />
                     </button>
-                  )}
+                  </div>
                 </div>
-                <DropdownMenuSeparator />
-                <ScrollArea className="max-h-80">
+
+                {/* Scrollable Body */}
+                <div className="max-h-[340px] overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                   {isLoadingNotifications ? (
-                    <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                    <div className="px-4 py-8 text-center text-xs text-muted-foreground">
                       Loading notifications...
                     </div>
                   ) : isNotificationsError && notifications.length === 0 ? (
-                    <div className="px-3 py-6 text-center space-y-2">
+                    <div className="px-4 py-8 text-center space-y-2">
                       <p className="text-xs text-muted-foreground">
                         Unable to load notifications.
                       </p>
                       <button
                         type="button"
                         onClick={() => refetchNotifications()}
-                        className="text-xs text-purple-600 hover:underline font-medium cursor-pointer"
+                        className="text-xs text-[#6222cc] hover:underline font-semibold cursor-pointer"
                       >
                         Retry
                       </button>
                     </div>
                   ) : notifications.length === 0 ? (
-                    <div className="px-3 py-6 text-center text-xs text-muted-foreground">
-                      No notifications
+                    <div className="px-4 py-8 text-center space-y-1">
+                      <Bell className="h-6 w-6 text-slate-300 dark:text-slate-600 mx-auto" />
+                      <p className="text-xs text-muted-foreground">
+                        No notifications
+                      </p>
                     </div>
                   ) : (
                     notifications.map((n) => {
@@ -301,15 +327,17 @@ export function Header() {
                           closeOnClick={Boolean(targetUrl)}
                           onClick={() => handleNotificationClick(n)}
                           className={cn(
-                            'cursor-pointer gap-1 flex flex-col items-start p-3 rounded-none border-b border-border/40 last:border-b-0',
-                            !n.is_read && 'bg-purple-50/50 dark:bg-purple-950/20'
+                            'cursor-pointer gap-1.5 flex flex-col items-start px-4 py-3 rounded-none focus:bg-slate-50 dark:focus:bg-slate-800/60',
+                            !n.is_read && 'bg-[#f3e8ff]/40 dark:bg-purple-950/20'
                           )}
                         >
-                          <div className="flex w-full items-start justify-between gap-2">
+                          <div className="flex w-full items-start justify-between gap-2.5">
                             <p
                               className={cn(
-                                'text-sm leading-snug',
-                                n.is_read ? 'font-normal text-muted-foreground' : 'font-medium text-foreground'
+                                'text-[13px] leading-snug',
+                                n.is_read
+                                  ? 'font-medium text-slate-600 dark:text-slate-400'
+                                  : 'font-bold text-slate-900 dark:text-slate-100'
                               )}
                             >
                               {n.title}
@@ -319,27 +347,33 @@ export function Header() {
                             )}
                           </div>
                           {n.message && (
-                            <p className="text-xs text-muted-foreground line-clamp-2">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
                               {n.message}
                             </p>
                           )}
-                          {timestamp && (
-                            <p className="text-[11px] text-muted-foreground/80">
-                              {timestamp}
-                            </p>
-                          )}
+                          <div className="flex w-full items-center justify-between pt-0.5 text-[11px] text-slate-400">
+                            <span>{timestamp}</span>
+                            {targetUrl && (
+                              <span className="font-semibold text-[#6222cc] dark:text-purple-300">
+                                View &rarr;
+                              </span>
+                            )}
+                          </div>
                         </DropdownMenuItem>
                       );
                     })
                   )}
-                </ScrollArea>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={() => router.push('/notifications')}
-                  className="justify-center text-xs font-semibold text-[#6222cc] hover:text-[#5219b0] cursor-pointer py-2"
-                >
-                  View all notifications
-                </DropdownMenuItem>
+                </div>
+
+                {/* Sticky Footer */}
+                <div className="border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
+                  <DropdownMenuItem
+                    onClick={() => router.push('/notifications')}
+                    className="justify-center text-xs font-semibold text-[#6222cc] hover:text-[#5219b0] hover:bg-purple-50/70 dark:hover:bg-purple-950/30 cursor-pointer py-2.5 rounded-none"
+                  >
+                    View all notifications
+                  </DropdownMenuItem>
+                </div>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>

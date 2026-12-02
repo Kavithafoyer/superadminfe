@@ -83,8 +83,11 @@ export function ApprovalsScreen() {
 
   const filteredApprovals = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return approvals;
     return approvals.filter((item) => {
+      if (statusTab !== 'ALL' && item.status.toUpperCase() !== statusTab) {
+        return false;
+      }
+      if (!q) return true;
       const refCode = getApprovalReferenceCode(item).toLowerCase();
       const wf = (item.workflow_name || '').toLowerCase();
       const requester = getApprovalRequesterLabel(item).toLowerCase();
@@ -100,7 +103,7 @@ export function ApprovalsScreen() {
         eventCode.includes(q)
       );
     });
-  }, [approvals, searchQuery]);
+  }, [approvals, statusTab, searchQuery]);
 
   const openApprovalDetail = (item: ApprovalRequestItem) => {
     router.push(`/approvals/${item.id}`);
@@ -209,12 +212,12 @@ export function ApprovalsScreen() {
           })}
         </div>
 
-        <div className="relative w-full sm:w-80">
+        <div className="relative w-full sm:w-96">
           <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by document #, workflow, initiator..."
+            placeholder="Search document #, workflow, initiator..."
             className="pl-9 h-9 text-xs bg-slate-50/70 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 focus-visible:ring-[#6222cc]"
           />
         </div>

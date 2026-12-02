@@ -1,5 +1,5 @@
 import { baseApi } from "../baseApi";
-import { normalizeApiUrl } from "../tenant";
+import { getTenantName, normalizeApiUrl } from "../tenant";
 
 export interface NotificationItem {
   id: number;
@@ -276,6 +276,33 @@ function normalizeApprovalInbox(raw: any): ApprovalRequestItem[] {
   }));
 }
 
+const APPROVAL_RECORD_CRUD_MAP: Record<string, string> = {
+  activationqueuerequest: "superadmin/ActivationQueueRequestCRUD/",
+  purchaseactivation: "superadmin/PurchaseActivationCRUD/",
+  purchasepaymenttransaction: "superadmin/PurchasePaymentTransactionCRUD/",
+  activationrecord: "superadmin/ActivationRecordCRUD/",
+  purchaseinvoice: "superadmin/PurchaseInvoiceCRUD/",
+  plan: "superadmin/planCRUD/",
+  productmaster: "superadmin/ProductMasterCRUD/",
+  account: "superadmin/AccountCRUD/",
+  licensemaster: "superadmin/LicenseMasterCRUD/",
+  addonpricing: "superadmin/AddonPricingCRUD/",
+  addonpricetemplate: "superadmin/AddonPriceTemplateCRUD/",
+  addondiscountcoupon: "superadmin/AddonDiscountCouponCRUD/",
+  addontieredpricing: "superadmin/AddonTieredPricingCRUD/",
+  addonpricehistory: "superadmin/AddonPriceHistoryCRUD/",
+  addoncategory: "superadmin/AddonCategoryCRUD/",
+  productcategory: "superadmin/ProductCategoryCRUD/",
+};
+
+export function resolveApprovalRecordCrudPath(
+  contentTypeLabel?: string,
+): string | null {
+  if (!contentTypeLabel) return null;
+  const modelKey = contentTypeLabel.split(".").pop()?.trim().toLowerCase() || "";
+  return APPROVAL_RECORD_CRUD_MAP[modelKey] ?? null;
+}
+
 export const notificationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getNotificationFeed: builder.query<
@@ -367,7 +394,34 @@ export const notificationsApi = baseApi.injectEndpoints({
         url: notificationEndpoint(`workflows/${workflowId}/`),
         method: "GET",
       }),
+      transformResponse: (res: any) =>
+        (res?.data ?? res) as NotificationWorkflowDetail,
       providesTags: ["Approvals"],
+    }),
+
+    getApprovalTargetRecord: builder.query<
+      Record<string, any> | null,
+      { contentTypeLabel?: string; objectId?: string }
+    >({
+      query: ({ contentTypeLabel, objectId }) => {
+        const crudPath = resolveApprovalRecordCrudPath(contentTypeLabel);
+        const host = normalizeApiUrl();
+        const tenant = getTenantName();
+        return {
+          url: `${host}/${tenant}/${crudPath}?id=${encodeURIComponent(String(objectId ?? ""))}`,
+          method: "GET",
+        };
+      },
+      transformResponse: (res: any) =>
+        res && typeof res === "object" ? (res.data ?? res) : null,
+      providesTags: [
+        "Approvals",
+        "ActivationQueueRequests",
+        "PurchaseActivations",
+        "PurchaseInvoices",
+        "PurchasePaymentTransactions",
+        "ActivationRecords",
+      ],
     }),
   }),
   overrideExisting: false,
@@ -381,4 +435,5 @@ export const {
   useSubmitApprovalActionMutation,
   useSubmitApprovalSecureActionMutation,
   useGetNotificationWorkflowByIdQuery,
+  useGetApprovalTargetRecordQuery,
 } = notificationsApi;

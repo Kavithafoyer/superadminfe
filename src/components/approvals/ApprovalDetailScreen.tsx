@@ -12,12 +12,15 @@ import {
   Copy,
   Loader2,
   MessageSquare,
+  FileText,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
+  resolveApprovalRecordCrudPath,
   useGetApprovalInboxQuery,
+  useGetApprovalTargetRecordQuery,
   useGetNotificationWorkflowByIdQuery,
   useSubmitApprovalActionMutation,
   useSubmitApprovalSecureActionMutation,
@@ -36,6 +39,44 @@ interface LevelCardData {
   recipient: WorkflowRecipientItem | null;
   history: ApprovalHistoryItem | null;
   state: 'APPROVED' | 'REJECTED' | 'CURRENT' | 'UPCOMING';
+}
+
+const SKIPPED_RECORD_KEYS = new Set([
+  'id',
+  'Is_Deleted',
+  'is_deleted',
+  'Created_By',
+  'Updated_By',
+  'Organization_Id',
+  'Activation_Process',
+  'Activation_Timeline',
+  'Purchase_Id',
+  'Activation_Id',
+  'Customer_Id',
+  'Product_Id',
+  'Plan_Id',
+  'Edition_Id',
+  'License_Id',
+  'Assigned_Reviewer',
+]);
+
+function formatFieldLabel(key: string): string {
+  return key
+    .replace(/_/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatRecordValue(key: string, value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (
+    typeof value === 'string' &&
+    (/^\d{4}-\d{2}-\d{2}T/.test(value) || key.toLowerCase().includes('date') || key.endsWith('_On') || key.endsWith('_At'))
+  ) {
+    return formatApprovalDateTime(value);
+  }
+  return String(value);
 }
 
 export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
@@ -63,6 +104,22 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
   const { data: workflowDetail } = useGetNotificationWorkflowByIdQuery(
     approval?.workflow ?? 0,
     { skip: !approval?.workflow },
+  );
+
+  const crudPath = resolveApprovalRecordCrudPath(approval?.content_type_label);
+  const {
+    data: targetRecord,
+    isLoading: isRecordLoading,
+    refetch: refetchRecord,
+  } = useGetApprovalTargetRecordQuery(
+    {
+      contentTypeLabel: approval?.content_type_label,
+      objectId: approval?.object_id,
+    },
+    {
+      skip: !crudPath || !approval?.object_id,
+      refetchOnMountOrArgChange: true,
+    },
   );
 
   const [submitApprovalAction, { isLoading: isSubmittingAction }] =
@@ -122,6 +179,23 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
     });
   }, [approval, workflowDetail]);
 
+  const recordFields = useMemo(() => {
+    const source = targetRecord || approval?.extra_data;
+    if (!source || typeof source !== 'object') return [];
+    return Object.entries(source)
+      .filter(([key, val]) => {
+        if (SKIPPED_RECORD_KEYS.has(key)) return false;
+        if (val === null || val === undefined || val === '') return false;
+        if (typeof val === 'object') return false;
+        return true;
+      })
+      .map(([key, val]) => ({
+        key,
+        label: formatFieldLabel(key),
+        value: formatRecordValue(key, val),
+      }));
+  }, [targetRecord, approval]);
+
   const totalLevels = Math.max(1, levels.length);
   const doneLevels = levels.filter((l) => l.state === 'APPROVED').length;
   const progressPct =
@@ -161,7 +235,10 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
       );
       setDecision(null);
       setComments('');
-      refetch();
+      await refetch();
+      if (crudPath && approval.object_id) {
+        refetchRecord();
+      }
     } catch (err: any) {
       const msg =
         err?.data?.error ||
@@ -206,35 +283,49 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
           className="text-xs font-semibold gap-1.5 cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back to Document Approvals</span>
+          <span>Back to List</span>
         </Button>
       </div>
     );
   }
 
-  const refCode = getApprovalReferenceCode(approval);
-  const requester = getApprovalRequesterLabel(approval);
-  const customer = approval.extra_data?.customer_name;
-  const product = approval.extra_data?.product_name;
-  const plan = approval.extra_data?.plan_edition_name;
+  const refCode =
+    targetRecord?.Request_Id ||
+    targetRecord?.Purchase_Id ||
+    targetRecord?.Activation_Id ||
+    targetRecord?.Transaction_Id ||
+    getApprovalReferenceCode(approval);
+  const requester =
+    targetRecord?.Requested_By ||
+    targetRecord?.created_by_name ||
+    getApprovalRequesterLabel(approval);
+  const customer =
+    targetRecord?.customer_name ||
+    targetRecord?.Customer_Name ||
+    approval.extra_data?.customer_name;
+  const product =
+    targetRecord?.product_name ||
+    targetRecord?.Product_Name ||
+    approval.extra_data?.product_name;
+  const plan =
+    targetRecord?.plan_edition_display ||
+    targetRecord?.Plan_Edition_Name ||
+    approval.extra_data?.plan_edition_name;
 
   return (
     <div className="flex flex-col gap-5 max-w-[1400px] mx-auto w-full pb-10">
-      {/* Breadcrumb */}
+      {/* Top Bar: Back to List + Secure Link */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium">
-          <button
-            type="button"
-            onClick={() => router.push('/approvals')}
-            className="hover:text-[#6222cc] cursor-pointer"
-          >
-            Document Approvals
-          </button>
-          <span className="text-slate-400">&rsaquo;</span>
-          <span className="text-slate-800 dark:text-slate-200 font-semibold">
-            {refCode}
-          </span>
-        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => router.push('/approvals')}
+          className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back to List</span>
+        </Button>
 
         {approval.secure_token && (
           <Button
@@ -250,7 +341,7 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
         )}
       </div>
 
-      {/* 1. Document Summary Card (matching Screenshot 2) */}
+      {/* 1. Document Summary Card */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
@@ -293,16 +384,25 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
             Verification Status
           </span>
-          <div className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+          <div
+            className={cn(
+              'mt-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold border',
+              approval.status === 'APPROVED'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                : approval.status === 'REJECTED'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800'
+                  : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
+            )}
+          >
             {approval.status === 'APPROVED' ? (
               <>
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                <span className="text-emerald-700 dark:text-emerald-300">APPROVED</span>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>APPROVED</span>
               </>
             ) : approval.status === 'REJECTED' ? (
               <>
-                <XCircle className="h-3.5 w-3.5 text-rose-600" />
-                <span className="text-rose-700 dark:text-rose-300">REJECTED</span>
+                <XCircle className="h-3.5 w-3.5" />
+                <span>REJECTED</span>
               </>
             ) : (
               <>
@@ -314,7 +414,49 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
         </div>
       </div>
 
-      {/* 2. Workflow Levels & Stage Progress Card */}
+      {/* 2. Target Record Details (Fetched from respective CRUD GET API) */}
+      {(isRecordLoading || recordFields.length > 0) && (
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-[#6222cc]" />
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-slate-100">
+                Record Details
+              </h2>
+            </div>
+            {approval.content_type_label && (
+              <span className="text-[11px] font-mono text-slate-500">
+                {approval.content_type_label.split('.').pop()} #{approval.object_id}
+              </span>
+            )}
+          </div>
+
+          {isRecordLoading ? (
+            <div className="py-4 flex items-center gap-2 text-xs text-slate-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
+              <span>Loading record details...</span>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {recordFields.map((field) => (
+                <div
+                  key={field.key}
+                  className="rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 px-3 py-2"
+                >
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block">
+                    {field.label}
+                  </span>
+                  <span className="font-semibold text-slate-900 dark:text-slate-100 mt-0.5 block wrap-break-word">
+                    {field.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. Workflow Levels & Stage Progress Card */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
@@ -324,7 +466,9 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
             <p className="text-xs text-slate-500 mt-0.5">
               {approval.status === 'APPROVED'
                 ? `Completed all ${totalLevels} levels.`
-                : `Currently at Level ${approval.current_step} of ${totalLevels} total levels.`}
+                : approval.status === 'REJECTED'
+                  ? `Rejected at Level ${approval.current_step} of ${totalLevels}.`
+                  : `Currently at Level ${approval.current_step} of ${totalLevels} total levels.`}
             </p>
           </div>
           <div className="text-xs font-semibold text-slate-600 dark:text-slate-400 flex items-center gap-2">
@@ -337,13 +481,16 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
 
         <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
           <div
-            className="h-full rounded-full bg-[#6222cc] transition-all duration-300"
+            className={cn(
+              'h-full rounded-full transition-all duration-300',
+              approval.status === 'REJECTED' ? 'bg-rose-500' : 'bg-[#6222cc]',
+            )}
             style={{ width: `${progressPct}%` }}
           />
         </div>
       </div>
 
-      {/* 3. Approval Sequence Workflow — Single Recipient Per Level */}
+      {/* 4. Approval Sequence Workflow — Single Recipient Per Level */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-slate-100">
@@ -360,7 +507,7 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
             const recipientName =
               lvl.history?.approver_username ||
               lvl.recipient?.username ||
-              'Assigned Approver';
+              `Level ${lvl.stepNumber} Approver`;
             const recipientEmail = lvl.recipient?.email || '—';
 
             return (
@@ -451,7 +598,7 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
         </div>
       </div>
 
-      {/* 4. Submit Verification Decision Card */}
+      {/* 5. Submit Verification Decision Card (or Completed Status + Back to List) */}
       {approval.status === 'PENDING' ? (
         <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -531,11 +678,11 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.back()}
+              onClick={() => router.push('/approvals')}
               className="h-9 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Close</span>
+              <span>Back to List</span>
             </Button>
 
             <Button
@@ -554,15 +701,30 @@ export function ApprovalDetailScreen({ approvalId }: { approvalId: number }) {
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-start">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            {approval.status === 'APPROVED' ? (
+              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+            ) : (
+              <XCircle className="h-5 w-5 text-rose-600 shrink-0" />
+            )}
+            <div>
+              <p className="font-bold text-slate-900 dark:text-slate-100">
+                Verification Completed — {approval.status}
+              </p>
+              <p className="text-slate-500">
+                Last updated on {formatApprovalDateTime(approval.updated_at)}
+              </p>
+            </div>
+          </div>
+
           <Button
             type="button"
-            variant="outline"
             onClick={() => router.push('/approvals')}
-            className="h-9 px-4 text-xs font-semibold gap-1.5 cursor-pointer"
+            className="h-9 px-4 bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs font-semibold gap-1.5 cursor-pointer w-fit"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Document Approvals</span>
+            <span>Back to List</span>
           </Button>
         </div>
       )}
