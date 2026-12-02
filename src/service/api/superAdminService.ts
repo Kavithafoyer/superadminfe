@@ -98,12 +98,40 @@ export interface UsageAnalyticsData {
   api_calls_today?: number;
 }
 
+export interface FleetTenantDetailRecord {
+  id: number | null;
+  tenant_code?: string;
+  tenant_name: string;
+  product_name?: string;
+  plan_name?: string;
+  status?: string;
+  instance_id?: number | null;
+  instance_status?: string | null;
+  application_id?: number | null;
+  account_id?: number | null;
+  subdomain?: string | null;
+  database_name?: string | null;
+  since_date?: string | null;
+  next_renewal_date?: string | null;
+  seats?: number;
+  mrr?: number;
+  mrr_formatted?: string;
+  source?: string;
+}
+
 export interface InstanceAnalyticsData {
-  growth: Array<{ period: string; total: number; active: number }>;
+  growth: Array<{ period?: string; month?: string; total: number; active?: number }>;
   total_instances: number;
-  healthy_count: number;
-  avg_cpu_percent: number;
-  avg_memory_percent: number;
+  active_instances?: number;
+  total_tenants?: number;
+  active_tenants?: number;
+  provisioned_seats?: number;
+  instances_by_product?: Array<{ product_type: string; total: number }>;
+  tenant_growth?: Array<{ month?: string; period?: string; active: number; trial: number; total: number }>;
+  tenant_details?: FleetTenantDetailRecord[];
+  healthy_count?: number;
+  avg_cpu_percent?: number;
+  avg_memory_percent?: number;
 }
 
 export interface CustomerKpiData {
@@ -2823,6 +2851,25 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["Plans"],
     }),
+    savePlanLimit: builder.mutation<any, Record<string, any>>({
+      query: (body) => ({
+        url: "superadmin/PlanLimitCRUD/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Plans"],
+    }),
+    getPlanList: builder.query<any[], { page?: number } | void>({
+      query: (params) =>
+        params?.page
+          ? `superadmin/planlist/?page=${params.page}`
+          : "superadmin/Planlistwithoutpaginaton/",
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["Plans"],
+    }),
     getProductFeaturesList: builder.query<
       any[],
       { product?: string | number } | void
@@ -2834,6 +2881,18 @@ export const superAdminApi = baseApi.injectEndpoints({
             : "";
         return `superadmin/ProductFeaturelistwithoutpaginaton/${q}`;
       },
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["Plans", "ProductMasters"],
+    }),
+    filterProductFeatures: builder.query<any[], Record<string, any> | void>({
+      query: (body) => ({
+        url: "superadmin/ProductFeatureFilter/",
+        method: "POST",
+        body: body || {},
+      }),
       transformResponse: (res: any) => {
         const raw = res?.results || res?.data || res;
         return Array.isArray(raw) ? raw : [];
@@ -2991,8 +3050,7 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
-        const list =
-          Array.isArray(raw) && raw.length > 0 ? raw : MOCK_SUBSCRIPTIONS;
+        const list = Array.isArray(raw) ? raw : [];
         return list.map((item: any) => ({
           ...item,
           id: item.id || item.Subscription_Id,
@@ -3035,6 +3093,14 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["Subscriptions"],
     }),
+    getSubscriptionsFullList: builder.query<SubscriptionRecord[], void>({
+      query: () => "superadmin/SubscriptionsFullList/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["Subscriptions"],
+    }),
     createSubscription: builder.mutation<any, Partial<SubscriptionRecord>>({
       query: (payload) => ({
         url: "superadmin/subscription/",
@@ -3058,6 +3124,175 @@ export const superAdminApi = baseApi.injectEndpoints({
         body: { id },
       }),
       invalidatesTags: ["Subscriptions"],
+    }),
+    getSubscriptionById: builder.query<any, string | number>({
+      query: (id) => `superadmin/subscription/?id=${id}`,
+      providesTags: ["Subscriptions"],
+    }),
+    archiveSubscription: builder.mutation<any, { id: string | number }>({
+      query: ({ id }) => ({
+        url: `superadmin/subscriptionarchive/?id=${id}`,
+        method: "GET",
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    searchSubscriptions: builder.query<any, { search: string }>({
+      query: ({ search }) =>
+        `superadmin/subscriptionsearch/?search=${encodeURIComponent(search)}`,
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["Subscriptions"],
+    }),
+    filterSubscriptions: builder.query<any, Record<string, any>>({
+      query: (body) => ({
+        url: "superadmin/subscriptionfilter/",
+        method: "POST",
+        body: {
+          Subscription_Name: body?.Subscription_Name ?? "",
+          Customer_Name: body?.Customer_Name ?? "",
+          Plan_Name: body?.Plan_Name ?? "",
+          Is_Deleted: body?.Is_Deleted ?? false,
+          fromdate: body?.fromdate ?? "2000-01-01",
+          todate: body?.todate ?? "2099-12-31",
+          page: body?.page ?? 1,
+        },
+      }),
+      providesTags: ["Subscriptions"],
+    }),
+    getPlanFilterLegacy: builder.query<any, Record<string, any> | void>({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === "object") {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+          });
+        }
+        const s = qs.toString();
+        return s ? `superadmin/planfilter/?${s}` : "superadmin/planfilter/";
+      },
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["Plans"],
+    }),
+
+    // =========================================================================
+    // Subscription Coupons Endpoints (5 Live Django APIs)
+    // =========================================================================
+    getSubscriptionCouponCRUD: builder.query<any, string | number>({
+      query: (id) => `superadmin/SubscriptionCouponCRUD/?id=${id}`,
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    createSubscriptionCoupon: builder.mutation<any, Record<string, any>>({
+      query: (body) => ({
+        url: "superadmin/SubscriptionCouponCRUD/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["SubscriptionCoupons"],
+    }),
+    updateSubscriptionCoupon: builder.mutation<any, Record<string, any>>({
+      query: (body) => ({
+        url: "superadmin/SubscriptionCouponCRUD/",
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: ["SubscriptionCoupons"],
+    }),
+    deleteSubscriptionCoupon: builder.mutation<any, { id: string | number }>({
+      query: ({ id }) => ({
+        url: `superadmin/SubscriptionCouponCRUD/?id=${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["SubscriptionCoupons"],
+    }),
+    getSubscriptionCouponPaginated: builder.query<
+      any,
+      { page?: number } | void
+    >({
+      query: (params) =>
+        `superadmin/SubscriptionCouponListwithPagination/?page=${params?.page ?? 1}`,
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    searchSubscriptionCoupon: builder.query<any, { search: string }>({
+      query: ({ search }) =>
+        `superadmin/SubscriptionCouponSearch/?search=${encodeURIComponent(search)}`,
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    getSubscriptionCouponListWithoutPagination: builder.query<any[], void>({
+      query: () => "superadmin/SubscriptionCouponlistwithoutpaginaton/",
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    filterSubscriptionCoupon: builder.query<any, Record<string, any>>({
+      query: (body) => ({
+        url: "superadmin/SubscriptionCouponFilter/",
+        method: "POST",
+        body: body || {},
+      }),
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    getSubscriptionCouponRedemptionPaginated: builder.query<
+      any,
+      { page?: number } | void
+    >({
+      query: (params) =>
+        `superadmin/SubscriptionCouponRedemptionListwithPagination/?page=${params?.page ?? 1}`,
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    getSubscriptionCouponRedemptionListWithoutPagination: builder.query<
+      any[],
+      void
+    >({
+      query: () =>
+        "superadmin/SubscriptionCouponRedemptionlistwithoutpagination/",
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    createSubscriptionCouponRedemption: builder.mutation<
+      any,
+      Record<string, any>
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionCouponRedemptionCRUD/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["SubscriptionCoupons"],
+    }),
+    filterSubscriptionCouponRedemption: builder.query<any, Record<string, any>>(
+      {
+        query: (body) => ({
+          url: "superadmin/SubscriptionCouponRedemptionFilter/",
+          method: "POST",
+          body: body || {},
+        }),
+        providesTags: ["SubscriptionCoupons"],
+      },
+    ),
+    getSubscriptionCouponKPI: builder.query<any, Record<string, any> | void>({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === "object") {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+          });
+        }
+        const s = qs.toString();
+        return s
+          ? `superadmin/SubscriptionCouponKPI/?${s}`
+          : "superadmin/SubscriptionCouponKPI/";
+      },
+      providesTags: ["SubscriptionCoupons"],
     }),
 
     // Sales Module - Invoices Endpoints
@@ -4577,14 +4812,19 @@ export const superAdminApi = baseApi.injectEndpoints({
     // =========================================================================
     // Purchase Invoices Endpoints (8 Live Django APIs)
     // =========================================================================
-    getPurchaseInvoiceCRUD: builder.query<any, { id?: string | number; Invoice_No?: string } | void>({
+    getPurchaseInvoiceCRUD: builder.query<
+      any,
+      { id?: string | number; Invoice_No?: string } | void
+    >({
       query: (params) => {
         if (!params) return "superadmin/PurchaseInvoiceCRUD/";
         const qs = new URLSearchParams();
         if (params.id) qs.set("id", String(params.id));
         if (params.Invoice_No) qs.set("Invoice_No", params.Invoice_No);
         const s = qs.toString();
-        return s ? `superadmin/PurchaseInvoiceCRUD/?${s}` : "superadmin/PurchaseInvoiceCRUD/";
+        return s
+          ? `superadmin/PurchaseInvoiceCRUD/?${s}`
+          : "superadmin/PurchaseInvoiceCRUD/";
       },
       providesTags: ["PurchaseInvoices"],
     }),
@@ -4611,21 +4851,24 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["PurchaseInvoices"],
     }),
-    getPurchaseInvoicePaginated: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseInvoiceListwithPagination/?${s}`
-          : "superadmin/PurchaseInvoiceListwithPagination/";
+    getPurchaseInvoicePaginated: builder.query<any, Record<string, any> | void>(
+      {
+        query: (params) => {
+          const qs = new URLSearchParams();
+          if (params && typeof params === "object") {
+            Object.entries(params).forEach(([k, v]) => {
+              if (v !== undefined && v !== null && v !== "")
+                qs.set(k, String(v));
+            });
+          }
+          const s = qs.toString();
+          return s
+            ? `superadmin/PurchaseInvoiceListwithPagination/?${s}`
+            : "superadmin/PurchaseInvoiceListwithPagination/";
+        },
+        providesTags: ["PurchaseInvoices"],
       },
-      providesTags: ["PurchaseInvoices"],
-    }),
+    ),
     searchPurchaseInvoice: builder.query<any, Record<string, any> | void>({
       query: (params) => {
         const qs = new URLSearchParams();
@@ -4635,11 +4878,16 @@ export const superAdminApi = baseApi.injectEndpoints({
           });
         }
         const s = qs.toString();
-        return s ? `superadmin/PurchaseInvoiceSearch/?${s}` : "superadmin/PurchaseInvoiceSearch/";
+        return s
+          ? `superadmin/PurchaseInvoiceSearch/?${s}`
+          : "superadmin/PurchaseInvoiceSearch/";
       },
       providesTags: ["PurchaseInvoices"],
     }),
-    getPurchaseInvoiceListWithoutPagination: builder.query<any[], Record<string, any> | void>({
+    getPurchaseInvoiceListWithoutPagination: builder.query<
+      any[],
+      Record<string, any> | void
+    >({
       query: (params) => {
         const qs = new URLSearchParams();
         if (params && typeof params === "object") {
@@ -4675,7 +4923,9 @@ export const superAdminApi = baseApi.injectEndpoints({
           });
         }
         const s = qs.toString();
-        return s ? `superadmin/PurchaseInvoiceKPI/?${s}` : "superadmin/PurchaseInvoiceKPI/";
+        return s
+          ? `superadmin/PurchaseInvoiceKPI/?${s}`
+          : "superadmin/PurchaseInvoiceKPI/";
       },
       providesTags: ["PurchaseInvoices"],
     }),
@@ -4704,13 +4954,18 @@ export const superAdminApi = baseApi.injectEndpoints({
     // =========================================================================
     getPurchasePaymentTransactionCRUD: builder.query<
       any,
-      { id?: string | number; Transaction_Id?: string; Order_Id?: string } | void
+      {
+        id?: string | number;
+        Transaction_Id?: string;
+        Order_Id?: string;
+      } | void
     >({
       query: (params) => {
         if (!params) return "superadmin/PurchasePaymentTransactionCRUD/";
         const qs = new URLSearchParams();
         if (params.id) qs.set("id", String(params.id));
-        if (params.Transaction_Id) qs.set("Transaction_Id", params.Transaction_Id);
+        if (params.Transaction_Id)
+          qs.set("Transaction_Id", params.Transaction_Id);
         if (params.Order_Id) qs.set("Order_Id", params.Order_Id);
         const s = qs.toString();
         return s
@@ -4719,7 +4974,10 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["PurchasePaymentTransactions"],
     }),
-    createPurchasePaymentTransaction: builder.mutation<any, Record<string, any>>({
+    createPurchasePaymentTransaction: builder.mutation<
+      any,
+      Record<string, any>
+    >({
       query: (body) => ({
         url: "superadmin/PurchasePaymentTransactionCRUD/",
         method: "POST",
@@ -4727,7 +4985,10 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["PurchasePaymentTransactions"],
     }),
-    updatePurchasePaymentTransaction: builder.mutation<any, Record<string, any>>({
+    updatePurchasePaymentTransaction: builder.mutation<
+      any,
+      Record<string, any>
+    >({
       query: (body) => ({
         url: "superadmin/PurchasePaymentTransactionCRUD/",
         method: "PUT",
@@ -4735,14 +4996,20 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["PurchasePaymentTransactions"],
     }),
-    deletePurchasePaymentTransaction: builder.mutation<any, { id: string | number }>({
+    deletePurchasePaymentTransaction: builder.mutation<
+      any,
+      { id: string | number }
+    >({
       query: ({ id }) => ({
         url: `superadmin/PurchasePaymentTransactionCRUD/?id=${id}`,
         method: "DELETE",
       }),
       invalidatesTags: ["PurchasePaymentTransactions"],
     }),
-    getPurchasePaymentTransactionPaginated: builder.query<any, Record<string, any> | void>({
+    getPurchasePaymentTransactionPaginated: builder.query<
+      any,
+      Record<string, any> | void
+    >({
       query: (params) => {
         const qs = new URLSearchParams();
         if (params && typeof params === "object") {
@@ -4757,7 +5024,10 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["PurchasePaymentTransactions"],
     }),
-    searchPurchasePaymentTransaction: builder.query<any, Record<string, any> | void>({
+    searchPurchasePaymentTransaction: builder.query<
+      any,
+      Record<string, any> | void
+    >({
       query: (params) => {
         const qs = new URLSearchParams();
         if (params && typeof params === "object") {
@@ -4794,7 +5064,10 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["PurchasePaymentTransactions"],
     }),
-    filterPurchasePaymentTransaction: builder.query<any, Record<string, any> | void>({
+    filterPurchasePaymentTransaction: builder.query<
+      any,
+      Record<string, any> | void
+    >({
       query: (body) => ({
         url: "superadmin/PurchasePaymentTransactionFilter/",
         method: "POST",
@@ -4802,7 +5075,10 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       providesTags: ["PurchasePaymentTransactions"],
     }),
-    getPurchasePaymentTransactionKPI: builder.query<any, Record<string, any> | void>({
+    getPurchasePaymentTransactionKPI: builder.query<
+      any,
+      Record<string, any> | void
+    >({
       query: (params) => {
         const qs = new URLSearchParams();
         if (params && typeof params === "object") {
@@ -4842,7 +5118,11 @@ export const superAdminApi = baseApi.injectEndpoints({
     // =========================================================================
     getActivationQueueCRUD: builder.query<
       any,
-      { id?: string | number; Request_Id?: string; Request_Code?: string } | void
+      {
+        id?: string | number;
+        Request_Id?: string;
+        Request_Code?: string;
+      } | void
     >({
       query: (params) => {
         if (!params) return "superadmin/ActivationQueueRequestCRUD/";
@@ -4880,21 +5160,24 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["ActivationQueueRequests"],
     }),
-    getActivationQueuePaginated: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationQueueRequestListwithPagination/?${s}`
-          : "superadmin/ActivationQueueRequestListwithPagination/";
+    getActivationQueuePaginated: builder.query<any, Record<string, any> | void>(
+      {
+        query: (params) => {
+          const qs = new URLSearchParams();
+          if (params && typeof params === "object") {
+            Object.entries(params).forEach(([k, v]) => {
+              if (v !== undefined && v !== null && v !== "")
+                qs.set(k, String(v));
+            });
+          }
+          const s = qs.toString();
+          return s
+            ? `superadmin/ActivationQueueRequestListwithPagination/?${s}`
+            : "superadmin/ActivationQueueRequestListwithPagination/";
+        },
+        providesTags: ["ActivationQueueRequests"],
       },
-      providesTags: ["ActivationQueueRequests"],
-    }),
+    ),
     searchActivationQueue: builder.query<any, Record<string, any> | void>({
       query: (params) => {
         const qs = new URLSearchParams();
@@ -4979,16 +5262,23 @@ export const superAdminApi = baseApi.injectEndpoints({
     // =========================================================================
     getActivationRecordCRUD: builder.query<
       any,
-      { id?: string | number; Activation_Id?: string; Activation_Code?: string } | void
+      {
+        id?: string | number;
+        Activation_Id?: string;
+        Activation_Code?: string;
+      } | void
     >({
       query: (params) => {
         if (!params) return "superadmin/ActivationRecordCRUD/";
         const qs = new URLSearchParams();
         if (params.id) qs.set("id", String(params.id));
         if (params.Activation_Id) qs.set("Activation_Id", params.Activation_Id);
-        if (params.Activation_Code) qs.set("Activation_Code", params.Activation_Code);
+        if (params.Activation_Code)
+          qs.set("Activation_Code", params.Activation_Code);
         const s = qs.toString();
-        return s ? `superadmin/ActivationRecordCRUD/?${s}` : "superadmin/ActivationRecordCRUD/";
+        return s
+          ? `superadmin/ActivationRecordCRUD/?${s}`
+          : "superadmin/ActivationRecordCRUD/";
       },
       providesTags: ["ActivationRecords"],
     }),
@@ -5015,7 +5305,10 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["ActivationRecords"],
     }),
-    getActivationRecordPaginated: builder.query<any, Record<string, any> | void>({
+    getActivationRecordPaginated: builder.query<
+      any,
+      Record<string, any> | void
+    >({
       query: (params) => {
         const qs = new URLSearchParams();
         if (params && typeof params === "object") {
@@ -5039,11 +5332,16 @@ export const superAdminApi = baseApi.injectEndpoints({
           });
         }
         const s = qs.toString();
-        return s ? `superadmin/ActivationRecordSearch/?${s}` : "superadmin/ActivationRecordSearch/";
+        return s
+          ? `superadmin/ActivationRecordSearch/?${s}`
+          : "superadmin/ActivationRecordSearch/";
       },
       providesTags: ["ActivationRecords"],
     }),
-    getActivationRecordListWithoutPagination: builder.query<any[], Record<string, any> | void>({
+    getActivationRecordListWithoutPagination: builder.query<
+      any[],
+      Record<string, any> | void
+    >({
       query: (params) => {
         const qs = new URLSearchParams();
         if (params && typeof params === "object") {
@@ -5079,14 +5377,21 @@ export const superAdminApi = baseApi.injectEndpoints({
           });
         }
         const s = qs.toString();
-        return s ? `superadmin/ActivationRecordKPI/?${s}` : "superadmin/ActivationRecordKPI/";
+        return s
+          ? `superadmin/ActivationRecordKPI/?${s}`
+          : "superadmin/ActivationRecordKPI/";
       },
       providesTags: ["ActivationRecords"],
     }),
     activationRecordAction: builder.mutation<
       any,
       {
-        action: "deactivate" | "revoke" | "renew" | "activate" | "edit_activation";
+        action:
+        | "deactivate"
+        | "revoke"
+        | "renew"
+        | "activate"
+        | "edit_activation";
         id?: number | string;
         Activation_Id?: string;
         Activation_Code?: string;
@@ -5100,6 +5405,188 @@ export const superAdminApi = baseApi.injectEndpoints({
         body,
       }),
       invalidatesTags: ["ActivationRecords", "PurchaseActivations"],
+    }),
+    getSubscriptionHistoryList: builder.query<any[], void>({
+      query: () => "superadmin/SubscriptionHistorylistwithoutpaginaton/",
+      transformResponse: (res: any) => {
+        const raw = res?.results || res?.data || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["Subscriptions"],
+    }),
+    getSubscriptionHistoryPaginated: builder.query<
+      any,
+      { page?: number } | void
+    >({
+      query: (params) =>
+        `superadmin/SubscriptionHistoryListwithPagination/?page=${params?.page ?? 1}`,
+      providesTags: ["Subscriptions"],
+    }),
+    filterSubscriptionHistory: builder.query<
+      any,
+      {
+        Action?: string;
+        Created_By?: string;
+        fromdate?: string;
+        todate?: string;
+        page?: number;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionHistoryFilter/",
+        method: "POST",
+        body,
+      }),
+      providesTags: ["Subscriptions"],
+    }),
+    searchSubscriptionHistory: builder.query<
+      any,
+      { search: string; page?: number }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionHistorySearch/",
+        method: "PUT",
+        body,
+      }),
+      providesTags: ["Subscriptions"],
+    }),
+    activateSubscription: builder.mutation<any, { Subscription_Id: number }>({
+      query: (body) => ({
+        url: "superadmin/SubscriptionActivate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    changeSubscriptionPlan: builder.mutation<
+      any,
+      { Subscription_Id: number; New_Plan_Id: number }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionChangePlan/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    cancelSubscription: builder.mutation<
+      any,
+      { Subscription_Id: number; Cancellation_Reason: string }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionCancel/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    suspendSubscription: builder.mutation<
+      any,
+      { Subscription_Id: number; Remarks: string }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionSuspend/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    reactivateSubscription: builder.mutation<
+      any,
+      { Subscription_Id: number; Remarks: string }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionReactivate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    updateSubscriptionAutoRenewal: builder.mutation<
+      any,
+      { Subscription_Id: number; Auto_Renewal_Flag: boolean }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionAutoRenewalUpdate/",
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    getSubscriptionUsageOverview: builder.query<
+      any,
+      { Subscription_Id: number }
+    >({
+      query: ({ Subscription_Id }) =>
+        `superadmin/SubscriptionUsageOverview/?Subscription_Id=${Subscription_Id}`,
+      providesTags: ["Subscriptions"],
+    }),
+    startTenantTrial: builder.mutation<any, { Subscription_Id: number }>({
+      query: (body) => ({
+        url: "superadmin/TenantTrialStart/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    extendTenantTrial: builder.mutation<
+      any,
+      { Subscription_Id: number; Extension_Days: number; Remarks: string }
+    >({
+      query: (body) => ({
+        url: "superadmin/TenantTrialExtend/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    convertTenantTrial: builder.mutation<
+      any,
+      { Subscription_Id: number; Payment_Id: number }
+    >({
+      query: (body) => ({
+        url: "superadmin/TenantTrialConvert/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions"],
+    }),
+    filterSubscriptionLifecycle: builder.query<
+      { count: number; page: number; page_size: number; results: any[] },
+      Record<string, any> | void
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionLifecycleFilter/",
+        method: "POST",
+        body: body || {},
+      }),
+      providesTags: ["Subscriptions"],
+    }),
+    getSubscriptionLifecycleKPI: builder.query<any, Record<string, any> | void>(
+      {
+        query: (params) => {
+          const qs = new URLSearchParams();
+          if (params && typeof params === "object") {
+            Object.entries(params).forEach(([k, v]) => {
+              if (v !== undefined && v !== null && v !== "")
+                qs.set(k, String(v));
+            });
+          }
+          const s = qs.toString();
+          return s
+            ? `superadmin/SubscriptionLifecycleKPI/?${s}`
+            : "superadmin/SubscriptionLifecycleKPI/";
+        },
+        providesTags: ["Subscriptions"],
+      },
+    ),
+    getSubscriptionLifecycleDetail: builder.query<
+      any,
+      { Subscription_Id: number }
+    >({
+      query: ({ Subscription_Id }) =>
+        `superadmin/SubscriptionLifecycleDetail/?Subscription_Id=${Subscription_Id}`,
+      providesTags: ["Subscriptions"],
     }),
   }),
 });
@@ -5137,9 +5624,12 @@ export const {
   usePublishPlansMutation,
   useGetProductConfigurationsQuery,
   useGetPlanLimitsListQuery,
+  useSavePlanLimitMutation,
+  useGetPlanListQuery,
   useLazyGetPlanLimitsListQuery,
   useGetProductFeaturesListQuery,
   useLazyGetProductFeaturesListQuery,
+  useFilterProductFeaturesQuery,
   useSaveProductConfigurationMutation,
   useGetProductPricingListQuery,
   useGetProductPricingKpiQuery,
@@ -5155,9 +5645,28 @@ export const {
   useUpdatePlanMutation,
   useDeletePlanMutation,
   useGetSubscriptionsListQuery,
+  useGetSubscriptionsFullListQuery,
   useCreateSubscriptionMutation,
   useUpdateSubscriptionMutation,
   useDeleteSubscriptionMutation,
+  useGetSubscriptionByIdQuery,
+  useArchiveSubscriptionMutation,
+  useSearchSubscriptionsQuery,
+  useFilterSubscriptionsQuery,
+  useGetPlanFilterLegacyQuery,
+  useGetSubscriptionCouponCRUDQuery,
+  useCreateSubscriptionCouponMutation,
+  useUpdateSubscriptionCouponMutation,
+  useDeleteSubscriptionCouponMutation,
+  useGetSubscriptionCouponPaginatedQuery,
+  useSearchSubscriptionCouponQuery,
+  useGetSubscriptionCouponListWithoutPaginationQuery,
+  useFilterSubscriptionCouponQuery,
+  useGetSubscriptionCouponRedemptionPaginatedQuery,
+  useGetSubscriptionCouponRedemptionListWithoutPaginationQuery,
+  useCreateSubscriptionCouponRedemptionMutation,
+  useFilterSubscriptionCouponRedemptionQuery,
+  useGetSubscriptionCouponKPIQuery,
   useGetInvoicesListQuery,
   useGetInvoiceFullListQuery,
   useCreateInvoiceMutation,
@@ -5330,6 +5839,23 @@ export const {
   useFilterActivationRecordQuery,
   useGetActivationRecordKPIQuery,
   useActivationRecordActionMutation,
+  useGetSubscriptionHistoryListQuery,
+  useGetSubscriptionHistoryPaginatedQuery,
+  useFilterSubscriptionHistoryQuery,
+  useSearchSubscriptionHistoryQuery,
+  useActivateSubscriptionMutation,
+  useChangeSubscriptionPlanMutation,
+  useCancelSubscriptionMutation,
+  useSuspendSubscriptionMutation,
+  useReactivateSubscriptionMutation,
+  useUpdateSubscriptionAutoRenewalMutation,
+  useGetSubscriptionUsageOverviewQuery,
+  useStartTenantTrialMutation,
+  useExtendTenantTrialMutation,
+  useConvertTenantTrialMutation,
+  useFilterSubscriptionLifecycleQuery,
+  useGetSubscriptionLifecycleKPIQuery,
+  useGetSubscriptionLifecycleDetailQuery,
   // Tenant Management 5-Stage Lifecycle Hooks
   useGetTenantApplicationsQuery,
   useReviewTenantApplicationMutation,
@@ -5568,6 +6094,33 @@ export const downloadActivationRecordExportCsv = (
     endpoint: "ActivationRecordExport/",
     query: params,
     defaultFilename: `activations_export_${new Date().toISOString().split("T")[0]}.csv`,
+  });
+
+export const downloadSubscriptionCouponExportCsv = (
+  params?: Record<string, any>,
+): Promise<boolean> =>
+  downloadSuperAdminExportCsv({
+    endpoint: "SubscriptionCouponExport/",
+    query: params,
+    defaultFilename: `subscription_coupons_export_${new Date().toISOString().split("T")[0]}.csv`,
+  });
+
+export const downloadProductFeatureExportCsv = (
+  params?: Record<string, any>,
+): Promise<boolean> =>
+  downloadSuperAdminExportCsv({
+    endpoint: "ProductFeatureExport/",
+    query: params,
+    defaultFilename: `product_features_export_${new Date().toISOString().split("T")[0]}.csv`,
+  });
+
+export const downloadSubscriptionLifecycleExportCsv = (
+  params?: Record<string, any>,
+): Promise<boolean> =>
+  downloadSuperAdminExportCsv({
+    endpoint: "SubscriptionLifecycleExport/",
+    query: params,
+    defaultFilename: `subscription_lifecycle_export_${new Date().toISOString().split("T")[0]}.csv`,
   });
 
 // Re-export Add-on Price Template API hooks and types

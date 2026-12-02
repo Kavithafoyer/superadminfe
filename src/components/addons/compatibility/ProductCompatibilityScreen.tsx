@@ -19,9 +19,9 @@ import { CategoryIcon } from '../categories/categoryIcons';
 
 const tabs = ['Compatibility Matrix', 'Rules & Dependencies', 'Conflicts', 'Version Compatibility'] as const;
 const emptyFilters = { product: '', category: '' };
-const fieldClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm';
+const fieldClass = 'h-9 w-full rounded-lg border border-input bg-background px-3 text-sm';
 const cardClass = 'min-w-0 rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900';
-const primaryClass = 'h-10 bg-[#6d19e8] text-white hover:bg-[#5814bd]';
+const primaryClass = 'h-9 bg-[#6d19e8] text-white hover:bg-[#5814bd]';
 const statusColors = {
   compatible: 'text-green-700 dark:text-green-400',
   incompatible: 'text-red-600 dark:text-red-400',
@@ -241,11 +241,11 @@ function RuleEditor({ selection, addons, products, existingRules, onSelectAddon,
           {form.Version_Constraint && (
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1"><span>Minimum version</span>
-                <Input maxLength={100} placeholder="e.g. 2.0.0" value={form.Minimum_Version} className="mb-0 h-10"
+                <Input maxLength={100} placeholder="e.g. 2.0.0" value={form.Minimum_Version} className="mb-0 h-9"
                   onChange={(event) => setForm({ ...form, Minimum_Version: event.target.value })} />
               </label>
               <label className="space-y-1"><span>Maximum version</span>
-                <Input maxLength={100} placeholder="e.g. 3.9.9" value={form.Maximum_Version} className="mb-0 h-10"
+                <Input maxLength={100} placeholder="e.g. 3.9.9" value={form.Maximum_Version} className="mb-0 h-9"
                   onChange={(event) => setForm({ ...form, Maximum_Version: event.target.value })} />
               </label>
             </div>
@@ -365,7 +365,7 @@ export function ProductCompatibilityScreen() {
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="mb-1 text-sm text-muted-foreground">Add-on Marketplace / Product Compatibility</p>
-          <h1 className="text-3xl font-bold tracking-tight">Product Compatibility</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Product Compatibility</h1>
           <p className="mt-1 text-sm text-muted-foreground">Manage which products support each add-on and the conditions that apply.</p>
         </div>
         <Button type="button" className={primaryClass} disabled={newRuleDisabled} onClick={() => setSelection(current => ({ reset: (current.reset ?? 0) + 1 }))}>
@@ -420,7 +420,7 @@ export function ProductCompatibilityScreen() {
               </span>
             </label>
             <div className="flex gap-2 sm:col-span-2 sm:justify-end xl:col-span-1">
-              <Button type="button" variant="ghost" className="h-10 font-semibold text-violet-700 dark:text-violet-300"
+              <Button type="button" variant="ghost" className="h-9 font-semibold text-violet-700 dark:text-violet-300"
                 onClick={() => { setFilters(emptyFilters); setApplied(emptyFilters); setSearch(''); }}>Reset</Button>
               <Button type="submit" className={`${primaryClass} px-5`}>Apply</Button>
             </div>
@@ -430,7 +430,7 @@ export function ProductCompatibilityScreen() {
               <h2 className="text-lg font-semibold">{tab}</h2>
               <div className="relative w-full max-w-xs">
                 <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input type="search" aria-label="Search compatibility rules" placeholder="Search add-on or product" className="mb-0 h-10 pl-9"
+                <Input type="search" aria-label="Search compatibility rules" placeholder="Search add-on or product" className="mb-0 h-9 pl-9"
                   value={search} onChange={(event) => setSearch(event.target.value)} />
               </div>
               <Button type="button" variant="outline" disabled={loading || !!failedQuery || !rules.length} onClick={exportRules}>

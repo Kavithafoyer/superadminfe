@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -54,7 +54,7 @@ function PurchaseOverviewContent() {
   };
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6 max-w-[1500px] mx-auto w-full">
+    <div className="flex flex-col gap-6 w-full">
       {/* 1. Header & Breadcrumbs matching reference Overview Screen */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
@@ -167,7 +167,7 @@ function PurchaseOverviewContent() {
               {purchase.product}
             </p>
             <p className="text-xs text-slate-500">
-              {purchase.planEdition} Edition • 50 Seats
+              {purchase.planEdition} Edition � 50 Seats
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center shrink-0">
@@ -200,10 +200,10 @@ function PurchaseOverviewContent() {
               License Validity
             </span>
             <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-              {purchase.validity || '19 Nov 2026 – 18 Nov 2027'}
+              {purchase.validity || '19 Nov 2026 � 18 Nov 2027'}
             </p>
             <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-              ● Active (364 days remaining)
+              ? Active (364 days remaining)
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-950 text-amber-600 flex items-center justify-center shrink-0">
@@ -361,21 +361,21 @@ function PurchaseOverviewContent() {
             <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/60">
               <span className="text-slate-500">Base Subscription</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200">
-                ₹42,288
+                ?42,288
               </span>
             </div>
 
             <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/60">
               <span className="text-slate-500">Add-on Modules (2 Included)</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200">
-                ₹0 (Bundled)
+                ?0 (Bundled)
               </span>
             </div>
 
             <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/60">
               <span className="text-slate-500">GST Tax (18%)</span>
               <span className="font-semibold text-slate-800 dark:text-slate-200">
-                ₹7,612
+                ?7,612
               </span>
             </div>
 
@@ -446,7 +446,7 @@ function PurchaseOverviewContent() {
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 pt-2">
           <div className="p-3 rounded-lg bg-purple-50/60 dark:bg-slate-800/50 border border-purple-100 dark:border-slate-800 relative">
             <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] mb-2 font-bold">
-              ✓
+              ?
             </div>
             <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
               1. Purchase Received
@@ -458,7 +458,7 @@ function PurchaseOverviewContent() {
 
           <div className="p-3 rounded-lg bg-purple-50/60 dark:bg-slate-800/50 border border-purple-100 dark:border-slate-800 relative">
             <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] mb-2 font-bold">
-              ✓
+              ?
             </div>
             <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
               2. Payment Confirmed
@@ -470,7 +470,7 @@ function PurchaseOverviewContent() {
 
           <div className="p-3 rounded-lg bg-purple-50/60 dark:bg-slate-800/50 border border-purple-100 dark:border-slate-800 relative">
             <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] mb-2 font-bold">
-              ✓
+              ?
             </div>
             <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
               3. License Provisioned
@@ -482,7 +482,7 @@ function PurchaseOverviewContent() {
 
           <div className="p-3 rounded-lg bg-purple-50/60 dark:bg-slate-800/50 border border-purple-100 dark:border-slate-800 relative">
             <div className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[10px] mb-2 font-bold">
-              ✓
+              ?
             </div>
             <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
               4. Add-ons Activated (3)
@@ -494,7 +494,7 @@ function PurchaseOverviewContent() {
 
           <div className="p-3 rounded-lg bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 relative">
             <div className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px] mb-2 font-bold">
-              ✓
+              ?
             </div>
             <p className="text-xs font-bold text-emerald-900 dark:text-emerald-100">
               5. Activation Complete

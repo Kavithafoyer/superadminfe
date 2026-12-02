@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, type FormEvent } from 'react';
 import { skipToken } from '@reduxjs/toolkit/query';
@@ -10,7 +10,8 @@ import { Input } from '@/components/ui/input';
 import { useGetMarketplaceAddonsQuery } from '@/service/api/marketplaceAddonApi';
 import { useGetAddonPriceTemplateByIdQuery, useGetAddonPriceTemplatesWithoutPaginationQuery } from '@/service/api/addonPriceTemplateApi';
 import {
-  useCreateAddonPricingMutation, useDeleteAddonPricingMutation, useGetAddonPricingWithoutPaginationQuery, useUpdateAddonPricingMutation,
+  useCreateAddonPricingMutation, useDeleteAddonPricingMutation, useFilterAddonPricingQuery,
+  useGetAddonPricingWithoutPaginationQuery, useUpdateAddonPricingMutation,
   type AddonPricingDto, type PricingOptions,
 } from '@/service/api/addonPricingApi';
 import { apiError, EditorActions, EditorTabs, Field, field, isActiveSubmit, Money, PricingWorkspace, Status, TierFields, tierDraft, tierPayload, type TierDraft } from '../PricingWorkspace';
@@ -24,7 +25,18 @@ const pricingModel = (value?: string) => value === 'Usage Based' ? 'Per Usage' :
 const modelFor = (record: AddonPricingDto) => pricingModel(record.Pricing_Options?.Model || record.License_Model);
 
 export function AddonPricingScreen() {
+  const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
+  const hasFilter = Boolean(appliedFilters['Product'] || appliedFilters['Category'] || appliedFilters['Status']);
   const list = useGetAddonPricingWithoutPaginationQuery(undefined, { refetchOnMountOrArgChange: true });
+  const filterQuery = useFilterAddonPricingQuery(
+    hasFilter
+      ? {
+          ...(appliedFilters['Product'] ? { product: appliedFilters['Product'] } : {}),
+          ...(appliedFilters['Category'] ? { category: appliedFilters['Category'] } : {}),
+          ...(appliedFilters['Status'] ? { Is_Active: appliedFilters['Status'] === 'Active' } : {}),
+        }
+      : skipToken
+  );
   const addons = useGetMarketplaceAddonsQuery(undefined, { refetchOnMountOrArgChange: true });
   const templates = useGetAddonPriceTemplatesWithoutPaginationQuery({ includeTiers: false }, { refetchOnMountOrArgChange: true });
   const [create, creating] = useCreateAddonPricingMutation();
@@ -37,7 +49,7 @@ export function AddonPricingScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const busy = creating.isLoading || updating.isLoading || deleting.isLoading;
-  const records = list.data ?? [];
+  const records = (hasFilter ? filterQuery.data : list.data) ?? [];
   const addon = addons.data?.find(item => item.id === draft?.addon);
   const template = templates.data?.find(item => item.id === draft?.template);
   const templateDetails = useGetAddonPriceTemplateByIdQuery(draft.template || skipToken, { refetchOnMountOrArgChange: true });
@@ -121,6 +133,7 @@ export function AddonPricingScreen() {
         ['Active Revenue (MRR)', '—'],
       ]}
       filterLabels={["Product", "Category"]}
+      onApplyFilters={setAppliedFilters}
       columns={['Add-on Code', 'Add-on Name', 'Category', 'Pricing Model', 'Plans & Price', 'Status']}
       rows={records.map(record => {
         const master = addons.data?.find(item => item.id === record.Addon);
@@ -243,8 +256,15 @@ export function AddonPricingScreen() {
           {tab === 'Discounts & Offers' && template?.Discount_Percentage != null && <p className="text-sm text-muted-foreground">Template discount: {template.Discount_Percentage}%</p>}
           {tab === 'Discounts & Offers' && <Field label="Annual discount (%)"><Input type="number" min="0" max="100" step="0.01" value={draft.options.Annual_Discount ?? ''} onChange={event => setDraft({ ...draft, options: { ...draft.options, Annual_Discount: event.target.value || null } })} /></Field>}
           {error && <p className="break-words text-sm text-destructive" role="alert">{error}</p>}
-          <EditorActions busy={busy} disabled={!addon || !template || (changedTemplate && !templateDetails.currentData)} onCancel={() => open()} saveLabel={draft.id ? 'Update Pricing' : 'Save Pricing'}
-            onDelete={draft.id ? () => void deletePricing(draft.id!) : undefined} />
+          <EditorActions
+            busy={busy}
+            disabled={!addon || !template || (changedTemplate && !templateDetails.currentData)}
+            onCancel={() => open()}
+            saveLabel={draft.id ? 'Update Pricing' : 'Save Pricing'}
+            onDelete={draft.id ? () => void deletePricing(draft.id!) : undefined}
+            onPrev={!draft.id && tab === 'Discounts & Offers' ? () => setTab('Pricing Details') : undefined}
+            onNext={!draft.id && tab === 'Pricing Details' ? () => setTab('Discounts & Offers') : undefined}
+          />
         </fieldset>
       </form>
     </PricingWorkspace>

@@ -493,6 +493,7 @@ export function FreePaidPlansScreen() {
     setSelectedPlanId(plan.id);
     setFormData({ ...plan });
     setFormMode('edit');
+    setFormSubTab('basic');
     setIsPanelOpen(true);
   };
 
@@ -1899,14 +1900,27 @@ export function FreePaidPlansScreen() {
 
               {/* ACTION BUTTONS */}
               <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsPanelOpen(false)}
-                  className="text-xs h-8.5 px-3 rounded-lg border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setIsPanelOpen(false)}
+                    className="text-xs h-8.5 px-3 rounded-lg border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel
+                  </Button>
+                  {formSubTab !== 'basic' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isCreating || isUpdating}
+                      onClick={() => setFormSubTab(formSubTab === 'features' ? 'pricing' : 'basic')}
+                      className="text-xs h-8.5 px-3 rounded-lg border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Previous
+                    </Button>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-2">
                   <Button
@@ -1919,17 +1933,44 @@ export function FreePaidPlansScreen() {
                     Save as Draft
                   </Button>
 
-                  <Button
-                    type="submit"
-                    disabled={isCreating || isUpdating}
-                    className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 rounded-lg font-semibold shadow-xs cursor-pointer"
-                  >
-                    {isCreating || isUpdating
-                      ? 'Saving...'
-                      : formMode === 'create'
-                      ? 'Create Plan'
-                      : 'Update Plan'}
-                  </Button>
+                  {formSubTab !== 'features' ? (
+                    <Button
+                      type="button"
+                      disabled={isCreating || isUpdating}
+                      onClick={() => {
+                        if (formSubTab === 'basic') {
+                          if (!formData.name.trim()) {
+                            toast.error('Please enter a Plan Name');
+                            return;
+                          }
+                          setFormSubTab('pricing');
+                        } else {
+                          setFormSubTab('features');
+                        }
+                      }}
+                      className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 rounded-lg font-semibold shadow-xs cursor-pointer"
+                    >
+                      Next &rarr;
+                    </Button>
+                  ) : (
+                    <Button
+                      type="submit"
+                      disabled={
+                        isCreating ||
+                        isUpdating ||
+                        !formData.name.trim() ||
+                        Number(formData.usersLimit) < 1 ||
+                        Number(formData.storageLimitGb) < 1
+                      }
+                      className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 rounded-lg font-semibold shadow-xs cursor-pointer"
+                    >
+                      {isCreating || isUpdating
+                        ? 'Saving...'
+                        : formMode === 'create'
+                        ? 'Create Plan'
+                        : 'Update Plan'}
+                    </Button>
+                  )}
                 </div>
               </div>
             </form>

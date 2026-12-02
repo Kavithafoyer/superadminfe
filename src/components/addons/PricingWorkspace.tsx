@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { PricingTier } from '@/service/api/addonPriceTemplateApi';
 
-export const field = 'h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm';
+export const field = 'h-9 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm';
 const card = 'min-w-0 rounded-2xl border bg-card shadow-sm';
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -64,7 +64,7 @@ const pages = [
   ['Price History', '/addon-marketplace/price-history'],
 ];
 
-export function PricingWorkspace({ title, description, createLabel, onCreate, metrics, columns, rows, filterLabels = [], pending, failed, retry, editorTitle, editorStatus, selectedId, children }: {
+export function PricingWorkspace({ title, description, createLabel, onCreate, metrics, columns, rows, filterLabels = [], onApplyFilters, pending, failed, retry, editorTitle, editorStatus, selectedId, children }: {
   title: string;
   description: string;
   createLabel: string;
@@ -73,6 +73,7 @@ export function PricingWorkspace({ title, description, createLabel, onCreate, me
   columns: string[];
   rows: Row[];
   filterLabels?: string[];
+  onApplyFilters?: (applied: Record<string, string>) => void;
   pending: boolean;
   failed: boolean;
   retry: () => void;
@@ -119,7 +120,7 @@ export function PricingWorkspace({ title, description, createLabel, onCreate, me
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  const filterBar = <form aria-label="List filters" className={compactLayout ? "grid items-end gap-3 border-b p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,.85fr)_auto]" : "flex flex-wrap items-end gap-3 border-b p-4"} onSubmit={event => { event.preventDefault(); setApplied(filters); setPage(0); }}>
+  const filterBar = <form aria-label="List filters" className={compactLayout ? "grid items-end gap-3 border-b p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,.85fr)_auto]" : "flex flex-wrap items-end gap-3 border-b p-4"} onSubmit={event => { event.preventDefault(); setApplied(filters); onApplyFilters?.(filters); setPage(0); }}>
             {filterFields.map(({ label, options }) => (
               <Field key={label} label={label}>
                 <span className="relative block"><select className={compactLayout ? field + " appearance-none pr-8" : field} value={filters[label] || ''} onChange={event => setFilters({ ...filters, [label]: event.target.value })}>
@@ -128,7 +129,7 @@ export function PricingWorkspace({ title, description, createLabel, onCreate, me
               </Field>
             ))}
             <div className="ml-auto flex justify-end gap-2">
-              <Button type="button" variant="ghost" className={compactLayout ? "text-violet-700" : undefined} onClick={() => { setFilters({}); setApplied({}); setSearch(''); setPage(0); }}>Reset</Button>
+              <Button type="button" variant="ghost" className={compactLayout ? "text-violet-700" : undefined} onClick={() => { setFilters({}); setApplied({}); onApplyFilters?.({}); setSearch(''); setPage(0); }}>Reset</Button>
               <Button type="submit" variant={compactLayout ? "default" : "outline"} className={compactLayout ? "bg-violet-700 text-white hover:bg-violet-800" : undefined}>Apply</Button>
             </div>
           </form>;
@@ -161,7 +162,7 @@ export function PricingWorkspace({ title, description, createLabel, onCreate, me
             <h2 className={compactLayout ? "sr-only" : "mr-auto text-sm font-semibold"}>{title === "Tiered Pricing" ? "Tier Schedules" : title === "Add-on Pricing" ? "Pricing Schedules" : "Templates"} ({visible.length})</h2>
             <div className="relative min-w-40 flex-1">
               <Search aria-hidden className="absolute left-3 top-3 size-4 text-muted-foreground" />
-              <Input className="h-10 pl-9 text-sm" aria-label={pricingLayout ? 'Search by add-on name or code' : templateLayout ? 'Search by template name or code' : 'Search by plan name, add-on or code'} placeholder={title === 'Tiered Pricing' ? 'Search by plan name, add-on or code...' : title === 'Price Templates' ? 'Search by template name or code…' : 'Search by add-on name or code...'} value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
+              <Input className="h-9 pl-9 text-sm" aria-label={pricingLayout ? 'Search by add-on name or code' : templateLayout ? 'Search by template name or code' : 'Search by plan name, add-on or code'} placeholder={title === 'Tiered Pricing' ? 'Search by plan name, add-on or code...' : title === 'Price Templates' ? 'Search by template name or code…' : 'Search by add-on name or code...'} value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
             </div>
             <Button type="button" variant="outline" className={compactLayout ? "border-violet-200 text-violet-700" : undefined} disabled={!visible.length || failed} onClick={exportCsv}><Download />Export</Button>
             <details className="relative text-sm">
@@ -294,14 +295,20 @@ export function TierFields({ tiers, change, currency, template, metric }: {
   </div>;
 }
 
-export function EditorActions({ onCancel, busy, disabled, saveLabel, onDelete }: {
+export function EditorActions({ onCancel, busy, disabled, saveLabel, onDelete, onPrev, onNext }: {
   onCancel: () => void; busy: boolean; disabled?: boolean; saveLabel: string; onDelete?: () => void;
+  onPrev?: () => void; onNext?: () => void;
 }) {
   return <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
     {onDelete && <Button type="button" variant="ghost" className="mr-auto text-destructive" disabled={busy} onClick={onDelete}>Delete</Button>}
+    {onPrev && <Button type="button" variant="outline" disabled={busy} onClick={onPrev}>Previous</Button>}
     <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
     <Button type="submit" name="status" value="draft" variant="outline" disabled={busy || disabled}>Save as Draft</Button>
-    <Button type="submit" name="status" value="active" className="bg-violet-700 text-white hover:bg-violet-800" disabled={busy || disabled}>{busy ? 'Saving…' : saveLabel}</Button>
+    {onNext ? (
+      <Button type="button" className="bg-violet-700 text-white hover:bg-violet-800" disabled={busy || disabled} onClick={onNext}>Next &rarr;</Button>
+    ) : (
+      <Button type="submit" name="status" value="active" className="bg-violet-700 text-white hover:bg-violet-800" disabled={busy || disabled}>{busy ? 'Saving…' : saveLabel}</Button>
+    )}
   </div>;
 }
 

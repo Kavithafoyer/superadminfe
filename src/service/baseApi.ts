@@ -130,6 +130,7 @@ export const baseApi = createApi({
     "PurchasePaymentTransactions",
     "ActivationQueueRequests",
     "ActivationRecords",
+    "SubscriptionCoupons",
     "Notifications",
     "Approvals",
   ],

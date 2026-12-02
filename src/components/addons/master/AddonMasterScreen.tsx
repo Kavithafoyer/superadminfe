@@ -44,8 +44,9 @@ import { useDebounce } from '@/hooks/use-debounce';
 import { useGetAddonCategoriesQuery } from '@/service/api/addonCategoryApi';
 import {
   billingCycles, licenseModels, type InitialCompatibility, type MarketplaceAddon,
-  useGetMarketplaceAddonsPaginatedQuery, useSearchMarketplaceAddonsPaginatedQuery, useFilterMarketplaceAddonsQuery,
+  useGetMarketplaceAddonsQuery, useSearchMarketplaceAddonsPaginatedQuery, useFilterMarketplaceAddonsQuery,
   useGetMarketplaceAddonQuery, useGetMarketplaceAddonCardsQuery, useGetMarketplaceAddonProductsQuery,
+  useGetMarketplaceAddonLicenseModelLookupQuery,
   useSaveMarketplaceAddonMutation, useDeleteMarketplaceAddonMutation,
 } from '@/service/api/marketplaceAddonApi';
 import { AddonRecord } from '../types';
@@ -166,8 +167,8 @@ export function AddonMasterScreen() {
   const productOptions = useGetMarketplaceAddonProductsQuery();
   const categories = categoryOptions.data ?? [];
   const selectedCategory = categories.find(({ id }) => String(id) === categoryFilter);
-  const list = useGetMarketplaceAddonsPaginatedQuery(
-    !term && !hasAppliedFilters ? { page: requestedPage, page_size: rowsPerPage } : skipToken
+  const list = useGetMarketplaceAddonsQuery(
+    !term && !hasAppliedFilters ? undefined : skipToken
   );
   const search = useSearchMarketplaceAddonsPaginatedQuery(
     term && !waiting ? { search: term, page: requestedPage } : skipToken
@@ -189,10 +190,10 @@ export function AddonMasterScreen() {
   const currentQuery = term ? search : hasAppliedFilters ? filterQuery : list;
   const records = waiting
     ? emptyRecords
-    : (term ? search.currentData?.results : hasAppliedFilters ? filterQuery.currentData?.results : list.currentData?.results) ?? emptyRecords;
+    : (term ? search.currentData?.results : hasAppliedFilters ? filterQuery.currentData?.results : list.currentData) ?? emptyRecords;
   const totalApiCount = waiting
     ? 0
-    : (term ? search.currentData?.count : hasAppliedFilters ? filterQuery.currentData?.count : list.currentData?.count) ?? records.length;
+    : (term ? search.currentData?.count : hasAppliedFilters ? filterQuery.currentData?.count : list.currentData?.length) ?? records.length;
   const [selectedAddonId, setSelectedAddonId] = useState('');
   const isCreatingNew = !selectedAddonId;
   const detail = useGetMarketplaceAddonQuery(selectedAddonId ? Number(selectedAddonId) : skipToken);
@@ -222,6 +223,8 @@ export function AddonMasterScreen() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<MasterForm | null>(null);
   const [newFeatureTag, setNewFeatureTag] = useState('');
+  const licenseModelLookup = useGetMarketplaceAddonLicenseModelLookupQuery();
+  const licenseModelOptions = licenseModelLookup.data ?? licenseModels;
   const products = productOptions.data ?? [];
   const productName = (id: string, record?: MarketplaceAddon) => {
     const saved = record?.products_details?.find((item) => String(item.id) === id);
@@ -307,7 +310,10 @@ export function AddonMasterScreen() {
 
   const totalPages = Math.max(1, Math.ceil(totalApiCount / 10));
   const currentPage = Math.min(requestedPage, totalPages);
-  const paginatedAddons = filteredAddons;
+  const paginatedAddons =
+    !term && !hasAppliedFilters
+      ? filteredAddons.slice((requestedPage - 1) * rowsPerPage, requestedPage * rowsPerPage)
+      : filteredAddons;
 
   const totalCount = cards.data?.Total_Addons ?? '—';
   const publishedCount = cards.data?.Published ?? '—';
@@ -470,7 +476,7 @@ export function AddonMasterScreen() {
             <span>&gt;</span>
             <span className="text-[#6d19e8] dark:text-purple-300 font-medium">Add-on Master</span>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Add-on Master
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -504,7 +510,7 @@ export function AddonMasterScreen() {
             </span>
             <div className="min-w-0">
               <dt className="text-sm font-medium text-slate-700 dark:text-slate-300">{label}</dt>
-              <dd className="text-3xl font-bold leading-tight tabular-nums text-slate-950 dark:text-slate-100">{count}</dd>
+              <dd className="text-2xl font-bold leading-tight tabular-nums text-slate-950 dark:text-slate-100">{count}</dd>
             </div>
           </div>
         ))}
@@ -953,7 +959,7 @@ export function AddonMasterScreen() {
                       id="addon-master-code"
                       disabled
                       placeholder={isCreatingNew ? 'Generated automatically' : 'Code unavailable'}
-                      className="h-10 bg-muted text-base font-normal disabled:opacity-100 md:text-base"
+                      className="h-9 bg-muted text-sm font-normal disabled:opacity-100 md:text-sm"
                     />
                   </div>
                   <div>
@@ -965,7 +971,7 @@ export function AddonMasterScreen() {
                       maxLength={250}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       placeholder="e.g. AI Lead Scoring"
-                      className="h-10 text-base md:text-base"
+                      className="h-9 text-sm md:text-sm"
                     />
                   </div>
                 </div>
@@ -983,7 +989,7 @@ export function AddonMasterScreen() {
                         categoryId: e.target.value,
                         category: categories.find(({ id }) => String(id) === e.target.value)?.Category_Name ?? '',
                       })}
-                      className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base focus:ring-1 focus:ring-[#6d19e8]"
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:ring-1 focus:ring-[#6d19e8]"
                     >
                       <option value="">{!formData.categoryId && formData.category ? formData.category : 'Select category'}</option>
                       {formData.categoryId && !categories.some(({ id }) => String(id) === formData.categoryId) && (
@@ -1000,9 +1006,11 @@ export function AddonMasterScreen() {
                       id="addon-license-model"
                       value={formData.licenseModel}
                       onChange={(e) => setFormData({ ...formData, licenseModel: e.target.value as MasterForm['licenseModel'] })}
-                      className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base focus:ring-1 focus:ring-[#6d19e8]"
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:ring-1 focus:ring-[#6d19e8]"
                     >
-                      {licenseModels.map((license) => <option key={license}>{license}</option>)}
+                      {[...new Set([...licenseModelOptions, ...(formData.licenseModel ? [formData.licenseModel] : [])])].map((license) => (
+                        <option key={license} value={license}>{license}</option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -1058,7 +1066,7 @@ export function AddonMasterScreen() {
                     value={formData.fullDescription}
                     onChange={(e) => setFormData({ ...formData, fullDescription: e.target.value })}
                     placeholder="Uses AI to analyze lead data and predict conversion probability..."
-                    className="block min-h-24 w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base focus:ring-1 focus:ring-[#6d19e8] focus:outline-none"
+                    className="block min-h-24 w-full resize-y px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:ring-1 focus:ring-[#6d19e8] focus:outline-none"
                   />
                 </div>
 
@@ -1092,7 +1100,7 @@ export function AddonMasterScreen() {
                       onChange={(e) =>
                         setFormData({ ...formData, trialDays: Number(e.target.value) })
                       }
-                      className="h-10 text-base md:text-base"
+                      className="h-9 text-sm md:text-sm"
                     />
                   </div>
                   <div>
@@ -1103,7 +1111,7 @@ export function AddonMasterScreen() {
                       value={formData.billingType}
                       onChange={(e) => setFormData({ ...formData, billingType: e.target.value as MasterForm['billingType'],
                         cycle: e.target.value === 'One-time' ? 'one_time' : formData.cycle === 'one_time' ? 'monthly' : formData.cycle })}
-                      className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base"
+                      className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm"
                     >
                       <option>Recurring</option>
                       <option>One-time</option>
@@ -1121,7 +1129,7 @@ export function AddonMasterScreen() {
                           status: e.target.value,
                         })
                       }
-                      className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-base focus:ring-1 focus:ring-[#6d19e8]"
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm focus:ring-1 focus:ring-[#6d19e8]"
                     >
                       <option value="">Select status</option>
                       <option value="Published">Published</option>
@@ -1148,7 +1156,7 @@ export function AddonMasterScreen() {
                       onChange={(e) => setNewFeatureTag(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddFeatureTag())}
                       placeholder="e.g. Lead Score Telemetry API"
-                      className="h-10 text-base md:text-base"
+                      className="h-9 text-sm md:text-sm"
                     />
                     <Button
                       type="button"
@@ -1195,7 +1203,7 @@ export function AddonMasterScreen() {
                       type="number" min={0} step="0.01" aria-label="Starting price"
                       value={formData.startingPrice}
                       onChange={(e) => setFormData({ ...formData, startingPrice: e.target.value })}
-                      className="h-10 text-base md:text-base font-semibold"
+                      className="h-9 text-sm md:text-sm font-semibold"
                     />
                   </div>
                   <div>
@@ -1204,7 +1212,7 @@ export function AddonMasterScreen() {
                       aria-label="Currency"
                       value={formData.currency}
                       onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-input bg-background px-2.5 text-base"
+                      className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
                     >
                       <option value="INR">₹ INR</option>
                       <option value="USD">$ USD</option>
@@ -1232,7 +1240,7 @@ export function AddonMasterScreen() {
                     <label htmlFor="initial-product-compatibility" className="block font-semibold">Initial product compatibility</label>
                     <select id="initial-product-compatibility" value={initialCompatibility}
                       onChange={(event) => setInitialCompatibility(event.target.value === 'incompatible' ? 'incompatible' : 'compatible')}
-                      className="h-10 w-full rounded-lg border border-input bg-background px-2.5">
+                      className="h-9 w-full rounded-lg border border-input bg-background px-2.5">
                       <option value="compatible">Compatible</option>
                       <option value="incompatible">Not compatible</option>
                     </select>
@@ -1252,7 +1260,7 @@ export function AddonMasterScreen() {
                   <Input id="addon-minimum-api-version" maxLength={100} placeholder="e.g. 2.0.0"
                     value={formData.minimumApiVersion}
                     onChange={(event) => setFormData({ ...formData, minimumApiVersion: event.target.value })}
-                    className="h-10 text-base md:text-base" />
+                    className="h-9 text-sm md:text-sm" />
                 </div>
                 <div>
                   <label htmlFor="addon-incompatibilities" className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
@@ -1262,7 +1270,7 @@ export function AddonMasterScreen() {
                     placeholder="List any unsupported versions or configurations"
                     value={formData.incompatibilities}
                     onChange={(event) => setFormData({ ...formData, incompatibilities: event.target.value })}
-                    className="w-full resize-y rounded-lg border border-input bg-background p-2 text-base" />
+                    className="w-full resize-y rounded-lg border border-input bg-background p-2 text-sm" />
                 </div>
               </div>
             )}
@@ -1275,7 +1283,7 @@ export function AddonMasterScreen() {
                     <Input
                       id="addon-release-version" maxLength={100} value={formData.version} placeholder="e.g. 1.2.0"
                       onChange={(e) => setFormData({ ...formData, version: e.target.value })}
-                      className="h-10 text-base md:text-base"
+                      className="h-9 text-sm md:text-sm"
                     />
                   </div>
                   <div>
@@ -1283,7 +1291,7 @@ export function AddonMasterScreen() {
                     <Input id="addon-release-status" maxLength={100} placeholder="e.g. Beta"
                       value={formData.releaseStatus}
                       onChange={(event) => setFormData({ ...formData, releaseStatus: event.target.value })}
-                      className="h-10 text-base md:text-base" />
+                      className="h-9 text-sm md:text-sm" />
                   </div>
                 </div>
                 <div>
@@ -1294,7 +1302,7 @@ export function AddonMasterScreen() {
                     placeholder="Summarize what changed in this release"
                     value={formData.releaseNotes}
                     onChange={(event) => setFormData({ ...formData, releaseNotes: event.target.value })}
-                    className="w-full resize-y rounded-lg border border-input bg-background p-2 text-base"
+                    className="w-full resize-y rounded-lg border border-input bg-background p-2 text-sm"
                   />
                 </div>
               </div>
@@ -1303,15 +1311,32 @@ export function AddonMasterScreen() {
 
           {/* Card Footer Actions */}
           <div className="p-4 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-800/20">
-            <Button
-              variant="outline"
-              type="button"
-              onClick={handleStartCreateNew}
-              disabled={busy}
-              className={`h-8 px-3 text-sm ${purpleOutline}`}
-            >
-              Cancel
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                type="button"
+                onClick={handleStartCreateNew}
+                disabled={busy}
+                className={`h-8 px-3 text-sm ${purpleOutline}`}
+              >
+                Cancel
+              </Button>
+              {isCreatingNew && activeRightTab !== 'basic' && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    const order = ['basic', 'features', 'pricing', 'compatibility', 'versions'] as const;
+                    const idx = order.indexOf(activeRightTab);
+                    if (idx > 0) setActiveRightTab(order[idx - 1]);
+                  }}
+                  className={`h-8 px-3 text-sm ${purpleOutline}`}
+                >
+                  Previous
+                </Button>
+              )}
+            </div>
 
             <div className="flex items-center gap-2">
               <Button
@@ -1323,14 +1348,29 @@ export function AddonMasterScreen() {
               >
                 Save as Draft
               </Button>
-              <Button
-                type="button"
-                disabled={!editorReady || busy}
-                onClick={() => handleSaveForm(false)}
-                className="h-8 px-4 text-sm font-medium bg-[#6d19e8] hover:bg-[#5814bd] text-white rounded-lg shadow-xs"
-              >
-                {saveState.isLoading ? 'Saving…' : isCreatingNew ? 'Create Add-on' : 'Update Add-on'}
-              </Button>
+              {isCreatingNew && activeRightTab !== 'versions' ? (
+                <Button
+                  type="button"
+                  disabled={!editorReady || busy}
+                  onClick={() => {
+                    const order = ['basic', 'features', 'pricing', 'compatibility', 'versions'] as const;
+                    const idx = order.indexOf(activeRightTab);
+                    if (idx >= 0 && idx < order.length - 1) setActiveRightTab(order[idx + 1]);
+                  }}
+                  className="h-8 px-4 text-sm font-medium bg-[#6d19e8] hover:bg-[#5814bd] text-white rounded-lg shadow-xs"
+                >
+                  Next &rarr;
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  disabled={!editorReady || busy}
+                  onClick={() => handleSaveForm(false)}
+                  className="h-8 px-4 text-sm font-medium bg-[#6d19e8] hover:bg-[#5814bd] text-white rounded-lg shadow-xs"
+                >
+                  {saveState.isLoading ? 'Saving…' : isCreatingNew ? 'Create Add-on' : 'Update Add-on'}
+                </Button>
+              )}
             </div>
           </div>
         </div>

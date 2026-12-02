@@ -138,6 +138,30 @@ export const addonCategoryApi = baseApi.injectEndpoints({
       providesTags: categoryTags,
       extraOptions,
     }),
+    getAddonCategoryStatusLookup: builder.query<AddonCategoryStatus[], void>({
+      query: () => "useradmin/Userlookuplist/",
+      transformResponse: (res: unknown): AddonCategoryStatus[] => {
+        const raw =
+          (res as { data?: unknown; results?: unknown })?.data ??
+          (res as { results?: unknown })?.results ??
+          res;
+        if (Array.isArray(raw)) {
+          const match = raw.find(
+            (item: any) =>
+              typeof item?.Lookupname === "string" &&
+              item.Lookupname.trim().toLowerCase() === "add-on categories status",
+          );
+          if (match && Array.isArray(match.Values) && match.Values.length > 0) {
+            const mapped = match.Values.map((v: any) =>
+              typeof v === "object" ? String(v.value ?? v.label ?? "") : String(v),
+            ).filter(Boolean);
+            if (mapped.length > 0) return mapped as AddonCategoryStatus[];
+          }
+        }
+        return [...addonCategoryStatuses];
+      },
+      extraOptions,
+    }),
     getAddonCategory: builder.query<AddonCategoryDto, number>({
       query: (id) => ({ url: categoryUrl, params: { id } }),
       extraOptions,
@@ -212,6 +236,7 @@ export const {
   useSearchAddonCategoriesQuery,
   useFilterAddonCategoriesQuery,
   useGetAddonCategoryCardsQuery,
+  useGetAddonCategoryStatusLookupQuery,
   useGetAddonCategoryQuery,
   useSaveAddonCategoryMutation,
   useDeleteAddonCategoryMutation,

@@ -695,14 +695,7 @@ function SidebarLink(props: SidebarLinkProps) {
 export function Navigation({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { primaryColor } = useStore();
-  const [expandedMenus, setExpandedMenus] = useState<string[]>([
-    'Product Management',
-    'Subscriptions',
-    'Tenant Management',
-    'Customer Management',
-    'Purchase & Activation',
-    'Add-on Marketplace',
-  ]);
+  const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
 
   const menuSections = React.useMemo(() => getMenuGroups(), []);
 

@@ -147,6 +147,29 @@ export const marketplaceAddonApi = baseApi.injectEndpoints({
       providesTags: ['ProductMasters'],
       extraOptions,
     }),
+    getMarketplaceAddonLicenseModelLookup: builder.query<string[], void>({
+      query: () => 'useradmin/Userlookuplist/',
+      transformResponse: (res: unknown): string[] => {
+        const raw =
+          (res as { data?: unknown; results?: unknown })?.data ??
+          (res as { results?: unknown })?.results ??
+          res;
+        if (Array.isArray(raw)) {
+          const match = raw.find((item: any) => {
+            const name = typeof item?.Lookupname === 'string' ? item.Lookupname.trim().toLowerCase() : '';
+            return name === 'license model' || name === 'add-on license model' || name === 'license_model';
+          });
+          if (match && Array.isArray(match.Values) && match.Values.length > 0) {
+            const mapped = match.Values.map((v: any) =>
+              typeof v === 'object' ? String(v.value ?? v.label ?? '') : String(v),
+            ).filter(Boolean);
+            if (mapped.length > 0) return mapped;
+          }
+        }
+        return [...licenseModels];
+      },
+      extraOptions,
+    }),
     saveMarketplaceAddon: builder.mutation<MarketplaceAddon, Partial<MarketplaceAddon> & {
       Product_Compatibility_Type?: InitialCompatibility;
     }>({
@@ -169,5 +192,6 @@ export const {
   useSearchMarketplaceAddonsQuery, useSearchMarketplaceAddonsPaginatedQuery,
   useFilterMarketplaceAddonsQuery,
   useGetMarketplaceAddonQuery, useGetMarketplaceAddonCardsQuery, useGetMarketplaceAddonProductsQuery,
+  useGetMarketplaceAddonLicenseModelLookupQuery,
   useSaveMarketplaceAddonMutation, useDeleteMarketplaceAddonMutation,
 } = marketplaceAddonApi;

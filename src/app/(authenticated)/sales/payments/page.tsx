@@ -528,7 +528,7 @@ export default function PaymentsPage() {
   // DEFAULT TABLE LIST VIEW
   // ----------------------------------------------------------------------
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b pb-4">
         <div>

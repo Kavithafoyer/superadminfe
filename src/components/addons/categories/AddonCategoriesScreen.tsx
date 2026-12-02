@@ -39,6 +39,7 @@ import {
   useSearchAddonCategoriesQuery,
   useFilterAddonCategoriesQuery,
   useGetAddonCategoryCardsQuery,
+  useGetAddonCategoryStatusLookupQuery,
   useGetAddonCategoryQuery,
   useSaveAddonCategoryMutation,
   useDeleteAddonCategoryMutation,
@@ -118,7 +119,7 @@ function CategoryIconPicker({ value, disabled, onChange }: {
             type="button"
             disabled={disabled}
             aria-label={`Choose category icon. Current selection: ${label}`}
-            className={`h-10 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring ${purpleOutline}`}
+            className={`h-9 rounded-lg border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring ${purpleOutline}`}
           >
             {value ? 'Change Icon' : 'Choose Icon'}
           </PopoverTrigger>
@@ -174,11 +175,11 @@ function CategoryEditorSkeleton() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-9 w-full" />
             </div>
             <div className="space-y-1">
               <Skeleton className="h-4 w-28" />
-              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-9 w-full" />
             </div>
           </div>
           <div className="space-y-1">
@@ -188,17 +189,17 @@ function CategoryEditorSkeleton() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1">
               <Skeleton className="h-4 w-12" />
-              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-9 w-full" />
             </div>
             <div className="space-y-1">
               <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-10 w-32 max-w-full" />
+              <Skeleton className="h-9 w-32 max-w-full" />
             </div>
           </div>
         </div>
         <div className="flex justify-between gap-2 border-t border-slate-200/80 bg-slate-50/50 px-5 py-4 sm:px-6 dark:border-slate-800 dark:bg-slate-800/20">
-          <Skeleton className="h-10 w-20" />
-          <Skeleton className="h-10 w-36" />
+          <Skeleton className="h-9 w-20" />
+          <Skeleton className="h-9 w-36" />
         </div>
       </div>
     </div>
@@ -242,13 +243,13 @@ export function AddonCategoriesScreen() {
   const addons = useGetMarketplaceAddonsQuery();
   const [hiddenColumns, setHiddenColumns] = useState<string[]>([]);
   const search = useSearchAddonCategoriesQuery(searchTerm && !waitingForSearch ? searchTerm : skipToken);
+  const statusLookup = useGetAddonCategoryStatusLookupQuery();
+  const statusOptions = statusLookup.data ?? addonCategoryStatuses;
   const statusResults = useFilterAddonCategoriesQuery(statusFilter || skipToken);
   const overviewCategory = (listRows.length ? listRows : search.currentData ?? statusResults.currentData)?.find(
     (category) => String(category.id) === overview.id,
   );
-  const availableStatuses = addonCategoryStatuses.filter((status) =>
-    listRows.some((category) => category.Status?.trim().toLowerCase() === status.toLowerCase())
-  );
+  const availableStatuses = statusOptions;
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<Category | null>(null);
@@ -439,7 +440,7 @@ export function AddonCategoriesScreen() {
             <span>&gt;</span>
             <span className="text-[#6d19e8] dark:text-purple-300 font-medium">Add-on Categories</span>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Add-on Categories
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
@@ -472,7 +473,7 @@ export function AddonCategoriesScreen() {
             <div className="min-w-0">
               <p className="text-sm font-medium leading-tight text-slate-700 dark:text-slate-300">{label}</p>
               {cards.isLoading ? <Skeleton className="mt-1 h-6 w-9 sm:h-7" /> : (
-                <p className="mt-1 text-2xl font-bold leading-none tabular-nums text-slate-950 sm:text-3xl dark:text-slate-100">
+                <p className="mt-1 text-2xl font-bold leading-none tabular-nums text-slate-950 sm:text-2xl dark:text-slate-100">
                   {count ?? '—'}
                 </p>
               )}
@@ -528,7 +529,7 @@ export function AddonCategoriesScreen() {
                   type="search"
                   aria-label="Search categories by name or code"
                   placeholder="Search by category name or code..."
-                  className="mb-0 h-10 rounded-lg border-slate-200 bg-slate-50 pl-9 text-sm dark:border-slate-700 dark:bg-slate-800"
+                  className="mb-0 h-9 rounded-lg border-slate-200 bg-slate-50 pl-9 text-sm dark:border-slate-700 dark:bg-slate-800"
                 />
               </div>
               <select
@@ -538,7 +539,7 @@ export function AddonCategoriesScreen() {
                   setStatusFilter(event.target.value as AddonCategoryStatus | '');
                   setCurrentPage(1);
                 }}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
               >
                 <option value="">All statuses</option>
                 {[...new Set([...availableStatuses, ...(statusFilter ? [statusFilter] : [])])].map((status) => (
@@ -817,7 +818,7 @@ export function AddonCategoriesScreen() {
                       value={formData.code}
                       disabled
                       placeholder="Generated automatically"
-                      className="h-10 bg-muted text-base font-normal disabled:opacity-100 md:text-base"
+                      className="h-9 bg-muted text-sm font-normal disabled:opacity-100 md:text-sm"
                     />
                   </div>
                   <div>
@@ -830,7 +831,7 @@ export function AddonCategoriesScreen() {
                       maxLength={150}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                       placeholder="e.g. Attendance"
-                      className="h-10 text-base md:text-base"
+                      className="h-9 text-sm md:text-sm"
                     />
                   </div>
                 </div>
@@ -846,7 +847,7 @@ export function AddonCategoriesScreen() {
                     value={formData.description}
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                     placeholder="Briefly describe this category"
-                    className="block min-h-24 w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-base focus:ring-1 focus:ring-[#6d19e8] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                    className="block min-h-24 w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:ring-1 focus:ring-[#6d19e8] focus:outline-none dark:border-slate-700 dark:bg-slate-900"
                   />
                 </div>
 
@@ -859,11 +860,11 @@ export function AddonCategoriesScreen() {
                       id="addon-category-status"
                       value={formData.status}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value as AddonCategoryStatus })}
-                      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-base dark:border-slate-700 dark:bg-slate-900"
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
                     >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
-                      <option value="Draft">Draft</option>
+                      {statusOptions.map((status) => (
+                        <option key={status} value={status}>{status}</option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -871,7 +872,7 @@ export function AddonCategoriesScreen() {
                     <Input id="addon-category-order" type="number" min={0} step={1}
                       value={Number.isNaN(formData.displayOrder) ? '' : formData.displayOrder}
                       onChange={(event) => setFormData({ ...formData, displayOrder: event.target.valueAsNumber })}
-                      className="mb-0 h-10" />
+                      className="mb-0 h-9" />
                   </div>
                 </div>
                 <label className="flex items-center gap-2 font-medium">
@@ -895,18 +896,18 @@ export function AddonCategoriesScreen() {
                   variant="outline"
                   type="button"
                   onClick={resetEditor}
-                  className={`h-10 px-4 text-sm ${purpleOutline}`}
+                  className={`h-9 px-4 text-sm ${purpleOutline}`}
                 >
                   Cancel
                 </Button>
 
-                <Button type="button" variant="outline" onClick={() => handleSaveForm(true)} className={`h-10 ${purpleOutline}`}>
+                <Button type="button" variant="outline" onClick={() => handleSaveForm(true)} className={`h-9 ${purpleOutline}`}>
                   Save as Draft
                 </Button>
                 <Button
                   type="button"
                   onClick={() => handleSaveForm()}
-                  className="h-10 px-4 text-sm font-medium bg-[#6d19e8] hover:bg-[#5814bd] text-white rounded-lg shadow-xs"
+                  className="h-9 px-4 text-sm font-medium bg-[#6d19e8] hover:bg-[#5814bd] text-white rounded-lg shadow-xs"
                 >
                   {saveState.isLoading ? 'Saving…' : isCreatingNew ? 'Create Category' : 'Update Category'}
                 </Button>

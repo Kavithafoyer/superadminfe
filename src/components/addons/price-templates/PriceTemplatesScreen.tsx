@@ -1,6 +1,7 @@
-﻿'use client';
+'use client';
 
 import { useState, type FormEvent } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import { Eye, Layers, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -8,26 +9,45 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   useCreateAddonPriceTemplateMutation, useDeleteAddonPriceTemplateMutation,
-  useGetPriceTemplateListQuery, useUpdateAddonPriceTemplateMutation,
+  useFilterAddonPriceTemplatesQuery, useGetPriceTemplateListQuery, useGetPriceTemplateLookupsQuery,
+  useUpdateAddonPriceTemplateMutation,
   type AddonPriceTemplateDto,
 } from '@/service/api/addonPriceTemplateApi';
 import { apiError, EditorActions, EditorTabs, Field, field, isActiveSubmit, Money, PricingWorkspace, Status, tierDraft, TierFields, tierPayload, type TierDraft } from '../PricingWorkspace';
 
 type TemplateDraft = {
-  id?: number; code: string; name: string; type: string; cycle: string; currency: string;
+  id?: number; templateId: string; code: string; name: string; type: string; cycle: string; currency: string;
   description: string; discount: string; tiers: TierDraft[]; show: boolean; customize: boolean; applied: number;
 };
 
 const blank: TemplateDraft = {
-  code: '', name: '', type: '', cycle: '', currency: '', description: '', discount: '', tiers: [],
+  templateId: '', code: '', name: '', type: '', cycle: '', currency: '', description: '', discount: '', tiers: [],
   show: false, customize: false, applied: 0,
 };
 const switchClass = 'relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-300 transition-colors before:absolute before:left-0.5 before:top-0.5 before:size-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-violet-700 checked:before:translate-x-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-700';
+const templateTabs = ['Basic Details', 'Tiered Pricing', 'Discounts', 'Applicability'] as const;
 const currencies = ['INR', 'USD', 'EUR'];
 const currencyCode = (code: string) => code.split(' ')[0];
 
 export function PriceTemplatesScreen() {
+  const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
+  const hasFilter = Boolean(appliedFilters['Template Type'] || appliedFilters['Billing Cycle'] || appliedFilters['Status']);
   const list = useGetPriceTemplateListQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data: lookups } = useGetPriceTemplateLookupsQuery();
+  const billingCycleOptions = lookups?.billingCycles ?? [
+    { value: 'Monthly', label: 'Monthly' },
+    { value: 'Annual', label: 'Annual' },
+  ];
+  const currencyOptions = lookups?.currencies ?? currencies.map((c) => ({ value: c, label: c }));
+  const filterQuery = useFilterAddonPriceTemplatesQuery(
+    hasFilter
+      ? {
+          ...(appliedFilters['Template Type'] ? { Billing_Type: appliedFilters['Template Type'] } : {}),
+          ...(appliedFilters['Billing Cycle'] ? { Billing_Cycle: appliedFilters['Billing Cycle'] } : {}),
+          ...(appliedFilters['Status'] ? { Is_Active: appliedFilters['Status'] === 'Active' } : {}),
+        }
+      : skipToken
+  );
   const [create, creating] = useCreateAddonPriceTemplateMutation();
   const [update, updating] = useUpdateAddonPriceTemplateMutation();
   const [remove, deleting] = useDeleteAddonPriceTemplateMutation();
@@ -38,7 +58,7 @@ export function PriceTemplatesScreen() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const busy = creating.isLoading || updating.isLoading || deleting.isLoading;
-  const templates = list.data ?? [];
+  const templates = (hasFilter ? filterQuery.data : list.data) ?? [];
   const discounts = templates.flatMap(template => template.Discount_Percentage == null ? [] : [Number(template.Discount_Percentage)]);
 
   function open(template?: AddonPriceTemplateDto) {
@@ -47,7 +67,7 @@ export function PriceTemplatesScreen() {
     setError('');
     setNotice('');
     setDraft(template ? {
-      id: template.id, code: template.Template_Code, name: template.Template_Name,
+      id: template.id, templateId: template.AddonPriceTemplate_Id, code: template.Template_Code, name: template.Template_Name,
       type: template.Billing_Type ?? '', cycle: template.Billing_Cycle ?? '',
       currency: currencyCode(template.Currency), description: template.Description ?? '',
       discount: template.Discount_Percentage ?? '',
@@ -60,8 +80,9 @@ export function PriceTemplatesScreen() {
     event.preventDefault();
     if (busy) return;
     setError('');
+    const autoCode = draft.code.trim() || `PT-${Date.now().toString().slice(-6)}`;
     const payload = {
-      Template_Code: draft.code.trim(), Template_Name: draft.name.trim(),
+      Template_Code: autoCode, Template_Name: draft.name.trim(),
       Billing_Type: draft.type, Billing_Cycle: draft.cycle, Currency: draft.currency,
       Description: draft.description, Discount_Percentage: draft.discount || null, Tiers: tierPayload(draft.tiers, true), Show_For_New_Addons: draft.show,
       Allow_Customization: draft.customize, Is_Active: isActiveSubmit(event.nativeEvent as SubmitEvent),
@@ -108,14 +129,15 @@ export function PriceTemplatesScreen() {
         ['Avg. Discount', discounts.length ? (discounts.reduce((sum, value) => sum + value, 0) / discounts.length).toFixed(1) + '%' : '—'],
       ]}
       filterLabels={["Template Type", "Billing Cycle"]}
-      columns={['Template Code', 'Template Name', 'Type', 'Billing Cycle', 'Currency', 'Tiers', 'Applied Add-ons', 'Status']}
+      onApplyFilters={setAppliedFilters}
+      columns={['Template ID', 'Template Name', 'Type', 'Billing Cycle', 'Currency', 'Tiers', 'Applied Add-ons', 'Status']}
       rows={templates.map(template => {
-        const values = [template.Template_Code, template.Template_Name, template.Billing_Type ?? '', template.Billing_Cycle ?? '', currencyCode(template.Currency), template.Tiers?.length ?? 0, template.Applied_Addons?.length ?? 0];
+        const values = [template.AddonPriceTemplate_Id, template.Template_Name, template.Billing_Type ?? '', template.Billing_Cycle ?? '', currencyCode(template.Currency), template.Tiers?.length ?? 0, template.Applied_Addons?.length ?? 0];
         return {
           id: template.id, filters: { 'Template Type': template.Billing_Type ?? '', 'Billing Cycle': template.Billing_Cycle ?? '' }, search: values.join(' '), active: template.Is_Active,
           cells: [<button type="button" className="font-semibold text-violet-700 underline" onClick={() => open(template)}>{values[0]}</button>, ...values.slice(1), <Status active={template.Is_Active} />], exportValues: [...values, template.Is_Active ? 'Active' : 'Draft'], edit: () => open(template),
           actions: <DropdownMenu modal={false}>
-            <DropdownMenuTrigger type="button" disabled={busy} aria-label={'Actions for ' + template.Template_Code}
+            <DropdownMenuTrigger type="button" disabled={busy} aria-label={'Actions for ' + template.AddonPriceTemplate_Id}
               className="rounded p-1 text-violet-700 hover:bg-violet-100 dark:text-violet-300 dark:hover:bg-violet-900">
               <MoreVertical aria-hidden className="size-4" />
             </DropdownMenuTrigger>
@@ -129,18 +151,26 @@ export function PriceTemplatesScreen() {
       })}>
       <form className="p-4" onSubmit={save} onInvalidCapture={() => setTab('Basic Details')}>
         <fieldset className="min-w-0 space-y-4" disabled={busy}>
-          <EditorTabs tabs={['Basic Details', 'Tiered Pricing', 'Discounts', 'Applicability']} value={tab} change={setTab} />
+          <EditorTabs tabs={[...templateTabs]} value={tab} change={setTab} />
           <div hidden={tab !== 'Basic Details'}><div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Template code"><Input required maxLength={50} value={draft.code} onChange={event => setDraft({ ...draft, code: event.target.value })} /></Field>
+            <Field label="Template ID"><Input readOnly disabled value={draft.templateId} placeholder="Auto-generated" className="font-mono bg-slate-100 text-slate-500 cursor-not-allowed" /></Field>
             <Field label="Template name"><Input required maxLength={150} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
             <Field label="Template type"><select required className={field} value={draft.type} onChange={event => setDraft({ ...draft, type: event.target.value })}>
               <option value="">Select template type</option>{[...new Set(['Subscription', 'Usage', 'Hybrid', draft.type])].filter(Boolean).map(value => <option key={value}>{value}</option>)}
             </select></Field>
             <Field label="Billing cycle"><select required className={field} value={draft.cycle} onChange={event => setDraft({ ...draft, cycle: event.target.value })}>
-              <option value="">Select billing cycle</option>{[...new Set(['Monthly', 'Annual', draft.cycle])].filter(Boolean).map(value => <option key={value}>{value}</option>)}
+              <option value="">Select billing cycle</option>
+              {(draft.cycle && !billingCycleOptions.some((o) => o.value === draft.cycle)
+                ? [...billingCycleOptions, { value: draft.cycle, label: draft.cycle }]
+                : billingCycleOptions
+              ).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select></Field>
             <Field label="Currency"><select required className={field} value={draft.currency} onChange={event => setDraft({ ...draft, currency: event.target.value })}>
-              <option value="">Select currency</option>{[...new Set([...currencies, draft.currency])].filter(Boolean).map(value => <option key={value}>{value}</option>)}
+              <option value="">Select currency</option>
+              {(draft.currency && !currencyOptions.some((o) => o.value === draft.currency)
+                ? [...currencyOptions, { value: draft.currency, label: draft.currency }]
+                : currencyOptions
+              ).map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
             </select></Field>
           </div></div>
           <div hidden={tab !== 'Basic Details'}><Field label="Description"><textarea rows={3} className={field + ' h-auto py-2'} value={draft.description} onChange={event => setDraft({ ...draft, description: event.target.value })} /></Field></div>
@@ -152,8 +182,19 @@ export function PriceTemplatesScreen() {
             {!!draft.id && <p className="text-muted-foreground">Applied to {draft.applied} add-ons</p>}
           </div></div>
           {error && <p className="break-words text-sm text-destructive" role="alert">{error}</p>}
-          <EditorActions busy={busy} onCancel={() => open()} saveLabel="Save Template"
-            onDelete={draft.id && !draft.applied ? () => void deleteTemplate(draft.id!) : undefined} />
+          {(() => {
+            const tabIndex = templateTabs.indexOf(tab as (typeof templateTabs)[number]);
+            return (
+              <EditorActions
+                busy={busy}
+                onCancel={() => open()}
+                saveLabel="Save Template"
+                onDelete={draft.id && !draft.applied ? () => void deleteTemplate(draft.id!) : undefined}
+                onPrev={!draft.id && tabIndex > 0 ? () => setTab(templateTabs[tabIndex - 1]) : undefined}
+                onNext={!draft.id && tabIndex >= 0 && tabIndex < templateTabs.length - 1 ? () => setTab(templateTabs[tabIndex + 1]) : undefined}
+              />
+            );
+          })()}
         </fieldset>
       </form>
     </PricingWorkspace>
@@ -166,7 +207,7 @@ export function PriceTemplatesScreen() {
             </span>
             <div className="min-w-0">
               <DialogTitle className="break-words text-lg font-semibold">{overview.Template_Name}</DialogTitle>
-              <DialogDescription>Template code {overview.Template_Code}</DialogDescription>
+              <DialogDescription>Template ID {overview.AddonPriceTemplate_Id}</DialogDescription>
             </div>
           </div>
         </DialogHeader>

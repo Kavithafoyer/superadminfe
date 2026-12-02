@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Package,
@@ -299,6 +299,21 @@ export function ProductMasterPlansScreen() {
     setFormFeatures([...plan.features]);
     setIsModalOpen(true);
   };
+
+  const handledEditPlanIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined' || plans.length === 0) return;
+    const editPlanId = new URLSearchParams(window.location.search).get('editPlanId');
+    if (!editPlanId || handledEditPlanIdRef.current === editPlanId) return;
+    const target = plans.find(
+      (p) => String(p.backendId) === editPlanId || p.id === editPlanId || p.code === editPlanId
+    );
+    if (target) {
+      handledEditPlanIdRef.current = editPlanId;
+      setSelectedPlanId(target.id);
+      openEditModal(target);
+    }
+  }, [plans]);
 
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();

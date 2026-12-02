@@ -287,7 +287,7 @@ export function InvoicesScreen() {
   };
 
   return (
-    <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-[1700px] mx-auto w-full">
+    <div className="flex flex-col gap-5 w-full">
       {/* 1. Header & Breadcrumb */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -296,7 +296,7 @@ export function InvoicesScreen() {
             <span className="text-slate-400">&rsaquo;</span>
             <span className="text-slate-800 dark:text-slate-200 font-bold">Invoices</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
             Invoices
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
