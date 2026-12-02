@@ -42,6 +42,10 @@ import {
   useCreateAddonPriceHistoryMutation,
   downloadAddonPriceHistoryExportCsv,
 } from '@/service/api/superAdminService';
+import {
+  useGetMarketplaceAddonProductsQuery,
+  useGetMarketplaceAddonsQuery,
+} from '@/service/api/marketplaceAddonApi';
 
 export function PriceHistoryScreen() {
   const [historyItems, setHistoryItems] = useState<PriceHistoryItem[]>(INITIAL_PRICE_HISTORY);
@@ -49,11 +53,13 @@ export function PriceHistoryScreen() {
   const [activeTab, setActiveTab] = useState<'Add-on' | 'Plan' | 'Price Template'>('Add-on');
 
   // Filter States
-  const [productFilter, setProductFilter] = useState('Pegatto CRM');
-  const [addonFilter, setAddonFilter] = useState('WhatsApp CRM Integration');
+  const [productFilter, setProductFilter] = useState('All Products');
+  const [addonFilter, setAddonFilter] = useState('All Add-ons');
   const [dateRange, setDateRange] = useState('01 Aug 2026 – 18 Nov 2026');
 
   // RTK Query API Integrations
+  const { data: productDropdown = [] } = useGetMarketplaceAddonProductsQuery();
+  const { data: addonDropdown = [] } = useGetMarketplaceAddonsQuery();
   const { data: kpiData } = useGetAddonPriceHistoryKPIQuery();
   const {
     data: apiHistoryPage,
@@ -161,9 +167,34 @@ export function PriceHistoryScreen() {
     }
   }, [mappedHistoryItems]);
 
+  const productOptions = useMemo(() => {
+    const names = new Set<string>();
+    productDropdown.forEach((p) => {
+      const label = p.product_name || p.name;
+      if (label) names.add(label);
+    });
+    historyItems.forEach((item) => {
+      if (item.product) names.add(item.product);
+    });
+    return Array.from(names);
+  }, [productDropdown, historyItems]);
+
+  const addonOptions = useMemo(() => {
+    const names = new Set<string>();
+    addonDropdown.forEach((a) => {
+      if (a.Addon_Name) names.add(a.Addon_Name);
+    });
+    historyItems.forEach((item) => {
+      if (item.addonName) names.add(item.addonName);
+    });
+    return Array.from(names);
+  }, [addonDropdown, historyItems]);
+
   const selectedItem = useMemo(() => {
     return (
-      historyItems.find((item) => item.addonName === addonFilter) ||
+      (addonFilter !== 'All Add-ons'
+        ? historyItems.find((item) => item.addonName === addonFilter)
+        : undefined) ||
       historyItems.find((item) => item.id === selectedItemId) ||
       historyItems[0]
     );
@@ -179,7 +210,7 @@ export function PriceHistoryScreen() {
     try {
       const res = await filterPriceHistory({
         addon_name: addonFilter !== 'All Add-ons' ? addonFilter : undefined,
-        product: productFilter,
+        product: productFilter !== 'All Products' ? productFilter : undefined,
       }).unwrap();
       if (res && res.length > 0) {
         // Results returned from backend filter
@@ -187,15 +218,17 @@ export function PriceHistoryScreen() {
     } catch (e) {
       console.error('Filter query failed:', e);
     }
-    const matched = historyItems.find((i) => i.addonName === addonFilter);
-    if (matched) {
-      setSelectedItemId(matched.id);
+    if (addonFilter !== 'All Add-ons') {
+      const matched = historyItems.find((i) => i.addonName === addonFilter);
+      if (matched) {
+        setSelectedItemId(matched.id);
+      }
     }
   };
 
   const handleResetFilter = () => {
-    setProductFilter('Pegatto CRM');
-    setAddonFilter('WhatsApp CRM Integration');
+    setProductFilter('All Products');
+    setAddonFilter('All Add-ons');
     setDateRange('01 Aug 2026 – 18 Nov 2026');
     setSelectedItemId(historyItems[0]?.id || '');
     refetchHistory();
@@ -403,10 +436,12 @@ export function PriceHistoryScreen() {
               onChange={(e) => setProductFilter(e.target.value)}
               className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300"
             >
-              <option>Pegatto CRM</option>
-              <option>Pegatto Education</option>
-              <option>Pegatto IT</option>
-              <option>Qintra</option>
+              <option value="All Products">All Products</option>
+              {productOptions.map((prod) => (
+                <option key={prod} value={prod}>
+                  {prod}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -419,9 +454,10 @@ export function PriceHistoryScreen() {
               onChange={(e) => setAddonFilter(e.target.value)}
               className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300 font-semibold"
             >
-              {historyItems.map((item) => (
-                <option key={item.id} value={item.addonName}>
-                  {item.addonName}
+              <option value="All Add-ons">All Add-ons</option>
+              {addonOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </select>

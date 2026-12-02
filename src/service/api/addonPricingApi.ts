@@ -65,6 +65,7 @@ export interface AddonPricingKPI {
 }
 
 export interface AddonPricingFilterParams {
+  product?: string;
   category?: string;
   pricing_model?: string;
   status?: string;

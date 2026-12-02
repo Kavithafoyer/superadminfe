@@ -858,7 +858,7 @@ export default function ExecutiveDashboardPage() {
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                   Conversion Rate
                 </span>
-                <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 my-1 tracking-tight">
+                <span className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 my-1 tracking-tight">
                   {conversion?.conversion_rate ?? 0}%
                 </span>
                 <span

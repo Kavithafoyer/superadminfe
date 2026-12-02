@@ -116,6 +116,30 @@ export function SubscriptionCreateSidePanel({
     const orgId = typeof window !== 'undefined' ? (localStorage.getItem('OrganizationId') || '1') : '1';
     const userId = typeof window !== 'undefined' ? (localStorage.getItem('UserId') || '1') : '1';
 
+    const startObj = new Date(`${startDate}T00:00:00Z`);
+    const isTrialStatus = status.toLowerCase() === 'trial';
+    const computeEndDateStr = () => {
+      if (Number.isNaN(startObj.getTime())) return undefined;
+      const endObj = new Date(startObj.getTime());
+      if (isTrialStatus) {
+        const trialDays = Number(selectedPlan?.Trialperiod) || 14;
+        endObj.setUTCDate(endObj.getUTCDate() + trialDays);
+        return endObj.toISOString().slice(0, 10);
+      }
+      const periodLow = subscriptionPeriod.toLowerCase();
+      if (periodLow.includes('year') || periodLow.includes('annual')) {
+        endObj.setUTCFullYear(endObj.getUTCFullYear() + 1);
+      } else if (periodLow.includes('quarter')) {
+        endObj.setUTCMonth(endObj.getUTCMonth() + 3);
+      } else if (periodLow.includes('half')) {
+        endObj.setUTCMonth(endObj.getUTCMonth() + 6);
+      } else {
+        endObj.setUTCMonth(endObj.getUTCMonth() + 1);
+      }
+      return endObj.toISOString().slice(0, 10);
+    };
+    const computedEndDate = computeEndDateStr();
+
     const payload: Record<string, any> = {
       Subscription_Name: subscriptionName.trim(),
       Customer_Id: Number(customerId),
@@ -133,9 +157,13 @@ export function SubscriptionCreateSidePanel({
       TaxAmount: Number(taxAmount) || 0,
       SubscriptionPeriod: subscriptionPeriod,
       start_date: startDate,
+      end_date: computedEndDate,
+      Next_Renewal_Date: computedEndDate,
       SubscriptionDate: startDate,
       status: status.toLowerCase(),
-      is_trial: status.toLowerCase() === 'trial',
+      is_trial: isTrialStatus,
+      Trial_Start_Date: isTrialStatus ? startDate : undefined,
+      Trial_End_Date: isTrialStatus ? computedEndDate : undefined,
       Basestorage_Size: Number(storageSize) || 0,
       Operation_cost: Number(operationCost) || 0,
       Server_cost: Number(serverCost) || 0,

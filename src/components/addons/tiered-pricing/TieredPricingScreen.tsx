@@ -1,6 +1,7 @@
-﻿'use client';
+'use client';
 
 import { useState, type FormEvent } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import { Input } from '@/components/ui/input';
 import { Eye, MoreVertical, Pencil, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -9,7 +10,7 @@ import type { AddonPricingDto, TierScheduleDetails } from '@/service/api/addonPr
 import { Button } from '@/components/ui/button';
 import { useGetAddonPricingWithoutPaginationQuery } from '@/service/api/addonPricingApi';
 import { useGetAddonPriceTemplatesWithoutPaginationQuery } from '@/service/api/addonPriceTemplateApi';
-import { useSaveAddonTierScheduleMutation } from '@/service/api/addonTieredPricingApi';
+import { useFilterAddonTieredPricingQuery, useSaveAddonTierScheduleMutation } from '@/service/api/addonTieredPricingApi';
 import { useGetMarketplaceAddonsQuery } from '@/service/api/marketplaceAddonApi';
 import { apiError, EditorActions, EditorTabs, Field, field, isActiveSubmit, Money, PricingWorkspace, Status, tierDraft, TierFields, tierPayload, type TierDraft } from '../PricingWorkspace';
 
@@ -17,8 +18,21 @@ type Draft = { addon: number; pricing: number; template: number; details: TierSc
 const blankDetails = { Code: '', Name: '', Billing_Cycle: '', Method: 'Volume Based', Usage_Metric: 'Users' };
 const blank: Draft = { addon: 0, pricing: 0, template: 0, details: blankDetails, tiers: [] };
 
+const tierTabs = ['Basic Details', 'Tier Configuration', 'Applicability', 'Advanced'] as const;
+
 export function TieredPricingScreen() {
+  const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>({});
+  const hasFilter = Boolean(appliedFilters['Product'] || appliedFilters['Add-on'] || appliedFilters['Status']);
   const pricingList = useGetAddonPricingWithoutPaginationQuery(undefined, { refetchOnMountOrArgChange: true });
+  useFilterAddonTieredPricingQuery(
+    hasFilter
+      ? {
+          ...(appliedFilters['Product'] ? { product: appliedFilters['Product'] } : {}),
+          ...(appliedFilters['Add-on'] ? { addon_name: appliedFilters['Add-on'] } : {}),
+          ...(appliedFilters['Status'] ? { Is_Active: appliedFilters['Status'] === 'Active' } : {}),
+        }
+      : skipToken
+  );
   const templateList = useGetAddonPriceTemplatesWithoutPaginationQuery(undefined, { refetchOnMountOrArgChange: true });
   const addonList = useGetMarketplaceAddonsQuery(undefined, { refetchOnMountOrArgChange: true });
   const [saveSchedule, saving] = useSaveAddonTierScheduleMutation();
@@ -96,7 +110,7 @@ export function TieredPricingScreen() {
   return <>
     {notice && <p className="mb-3 text-sm text-emerald-700" role="status">{notice}</p>}
     <PricingWorkspace title="Tiered Pricing" description="Create a schedule from the template assigned to a saved add-on pricing rule."
-      createLabel="Create Tiered Pricing" onCreate={() => { setDraft(blank); setTab('Tier Configuration'); setError(''); setNotice(''); }} pending={loading} failed={failed}
+      createLabel="Create Tiered Pricing" onCreate={() => { setDraft(blank); setTab('Basic Details'); setError(''); setNotice(''); }} pending={loading} failed={failed}
       retry={() => queries.forEach(query => void query.refetch())}
       selectedId={draft?.pricing}
       editorStatus={draft && tierGroups.has(draft.pricing) ? tierGroups.get(draft.pricing)?.some(tier => tier.Is_Active) : undefined}
@@ -108,6 +122,7 @@ export function TieredPricingScreen() {
         ['Avg. Volume Discount', averageDiscount],
       ]}
       filterLabels={['Product', 'Add-on']}
+      onApplyFilters={setAppliedFilters}
       columns={['Plan Code', 'Plan Name', 'Add-on', 'Billing Cycle', 'Tiers', 'Status']}
       rows={schedules.map(rule => {
         const group = tierGroups.get(rule.id) ?? [];
@@ -131,8 +146,8 @@ export function TieredPricingScreen() {
       })}>
       <form className="p-4" onSubmit={save}>
         <fieldset className="min-w-0 space-y-4" disabled={saving.isLoading || loading || failed}>
-          <EditorTabs tabs={['Basic Details', 'Tier Configuration', 'Applicability', 'Advanced']} value={tab} change={setTab} />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <EditorTabs tabs={[...tierTabs]} value={tab} change={setTab} />
+          <div hidden={tab !== 'Basic Details'} className="grid gap-3 sm:grid-cols-2">
             <Field label="Plan Code"><Input required maxLength={50} value={draft.details.Code} onChange={event => setDraft({ ...draft, details: { ...draft.details, Code: event.target.value } })} /></Field>
             <Field label="Plan Name"><Input required maxLength={150} value={draft.details.Name} onChange={event => setDraft({ ...draft, details: { ...draft.details, Name: event.target.value } })} /></Field>
             <Field label="Add-on"><select className={field} required value={draft.addon || ''} onChange={event => {
@@ -169,8 +184,20 @@ export function TieredPricingScreen() {
             {tab === 'Tier Configuration' && !!draft.tiers.length && draft.tiers[0].Tier_Price && <p className="rounded-xl border border-violet-100 bg-violet-50 p-3 text-xs text-slate-700 dark:bg-violet-950/40 dark:text-slate-200">The first tier covers {draft.tiers[0].Min_Employees || '—'} to {draft.tiers[0].Max_Employees || '—'} {draft.details.Usage_Metric.toLowerCase()} at {draft.tiers[0].Tier_Price} {template.Currency}.</p>}
           </>}
           {error && <p className="break-words text-sm text-destructive" role="alert">{error}</p>}
-          <EditorActions busy={saving.isLoading} disabled={!template || !draft.tiers.length} onCancel={() => { setDraft(blank); setTab('Tier Configuration'); setError(''); }} saveLabel={tierGroups.has(draft.pricing) ? 'Update Tiered Pricing' : 'Save Tiered Pricing'}
-          />
+          {(() => {
+            const isEditing = tierGroups.has(draft.pricing);
+            const tabIndex = tierTabs.indexOf(tab as (typeof tierTabs)[number]);
+            return (
+              <EditorActions
+                busy={saving.isLoading}
+                disabled={tab !== 'Advanced' ? false : !template || !draft.tiers.length}
+                onCancel={() => { setDraft(blank); setTab('Basic Details'); setError(''); }}
+                saveLabel={isEditing ? 'Update Tiered Pricing' : 'Save Tiered Pricing'}
+                onPrev={tabIndex > 0 ? () => setTab(tierTabs[tabIndex - 1]) : undefined}
+                onNext={tabIndex >= 0 && tabIndex < tierTabs.length - 1 ? () => setTab(tierTabs[tabIndex + 1]) : undefined}
+              />
+            );
+          })()}
         </fieldset>
       </form>
     </PricingWorkspace>

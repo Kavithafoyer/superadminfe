@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -104,7 +104,7 @@ export function PurchaseCreateScreen() {
       channel: paymentChannel,
       invoiceNo: `INV-${Math.floor(100000 + Math.random() * 900000)}`,
       activationDate: paymentStatus === 'Paid' ? `${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, 10:24 AM` : 'Pending',
-      validity: `${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} – 18 Nov 2027`,
+      validity: `${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} � 18 Nov 2027`,
       timeline: [
         { title: 'Purchase Received', date: 'Just now', completed: true },
         { title: 'Payment Confirmed', date: paymentStatus === 'Paid' ? 'Just now' : 'Pending', completed: paymentStatus === 'Paid' },
@@ -119,7 +119,7 @@ export function PurchaseCreateScreen() {
   };
 
   return (
-    <div className="flex flex-col gap-6 p-4 sm:p-6 max-w-[1400px] mx-auto w-full pb-16">
+    <div className="flex flex-col gap-6 w-full pb-12">
       {/* 1. Header Bar matching Shift Master Edit/Create design */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
         <div>
@@ -299,7 +299,7 @@ export function PurchaseCreateScreen() {
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Base Plan Price (₹)
+                Base Plan Price (?)
               </label>
               <Input
                 type="number"
@@ -349,7 +349,7 @@ export function PurchaseCreateScreen() {
                   </span>
                   <span>{addon.name}</span>
                   <span className={cn('text-[11px]', isSelected ? 'text-purple-200' : 'text-slate-400')}>
-                    (+₹{addon.price.toLocaleString()})
+                    (+?{addon.price.toLocaleString()})
                   </span>
                 </button>
               );
@@ -431,19 +431,19 @@ export function PurchaseCreateScreen() {
             <div>
               <span className="text-slate-500">Subtotal (Excl. Tax):</span>
               <p className="text-base font-bold text-slate-900 dark:text-slate-100">
-                ₹{subTotal.toLocaleString('en-IN')}
+                ?{subTotal.toLocaleString('en-IN')}
               </p>
             </div>
             <div>
               <span className="text-slate-500">GST (18%):</span>
               <p className="text-base font-bold text-slate-900 dark:text-slate-100">
-                ₹{gstAmount.toLocaleString('en-IN')}
+                ?{gstAmount.toLocaleString('en-IN')}
               </p>
             </div>
             <div className="border-l border-purple-200 dark:border-slate-700 pl-4">
               <span className="text-slate-500 font-semibold">Total Payable Amount:</span>
               <p className="text-xl font-extrabold text-[#6222cc] dark:text-purple-400">
-                ₹{grandTotal.toLocaleString('en-IN')}
+                ?{grandTotal.toLocaleString('en-IN')}
               </p>
             </div>
           </div>

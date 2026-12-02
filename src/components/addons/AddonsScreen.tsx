@@ -52,7 +52,7 @@ export function AddonsScreen() {
   const draftCount = MOCK_ADDONS.filter((a) => a.status === 'draft').length;
 
   return (
-    <div className="space-y-6 p-6">
+    <div className="space-y-6 w-full">
       {/* Top Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

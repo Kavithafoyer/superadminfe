@@ -187,8 +187,15 @@ export default function TenantFleetTelemetryPage() {
     toast.info('Filters reset to default');
   };
 
-  // Safe donut data
+  // Safe donut data (prefer active tenant deployments from tenant_management)
   const donutData = useMemo(() => {
+    const instProducts = instance?.instances_by_product;
+    if (Array.isArray(instProducts) && instProducts.length > 0) {
+      return instProducts.map((item) => ({
+        name: item.product_type || 'Unassigned',
+        value: item.total,
+      }));
+    }
     const list = insights?.churn_by_product;
     if (Array.isArray(list) && list.length > 0) {
       return list.map((item) => ({ name: item.product, value: item.total }));
@@ -201,13 +208,55 @@ export default function TenantFleetTelemetryPage() {
       { name: 'Retail', value: 12 },
       { name: 'Real Estate', value: 10 },
     ];
-  }, [insights]);
+  }, [instance, insights]);
 
   const totalDonutValue = donutData.reduce((acc, curr) => acc + curr.value, 0);
 
+  const growthChartData = useMemo(() => {
+    const series = instance?.tenant_growth;
+    if (Array.isArray(series) && series.length > 0) {
+      return series.map((item) => ({
+        month: item.period || item.month || '',
+        active: item.active ?? 0,
+        trial: item.trial ?? 0,
+        churned: 0,
+      }));
+    }
+    return MONTHLY_GROWTH_DATA;
+  }, [instance]);
+
+  // Tenant records sourced from tenant_management via InstanceAnalyticsAPI
+  const tenantRows = useMemo<TenantRecord[]>(() => {
+    const details = instance?.tenant_details;
+    if (Array.isArray(details) && details.length > 0) {
+      return details.map((t, idx) => {
+        const rawStatus = String(t.status || 'Active').toLowerCase();
+        const mappedStatus: TenantRecord['status'] =
+          rawStatus.includes('trial')
+            ? 'Trial'
+            : rawStatus.includes('suspend')
+              ? 'Suspended'
+              : rawStatus.includes('pend') || rawStatus.includes('onboard')
+                ? 'Pending'
+                : 'Active';
+        return {
+          id: String(t.account_id || t.instance_id || t.id || idx + 1),
+          name: t.tenant_name || t.tenant_code || `Tenant #${idx + 1}`,
+          subdomain: t.subdomain || t.database_name || '—',
+          plan: t.plan_name || 'Standard',
+          status: mappedStatus,
+          seats: Number(t.seats ?? 0),
+          renewalDate: t.next_renewal_date || '—',
+          mrr: t.mrr_formatted || `₹ ${Number(t.mrr ?? 0).toLocaleString('en-IN')}`,
+        };
+      });
+    }
+    return FALLBACK_TENANTS;
+  }, [instance]);
+
   // Filtered tenants
   const filteredTenants = useMemo(() => {
-    return FALLBACK_TENANTS.filter((t) => {
+    return tenantRows.filter((t) => {
       const matchSearch =
         !tenantSearch.trim() ||
         t.name.toLowerCase().includes(tenantSearch.toLowerCase()) ||
@@ -216,9 +265,18 @@ export default function TenantFleetTelemetryPage() {
       const matchStatus = tenantStatusFilter === 'All' || t.status === tenantStatusFilter;
       return matchSearch && matchStatus;
     });
-  }, [tenantSearch, tenantStatusFilter]);
+  }, [tenantRows, tenantSearch, tenantStatusFilter]);
 
   // Tinted 8 KPI Cards Data
+  const activeFleetTenantsValue =
+    instanceData && (instanceData.active_tenants ?? instanceData.total_tenants ?? instanceData.active_instances) !== undefined
+      ? (instanceData.active_tenants ?? instanceData.total_tenants ?? instanceData.active_instances ?? 0).toLocaleString('en-IN')
+      : '9,420';
+  const provisionedSeatsValue =
+    instanceData && typeof instanceData.provisioned_seats === 'number'
+      ? `${instanceData.provisioned_seats.toLocaleString('en-IN')} Seats`
+      : '18,500 Seats';
+
   const KPI_CARDS = [
     {
       title: 'Active Subscriptions',
@@ -242,10 +300,10 @@ export default function TenantFleetTelemetryPage() {
     },
     {
       title: 'Active Fleet Tenants',
-      value: '9,420',
+      value: activeFleetTenantsValue,
       change: '+16%',
       isPositive: true,
-      subtext: 'Across 6 global regions',
+      subtext: 'From tenant_management',
       icon: Building2,
       iconColor: 'text-amber-600 dark:text-amber-400',
       cardBg: 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/90 dark:border-amber-800/60',
@@ -262,7 +320,7 @@ export default function TenantFleetTelemetryPage() {
     },
     {
       title: 'Provisioned Quota',
-      value: '18,500 Seats',
+      value: provisionedSeatsValue,
       change: '78%',
       isPositive: true,
       subtext: 'Active tenant allocations',
@@ -527,7 +585,7 @@ export default function TenantFleetTelemetryPage() {
           <CardContent className="p-4 sm:p-5">
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={MONTHLY_GROWTH_DATA} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                <AreaChart data={growthChartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                   <defs>
                     <linearGradient id="activeGradient" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
@@ -613,7 +671,9 @@ export default function TenantFleetTelemetryPage() {
                     style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
                   />
                   <span className="text-slate-600 dark:text-slate-400 text-[11px] truncate flex-1">{item.name}</span>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">{item.value}%</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">
+                    {item.value} ({totalDonutValue > 0 ? Math.round((item.value / totalDonutValue) * 100) : 0}%)
+                  </span>
                 </div>
               ))}
             </div>

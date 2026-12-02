@@ -1,14 +1,16 @@
-﻿'use client';
+'use client';
 
 import { useState, type FormEvent, type ReactNode } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import { Coins, Download, Grid2X2, MoreVertical, Pencil, Plus, Search, Tag, Ticket, Trash2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { apiError, Field } from '../PricingWorkspace';
 import {
-  useCreateAddonDiscountCouponMutation, useDeleteAddonDiscountCouponMutation, useGetAddonDiscountCouponKPIQuery,
-  useGetAddonDiscountCouponOptionsQuery, useGetAddonDiscountCouponWithoutPaginationQuery, useUpdateAddonDiscountCouponMutation,
+  useCreateAddonDiscountCouponMutation, useDeleteAddonDiscountCouponMutation, useFilterAddonDiscountCouponQuery,
+  useGetAddonDiscountCouponKPIQuery, useGetAddonDiscountCouponOptionsQuery,
+  useGetAddonDiscountCouponWithoutPaginationQuery, useUpdateAddonDiscountCouponMutation,
   type AddonDiscountCouponDto as Offer,
 } from '@/service/api/addonDiscountCouponApi';
 
@@ -59,6 +61,17 @@ export function DiscountsCouponsScreen() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [filters, setFilters] = useState(filtersEmpty);
   const [applied, setApplied] = useState(filtersEmpty);
+  const hasFilter = Boolean(applied.product || applied.type || applied.status);
+  const filterQuery = useFilterAddonDiscountCouponQuery(
+    hasFilter
+      ? {
+          Kind: kind,
+          ...(applied.product ? { Product: applied.product } : {}),
+          ...(applied.type ? { Discount_Type: applied.type } : {}),
+          ...(applied.status ? { Status: applied.status } : {}),
+        }
+      : skipToken
+  );
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
@@ -70,7 +83,7 @@ export function DiscountsCouponsScreen() {
   const products = options.data?.products ?? [];
   const addons = options.data?.addons ?? [];
   const plans = (options.data?.plans ?? []).filter(plan => !draft?.products.length || (plan.Product_id != null && draft.products.includes(plan.Product_id)));
-  const offers = list.data ?? [];
+  const offers = (hasFilter ? filterQuery.data : list.data) ?? [];
   const current = offers.find(item => item.id === draft?.id);
   const visible = offers.filter(item => item.Kind === kind &&
     (!applied.type || item.Discount_Type === applied.type) &&
@@ -152,7 +165,7 @@ export function DiscountsCouponsScreen() {
 
   return <section className="space-y-4">
     <header className="flex flex-wrap justify-between gap-3">
-      <div><h1 className="text-3xl font-bold tracking-tight">Discounts &amp; Coupons</h1><p className="text-sm text-muted-foreground">Manage automatic discounts and coupon codes for subscriptions and add-on purchases.</p></div>
+      <div><h1 className="text-2xl font-bold tracking-tight">Discounts &amp; Coupons</h1><p className="text-sm text-muted-foreground">Manage automatic discounts and coupon codes for subscriptions and add-on purchases.</p></div>
       <Button className={primary} onClick={() => open()}><Plus />Create Discount / Coupon</Button>
     </header>
     <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy={cards.isFetching}>

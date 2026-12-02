@@ -197,6 +197,57 @@ export const addonPriceTemplateApi = baseApi.injectEndpoints({
       onQueryStarted: broadcastPricingChange,
       extraOptions,
     }),
+
+    // 7. Userlookup Dropdowns (Billing Cycle & Currency)
+    getPriceTemplateLookups: builder.query<{
+      billingCycles: { value: string; label: string }[];
+      currencies: { value: string; label: string }[];
+    }, void>({
+      query: () => 'useradmin/Userlookuplist/',
+      transformResponse: (res: unknown) => {
+        const defaultCycles = [
+          { value: 'Monthly', label: 'Monthly' },
+          { value: 'Annual', label: 'Annual' },
+        ];
+        const defaultCurrencies = [
+          { value: 'INR', label: 'INR' },
+          { value: 'USD', label: 'USD' },
+          { value: 'EUR', label: 'EUR' },
+        ];
+        const raw =
+          (res as { data?: unknown; results?: unknown })?.data ??
+          (res as { results?: unknown })?.results ??
+          res;
+        if (!Array.isArray(raw)) {
+          return { billingCycles: defaultCycles, currencies: defaultCurrencies };
+        }
+        const extractOptions = (lookupName: string, fallback: { value: string; label: string }[]) => {
+          const match = raw.find(
+            (item: any) =>
+              typeof item?.Lookupname === 'string' &&
+              item.Lookupname.trim().toLowerCase() === lookupName,
+          );
+          if (match && Array.isArray(match.Values) && match.Values.length > 0) {
+            const mapped = match.Values.map((v: any) => {
+              if (typeof v === 'object' && v !== null) {
+                const value = String(v.value ?? v.label ?? '');
+                const label = String(v.label ?? v.value ?? '');
+                return value ? { value, label: label || value } : null;
+              }
+              const s = String(v);
+              return s ? { value: s, label: s } : null;
+            }).filter((x: { value: string; label: string } | null): x is { value: string; label: string } => x !== null);
+            if (mapped.length > 0) return mapped;
+          }
+          return fallback;
+        };
+        return {
+          billingCycles: extractOptions('billing cycle', defaultCycles),
+          currencies: extractOptions('currency', defaultCurrencies),
+        };
+      },
+      extraOptions,
+    }),
   }),
 });
 
@@ -214,6 +265,7 @@ export const {
   useCreateAddonPriceTemplateMutation,
   useUpdateAddonPriceTemplateMutation,
   useDeleteAddonPriceTemplateMutation,
+  useGetPriceTemplateLookupsQuery,
 } = addonPriceTemplateApi;
 
 /**
