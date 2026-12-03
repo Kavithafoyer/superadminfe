@@ -65,9 +65,6 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
         headers.set('Authorization', `Bearer ${newToken}`);
         try {
           res = await makeRequest(primaryHost);
-          if (!res.ok && (res.status === 404 || res.status === 502) && primaryHost !== fallbackHost) {
-            res = await makeRequest(fallbackHost);
-          }
           if (res.ok) {
             const text = await res.text();
             try {
