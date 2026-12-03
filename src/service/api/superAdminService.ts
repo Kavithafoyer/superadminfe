@@ -3055,6 +3055,54 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       providesTags: ['TenantApplications'],
     }),
+    createTenantApplication: builder.mutation<any, {
+      organization_name: string;
+      contact_person: string;
+      email: string;
+      mobile: string;
+      product_name: string;
+      product_icon?: string;
+      product?: number | null;
+      plan_name: string;
+      plan?: number | null;
+      expected_users: number;
+      url_name?: string;
+      instance_name?: string;
+      review_notes?: string;
+    }>({
+      query: (body) => ({
+        url: 'tenant-management/applications/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['TenantApplications', 'TenantSummary'],
+    }),
+    updateTenantApplication: builder.mutation<any, {
+      id: string | number;
+      data: Partial<{
+        organization_name: string;
+        contact_person: string;
+        email: string;
+        mobile: string;
+        product_name: string;
+        product_icon: string;
+        product: number | null;
+        plan_name: string;
+        plan: number | null;
+        expected_users: number;
+        url_name: string;
+        instance_name: string;
+        review_notes: string;
+        status: 'Pending' | 'Approved' | 'Rejected';
+      }>;
+    }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/applications/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantApplications', 'TenantSummary'],
+    }),
     reviewTenantApplication: builder.mutation<any, { id: string | number; status: 'Approved' | 'Rejected'; review_notes?: string }>({
       query: ({ id, status, review_notes }) => ({
         url: `tenant-management/applications/${id}/review/`,
@@ -3072,19 +3120,24 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
     advanceTenantOnboarding: builder.mutation<any, {
       id: string | number;
-      action: string;
+      action?: string;
+      formData?: FormData;
       checklist_data?: any;
       subdomain?: string;
       custom_domain?: string;
+      ip_address?: string;
+      port?: number;
+      product_type?: string;
       database_name?: string;
       database_engine?: string;
       admin_email?: string;
       admin_username?: string;
+      admin_password?: string;
     }>({
-      query: ({ id, ...body }) => ({
+      query: ({ id, formData, ...body }) => ({
         url: `tenant-management/onboarding/${id}/advance/`,
         method: 'POST',
-        body,
+        body: formData || body,
       }),
       invalidatesTags: ['TenantOnboardings', 'TenantLifecycles', 'TenantSummary', 'TenantApplications'],
     }),
@@ -3159,7 +3212,27 @@ export const superAdminApi = baseApi.injectEndpoints({
       query: () => 'tenant-management/dashboard-summary/',
       providesTags: ['TenantSummary'],
     }),
+    getProductSqlBackups: builder.query<{ status: boolean; count: number; data: any[] }, void>({
+      query: () => 'tenant-management/product-sql-backups/',
+      providesTags: ['TenantOnboardings'],
+    }),
+    uploadProductSqlBackup: builder.mutation<any, FormData>({
+      query: (formData) => ({
+        url: 'tenant-management/product-sql-backups/',
+        method: 'POST',
+        body: formData,
+      }),
+      invalidatesTags: ['TenantOnboardings'],
+    }),
+    deleteProductSqlBackup: builder.mutation<any, { product_name: string }>({
+      query: ({ product_name }) => ({
+        url: `tenant-management/product-sql-backups/?product_name=${encodeURIComponent(product_name)}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['TenantOnboardings'],
+    }),
   }),
+  overrideExisting: true,
 });
 
 export const {
@@ -3284,6 +3357,8 @@ export const {
   useSubmitProductApprovalMutation,
   // Tenant Management 5-Stage Lifecycle Hooks
   useGetTenantApplicationsQuery,
+  useCreateTenantApplicationMutation,
+  useUpdateTenantApplicationMutation,
   useReviewTenantApplicationMutation,
   useGetTenantOnboardingListQuery,
   useAdvanceTenantOnboardingMutation,
@@ -3298,4 +3373,7 @@ export const {
   useUpdateTenantRetentionSettingMutation,
   useGetTenantPolicyVersionsQuery,
   useGetTenantDashboardSummaryQuery,
+  useGetProductSqlBackupsQuery,
+  useUploadProductSqlBackupMutation,
+  useDeleteProductSqlBackupMutation,
 } = superAdminApi;
