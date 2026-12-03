@@ -4676,8 +4676,6 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantOnboardings'],
     }),
-  }),
-  overrideExisting: true,
 
   // Product Category Master Endpoints (Integrated with Live Django Backend)
   getProductCategoryList: builder.query<
