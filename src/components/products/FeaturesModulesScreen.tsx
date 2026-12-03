@@ -16,7 +16,7 @@ import {
   useGetProductFeaturesQuery, useGetProductModulesQuery, useSaveProductFeatureMutation,
   useSaveProductModuleMutation,
 } from '@/service/api/productEditionApi';
-import { useGetProductMasterLookupsQuery } from '@/service/api/superAdminService';
+import { useGetProductMasterLookupsQuery, useGetStatusLookupQuery } from '@/service/api/superAdminService';
 import { apiError, Field } from '../addons/PricingWorkspace';
 import { ProductHeader, ProductSummary, ProductTabs, ProductWorkspace, productHref, productPrimary, type ProductWorkspaceSelection } from './ProductWorkspace';
 
@@ -326,6 +326,10 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
   }
 
   const active = isModule ? editorTab : 'features';
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
   const productId = selection.product.id;
   const editorClass = "h-full min-w-0 space-y-4 rounded-xl border border-[#e0e5f5] bg-white p-4 shadow-sm";
   const changeFeatureEditions = (featureId: number, editionIds: number[]) => {
@@ -389,7 +393,7 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
         <Field label="Status"><span className="relative">
           <span aria-hidden="true" className={'pointer-events-none absolute left-3 top-3.5 size-2 rounded-full ' + (draft.active ? 'bg-[#00860d]' : 'bg-slate-400')} />
           <select className={control + ' appearance-none pl-7 pr-7'} value={draft.active ? 'active' : 'inactive'} onChange={event => setDraft({ ...draft, active: event.target.value === 'active' })}>
-            <option value="active">Active</option><option value="inactive">Inactive</option>
+            {statusOptions.map(opt => <option key={opt.value} value={opt.value.toLowerCase()}>{opt.label}</option>)}
           </select><ChevronDown aria-hidden="true" className="pointer-events-none absolute right-2.5 top-3 size-4" />
         </span></Field>
       </div>
@@ -422,7 +426,7 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
             onChange={event => updateFeatureDraft({ name: event.target.value })} /></Field>
           <Field label="Status"><select className={control} value={featureEditor.value.active ? 'active' : 'inactive'}
             onChange={event => updateFeatureDraft({ active: event.target.value === 'active' })}>
-            <option value="active">Active</option><option value="inactive">Inactive</option>
+            {statusOptions.map(opt => <option key={opt.value} value={opt.value.toLowerCase()}>{opt.label}</option>)}
           </select></Field>
         </div>
         <Field label="Description"><Textarea rows={2} value={featureEditor.value.description}
@@ -607,6 +611,10 @@ function ModuleFeatureTable({ productId, moduleId, busy, drafts, onAddDraft, onE
   mappingOnly?: boolean;
 }) {
   const editions = useGetProductEditionsQuery(productId ?? skipToken);
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
   const features = useGetProductFeaturesQuery(moduleId && productId ? { Product_Id: productId, Module_Id: moduleId } : skipToken);
   const selectedEditionIds = mappingOnly && !moduleId ? new Set(drafts.flatMap(draft => draft.editionIds ?? [])) : undefined;
   const columns = (editions.currentData ?? []).filter(edition => !selectedEditionIds || selectedEditionIds.has(edition.id));
@@ -659,7 +667,7 @@ function ModuleFeatureTable({ productId, moduleId, busy, drafts, onAddDraft, onE
                 {onChangeDraft ? <select aria-label={'Feature ' + (index + 1) + ' status'} className={control + ' min-w-24'}
                   disabled={busy || draftEditorOpen} value={draft.active ? 'active' : 'inactive'}
                   onChange={event => onChangeDraft(index, { active: event.target.value === 'active' })}>
-                  <option value="active">Active</option><option value="inactive">Inactive</option>
+                  {statusOptions.map(opt => <option key={opt.value} value={opt.value.toLowerCase()}>{opt.label}</option>)}
                 </select> : draft.active ? 'Active' : 'Inactive'}
                 {!mappingOnly && <>
                   {onEditDraft && <Button type="button" size="icon-sm" variant="ghost" aria-label={'Edit feature ' + (index + 1)}

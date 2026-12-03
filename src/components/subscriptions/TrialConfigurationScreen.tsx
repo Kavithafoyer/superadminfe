@@ -44,17 +44,17 @@ import {
   CreateTrialConfigurationPayload,
   UpdateTrialConfigurationPayload,
 } from '@/service/api/trialConfigurationApi';
-import { useGetProductDropdownQuery } from '@/service/api/superAdminService';
+import { useGetProductDropdownQuery, useGetProductEditionLookupsQuery } from '@/service/api/superAdminService';
 
 // Re-export type for any external consumers
 export type { TrialPlanItem, TrialConfigurationRecord } from '@/service/api/trialConfigurationApi';
 
 const DEFAULT_NEW_PLAN: TrialConfigurationRecord = {
   Trial_Plan_Name: '',
-  Product_Id: 1,
-  product_name: 'Pegatto CRM',
-  Edition_Id: 1,
-  edition_name: 'Standard',
+  Product_Id: undefined,
+  product_name: '',
+  Edition_Id: undefined,
+  edition_name: '',
   Trial_Duration_Days: 14,
   Feature_Scope: 'Selected Features',
   Enabled_Features: ['Lead Management', 'Contact Management'],
@@ -544,8 +544,15 @@ export function TrialConfigurationScreen() {
     return () => clearTimeout(handler);
   }, [searchQuery]);
 
-  // 1. Dropdown products from backend
+  // 1. Dropdown products & editions from backend
   const { data: productDropdownList = [] } = useGetProductDropdownQuery();
+  const effectiveProductId =
+    productDropdownList.some((p) => String(p.id) === String(formData.Product_Id))
+      ? formData.Product_Id
+      : productDropdownList[0]?.id;
+  const { data: editionLookups = [] } = useGetProductEditionLookupsQuery(
+    effectiveProductId ? { Product_Id: effectiveProductId } : undefined
+  );
 
   // 2. KPI Statistics API
   const {
@@ -1074,7 +1081,7 @@ export function TrialConfigurationScreen() {
                       <label className="font-semibold text-slate-700">Product *</label>
                       <div className="relative">
                         <select
-                          value={formData.Product_Id || ''}
+                          value={effectiveProductId || ''}
                           onChange={(e) => {
                             const pid = e.target.value;
                             const prod = productDropdownList.find((p) => String(p.id) === String(pid));
@@ -1082,6 +1089,9 @@ export function TrialConfigurationScreen() {
                               ...formData,
                               Product_Id: pid ? Number(pid) || pid : undefined,
                               product_name: prod?.name || formData.product_name,
+                              Edition_Id: undefined,
+                              edition_name: '',
+                              Edition_Name: '',
                             });
                           }}
                           className="w-full appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 py-2 font-medium text-slate-800 text-xs"
@@ -1102,19 +1112,28 @@ export function TrialConfigurationScreen() {
                       <label className="font-semibold text-slate-700">Edition *</label>
                       <div className="relative">
                         <select
-                          value={formData.edition_name || formData.Edition_Name || 'Standard'}
-                          onChange={(e) =>
+                          value={formData.Edition_Id ? String(formData.Edition_Id) : formData.edition_name || formData.Edition_Name || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const matched = editionLookups.find(
+                              (ed) => String(ed.id) === val || ed.Edition_Name === val
+                            );
+                            const edName = matched?.Edition_Name || val;
                             setFormData({
                               ...formData,
-                              edition_name: e.target.value,
-                              Edition_Name: e.target.value,
-                            })
-                          }
+                              Edition_Id: matched?.id ?? (Number(val) || undefined),
+                              edition_name: edName,
+                              Edition_Name: edName,
+                            });
+                          }}
                           className="w-full appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 py-2 font-medium text-slate-800 text-xs"
                         >
-                          <option value="Standard">Standard</option>
-                          <option value="Professional">Professional</option>
-                          <option value="Enterprise">Enterprise</option>
+                          <option value="">Select edition</option>
+                          {editionLookups.map((ed) => (
+                            <option key={ed.id} value={String(ed.id)}>
+                              {ed.Edition_Name || ed.Edition_Code || `Edition #${ed.id}`}
+                            </option>
+                          ))}
                         </select>
                         <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>

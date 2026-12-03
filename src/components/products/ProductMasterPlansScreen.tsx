@@ -41,6 +41,7 @@ import {
   useUpdatePlanMutation,
   useDeletePlanMutation,
   useGetProductMasterLookupsQuery,
+  useGetStatusLookupQuery,
   useGetProductEditionsListQuery,
   useGetProductFeaturesListQuery,
   downloadPlanComparisonExportCsv,
@@ -68,7 +69,7 @@ export interface ProductPlanRecord {
   storageGb: number;
   trialDays: number;
   targetSegment: string;
-  status: 'Active' | 'Draft';
+  status: string;
   features: string[];
 }
 
@@ -99,7 +100,7 @@ function mapPlanToCard(p: PlanRecord): ProductPlanRecord {
   const name = p.Plan_Name || p.name || 'Unnamed Plan';
   const isPopular = /pro|popular/i.test(name);
   const isFree = String(p.Plantype || p.plantype || '').toLowerCase() === 'free' || (monthly === 0 && yearly === 0);
-  const status: 'Active' | 'Draft' = p.Is_Active_Flg === false || p.is_active === false ? 'Draft' : 'Active';
+  const status = p.Is_Active_Flg === false || p.is_active === false ? 'Inactive' : 'Active';
 
   return {
     id: String(p.id),
@@ -153,13 +154,17 @@ export function ProductMasterPlansScreen() {
   const [formStorage, setFormStorage] = useState('50');
   const [formTrial, setFormTrial] = useState('14');
   const [formDescription, setFormDescription] = useState('');
-  const [formStatus, setFormStatus] = useState<'Active' | 'Draft'>('Active');
+  const [formStatus, setFormStatus] = useState<string>('Active');
   const [formFeatures, setFormFeatures] = useState<string[]>([]);
   const [customFeature, setCustomFeature] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ProductPlanRecord | null>(null);
 
   // Live APIs
   const { data: productLookups = [] } = useGetProductMasterLookupsQuery();
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
   const { data: editionLookups = [] } = useGetProductEditionsListQuery(
     selectedProductId !== 'ALL' ? { product: selectedProductId } : undefined
   );
@@ -260,7 +265,7 @@ export function ProductMasterPlansScreen() {
       setFormStorage(String(copyFrom.storageGb || 50));
       setFormTrial(String(copyFrom.trialDays || 14));
       setFormDescription(copyFrom.description || '');
-      setFormStatus('Draft');
+      setFormStatus('Inactive');
       setFormFeatures([...copyFrom.features]);
     } else {
       setFormName('');
@@ -1009,11 +1014,12 @@ export function ProductMasterPlansScreen() {
                   <label className="font-semibold text-slate-700">Status</label>
                   <select
                     value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as 'Active' | 'Draft')}
+                    onChange={(e) => setFormStatus(e.target.value)}
                     className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white"
                   >
-                    <option value="Active">Active</option>
-                    <option value="Draft">Draft</option>
+                    {statusOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
                   </select>
                 </div>
               </div>

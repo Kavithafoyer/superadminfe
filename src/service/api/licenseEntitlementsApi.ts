@@ -124,6 +124,105 @@ export interface LicenseMasterFilterPayload {
   todate?: string;
 }
 
+export interface LicenseLookupResponse {
+  status?: boolean;
+  products?: Array<{ id: number; Product_Code?: string; Product_Name: string }>;
+  plans?: Array<{ id: number; Plan_Id?: string; Plan_Name: string; Product_id?: number; ProductEdition_id_id?: number }>;
+  editions?: Array<{ id: number; Edition_Id?: string; Edition_Code?: string; Edition_Name: string; Product_Id_id?: number }>;
+  customers?: Array<{ id: number; Account_Id?: string; Organization_Name: string; Contact_Name?: string }>;
+  features?: Array<{ id: number; Feature_Id?: string; Feature_Name: string; Product_Id_id?: number }>;
+  addons?: Array<{ id: number; Addon_Code?: string; Addon_Name: string }>;
+  statuses?: string[];
+  license_types?: string[];
+}
+
+export interface LicenseActionPayload {
+  id?: number | string;
+  License_Id?: string;
+  License_Key?: string;
+  action: 'suspend' | 'revoke' | 'activate' | 'extend' | 'edit_entitlements';
+  extend_days?: number;
+  new_valid_to?: string;
+  renewal_type?: string;
+  renewal_amount?: number | string;
+  notes?: string;
+  entitlements?: NestedEntitlementPayload[];
+}
+
+export interface LicenseUsageComplianceRow {
+  id: number;
+  License_Id: string;
+  License_Key: string;
+  Customer_Name: string;
+  Product_Name: string;
+  Plan_Edition_Name: string;
+  Entitled_Users: number;
+  Assigned_Users: number;
+  Seat_Utilization_Pct: number;
+  Entitlements_Count: number;
+  Limit_Breaches: number;
+  Valid_To: string | null;
+  Days_To_Expiry: number | null;
+  Last_Activity: string | null;
+  License_Status: string;
+  Compliance_Status: 'Compliant' | 'Attention Required' | 'Over Limit' | 'Non-Compliant' | string;
+}
+
+export interface LicenseAssignmentRecord {
+  id: number;
+  Assignment_Id?: string;
+  License_Id: number | string;
+  License_Key?: string;
+  Customer_Id?: number | string | null;
+  Customer_Name?: string;
+  Assigned_User_Id?: number | string | null;
+  Assignee_Name?: string;
+  Assignee_Email?: string;
+  Role_Name?: string;
+  Seats_Allocated?: number;
+  Assigned_Date?: string;
+  Last_Active?: string | null;
+  Status?: string;
+  Is_Active?: boolean;
+}
+
+export interface CreateLicenseAssignmentPayload {
+  License_Id: number | string;
+  Customer_Id?: number | string | null;
+  Assignee_Name: string;
+  Assignee_Email?: string;
+  Role_Name?: string;
+  Seats_Allocated?: number;
+  Status?: string;
+  Is_Active?: boolean;
+}
+
+export interface LicenseRenewalRecord {
+  id: number;
+  Renewal_Id?: string;
+  License_Id: number | string;
+  License_Key?: string;
+  Previous_Valid_To?: string | null;
+  New_Valid_To?: string | null;
+  Extended_Days?: number;
+  Renewal_Type?: string;
+  Renewal_Amount?: string | number;
+  Renewal_Status?: string;
+  Renewal_Date?: string;
+  Notes?: string | null;
+}
+
+export interface CreateLicenseRenewalPayload {
+  License_Id: number | string;
+  Previous_Valid_To?: string | null;
+  New_Valid_To: string;
+  Extended_Days?: number;
+  Renewal_Type?: string;
+  Renewal_Amount?: number | string;
+  Renewal_Status?: string;
+  Notes?: string;
+}
+
 export interface LicenseMasterKPICard {
   key: string;
   label: string;
@@ -165,6 +264,7 @@ export interface PaginatedLicenseMasterResponse {
 export type EntitlementType = 'Feature' | 'Addon' | 'Module' | 'Storage' | 'API';
 export type QtyLimitType = 'Included' | 'Unlimited' | 'Limited';
 export type EntitlementStatus = 'Enabled' | 'Disabled' | 'Suspended';
+export type EntitlementScope = 'Global Catalog' | 'Product Specific' | 'Plan Specific' | 'Tenant Specific';
 
 export interface LicenseEntitlementRecord {
   id?: number | string;
@@ -185,6 +285,7 @@ export interface LicenseEntitlementRecord {
   Used_Value?: number | string | null;
   Unit?: string;
   Status: EntitlementStatus;
+  Scope?: EntitlementScope | string;
   Description?: string;
   Is_Active?: boolean;
   Organization_Id?: number;
@@ -220,6 +321,7 @@ export interface CreateLicenseEntitlementPayload {
   Used_Value?: number | string | null;
   Unit?: string;
   Status?: EntitlementStatus;
+  Scope?: EntitlementScope | string;
   Description?: string;
   Is_Active?: boolean;
   Organization_Id?: number;
@@ -238,6 +340,7 @@ export interface UpdateLicenseEntitlementPayload {
   Used_Value?: number | string | null;
   Unit?: string;
   Status?: EntitlementStatus;
+  Scope?: EntitlementScope | string;
   Description?: string;
   Updated_By?: number;
   [key: string]: any;
@@ -645,6 +748,116 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
       }),
       providesTags: ['LicenseEntitlements'],
     }),
+
+    // 20. License Lookups (GET /superadmin/LicenseLookups/)
+    getLicenseLookups: builder.query<LicenseLookupResponse, void>({
+      query: () => 'superadmin/LicenseLookups/',
+      providesTags: ['LicenseEntitlements'],
+    }),
+
+    // 21. License Action (POST /superadmin/LicenseAction/)
+    licenseAction: builder.mutation<any, LicenseActionPayload>({
+      query: (body) => ({
+        url: 'superadmin/LicenseAction/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['LicenseEntitlements'],
+    }),
+
+    // 22. Usage & Compliance (GET /superadmin/LicenseUsageCompliance/)
+    getLicenseUsageCompliance: builder.query<
+      { status?: boolean; count: number; results: LicenseUsageComplianceRow[] },
+      { Status?: string; Product_Id?: number | string; search?: string } | void
+    >({
+      query: (params) => ({
+        url: 'superadmin/LicenseUsageCompliance/',
+        params: params || undefined,
+      }),
+      providesTags: ['LicenseEntitlements'],
+    }),
+
+    // 23. License Assignments (Tenant Seat Allocation)
+    getLicenseAssignmentsPaginated: builder.query<
+      { count: number; results: LicenseAssignmentRecord[] },
+      { page?: number; page_size?: number; License_Id?: number | string; search?: string } | void
+    >({
+      query: (params) => ({
+        url: 'superadmin/LicenseAssignmentListwithPagination/',
+        params: params || { page: 1, page_size: 50 },
+      }),
+      providesTags: ['LicenseEntitlements'],
+    }),
+
+    searchLicenseAssignments: builder.query<
+      { count: number; results: LicenseAssignmentRecord[] },
+      { search: string; License_Id?: number | string; page?: number; page_size?: number }
+    >({
+      query: (params) => ({
+        url: 'superadmin/LicenseAssignmentSearch/',
+        params,
+      }),
+      providesTags: ['LicenseEntitlements'],
+    }),
+
+    createLicenseAssignment: builder.mutation<LicenseAssignmentRecord, CreateLicenseAssignmentPayload>({
+      query: (body) => ({
+        url: 'superadmin/LicenseAssignmentCRUD/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['LicenseEntitlements'],
+    }),
+
+    updateLicenseAssignment: builder.mutation<LicenseAssignmentRecord, Partial<LicenseAssignmentRecord> & { id: number | string }>({
+      query: (body) => ({
+        url: 'superadmin/LicenseAssignmentCRUD/',
+        method: 'PUT',
+        body,
+      }),
+      invalidatesTags: ['LicenseEntitlements'],
+    }),
+
+    deleteLicenseAssignment: builder.mutation<any, number | string>({
+      query: (id) => ({
+        url: 'superadmin/LicenseAssignmentCRUD/',
+        method: 'DELETE',
+        params: { id },
+      }),
+      invalidatesTags: ['LicenseEntitlements'],
+    }),
+
+    // 24. License Renewals
+    getLicenseRenewalsPaginated: builder.query<
+      { count: number; results: LicenseRenewalRecord[] },
+      { page?: number; page_size?: number; License_Id?: number | string } | void
+    >({
+      query: (params) => ({
+        url: 'superadmin/LicenseRenewalListwithPagination/',
+        params: params || { page: 1, page_size: 50 },
+      }),
+      providesTags: ['LicenseEntitlements'],
+    }),
+
+    searchLicenseRenewals: builder.query<
+      { count: number; results: LicenseRenewalRecord[] },
+      { search: string; page?: number; page_size?: number }
+    >({
+      query: (params) => ({
+        url: 'superadmin/LicenseRenewalSearch/',
+        params,
+      }),
+      providesTags: ['LicenseEntitlements'],
+    }),
+
+    createLicenseRenewal: builder.mutation<LicenseRenewalRecord, CreateLicenseRenewalPayload>({
+      query: (body) => ({
+        url: 'superadmin/LicenseRenewalCRUD/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['LicenseEntitlements'],
+    }),
   }),
 });
 
@@ -676,6 +889,19 @@ export const {
   useCreateLicenseEntitlementMutation,
   useUpdateLicenseEntitlementMutation,
   useDeleteLicenseEntitlementMutation,
+
+  // Lookups, Actions, Compliance, Assignments, Renewals
+  useGetLicenseLookupsQuery,
+  useLicenseActionMutation,
+  useGetLicenseUsageComplianceQuery,
+  useGetLicenseAssignmentsPaginatedQuery,
+  useSearchLicenseAssignmentsQuery,
+  useCreateLicenseAssignmentMutation,
+  useUpdateLicenseAssignmentMutation,
+  useDeleteLicenseAssignmentMutation,
+  useGetLicenseRenewalsPaginatedQuery,
+  useSearchLicenseRenewalsQuery,
+  useCreateLicenseRenewalMutation,
 } = licenseEntitlementsApi;
 
 /**

@@ -97,9 +97,15 @@ export function DiscountsCouponsScreen() {
   function open(item?: Offer) {
     setMessage('');
     setError('');
+    const validProductIds = new Set(products.map(p => p.id));
+    const validAddonIds = new Set(addons.map(a => a.id));
+    const validPlanIds = new Set((options.data?.plans ?? []).map(p => p.id));
     setDraft(item ? {
       id: item.id, name: item.Name, code: item.Coupon_Code, type: item.Discount_Type ?? '', amount: String(item.Discount_Value),
-      applies: item.Applicability, products: item.Applicable_Products, addons: item.Applicable_Addons ?? [], plans: item.Applicable_Plans,
+      applies: item.Applicability,
+      products: products.length ? item.Applicable_Products.filter(id => validProductIds.has(id)) : item.Applicable_Products,
+      addons: addons.length ? (item.Applicable_Addons ?? []).filter(id => validAddonIds.has(id)) : (item.Applicable_Addons ?? []),
+      plans: (options.data?.plans?.length) ? item.Applicable_Plans.filter(id => validPlanIds.has(id)) : item.Applicable_Plans,
       from: dateInput(item.Valid_From), to: dateInput(item.Valid_To), scope: item.Scope,
       limit: item.Usage_Limit == null ? null : String(item.Usage_Limit),
       customerLimit: item.Per_Customer_Limit == null ? null : String(item.Per_Customer_Limit),

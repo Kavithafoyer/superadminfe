@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useDeleteProductEditionMutation, useGetProductEditionsQuery, useGetEditionProductsQuery, useGetEditionProductCategoriesQuery, useGetEditionProductQuery, useGetProductEditionPageQuery, useLazyGetProductEditionQuery, useSaveProductEditionMutation, type ProductEdition } from '@/service/api/productEditionApi';
-import { useGetProductMasterLookupsQuery } from '@/service/api/superAdminService';
+import { useGetProductMasterLookupsQuery, useGetStatusLookupQuery } from '@/service/api/superAdminService';
 import { apiError, Field } from '../addons/PricingWorkspace';
 import { ProductHeader, ProductStatus as Status, ProductSummary, ProductTabs, ProductWorkspace, productHref, type ProductWorkspaceSelection } from './ProductWorkspace';
 
@@ -60,6 +60,10 @@ function EditionEditor({
   const [createProductId, setCreateProductId] = useState<number>();
   const [categoryId, setCategoryId] = useState('');
   const categories = useGetEditionProductCategoriesQuery();
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
   const catalog = products.currentData ?? [];
   const productLookups = useGetProductMasterLookupsQuery(
     !draft || draft.id ? skipToken : categoryId ? { Category_id: Number(categoryId) } : undefined,
@@ -309,7 +313,7 @@ function EditionEditor({
             </div>
             <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <Field label="Description"><Textarea rows={2} value={draft.description} onChange={event => open({ ...draft, description: event.target.value })} /></Field>
-              <Field label="Status"><select className={field} value={draft.active ? 'Active' : 'Inactive'} onChange={event => open({ ...draft, active: event.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></Field>
+              <Field label="Status"><select className={field} value={draft.active ? 'Active' : 'Inactive'} onChange={event => open({ ...draft, active: event.target.value === 'Active' })}>{statusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></Field>
             </div>
           </fieldset>
           <section className="space-y-2">
