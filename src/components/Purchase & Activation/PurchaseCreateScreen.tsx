@@ -104,7 +104,7 @@ export function PurchaseCreateScreen() {
       channel: paymentChannel,
       invoiceNo: `INV-${Math.floor(100000 + Math.random() * 900000)}`,
       activationDate: paymentStatus === 'Paid' ? `${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, 10:24 AM` : 'Pending',
-      validity: `${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} – 18 Nov 2027`,
+      validity: `${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} â€“ 18 Nov 2027`,
       timeline: [
         { title: 'Purchase Received', date: 'Just now', completed: true },
         { title: 'Payment Confirmed', date: paymentStatus === 'Paid' ? 'Just now' : 'Pending', completed: paymentStatus === 'Paid' },

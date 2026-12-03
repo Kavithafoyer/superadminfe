@@ -167,7 +167,7 @@ function PurchaseOverviewContent() {
               {purchase.product}
             </p>
             <p className="text-xs text-slate-500">
-              {purchase.planEdition} Edition • 50 Seats
+              {purchase.planEdition} Edition â€¢ 50 Seats
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center shrink-0">
@@ -200,7 +200,7 @@ function PurchaseOverviewContent() {
               License Validity
             </span>
             <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-              {purchase.validity || '19 Nov 2026 – 18 Nov 2027'}
+              {purchase.validity || '19 Nov 2026 â€“ 18 Nov 2027'}
             </p>
             <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
               ? Active (364 days remaining)
