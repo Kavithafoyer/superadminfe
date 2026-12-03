@@ -111,7 +111,7 @@ export function TenantStatusLifecycleScreen() {
   const handleAction = (actionName: string) => {
     const selected = tenants.find((t) => t.id === selectedTenantId) || tenants[0];
     if (actionName === 'Suspend Tenant') {
-      router.push('/tenant-management/suspension');
+      router.push('/tenant-management/usage');
       return;
     }
     if (!selected) {
@@ -279,7 +279,9 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Terminated</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">2</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">
+              {tenants.filter((t) => t.status === 'Terminated').length}
+            </div>
           </div>
         </div>
       </div>
@@ -416,7 +418,7 @@ export function TenantStatusLifecycleScreen() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Building2 className="h-4 w-4 text-indigo-600" />
-              <h3 className="text-sm font-bold text-slate-900">Tenants (286)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Tenants ({filteredTenants.length})</h3>
             </div>
 
             <div className="flex items-center gap-2 max-w-sm">

@@ -2256,65 +2256,6 @@ export const superAdminApi = baseApi.injectEndpoints({
       invalidatesTags: ['Payments', 'Invoices'],
     }),
 
-    // Sales Module - Instance Request Endpoints
-    getInstanceRequestsList: builder.query<InstanceRequestRecord[], void>({
-      query: () => 'superadmin/InstanceRequestlist/?page=1',
-      transformResponse: (res: any) => {
-        const raw = res?.data || res?.results || res;
-        return Array.isArray(raw) && raw.length > 0 ? raw : MOCK_INSTANCE_REQUESTS;
-      },
-      providesTags: ['InstanceRequests'],
-    }),
-    createInstanceRequest: builder.mutation<any, Partial<InstanceRequestRecord>>({
-      query: (payload) => ({
-        url: 'superadmin/InstanceRequest/',
-        method: 'POST',
-        body: payload,
-      }),
-      invalidatesTags: ['InstanceRequests'],
-    }),
-    updateInstanceRequest: builder.mutation<any, Partial<InstanceRequestRecord>>({
-      query: (payload) => ({
-        url: 'superadmin/InstanceRequest/',
-        method: 'PUT',
-        body: payload,
-      }),
-      invalidatesTags: ['InstanceRequests'],
-    }),
-    deleteInstanceRequest: builder.mutation<any, { id: string | number }>({
-      query: ({ id }) => ({
-        url: `superadmin/InstanceRequest/?id=${id}`,
-        method: 'DELETE',
-      }),
-      invalidatesTags: ['InstanceRequests'],
-    }),
-
-    // Sales Module - Instance Creation Endpoints
-    getPendingInstanceRequests: builder.query<InstanceRequestRecord[], void>({
-      query: () => 'superadmin/InstanceRequestpendingList/',
-      transformResponse: (res: any) => {
-        const raw = res?.data || res?.results || res;
-        return Array.isArray(raw) && raw.length > 0 ? raw : MOCK_INSTANCE_REQUESTS.filter(r => !r.InstanceCreatedFlag);
-      },
-      providesTags: ['InstanceCreations', 'InstanceRequests'],
-    }),
-    getProvisionedInstances: builder.query<InstanceCreationRecord[], void>({
-      query: () => 'superadmin/InstanceCreationList/',
-      transformResponse: (res: any) => {
-        const raw = res?.data || res?.results || res;
-        return Array.isArray(raw) && raw.length > 0 ? raw : MOCK_INSTANCE_CREATIONS;
-      },
-      providesTags: ['InstanceCreations'],
-    }),
-    createProvisionedInstance: builder.mutation<any, Partial<InstanceCreationRecord>>({
-      query: (payload) => ({
-        url: 'superadmin/InstanceCreationtCRUD/',
-        method: 'POST',
-        body: payload,
-      }),
-      invalidatesTags: ['InstanceCreations', 'InstanceRequests'],
-    }),
-
     // Customer Management - Additional License Requests
     getAdditionalLicenseList: builder.query<AdditionalLicenseRecord[], void>({
       query: () => 'superadmin/Additionallicenserequestlist/?page=1',
@@ -3268,13 +3209,6 @@ export const {
   useGetPaymentsFullListQuery,
   useCreatePaymentMutation,
   useDeletePaymentMutation,
-  useGetInstanceRequestsListQuery,
-  useCreateInstanceRequestMutation,
-  useUpdateInstanceRequestMutation,
-  useDeleteInstanceRequestMutation,
-  useGetPendingInstanceRequestsQuery,
-  useGetProvisionedInstancesQuery,
-  useCreateProvisionedInstanceMutation,
   useGetProductDropdownQuery,
   useGetAddonListQuery,
   useGetAccountFullListQuery,

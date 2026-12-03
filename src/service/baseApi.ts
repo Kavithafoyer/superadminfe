@@ -83,8 +83,6 @@ export const baseApi = createApi({
     "Accounts",
     "Invoices",
     "Payments",
-    "InstanceRequests",
-    "InstanceCreations",
     "AdditionalLicenses",
     "AddonSubscriptions",
     "AdditionalStorages",

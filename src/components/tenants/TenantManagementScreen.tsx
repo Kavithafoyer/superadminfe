@@ -96,7 +96,14 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
 
   const handleTabClick = (key: 'registration' | 'onboarding' | 'lifecycle' | 'export-deletion' | 'settings') => {
     setActiveTab(key);
-    router.push(`/tenant-management/${key}`);
+    const routeMap: Record<string, string> = {
+      registration: '/tenant-management/registration',
+      onboarding: '/tenant-management/onboarding',
+      lifecycle: '/tenant-management/all',
+      'export-deletion': '/tenant-management/export-deletion',
+      settings: '/tenant-management/all',
+    };
+    router.push(routeMap[key] || '/tenant-management/onboarding');
   };
 
   // API Integration Hooks
@@ -1890,9 +1897,8 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               <div>
                 <p className="text-xs font-semibold text-slate-500">Approved Tenants</p>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-2xl font-bold text-slate-900">286</span>
-                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                    ↑ +8%
+                  <span className="text-2xl font-bold text-slate-900">
+                    {pendingTenants.filter((t) => t.status === 'Approved').length}
                   </span>
                 </div>
               </div>
@@ -1904,7 +1910,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">Active Tenants</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">274</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {tenantsLifecycle.filter((t) => t.status === 'Active').length}
+                </p>
               </div>
             </div>
 
@@ -1914,7 +1922,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">Rejected / On Hold</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">4</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {pendingTenants.filter((t) => t.status === 'Rejected').length}
+                </p>
               </div>
             </div>
           </div>
@@ -2264,7 +2274,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-[11px] font-semibold text-slate-500">Total Tenants</p>
-                <p className="text-xl font-bold text-slate-900">286</p>
+                <p className="text-xl font-bold text-slate-900">{tenantsLifecycle.length}</p>
               </div>
             </div>
 
@@ -2275,9 +2285,8 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               <div className="flex-1">
                 <p className="text-[11px] font-semibold text-slate-500">Active</p>
                 <div className="flex items-center gap-1">
-                  <span className="text-xl font-bold text-slate-900">274</span>
-                  <span className="text-[9px] font-bold text-emerald-700 bg-emerald-100 px-1 rounded-full">
-                    ↑ +8%
+                  <span className="text-xl font-bold text-slate-900">
+                    {tenantsLifecycle.filter((t) => t.status === 'Active').length}
                   </span>
                 </div>
               </div>
@@ -2289,7 +2298,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-[11px] font-semibold text-slate-500">Trial</p>
-                <p className="text-xl font-bold text-slate-900">18</p>
+                <p className="text-xl font-bold text-slate-900">
+                  {tenantsLifecycle.filter((t) => t.status === 'Trial').length}
+                </p>
               </div>
             </div>
 
@@ -2299,7 +2310,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-[11px] font-semibold text-slate-500">Onboarding</p>
-                <p className="text-xl font-bold text-slate-900">12</p>
+                <p className="text-xl font-bold text-slate-900">
+                  {tenantsLifecycle.filter((t) => t.status === 'Onboarding').length}
+                </p>
               </div>
             </div>
 
@@ -2309,7 +2322,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-[11px] font-semibold text-slate-500">Suspended</p>
-                <p className="text-xl font-bold text-slate-900">4</p>
+                <p className="text-xl font-bold text-slate-900">
+                  {tenantsLifecycle.filter((t) => t.status === 'Suspended').length}
+                </p>
               </div>
             </div>
 
@@ -2400,7 +2415,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
                   <Building2 className="h-4.5 w-4.5 text-indigo-600" />
-                  <h3 className="text-sm font-bold text-slate-900">Tenants (286)</h3>
+                  <h3 className="text-sm font-bold text-slate-900">Tenants ({tenantsLifecycle.length})</h3>
                 </div>
 
                 <div className="flex items-center gap-2 max-w-sm ml-auto">
@@ -2605,7 +2620,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">Total Tenants</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">286</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">{tenantsLifecycle.length}</p>
               </div>
             </div>
 
@@ -2615,7 +2630,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">Total Exports</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">68</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {exportHistory.filter((j) => j.action === 'Export').length}
+                </p>
               </div>
             </div>
 
@@ -2625,7 +2642,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding' }: TenantMana
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-500">Total Deletions</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">12</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {exportHistory.filter((j) => j.action === 'Deletion').length}
+                </p>
               </div>
             </div>
 
