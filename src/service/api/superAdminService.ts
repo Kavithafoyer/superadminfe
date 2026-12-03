@@ -4348,6 +4348,31 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["ProductMasters"],
     }),
+    getStatusLookup: builder.query<
+      Array<{ label: string; value: string }>,
+      void
+    >({
+      query: () => "superadmin/StatusLookup/",
+      transformResponse: (res: any) => {
+        const list = res?.statuses ?? res?.data?.statuses;
+        if (Array.isArray(list) && list.length > 0) {
+          return list
+            .map((item: any) =>
+              typeof item === "object" && item !== null
+                ? {
+                    label: String(item.label ?? item.value ?? ""),
+                    value: String(item.value ?? item.label ?? ""),
+                  }
+                : { label: String(item), value: String(item) },
+            )
+            .filter((x) => x.value);
+        }
+        return [
+          { label: "Active", value: "Active" },
+          { label: "Inactive", value: "Inactive" },
+        ];
+      },
+    }),
     getProductMasterLookups: builder.query<
       Array<{
         id: number;
@@ -4400,15 +4425,18 @@ export const superAdminApi = baseApi.injectEndpoints({
         Edition_Id?: number;
         Product_Id?: number;
       }>,
-      { Edition_Id?: number | string } | void
+      { Edition_Id?: number | string; Product_Id?: number | string } | void
     >({
-      query: (params) => {
-        const eid =
-          params && typeof params === "object" ? params.Edition_Id : undefined;
-        return eid
-          ? `superadmin/PlanLookups/?Edition_Id=${eid}`
-          : "superadmin/PlanLookups/";
-      },
+      query: (params) => ({
+        url: "superadmin/PlanLookups/",
+        params:
+          params && typeof params === "object"
+            ? {
+                ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
+                ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
+              }
+            : undefined,
+      }),
       transformResponse: (res: any) => {
         const raw = res?.results || res?.data || res;
         return Array.isArray(raw) ? raw : [];
@@ -5771,6 +5799,7 @@ export const {
   useGetProductMasterListQuery,
   useGetProductMasterPaginatedQuery,
   useGetProductMasterLookupsQuery,
+  useGetStatusLookupQuery,
   useGetProductEditionLookupsQuery,
   useGetPlanLookupsQuery,
   useFilterProductMasterQuery,

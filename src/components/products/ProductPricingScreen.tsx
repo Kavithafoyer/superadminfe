@@ -372,8 +372,8 @@ function createEmptyRule(defaultProduct = 'Pegatto CRM', defaultProductId?: numb
     pricingId: '',
     productId: defaultProductId ?? null,
     product: defaultProduct,
-    edition: 'Professional',
-    plan: 'Standard',
+    edition: '',
+    plan: '',
     country: 'India',
     countryCode: 'IN',
     currency: 'INR (₹)',
@@ -508,7 +508,7 @@ export function ProductPricingScreen({
     [editionLookups, formData.edition]
   );
   const { data: planLookups = [] } = useGetPlanLookupsQuery(
-    selectedFormEdition?.id ? { Edition_Id: selectedFormEdition.id } : undefined
+    selectedFormProduct?.id ? { Product_Id: selectedFormProduct.id } : undefined
   );
 
   // Mutations
@@ -523,27 +523,37 @@ export function ProductPricingScreen({
     [rawPricingList]
   );
 
-  const editionOptions = useMemo(() => {
-    const set = new Set<string>(['Professional', 'Standard', 'Enterprise']);
+  const formEditionOptions = useMemo(() => {
+    const set = new Set<string>();
     editionLookups.forEach((e: any) => {
       if (e.Edition_Name) set.add(e.Edition_Name);
     });
+    return Array.from(set);
+  }, [editionLookups]);
+
+  const editionOptions = useMemo(() => {
+    const set = new Set<string>(formEditionOptions);
     pricingRules.forEach((r) => {
       if (r.edition) set.add(r.edition);
     });
     return Array.from(set);
-  }, [editionLookups, pricingRules]);
+  }, [formEditionOptions, pricingRules]);
 
-  const planOptions = useMemo(() => {
-    const set = new Set<string>(['Standard', 'Premium', 'Enterprise']);
+  const formPlanOptions = useMemo(() => {
+    const set = new Set<string>();
     planLookups.forEach((p: any) => {
       if (p.Plan_Name || p.name) set.add(p.Plan_Name || p.name);
     });
+    return Array.from(set);
+  }, [planLookups]);
+
+  const planOptions = useMemo(() => {
+    const set = new Set<string>(formPlanOptions);
     pricingRules.forEach((r) => {
       if (r.plan) set.add(r.plan);
     });
     return Array.from(set);
-  }, [planLookups, pricingRules]);
+  }, [formPlanOptions, pricingRules]);
 
   // Sync selected rule cleanly when live pricing list loads
   useEffect(() => {
@@ -1756,7 +1766,11 @@ export function ProductPricingScreen({
                         onChange={(e) => setFormData({ ...formData, edition: e.target.value })}
                         className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
                       >
-                        {editionOptions.map((ed) => (
+                        <option value="">Select edition</option>
+                        {(panelMode === 'edit' && formData.edition && !formEditionOptions.includes(formData.edition)
+                          ? [...formEditionOptions, formData.edition]
+                          : formEditionOptions
+                        ).map((ed) => (
                           <option key={ed} value={ed}>
                             {ed}
                           </option>
@@ -1773,7 +1787,11 @@ export function ProductPricingScreen({
                         onChange={(e) => setFormData({ ...formData, plan: e.target.value })}
                         className="w-full h-8 px-2.5 rounded-lg border border-slate-200 text-xs bg-white font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
                       >
-                        {planOptions.map((pl) => (
+                        <option value="">Select plan</option>
+                        {(panelMode === 'edit' && formData.plan && !formPlanOptions.includes(formData.plan)
+                          ? [...formPlanOptions, formData.plan]
+                          : formPlanOptions
+                        ).map((pl) => (
                           <option key={pl} value={pl}>
                             {pl}
                           </option>

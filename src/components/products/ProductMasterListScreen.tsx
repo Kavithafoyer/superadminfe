@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useGetStatusLookupQuery } from '@/service/api/superAdminService';
 import {
   Dialog,
   DialogContent,
@@ -139,6 +140,10 @@ export function ProductMasterListScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState('All Categories');
   const [filterStatus, setFilterStatus] = useState('All Statuses');
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
 
   // Active action menu row id
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
@@ -261,9 +266,9 @@ export function ProductMasterListScreen() {
                 className="h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
               >
                 <option>All Statuses</option>
-                <option>Active</option>
-                <option>Draft</option>
-                <option>Inactive</option>
+                {statusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
               </select>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>

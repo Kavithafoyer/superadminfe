@@ -67,6 +67,7 @@ import {
   useGetProductCategoryListQuery,
   useGetProductMasterPaginatedQuery,
   useGetProductMasterLookupsQuery,
+  useGetStatusLookupQuery,
   useFilterProductMasterQuery,
   useCreateProductMasterMutation,
   useUpdateProductMasterMutation,
@@ -245,6 +246,10 @@ export function ProductMasterScreen({
   );
 
   const { data: lookupProducts = [] } = useGetProductMasterLookupsQuery();
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
   const [createProductApi, { isLoading: isCreating }] = useCreateProductMasterMutation();
   const [updateProductApi, { isLoading: isUpdating }] = useUpdateProductMasterMutation();
   const [deleteProductApi, { isLoading: isDeleting }] = useDeleteProductMasterMutation();
@@ -839,9 +844,9 @@ export function ProductMasterScreen({
                   className="h-8.5 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-2.5 pr-6 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                 >
                   <option value="All">All</option>
-                  <option value="Active">Active</option>
-                  <option value="Draft">Draft</option>
-                  <option value="Inactive">Inactive</option>
+                  {statusOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
                 <ChevronDown className="h-3 w-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
@@ -1281,9 +1286,9 @@ export function ProductMasterScreen({
                         }
                         className="w-full h-8.5 appearance-none pl-7 pr-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                       >
-                        <option value="Active">Active</option>
-                        <option value="Inactive">Inactive</option>
-                        <option value="Draft">Draft</option>
+                        {statusOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
                       </select>
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-emerald-500" />
                       <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
