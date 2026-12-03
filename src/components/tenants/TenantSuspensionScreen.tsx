@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState } from 'react';
 import {
   PauseCircle,
   PlayCircle,
@@ -25,29 +24,11 @@ import {
   Hourglass,
   History,
   Check,
-  X,
-  FileText,
-  ShieldAlert,
-  ArrowRight,
-  Download,
-  ExternalLink,
-  ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { INITIAL_SUSPENSION_TENANTS, SuspensionTenantRecord } from './tenantData';
 import {
   useGetTenantSuspensionsQuery,
@@ -84,21 +65,13 @@ export function TenantSuspensionScreen() {
   }, [apiSuspensions]);
   const [subTab, setSubTab] = useState<'list' | 'suspension-requests' | 'reactivation-requests' | 'history'>('list');
 
-  // Filters for Tenant Directory
+  // Filters
   const [searchTerm, setSearchTerm] = useState('');
   const [productFilter, setProductFilter] = useState('All Products');
   const [statusFilter, setStatusFilter] = useState('All Status');
+  const [planFilter, setPlanFilter] = useState('All Plans');
 
-  // Filters for Requests & History
-  const [requestSearch, setRequestSearch] = useState('');
-  const [historySearch, setHistorySearch] = useState('');
-  const [historyFilterType, setHistoryFilterType] = useState('All Events');
-
-  // Modal states
-  const [detailModalItem, setDetailModalItem] = useState<any>(null);
-  const [proofModalItem, setProofModalItem] = useState<ReactivationRequestItem | null>(null);
-
-  // Form states for manual suspend / reactivate
+  // Form states
   const [suspendReason, setSuspendReason] = useState('Non-payment of subscription');
   const [effectiveDate, setEffectiveDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [suspendDuration, setSuspendDuration] = useState<'until' | 'fixed'>('until');
@@ -129,11 +102,11 @@ export function TenantSuspensionScreen() {
       prev.map((t) =>
         t.id === selectedTenant.id
           ? {
-            ...t,
-            status: 'Suspended' as const,
-            suspendedOn: new Date().toLocaleDateString('en-GB'),
-            suspensionReason: suspendReason,
-          }
+              ...t,
+              status: 'Suspended' as const,
+              suspendedOn: new Date().toLocaleDateString('en-GB'),
+              suspensionReason: suspendReason,
+            }
           : t
       )
     );
@@ -156,122 +129,39 @@ export function TenantSuspensionScreen() {
     }
     setTenants((prev) =>
       prev.map((t) =>
-        t.name === targetName
+        t.id === selectedTenant.id
           ? {
-            ...t,
-            status: 'Active' as const,
-            suspendedOn: '—',
-            suspensionReason: undefined,
-          }
+              ...t,
+              status: 'Active' as const,
+              suspendedOn: '—',
+              suspensionReason: undefined,
+            }
           : t
       )
     );
-    toast.success(`Tenant ${targetName} has been successfully reactivated!`);
+    toast.success(`Tenant ${selectedTenant.name} has been successfully reactivated!`);
   };
 
-  // Approve a pending suspension request
-  const handleApproveSuspensionRequest = (req: SuspensionRequestItem) => {
-    setSuspensionRequests((prev) => prev.filter((r) => r.id !== req.id));
-    // Add to history
-    setHistoryList((prev) => [
-      {
-        id: `hist-${Date.now()}`,
-        dateTime: 'Just now',
-        tenantName: req.tenantName,
-        product: req.product,
-        productIcon: req.productIcon,
-        eventType: 'Suspension',
-        reason: req.reason,
-        initiatedBy: req.requestedBy,
-        approvedBy: 'SuperAdmin (N. R. Patnaik)',
-        downtime: 'Ongoing',
-        status: 'Enforced',
-      },
-      ...prev,
-    ]);
-    toast.error(`Suspension approved for ${req.tenantName}`);
-  };
-
-  const handleRejectSuspensionRequest = (id: string, name: string) => {
-    setSuspensionRequests((prev) => prev.filter((r) => r.id !== id));
-    toast.info(`Suspension request rejected for ${name}`);
-  };
-
-  // Approve a pending reactivation request
-  const handleApproveReactivationRequest = (req: ReactivationRequestItem) => {
-    setReactivationRequests((prev) => prev.filter((r) => r.id !== req.id));
-    handleReactivateTenant(req.tenantName);
-    // Add to history
-    setHistoryList((prev) => [
-      {
-        id: `hist-${Date.now()}`,
-        dateTime: 'Just now',
-        tenantName: req.tenantName,
-        product: req.product,
-        productIcon: req.productIcon,
-        eventType: 'Reactivation',
-        reason: `Clearance: ${req.clearanceRef}`,
-        initiatedBy: req.requestedBy,
-        approvedBy: 'SuperAdmin (N. R. Patnaik)',
-        downtime: 'Restored',
-        status: 'Resolved',
-      },
-      ...prev,
-    ]);
-  };
-
-  const handleRejectReactivationRequest = (id: string, name: string) => {
-    setReactivationRequests((prev) => prev.filter((r) => r.id !== id));
-    toast.info(`Reactivation request rejected for ${name}`);
-  };
-
-  // Filtered lists
-  const filteredTenants = useMemo(() => {
-    return tenants.filter((t) => {
-      const matchesSearch =
-        t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        t.tenantId.toLowerCase().includes(searchTerm.toLowerCase());
-      const matchesStatus = statusFilter === 'All Status' || t.status === statusFilter;
-      const matchesProduct = productFilter === 'All Products' || t.product === productFilter;
-      return matchesSearch && matchesStatus && matchesProduct;
-    });
-  }, [tenants, searchTerm, statusFilter, productFilter]);
-
-  const filteredSuspensionRequests = useMemo(() => {
-    return suspensionRequests.filter((r) => {
-      return (
-        r.tenantName.toLowerCase().includes(requestSearch.toLowerCase()) ||
-        r.requestId.toLowerCase().includes(requestSearch.toLowerCase()) ||
-        r.reason.toLowerCase().includes(requestSearch.toLowerCase())
-      );
-    });
-  }, [suspensionRequests, requestSearch]);
-
-  const filteredHistory = useMemo(() => {
-    return historyList.filter((h) => {
-      const matchesSearch =
-        h.tenantName.toLowerCase().includes(historySearch.toLowerCase()) ||
-        h.reason.toLowerCase().includes(historySearch.toLowerCase());
-      const matchesType =
-        historyFilterType === 'All Events' ||
-        (historyFilterType === 'Suspensions' && h.eventType === 'Suspension') ||
-        (historyFilterType === 'Reactivations' && h.eventType === 'Reactivation');
-      return matchesSearch && matchesType;
-    });
-  }, [historyList, historySearch, historyFilterType]);
+  const filteredTenants = tenants.filter((t) => {
+    const matchesSearch =
+      t.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      t.tenantId.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesStatus = statusFilter === 'All Status' || t.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
 
   const renderProductIcon = (icon: string) => {
     switch (icon) {
       case 'education':
-        return <GraduationCap className="h-4 w-4 text-[#6366f1]" />;
+        return <GraduationCap className="h-4 w-4 text-purple-600" />;
       case 'it':
-        return <Laptop className="h-4 w-4 text-[#6366f1]" />;
+        return <Laptop className="h-4 w-4 text-blue-600" />;
       case 'retail':
-        return <ShoppingCart className="h-4 w-4 text-[#6366f1]" />;
+        return <ShoppingCart className="h-4 w-4 text-rose-600" />;
       case 'real-estate':
-        return <Building2 className="h-4 w-4 text-[#6366f1]" />;
+        return <Building2 className="h-4 w-4 text-indigo-600" />;
       default:
-        return <Users className="h-4 w-4 text-[#6366f1]" />;
+        return <Users className="h-4 w-4 text-purple-600" />;
     }
   };
 
@@ -294,507 +184,509 @@ export function TenantSuspensionScreen() {
 
       {/* Top 4 KPI Metric Cards matching Image 3 */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Metric 1: Active Tenants */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center gap-3">
-          <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl shrink-0">
-            <CheckCircle2 className="h-5 w-5 stroke-[2.2]" />
+        {/* Active Tenants */}
+        <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 flex items-center gap-3.5 shadow-xs">
+          <div className="h-11 w-11 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
+            <CheckCircle2 className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Active Tenants</span>
-            <div className="text-2xl font-extrabold text-slate-900 mt-0.5">274</div>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">274</div>
           </div>
         </div>
 
-        {/* Metric 2: Suspended Tenants */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center gap-3">
-          <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl shrink-0">
-            <PauseCircle className="h-5 w-5 stroke-[2.2]" />
+        {/* Suspended Tenants */}
+        <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 flex items-center gap-3.5 shadow-xs">
+          <div className="h-11 w-11 rounded-full bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
+            <PauseCircle className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Suspended Tenants</span>
-            <div className="text-2xl font-extrabold text-slate-900 mt-0.5">4</div>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">4</div>
           </div>
         </div>
 
-        {/* Metric 3: Reactivation Requests */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center gap-3">
-          <div className="p-2.5 bg-purple-50 text-[#6366f1] rounded-xl shrink-0">
-            <RotateCcw className="h-5 w-5 stroke-[2.2]" />
+        {/* Reactivation Requests */}
+        <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 flex items-center gap-3.5 shadow-xs">
+          <div className="h-11 w-11 rounded-full bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shrink-0">
+            <RotateCcw className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Reactivation Requests</span>
-            <div className="text-2xl font-extrabold text-slate-900 mt-0.5">{reactivationRequests.length}</div>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">2</div>
           </div>
         </div>
 
-        {/* Metric 4: Pending Suspensions */}
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center gap-3">
-          <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl shrink-0">
-            <Hourglass className="h-5 w-5 stroke-[2.2]" />
+        {/* Total Tenants */}
+        <div className="bg-white border border-slate-200/90 rounded-xl p-3.5 flex items-center gap-3.5 shadow-xs">
+          <div className="h-11 w-11 rounded-full bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+            <Users className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
-            <span className="text-xs font-semibold text-slate-500">Pending Suspensions</span>
-            <div className="text-2xl font-extrabold text-slate-900 mt-0.5">{suspensionRequests.length}</div>
+            <span className="text-xs font-semibold text-slate-500">Total Tenants</span>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 mt-0.5">286</div>
           </div>
         </div>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          3. SUB-NAVIGATION TABS BAR
-      ══════════════════════════════════════════════════════════════════════ */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+      {/* Sub Navigation Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {[
-          { key: 'list', label: 'Tenant Directory', icon: Building2 },
-          {
-            key: 'suspension-requests',
-            label: `Suspension Requests (${suspensionRequests.length})`,
-            icon: Hourglass,
-          },
-          {
-            key: 'reactivation-requests',
-            label: `Reactivation Requests (${reactivationRequests.length})`,
-            icon: RefreshCw,
-          },
+          { key: 'list', label: 'Tenant List', icon: Building2 },
+          { key: 'suspension-requests', label: 'Suspension Requests', icon: Hourglass },
+          { key: 'reactivation-requests', label: 'Reactivation Requests', icon: RefreshCw },
           { key: 'history', label: 'Suspension History', icon: History },
         ].map((tab) => {
           const Icon = tab.icon;
-          const isActive = activeTab === tab.key;
+          const isActive = subTab === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key as any)}
+              onClick={() => setSubTab(tab.key as any)}
               className={cn(
-                'px-4 py-2 text-xs md:text-sm font-semibold rounded-xl flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap',
+                'px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg flex items-center gap-2 transition-all cursor-pointer shadow-xs',
                 isActive
-                  ? 'bg-[#6366f1] text-white shadow-xs font-bold'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 shadow-2xs'
+                  ? 'bg-[#4F46E5] text-white'
+                  : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
               )}
             >
-              <Icon className={cn('h-4 w-4', isActive ? 'text-white' : 'text-[#6366f1]')} />
+              <Icon className="h-4 w-4" />
               <span>{tab.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          TAB 1: TENANT DIRECTORY (MANUAL CONTROL VIEW)
-      ══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'list' && (
-        <div className="space-y-4">
-          {/* Filter Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200/90 rounded-2xl p-3 shadow-xs">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              {/* Search Box */}
-              <div className="relative min-w-[240px] flex-1 max-w-sm">
-                <Search className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5" />
-                <Input
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search by tenant name or code..."
-                  className="pl-8 h-9 text-xs focus-visible:ring-1 focus-visible:ring-[#6366f1]"
-                />
-              </div>
-
-              {/* Product Filter */}
-              <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-50/50">
-                <span className="text-slate-500 font-medium">Product</span>
-                <select
-                  value={productFilter}
-                  onChange={(e) => setProductFilter(e.target.value)}
-                  className="bg-transparent font-semibold text-slate-800 border-none outline-none cursor-pointer text-xs"
-                >
-                  <option value="All Products">All Products</option>
-                  <option value="Education">Education</option>
-                  <option value="IT">IT</option>
-                  <option value="Retail">Retail</option>
-                  <option value="Real Estate">Real Estate</option>
-                  <option value="People">People (HRMS)</option>
-                </select>
-              </div>
-
-              {/* Status Filter */}
-              <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-50/50">
-                <span className="text-slate-400 font-medium">Status</span>
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-transparent font-semibold text-slate-800 border-none outline-hidden cursor-pointer"
-                >
-                  <option value="All Status">All Status</option>
-                  <option value="Active">Active</option>
-                  <option value="Suspended">Suspended</option>
-                </select>
-              </div>
-
-              {/* Plan Filter */}
-              <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-50/50">
-                <span className="text-slate-400 font-medium">Plan</span>
-                <select
-                  value={planFilter}
-                  onChange={(e) => setPlanFilter(e.target.value)}
-                  className="bg-transparent font-semibold text-slate-800 border-none outline-hidden cursor-pointer"
-                >
-                  <option value="All Plans">All Plans</option>
-                  <option value="Standard">Standard</option>
-                  <option value="Professional">Professional</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Suspend Tenant Button */}
-            <Button
-              type="button"
-              onClick={() => toast.info('Select a tenant from the table to suspend.')}
-              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-9 px-3.5 flex items-center gap-1.5 shrink-0 shadow-xs"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Suspend Tenant</span>
-            </Button>
+      {/* Filter and Action Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200/90 rounded-xl p-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          {/* Search Box */}
+          <div className="relative min-w-[240px] flex-1 max-w-sm">
+            <Search className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search by tenant name, domain, or ID..."
+              className="pl-8 h-9 text-xs"
+            />
           </div>
 
-          <div className="border border-slate-200/90 rounded-xl overflow-hidden bg-white shadow-2xs">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="bg-slate-50/80 text-slate-700 font-semibold border-b border-slate-200 text-[11px]">
-                  <th className="py-2.5 px-3 w-8 text-center font-bold text-slate-900">#</th>
-                  <th className="py-2.5 px-3 font-bold text-slate-900">Tenant Name</th>
-                  <th className="py-2.5 px-3 font-bold text-slate-900">Product</th>
-                  <th className="py-2.5 px-3 font-bold text-slate-900">Plan</th>
-                  <th className="py-2.5 px-3 text-center font-bold text-slate-900">Status</th>
-                  <th className="py-2.5 px-3 text-center font-bold text-slate-900">Action</th>
+          {/* Product Filter */}
+          <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-50/50">
+            <span className="text-slate-400 font-medium">Product</span>
+            <select
+              value={productFilter}
+              onChange={(e) => setProductFilter(e.target.value)}
+              className="bg-transparent font-semibold text-slate-800 border-none outline-hidden cursor-pointer"
+            >
+              <option value="All Products">All Products</option>
+              <option value="Education">Education</option>
+              <option value="IT">IT</option>
+              <option value="Retail">Retail</option>
+            </select>
+          </div>
+
+          {/* Status Filter */}
+          <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-50/50">
+            <span className="text-slate-400 font-medium">Status</span>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="bg-transparent font-semibold text-slate-800 border-none outline-hidden cursor-pointer"
+            >
+              <option value="All Status">All Status</option>
+              <option value="Active">Active</option>
+              <option value="Suspended">Suspended</option>
+            </select>
+          </div>
+
+          {/* Plan Filter */}
+          <div className="flex items-center gap-1.5 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-slate-50/50">
+            <span className="text-slate-400 font-medium">Plan</span>
+            <select
+              value={planFilter}
+              onChange={(e) => setPlanFilter(e.target.value)}
+              className="bg-transparent font-semibold text-slate-800 border-none outline-hidden cursor-pointer"
+            >
+              <option value="All Plans">All Plans</option>
+              <option value="Standard">Standard</option>
+              <option value="Professional">Professional</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Suspend Tenant Button */}
+        <Button
+          type="button"
+          onClick={() => toast.info('Select a tenant from the table to suspend.')}
+          className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-9 px-3.5 flex items-center gap-1.5 shrink-0 shadow-xs"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Suspend Tenant</span>
+        </Button>
+      </div>
+
+      {/* Main Grid: Left Table + Right Selected Tenant Panel */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Table Area (8 Cols) */}
+        <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th className="py-2.5 px-3 w-8">
+                    <input type="checkbox" className="rounded border-slate-300 accent-indigo-600" />
+                  </th>
+                  <th className="py-2.5 px-2 w-8">#</th>
+                  <th className="py-2.5 px-3">Tenant Name</th>
+                  <th className="py-2.5 px-3">Product</th>
+                  <th className="py-2.5 px-3">Plan</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3">Suspended On</th>
+                  <th className="py-2.5 px-3 text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-medium">
-                {filteredTenants.map((t, idx) => (
-                  <tr
-                    key={t.id}
-                    onClick={() => setSelectedTenantId(t.id)}
-                    className={cn(
-                      'hover:bg-slate-50/80 transition-colors cursor-pointer',
-                      selectedTenantId === t.id ? 'bg-purple-50/50' : ''
-                    )}
-                  >
-                    <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-[11px]">
-                      {idx + 1}
-                    </td>
-                    <td className="py-2.5 px-3 font-bold text-slate-900">
-                      <div>
-                        <span>{t.name}</span>
-                        <span className="block text-[10px] text-slate-400 font-mono font-normal">
-                          {t.tenantId}
+              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                {filteredTenants.map((tenant, idx) => {
+                  const isSelected = tenant.id === selectedTenantId;
+                  return (
+                    <tr
+                      key={tenant.id}
+                      onClick={() => setSelectedTenantId(tenant.id)}
+                      className={cn(
+                        'hover:bg-slate-50/70 transition-colors cursor-pointer',
+                        isSelected && 'bg-indigo-50/40'
+                      )}
+                    >
+                      <td className="py-3 px-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => setSelectedTenantId(tenant.id)}
+                          className="rounded border-slate-300 accent-indigo-600"
+                        />
+                      </td>
+                      <td className="py-3 px-2 font-semibold text-slate-500">{idx + 1}</td>
+                      <td className="py-3 px-3 font-bold text-slate-900">{tenant.name}</td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-1.5 font-medium text-slate-800">
+                          {renderProductIcon(tenant.productIcon)}
+                          <span>{tenant.product}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600">{tenant.plan}</td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full text-[11px] font-bold border',
+                            tenant.status === 'Active'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          )}
+                        >
+                          {tenant.status}
                         </span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-700">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#ede9fe] text-[#6d28d9]">
-                        {renderProductIcon(t.productIcon)}
-                        <span>{t.product}</span>
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-700 font-medium">{t.plan}</td>
-                    <td className="py-2.5 px-3 text-center">
-                      <span
-                        className={cn(
-                          'inline-block px-2.5 py-0.5 rounded-md text-[11px] font-semibold',
-                          t.status === 'Active'
-                            ? 'bg-[#dcfce7] text-[#15803d]'
-                            : 'bg-[#fef3c7] text-[#b45309]'
-                        )}
-                      >
-                        {t.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedTenantId(t.id);
-                        }}
-                        className="p-1 rounded-md text-[#6366f1] hover:bg-purple-50 transition-colors"
-                        title="Select Tenant"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="py-3 px-3 text-slate-500">{tenant.suspendedOn}</td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center justify-center gap-1.5 text-indigo-600">
+                          <button
+                            type="button"
+                            title="View Tenant"
+                            className="p-1 hover:bg-indigo-50 rounded"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            title="More Options"
+                            className="p-1 hover:bg-slate-100 rounded text-slate-400"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
 
         {/* Right Details Panel (4 Cols) */}
-      <div className="lg:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-          <Building2 className="h-4 w-4 text-indigo-600" />
-          <h3 className="text-sm font-bold text-slate-900">
-            Selected Tenant – {selectedTenant?.name || 'None'}
-          </h3>
-        </div>
+        <div className="lg:col-span-4 bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+            <Building2 className="h-4 w-4 text-indigo-600" />
+            <h3 className="text-sm font-bold text-slate-900">
+              Selected Tenant – {selectedTenant?.name || 'None'}
+            </h3>
+          </div>
 
-        {selectedTenant ? (
-          <>
-            <div className="space-y-2.5 text-xs">
-              <div className="flex justify-between items-center py-0.5">
-                <span className="text-slate-500 font-medium">Tenant ID</span>
-                <span className="font-bold text-slate-900">{selectedTenant.tenantId}</span>
-              </div>
-
-              <div className="flex justify-between items-center py-0.5">
-                <span className="text-slate-500 font-medium">Product</span>
-                <span className="font-semibold text-slate-800">Pegatto {selectedTenant.product}</span>
-              </div>
-
-              <div className="flex justify-between items-center py-0.5">
-                <span className="text-slate-500 font-medium">Plan</span>
-                <span className="font-semibold text-slate-800">{selectedTenant.plan}</span>
-              </div>
-
-              <div className="flex justify-between items-center py-0.5">
-                <span className="text-slate-500 font-medium">Current Status</span>
-                <span
-                  className={cn(
-                    'px-2 py-0.5 rounded-full text-[11px] font-bold border',
-                    selectedTenant.status === 'Active'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-amber-50 text-amber-700 border-amber-200'
-                  )}
-                >
-                  {selectedTenant.status}
-                </span>
-              </div>
-            </div>
-
-            {/* Lifecycle Timeline */}
-            <div className="pt-2 border-t border-slate-100">
-              <div className="flex items-center gap-1.5 mb-2.5 text-xs font-bold text-slate-900">
-                <Clock className="h-3.5 w-3.5 text-indigo-600" />
-                <span>Lifecycle Timeline</span>
-              </div>
-
-              <div className="space-y-3 pl-1 text-xs">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                      <Check className="h-2.5 w-2.5 stroke-[3]" />
-                    </div>
-                    <span className="font-medium text-slate-700">Registered</span>
-                  </div>
-                  <span className="text-slate-500 text-[11px]">{selectedTenant.registeredDate}</span>
+          {selectedTenant ? (
+            <>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Tenant ID</span>
+                  <span className="font-bold text-slate-900">{selectedTenant.tenantId}</span>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                      <Check className="h-2.5 w-2.5 stroke-[3]" />
-                    </div>
-                    <span className="font-medium text-slate-700">Activated</span>
-                  </div>
-                  <span className="text-slate-500 text-[11px]">{selectedTenant.activatedDate}</span>
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Product</span>
+                  <span className="font-semibold text-slate-800">Pegatto {selectedTenant.product}</span>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="h-4 w-4 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-[10px]">
-                      ||
-                    </div>
-                    <span className="font-medium text-slate-700">Suspended</span>
-                  </div>
-                  <span className="text-slate-500 text-[11px]">
-                    {selectedTenant.suspendedOn} ({selectedTenant.suspensionReason || 'Non-payment'})
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Plan</span>
+                  <span className="font-semibold text-slate-800">{selectedTenant.plan}</span>
+                </div>
+
+                <div className="flex justify-between items-center py-0.5">
+                  <span className="text-slate-500 font-medium">Current Status</span>
+                  <span
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-[11px] font-bold border',
+                      selectedTenant.status === 'Active'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    )}
+                  >
+                    {selectedTenant.status}
                   </span>
                 </div>
+              </div>
 
-                <div className="flex items-center justify-between opacity-50">
-                  <div className="flex items-center gap-2">
-                    <div className="h-4 w-4 rounded-full border-2 border-slate-300" />
-                    <span className="font-medium text-slate-600">Reactivation</span>
+              {/* Lifecycle Timeline */}
+              <div className="pt-2 border-t border-slate-100">
+                <div className="flex items-center gap-1.5 mb-2.5 text-xs font-bold text-slate-900">
+                  <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Lifecycle Timeline</span>
+                </div>
+
+                <div className="space-y-3 pl-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </div>
+                      <span className="font-medium text-slate-700">Registered</span>
+                    </div>
+                    <span className="text-slate-500 text-[11px]">{selectedTenant.registeredDate}</span>
                   </div>
-                  <span className="text-slate-400 text-[11px]">—</span>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                        <Check className="h-2.5 w-2.5 stroke-[3]" />
+                      </div>
+                      <span className="font-medium text-slate-700">Activated</span>
+                    </div>
+                    <span className="text-slate-500 text-[11px]">{selectedTenant.activatedDate}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-[10px]">
+                        ||
+                      </div>
+                      <span className="font-medium text-slate-700">Suspended</span>
+                    </div>
+                    <span className="text-slate-500 text-[11px]">
+                      {selectedTenant.suspendedOn} ({selectedTenant.suspensionReason || 'Non-payment'})
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between opacity-50">
+                    <div className="flex items-center gap-2">
+                      <div className="h-4 w-4 rounded-full border-2 border-slate-300" />
+                      <span className="font-medium text-slate-600">Reactivation</span>
+                    </div>
+                    <span className="text-slate-400 text-[11px]">—</span>
+                  </div>
                 </div>
               </div>
+            </>
+          ) : (
+            <div className="py-8 text-center text-slate-400 text-xs font-medium">
+              Select a tenant from the list to view details.
             </div>
-          </>
-        ) : (
-          <div className="py-8 text-center text-slate-400 text-xs font-medium">
-            Select a tenant from the list to view details.
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Two Cards: Suspend Tenant & Reactivate Tenant */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Card 1: Suspend Tenant */}
+        <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-3.5">
+          <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
+            <PauseCircle className="h-4 w-4 text-indigo-600" />
+            <h3 className="text-sm font-bold text-slate-900">Suspend Tenant</h3>
           </div>
-        )}
-      </div>
-    </div>
 
-      {/* Bottom Two Cards: Suspend Tenant & Reactivate Tenant */ }
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    {/* Card 1: Suspend Tenant */}
-    <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-3.5">
-      <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-        <PauseCircle className="h-4 w-4 text-indigo-600" />
-        <h3 className="text-sm font-bold text-slate-900">Suspend Tenant</h3>
-      </div>
-
-      <div>
-        <label className="block text-xs font-semibold text-slate-700 mb-1">
-          Reason for Suspension <span className="text-red-500">*</span>
-        </label>
-        <select
-          value={suspendReason}
-          onChange={(e) => setSuspendReason(e.target.value)}
-          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium outline-hidden"
-        >
-          <option value="Non-payment of subscription">Non-payment of subscription</option>
-          <option value="Terms of Service Violation">Terms of Service Violation</option>
-          <option value="Tenant Requested Pause">Tenant Requested Pause</option>
-          <option value="Security Audit Pending">Security Audit Pending</option>
-        </select>
-      </div>
-
-      <div className="relative min-w-[260px]">
-        <Search className="h-4 w-4 text-slate-400 absolute left-2.5 top-2.5" />
-        <Input
-          value={requestSearch}
-          onChange={(e) => setRequestSearch(e.target.value)}
-          placeholder="Search by tenant name or reason..."
-          className="pl-8 h-9 text-xs focus-visible:ring-1 focus-visible:ring-[#6366f1]"
-        />
-      </div>
-    </div>
-
-    <div>
-      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-        Suspend Access For
-      </label>
-      <div className="space-y-1.5 text-xs text-slate-700 font-medium">
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="radio"
-            name="suspDuration"
-            checked={suspendDuration === 'until'}
-            onChange={() => setSuspendDuration('until')}
-            className="accent-indigo-600"
-          />
-          <span>Until Reactivation</span>
-        </label>
-
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="radio"
-            name="suspDuration"
-            checked={suspendDuration === 'fixed'}
-            onChange={() => setSuspendDuration('fixed')}
-            className="accent-indigo-600"
-          />
-          <span>For a Fixed Period</span>
-        </label>
-
-        {suspendDuration === 'fixed' && (
-          <div className="pl-5 pt-1">
-            <Input type="date" className="h-8 text-xs" />
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reason for Suspension <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={suspendReason}
+              onChange={(e) => setSuspendReason(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium outline-hidden"
+            >
+              <option value="Non-payment of subscription">Non-payment of subscription</option>
+              <option value="Terms of Service Violation">Terms of Service Violation</option>
+              <option value="Tenant Requested Pause">Tenant Requested Pause</option>
+              <option value="Security Audit Pending">Security Audit Pending</option>
+            </select>
           </div>
-        )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Effective From <span className="text-red-500">*</span>
+            </label>
+            <div className="relative">
+              <Input
+                type="date"
+                value={effectiveDate}
+                onChange={(e) => setEffectiveDate(e.target.value)}
+                className="h-8 text-xs font-medium"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              Suspend Access For
+            </label>
+            <div className="space-y-1.5 text-xs text-slate-700 font-medium">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="suspDuration"
+                  checked={suspendDuration === 'until'}
+                  onChange={() => setSuspendDuration('until')}
+                  className="accent-indigo-600"
+                />
+                <span>Until Reactivation</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="suspDuration"
+                  checked={suspendDuration === 'fixed'}
+                  onChange={() => setSuspendDuration('fixed')}
+                  className="accent-indigo-600"
+                />
+                <span>For a Fixed Period</span>
+              </label>
+
+              {suspendDuration === 'fixed' && (
+                <div className="pl-5 pt-1">
+                  <Input type="date" className="h-8 text-xs" />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Remarks (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={suspendRemarks}
+              onChange={(e) => setSuspendRemarks(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-800 outline-hidden resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => toast.info('Cancelled suspension')}
+              className="text-xs font-semibold h-8 border-slate-300"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleSuspend}
+              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-8 shadow-xs"
+            >
+              Suspend Tenant
+            </Button>
+          </div>
+        </div>
+
+        {/* Card 2: Reactivate Tenant */}
+        <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-3.5">
+          <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
+            <RefreshCw className="h-4 w-4 text-indigo-600" />
+            <h3 className="text-sm font-bold text-slate-900">Reactivate Tenant</h3>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Reactivation Type <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={reactivationType}
+              onChange={(e) => setReactivationType(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium outline-hidden"
+            >
+              <option value="Immediate Reactivation">Immediate Reactivation</option>
+              <option value="Scheduled Reactivation">Scheduled Reactivation</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              New Plan (Optional)
+            </label>
+            <select
+              value={reactivationPlan}
+              onChange={(e) => setReactivationPlan(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium outline-hidden"
+            >
+              <option value="Standard (Current)">Standard (Current)</option>
+              <option value="Professional Upgrade">Professional Upgrade</option>
+              <option value="Enterprise Upgrade">Enterprise Upgrade</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Remarks (Optional)
+            </label>
+            <textarea
+              rows={4}
+              value={reactivationRemarks}
+              onChange={(e) => setReactivationRemarks(e.target.value)}
+              className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-800 outline-hidden resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => toast.info('Cancelled reactivation')}
+              className="text-xs font-semibold h-8 border-slate-300"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleReactivate}
+              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-8 shadow-xs"
+            >
+              Reactivate Tenant
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
-
-    <div>
-      <label className="block text-xs font-semibold text-slate-700 mb-1">
-        Remarks (Optional)
-      </label>
-      <textarea
-        rows={2}
-        value={suspendRemarks}
-        onChange={(e) => setSuspendRemarks(e.target.value)}
-        className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-800 outline-hidden resize-none"
-      />
-    </div>
-
-    <div className="flex items-center justify-end gap-2 pt-1">
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => toast.info('Cancelled suspension')}
-        className="text-xs font-semibold h-8 border-slate-300"
-      >
-        Cancel
-      </Button>
-      <Button
-        type="button"
-        onClick={handleSuspend}
-        className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-8 shadow-xs"
-      >
-        Suspend Tenant
-      </Button>
-    </div>
-  </div>
-
-  {/* Card 2: Reactivate Tenant */ }
-  <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-3.5">
-    <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-      <RefreshCw className="h-4 w-4 text-indigo-600" />
-      <h3 className="text-sm font-bold text-slate-900">Reactivate Tenant</h3>
-    </div>
-
-    <div>
-      <label className="block text-xs font-semibold text-slate-700 mb-1">
-        Reactivation Type <span className="text-red-500">*</span>
-      </label>
-      <select
-        value={reactivationType}
-        onChange={(e) => setReactivationType(e.target.value)}
-        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium outline-hidden"
-      >
-        <option value="Immediate Reactivation">Immediate Reactivation</option>
-        <option value="Scheduled Reactivation">Scheduled Reactivation</option>
-      </select>
-    </div>
-
-    <div>
-      <label className="block text-xs font-semibold text-slate-700 mb-1">
-        New Plan (Optional)
-      </label>
-      <select
-        value={reactivationPlan}
-        onChange={(e) => setReactivationPlan(e.target.value)}
-        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium outline-hidden"
-      >
-        <option value="Standard (Current)">Standard (Current)</option>
-        <option value="Professional Upgrade">Professional Upgrade</option>
-        <option value="Enterprise Upgrade">Enterprise Upgrade</option>
-      </select>
-    </div>
-
-    <div>
-      <label className="block text-xs font-semibold text-slate-700 mb-1">
-        Remarks (Optional)
-      </label>
-      <textarea
-        rows={4}
-        value={reactivationRemarks}
-        onChange={(e) => setReactivationRemarks(e.target.value)}
-        className="w-full bg-white border border-slate-200 rounded-lg p-2 text-xs text-slate-800 outline-hidden resize-none"
-      />
-    </div>
-
-    <div className="flex items-center justify-end gap-2 pt-1">
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => toast.info('Cancelled reactivation')}
-        className="text-xs font-semibold h-8 border-slate-300"
-      >
-        Cancel
-      </Button>
-      <Button
-        type="button"
-        onClick={handleReactivate}
-        className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-8 shadow-xs"
-      >
-        Reactivate Tenant
-      </Button>
-    </div>
-  </div>
-      </div >
-    </div >
   );
 }
