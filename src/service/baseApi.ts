@@ -1,24 +1,7 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import { refreshAccessToken } from "./tokenRefresh";
-
-// Safe tenant extraction: defaults to 'pegatto_superadmin' as per SuperAdmin specification
-export const getTenantName = (): string => {
-  if (typeof window === 'undefined') return 'pegatto_superadmin';
-  const hostname = window.location.hostname;
-  if (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname.startsWith('192.168.') ||
-    hostname.includes('localhost')
-  ) {
-    return 'pegatto_superadmin';
-  }
-  const parts = hostname.split('.');
-  if (parts.length > 2 && parts[0] !== 'www' && parts[0] !== 'superadmin') {
-    return parts[0];
-  }
-  return 'pegatto_superadmin';
-};
+import { getTenantName, normalizeApiUrl } from "./tenant";
+export { getTenantName, normalizeApiUrl } from "./tenant";
 
 /**
  * Base RTK Query API slice for the application.
@@ -29,7 +12,7 @@ export const baseApi = createApi({
   reducerPath: "baseApi",
   baseQuery: async (args, api, extraOptions) => {
     const tenantName = getTenantName() || 'pegatto_superadmin';
-    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+    const primaryHost = normalizeApiUrl();
 
     const executeQuery = (host: string) => {
       const baseUrl = `${host}/${tenantName}/`;
