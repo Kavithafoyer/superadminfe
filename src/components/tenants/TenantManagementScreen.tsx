@@ -61,6 +61,8 @@ import {
 import { TenantRetentionPolicyScreen } from './TenantRetentionPolicyScreen';
 import {
   useGetTenantApplicationsQuery,
+  useCreateTenantApplicationMutation,
+  useUpdateTenantApplicationMutation,
   useReviewTenantApplicationMutation,
   useGetTenantOnboardingListQuery,
   useAdvanceTenantOnboardingMutation,
@@ -68,7 +70,12 @@ import {
   useGetTenantExportDeletionJobsQuery,
   useCreateTenantExportDeletionJobMutation,
   useGetTenantDashboardSummaryQuery,
+  useGetProductDropdownQuery,
+  useGetProductSqlBackupsQuery,
+  useUploadProductSqlBackupMutation,
+  useDeleteProductSqlBackupMutation,
 } from '@/service/api/superAdminService';
+import { BASE_URL, getTenantName } from '@/service/apiClient';
 
 export interface TenantManagementScreenProps {
   initialTab?: 'registration' | 'onboarding' | 'lifecycle' | 'export-deletion' | 'settings';
@@ -96,8 +103,14 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
 
   // API Integration Hooks
   const { data: apiApps, refetch: refetchApps } = useGetTenantApplicationsQuery({});
+  const [createApplicationApi, { isLoading: isCreatingApp }] = useCreateTenantApplicationMutation();
+  const [updateApplicationApi, { isLoading: isUpdatingApp }] = useUpdateTenantApplicationMutation();
   const [reviewApplicationApi] = useReviewTenantApplicationMutation();
-  const { data: apiOnboarding } = useGetTenantOnboardingListQuery({});
+  const { data: apiProducts } = useGetProductDropdownQuery();
+  const { data: apiProductSqlBackups, refetch: refetchSqlBackups } = useGetProductSqlBackupsQuery();
+  const [uploadProductSqlApi, { isLoading: isUploadingProductSql }] = useUploadProductSqlBackupMutation();
+  const [deleteProductSqlApi] = useDeleteProductSqlBackupMutation();
+  const { data: apiOnboarding, refetch: refetchOnboarding } = useGetTenantOnboardingListQuery({});
   const { data: apiTenants } = useGetTenantLifecycleListQuery({});
   const { data: apiExports, refetch: refetchExports } = useGetTenantExportDeletionJobsQuery({});
   const { data: apiSummary } = useGetTenantDashboardSummaryQuery();
@@ -111,13 +124,67 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
 
   // Step-by-Step Onboarding Pipeline States
   const [advanceOnboardingApi, { isLoading: isAdvancingOnboarding }] = useAdvanceTenantOnboardingMutation();
-  const [selectedOnboardingId, setSelectedOnboardingId] = useState<number | string>('');
+  const [selectedOnboardingId, setSelectedOnboardingId] = useState<number | string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('pegatto_selected_onboarding_id') || '';
+    }
+    return '';
+  });
   const [subdomainInput, setSubdomainInput] = useState('');
   const [customDomainInput, setCustomDomainInput] = useState('');
+  const [godaddyIpInput, setGodaddyIpInput] = useState('69.30.247.77');
+  const [godaddyPortInput, setGodaddyPortInput] = useState('3000');
+  const [godaddyProductType, setGodaddyProductType] = useState<'DEFAULT' | 'HR' | 'QINTRA'>('DEFAULT');
   const [dbNameInput, setDbNameInput] = useState('');
   const [adminEmailInput, setAdminEmailInput] = useState('');
   const [adminUsernameInput, setAdminUsernameInput] = useState('');
+  const [adminPasswordInput, setAdminPasswordInput] = useState('');
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [migrationSqlFile, setMigrationSqlFile] = useState<File | null>(null);
+  const [liveMigrationJob, setLiveMigrationJob] = useState<any>(null);
+  const migrationLogRef = React.useRef<HTMLDivElement | null>(null);
+  const [isSqlBackupModalOpen, setIsSqlBackupModalOpen] = useState(false);
+  const [sqlBackupProductName, setSqlBackupProductName] = useState('CRM education');
+  const [sqlBackupFile, setSqlBackupFile] = useState<File | null>(null);
   const [searchOnboarding, setSearchOnboarding] = useState('');
+
+  const productSqlBackups = Array.isArray(apiProductSqlBackups?.data) ? apiProductSqlBackups.data : [];
+
+  const openSqlBackupModal = (preferredProduct?: string) => {
+    const firstProd = preferredProduct || productSqlBackups[0]?.product_name || 'CRM education';
+    setSqlBackupProductName(firstProd);
+    setSqlBackupFile(null);
+    setIsSqlBackupModalOpen(true);
+  };
+
+  const handleUploadProductSql = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sqlBackupFile) {
+      toast.error('Please select a .sql backup file');
+      return;
+    }
+    const fd = new FormData();
+    fd.append('product_name', sqlBackupProductName);
+    fd.append('sql_file', sqlBackupFile);
+    try {
+      const res = await uploadProductSqlApi(fd).unwrap();
+      toast.success(res?.message || `SQL backup saved for ${sqlBackupProductName}`);
+      setSqlBackupFile(null);
+      refetchSqlBackups();
+    } catch (err: any) {
+      toast.error(err?.data?.message || 'Failed to upload SQL backup');
+    }
+  };
+
+  const handleDeleteProductSql = async (prodName: string) => {
+    try {
+      await deleteProductSqlApi({ product_name: prodName }).unwrap();
+      toast.success(`Removed SQL backup for ${prodName}`);
+      refetchSqlBackups();
+    } catch (err: any) {
+      toast.error(err?.data?.message || 'Failed to remove SQL backup');
+    }
+  };
 
   const onboardingList = Array.isArray(apiOnboarding?.data) ? apiOnboarding.data : [];
   const selectedOnboarding =
@@ -125,38 +192,221 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
     onboardingList[0] ||
     null;
 
+  const resolveProductServerIp = (productName: string): string => {
+    const lower = String(productName || '').toLowerCase();
+    if (lower.includes('hrm') || lower.includes('people')) return '69.197.176.205';
+    if (lower.includes('bolt') || lower === 'mm') return '209.209.40.238';
+    if (lower.includes('qintra') || lower.includes('quality') || lower.includes('qualiy')) return '163.123.181.180';
+    return '69.30.247.77';
+  };
+
+  const step1Ref = React.useRef<HTMLDivElement | null>(null);
+  const step2Ref = React.useRef<HTMLDivElement | null>(null);
+  const step3Ref = React.useRef<HTMLDivElement | null>(null);
+  const step4Ref = React.useRef<HTMLDivElement | null>(null);
+  const step5Ref = React.useRef<HTMLDivElement | null>(null);
+  const isSyncingDraftRef = React.useRef(false);
+
+  const activeStepNumber: 1 | 2 | 3 | 4 | 5 | 'done' = React.useMemo(() => {
+    if (!selectedOnboarding) return 1;
+    const cl = selectedOnboarding.checklist_data || {};
+    if (!cl.subdomain_created) return 1;
+    if (!cl.database_created) return 2;
+    if (!cl.migrations_completed) return 3;
+    if (!cl.credentials_created) return 4;
+    if (selectedOnboarding.provisioning_status !== 'Activated') return 5;
+    return 'done';
+  }, [selectedOnboarding]);
+
+  const scrollToActiveStep = (step: 1 | 2 | 3 | 4 | 5 | 'done' = activeStepNumber) => {
+    const map: Record<number, React.RefObject<HTMLDivElement | null>> = {
+      1: step1Ref,
+      2: step2Ref,
+      3: step3Ref,
+      4: step4Ref,
+      5: step5Ref,
+    };
+    const targetRef = typeof step === 'number' ? map[step] : step5Ref;
+    targetRef?.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const syncOnboardingInputs = (item: any) => {
+    isSyncingDraftRef.current = true;
+    let draft: any = {};
+    if (typeof window !== 'undefined' && item?.id) {
+      try {
+        const raw = localStorage.getItem(`pegatto_onboarding_draft_${item.id}`);
+        if (raw) draft = JSON.parse(raw) || {};
+      } catch { }
+    }
+
+    const prodUpper = String(item.product_name || '').toUpperCase();
+    const inferredType: 'DEFAULT' | 'HR' | 'QINTRA' =
+      prodUpper.includes('QINTRA') || prodUpper.includes('QUALI')
+        ? 'QINTRA'
+        : prodUpper.includes('HR') || prodUpper.includes('PEOPLE')
+          ? 'HR'
+          : 'DEFAULT';
+    const inferredIp = resolveProductServerIp(item.product_name || '');
+
+    setSubdomainInput(
+      draft.subdomainInput ??
+      (item.subdomain ||
+        item.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '') ||
+        '')
+    );
+    setCustomDomainInput(draft.customDomainInput ?? (item.custom_domain || ''));
+    setGodaddyIpInput(draft.godaddyIpInput ?? (item.checklist_data?.godaddy_ip || inferredIp));
+    setGodaddyPortInput(draft.godaddyPortInput ?? String(item.checklist_data?.godaddy_port || '3000'));
+    setGodaddyProductType(draft.godaddyProductType ?? inferredType);
+    setDbNameInput(
+      draft.dbNameInput ??
+      (item.database_name ||
+        `tenant_${item.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '_')}` ||
+        '')
+    );
+    setAdminEmailInput(draft.adminEmailInput ?? (item.admin_email || ''));
+    setAdminUsernameInput(
+      draft.adminUsernameInput ??
+      (item.admin_username ||
+        `admin_${item.subdomain || 'tenant'}`)
+    );
+    setMigrationSqlFile(null);
+    setTimeout(() => {
+      isSyncingDraftRef.current = false;
+    }, 0);
+  };
+
   React.useEffect(() => {
     if (selectedOnboarding) {
-      if (!selectedOnboardingId) {
+      if (String(selectedOnboardingId) !== String(selectedOnboarding.id)) {
         setSelectedOnboardingId(selectedOnboarding.id);
       }
-      setSubdomainInput(
-        selectedOnboarding.subdomain ||
-        selectedOnboarding.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '') ||
-        ''
-      );
-      setCustomDomainInput(selectedOnboarding.custom_domain || '');
-      setDbNameInput(
-        selectedOnboarding.database_name ||
-        `tenant_${selectedOnboarding.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '_')}` ||
-        ''
-      );
-      setAdminEmailInput(selectedOnboarding.admin_email || '');
-      setAdminUsernameInput(
-        selectedOnboarding.admin_username ||
-        `admin_${selectedOnboarding.subdomain || 'tenant'}`
-      );
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('pegatto_selected_onboarding_id', String(selectedOnboarding.id));
+      }
+      syncOnboardingInputs(selectedOnboarding);
     }
-  }, [selectedOnboarding?.id]);
+  }, [selectedOnboarding?.id, selectedOnboarding?.updated_at]);
+
+  React.useEffect(() => {
+    if (!selectedOnboarding?.id || isSyncingDraftRef.current || typeof window === 'undefined') return;
+    const draftPayload = {
+      subdomainInput,
+      customDomainInput,
+      godaddyIpInput,
+      godaddyPortInput,
+      godaddyProductType,
+      dbNameInput,
+      adminEmailInput,
+      adminUsernameInput,
+    };
+    try {
+      localStorage.setItem(`pegatto_onboarding_draft_${selectedOnboarding.id}`, JSON.stringify(draftPayload));
+    } catch { }
+  }, [
+    selectedOnboarding?.id,
+    subdomainInput,
+    customDomainInput,
+    godaddyIpInput,
+    godaddyPortInput,
+    godaddyProductType,
+    dbNameInput,
+    adminEmailInput,
+    adminUsernameInput,
+  ]);
 
   const handleSelectOnboardingTenant = (item: any) => {
     setSelectedOnboardingId(item.id);
-    setSubdomainInput(item.subdomain || item.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '') || '');
-    setCustomDomainInput(item.custom_domain || '');
-    setDbNameInput(item.database_name || `tenant_${item.tenant_name?.toLowerCase().replace(/[^a-z0-9]/g, '_')}` || '');
-    setAdminEmailInput(item.admin_email || '');
-    setAdminUsernameInput(item.admin_username || `admin_${item.subdomain || 'tenant'}`);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('pegatto_selected_onboarding_id', String(item.id));
+    }
+    syncOnboardingInputs(item);
   };
+
+  const selectedProductBackup = React.useMemo(() => {
+    if (!selectedOnboarding?.product_name) return null;
+    const target = String(selectedOnboarding.product_name).trim().toLowerCase();
+    return (
+      productSqlBackups.find(
+        (b: any) =>
+          String(b.product_name || '').trim().toLowerCase() === target ||
+          String(b.product_code || '').trim().toLowerCase() === target
+      ) || null
+    );
+  }, [selectedOnboarding?.product_name, productSqlBackups]);
+
+  // Connect / reconnect to live SSE migration stream when a migration job is running
+  const activeMigrationStatus =
+    liveMigrationJob?.pipeline_id === selectedOnboarding?.id
+      ? liveMigrationJob?.status
+      : selectedOnboarding?.checklist_data?.migration_job?.status;
+
+  React.useEffect(() => {
+    if (!selectedOnboarding?.id) {
+      setLiveMigrationJob(null);
+      return;
+    }
+    const persistedJob = selectedOnboarding.checklist_data?.migration_job || null;
+    setLiveMigrationJob((prev: any) =>
+      prev?.pipeline_id === selectedOnboarding.id && prev?.status === 'running' ? prev : persistedJob
+    );
+
+    const shouldStream =
+      persistedJob?.status === 'running' ||
+      (liveMigrationJob?.pipeline_id === selectedOnboarding.id && liveMigrationJob?.status === 'running');
+
+    if (!shouldStream || typeof window === 'undefined') return;
+
+    const tenantName = getTenantName() || 'pegatto_superadmin';
+    const primaryHost = (BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+    const streamUrl = `${primaryHost}/${tenantName}/tenant-management/onboarding/${selectedOnboarding.id}/migration-stream/`;
+
+    const es = new EventSource(streamUrl);
+    let closed = false;
+
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (!data || data.status === 'idle') return;
+        setLiveMigrationJob(data);
+        if (data.status === 'completed' && !closed) {
+          closed = true;
+          es.close();
+          refetchOnboarding();
+          toast.success(`SQL migration completed for ${selectedOnboarding.tenant_name}!`);
+        } else if (data.status === 'failed' && !closed) {
+          closed = true;
+          es.close();
+          refetchOnboarding();
+          toast.error(`SQL migration failed: ${data.error || 'Unknown error'}`);
+        } else if (data.status === 'cancelled' && !closed) {
+          closed = true;
+          es.close();
+          refetchOnboarding();
+          toast.info('SQL migration cancelled.');
+        }
+      } catch { }
+    };
+
+    es.onerror = () => {
+      // Fallback: if SSE disconnects, refresh onboarding state from API
+      if (!closed) {
+        refetchOnboarding();
+      }
+    };
+
+    return () => {
+      closed = true;
+      es.close();
+    };
+  }, [selectedOnboarding?.id, activeMigrationStatus]);
+
+  React.useEffect(() => {
+    if (migrationLogRef.current) {
+      migrationLogRef.current.scrollTop = migrationLogRef.current.scrollHeight;
+    }
+  }, [liveMigrationJob?.seq, liveMigrationJob?.logs?.length]);
 
   const handleStepAction = async (action: string) => {
     if (!selectedOnboarding) {
@@ -164,18 +414,84 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
       return;
     }
     try {
-      const res = await advanceOnboardingApi({
-        id: selectedOnboarding.id,
-        action,
-        subdomain: subdomainInput,
-        custom_domain: customDomainInput,
-        database_name: dbNameInput,
-        admin_email: adminEmailInput,
-        admin_username: adminUsernameInput,
-      }).unwrap();
+      let payload: any = { id: selectedOnboarding.id, action };
+      if (action === 'create_subdomain') {
+        const portNum = Number(godaddyPortInput);
+        if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+          toast.error('Port must be a valid integer between 1 and 65535');
+          return;
+        }
+        payload = {
+          ...payload,
+          subdomain: subdomainInput,
+          custom_domain: customDomainInput,
+          ip_address: godaddyIpInput,
+          port: portNum,
+          product_type: godaddyProductType,
+        };
+      } else if (action === 'create_database') {
+        payload = {
+          ...payload,
+          database_name: dbNameInput,
+        };
+      } else if (action === 'run_migrations' || action === 'redo_migration') {
+        if (!migrationSqlFile && !selectedProductBackup?.has_backup) {
+          toast.error(`No .sql backup found for ${selectedOnboarding.product_name}. Please upload one in Product SQL Backups.`);
+          openSqlBackupModal(selectedOnboarding.product_name);
+          return;
+        }
+        if (migrationSqlFile) {
+          const formData = new FormData();
+          formData.append('action', action);
+          formData.append('sql_file', migrationSqlFile);
+          payload = {
+            id: selectedOnboarding.id,
+            formData,
+          };
+        }
+      } else if (action === 'create_credentials') {
+        if (!adminEmailInput.trim() || !adminEmailInput.includes('@')) {
+          toast.error('Please enter a valid admin email');
+          return;
+        }
+        if (!adminUsernameInput.trim()) {
+          toast.error('Please enter an admin username');
+          return;
+        }
+        if (adminPasswordInput.length < 6) {
+          toast.error('Admin password must be at least 6 characters');
+          return;
+        }
+        payload = {
+          ...payload,
+          admin_email: adminEmailInput.trim(),
+          admin_username: adminUsernameInput.trim(),
+          admin_password: adminPasswordInput,
+        };
+      } else if (action === 'provision_all') {
+        payload = {
+          ...payload,
+          subdomain: subdomainInput,
+          custom_domain: customDomainInput,
+          database_name: dbNameInput,
+          admin_email: adminEmailInput,
+          admin_username: adminUsernameInput,
+        };
+      }
+
+      const res = await advanceOnboardingApi(payload).unwrap();
+      if (action === 'create_credentials') {
+        setAdminPasswordInput('');
+      }
+      if (res?.in_progress && res?.migration_job) {
+        setLiveMigrationJob(res.migration_job);
+      } else if (res?.cancelled) {
+        setLiveMigrationJob(res.migration_job || null);
+        refetchOnboarding();
+      }
       toast.success(res?.message || 'Step action completed successfully!');
     } catch (e: any) {
-      toast.error(`Step action failed: ${e?.data?.message || 'Server error'}`);
+      toast.error(`Step action failed: ${e?.data?.message || e?.data?.error || 'Server error'}`);
     }
   };
 
@@ -184,16 +500,22 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
     if (apiApps?.data && Array.isArray(apiApps.data)) {
       const mapped: PendingTenant[] = apiApps.data.map((item: any) => ({
         id: String(item.application_no || item.id),
+        dbId: item.id,
         name: item.organization_name,
         product: item.product_name,
         productIcon: item.product_icon || 'education',
+        productId: item.product ?? null,
         plan: item.plan_name,
+        planId: item.plan ?? null,
         requestedOn: item.created_at ? new Date(item.created_at).toLocaleDateString('en-GB') : '—',
         status: item.status || 'Pending',
         contactPerson: item.contact_person,
         email: item.email,
         mobile: item.mobile,
         expectedUsers: item.expected_users || 10,
+        urlName: item.url_name || '',
+        instanceName: item.instance_name || '',
+        reviewNotes: item.review_notes || '',
       }));
       setPendingTenants(mapped);
       if (mapped.length > 0) {
@@ -313,6 +635,184 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
     }
   };
 
+  // Create & Edit Application Modal State
+  type AppFormState = {
+    organization_name: string;
+    contact_person: string;
+    email: string;
+    mobile: string;
+    product_name: string;
+    product_icon: PendingTenant['productIcon'];
+    product: number | null;
+    plan_name: string;
+    expected_users: number | string;
+    url_name: string;
+    instance_name: string;
+    review_notes: string;
+    status: PendingTenant['status'];
+  };
+
+  const DEFAULT_PRODUCT_OPTIONS: Array<{ label: string; icon: PendingTenant['productIcon'] }> = [
+    { label: 'CRM education', icon: 'education' },
+    { label: 'CRM Realestate', icon: 'real-estate' },
+    { label: 'CRM Retails', icon: 'retail' },
+    { label: 'CRM IT', icon: 'it' },
+    { label: 'HRM', icon: 'people' },
+    { label: 'BoltMM', icon: 'retail' },
+    { label: 'Qintra', icon: 'it' },
+  ];
+
+  const inferProductIcon = (name: string): PendingTenant['productIcon'] => {
+    const lower = (name || '').toLowerCase();
+    if (lower.includes('hr') || lower.includes('people')) return 'people';
+    if (lower.includes('retail') || lower.includes('shop') || lower.includes('erp')) return 'retail';
+    if (lower.includes('real') || lower.includes('estate')) return 'real-estate';
+    if (lower.includes('it') || lower.includes('tech')) return 'it';
+    return 'education';
+  };
+
+  const emptyAppForm: AppFormState = {
+    organization_name: '',
+    contact_person: '',
+    email: '',
+    mobile: '',
+    product_name: 'Education',
+    product_icon: 'education',
+    product: null,
+    plan_name: 'Standard',
+    expected_users: 25,
+    url_name: '',
+    instance_name: '',
+    review_notes: '',
+    status: 'Pending',
+  };
+
+  const [isAppModalOpen, setIsAppModalOpen] = useState(false);
+  const [appModalMode, setAppModalMode] = useState<'create' | 'edit'>('create');
+  const [editingAppId, setEditingAppId] = useState<string | null>(null);
+  const [appForm, setAppForm] = useState<AppFormState>(emptyAppForm);
+  const [appFormErrors, setAppFormErrors] = useState<Record<string, string>>({});
+
+  const productOptions = React.useMemo(() => {
+    const apiList = Array.isArray(apiProducts) ? apiProducts : [];
+    if (apiList.length === 0) {
+      return DEFAULT_PRODUCT_OPTIONS.map((p) => ({ id: null as number | null, name: p.label, icon: p.icon }));
+    }
+    return apiList.map((p: any) => {
+      const label = p.product_name || p.name || p.product_code || 'Education';
+      return {
+        id: typeof p.id === 'number' ? p.id : Number(p.id) || null,
+        name: label,
+        icon: inferProductIcon(label),
+      };
+    });
+  }, [apiProducts]);
+
+  const openCreateAppModal = () => {
+    const firstProd = productOptions[0];
+    setAppModalMode('create');
+    setEditingAppId(null);
+    setAppForm({
+      ...emptyAppForm,
+      product_name: firstProd?.name || 'Education',
+      product_icon: firstProd?.icon || 'education',
+      product: firstProd?.id ?? null,
+    });
+    setAppFormErrors({});
+    setIsAppModalOpen(true);
+  };
+
+  const openEditAppModal = (tenant: PendingTenant) => {
+    setAppModalMode('edit');
+    setEditingAppId(tenant.id);
+    setAppForm({
+      organization_name: tenant.name || '',
+      contact_person: tenant.contactPerson || '',
+      email: tenant.email || '',
+      mobile: tenant.mobile || '',
+      product_name: tenant.product || 'Education',
+      product_icon: tenant.productIcon || inferProductIcon(tenant.product),
+      product: tenant.productId ?? null,
+      plan_name: tenant.plan || 'Standard',
+      expected_users: tenant.expectedUsers ?? 10,
+      url_name: tenant.urlName || '',
+      instance_name: tenant.instanceName || '',
+      review_notes: tenant.reviewNotes || '',
+      status: tenant.status || 'Pending',
+    });
+    setAppFormErrors({});
+    setIsAppModalOpen(true);
+  };
+
+  const validateAppForm = (): boolean => {
+    const errs: Record<string, string> = {};
+    if (!appForm.organization_name.trim()) errs.organization_name = 'Organization name is required';
+    if (!appForm.contact_person.trim()) errs.contact_person = 'Contact person is required';
+    if (!appForm.email.trim()) {
+      errs.email = 'Email is required';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(appForm.email.trim())) {
+      errs.email = 'Enter a valid email address';
+    }
+    if (!appForm.mobile.trim()) errs.mobile = 'Mobile number is required';
+    const usersNum = Number(appForm.expected_users);
+    if (!Number.isFinite(usersNum) || usersNum < 1) {
+      errs.expected_users = 'Expected users must be at least 1';
+    }
+    setAppFormErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleSaveApplication = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateAppForm()) return;
+
+    const cleanSlug = (appForm.url_name || appForm.organization_name)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .slice(0, 50);
+
+    const payload = {
+      organization_name: appForm.organization_name.trim(),
+      contact_person: appForm.contact_person.trim(),
+      email: appForm.email.trim(),
+      mobile: appForm.mobile.trim(),
+      product_name: appForm.product_name,
+      product_icon: appForm.product_icon,
+      product: appForm.product,
+      plan_name: appForm.plan_name,
+      expected_users: Number(appForm.expected_users) || 10,
+      url_name: cleanSlug,
+      instance_name: (appForm.instance_name || cleanSlug).trim(),
+      review_notes: appForm.review_notes.trim(),
+    };
+
+    try {
+      if (appModalMode === 'create') {
+        const res = await createApplicationApi(payload).unwrap();
+        const createdId = res?.data?.application_no || res?.data?.id;
+        if (createdId) {
+          setSelectedPendingTenantId(String(createdId));
+        }
+        toast.success('Tenant application created successfully!');
+      } else if (editingAppId) {
+        await updateApplicationApi({
+          id: editingAppId,
+          data: payload,
+        }).unwrap();
+        toast.success('Tenant application updated successfully!');
+      }
+      setIsAppModalOpen(false);
+      refetchApps();
+    } catch (err: any) {
+      const apiErrors = err?.data?.errors;
+      const errMsg =
+        err?.data?.message ||
+        (apiErrors ? Object.entries(apiErrors).map(([k, v]) => `${k}: ${v}`).join(', ') : null) ||
+        'Failed to save application';
+      toast.error(errMsg);
+    }
+  };
+
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto pb-8">
       {/* ==============================================================
@@ -366,6 +866,16 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   <option value="Enterprise">Enterprise</option>
                 </select>
               </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => openSqlBackupModal()}
+                className="bg-white border-slate-200 hover:bg-slate-50 text-slate-800 font-medium text-xs sm:text-sm px-3.5 py-2 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer"
+              >
+                <Database className="h-4 w-4 text-indigo-600" />
+                <span>Product SQL Backups</span>
+              </Button>
 
               <Button
                 onClick={() => toast.success('Onboarding wizard launched')}
@@ -665,9 +1175,21 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           {selectedOnboarding.product_name || 'Education'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-500">
-                        Current Step: <strong className="text-slate-800">{selectedOnboarding.current_step || 'Subdomain Creation'}</strong> | Status:{' '}
-                        <strong className="text-slate-800">{selectedOnboarding.provisioning_status || 'Configuring'}</strong>
+                      <p className="text-[11px] text-slate-500 flex items-center gap-2 flex-wrap">
+                        <span>
+                          Current Step: <strong className="text-slate-800">{selectedOnboarding.current_step || 'Subdomain Creation'}</strong> | Status:{' '}
+                          <strong className="text-slate-800">{selectedOnboarding.provisioning_status || 'Configuring'}</strong>
+                        </span>
+                        {activeStepNumber !== 'done' && (
+                          <button
+                            type="button"
+                            onClick={() => scrollToActiveStep()}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-semibold hover:bg-indigo-700"
+                          >
+                            <span>Continue Step {activeStepNumber}</span>
+                            <ArrowRight className="h-2.5 w-2.5" />
+                          </button>
+                        )}
                       </p>
                     </div>
 
@@ -724,7 +1246,13 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   {/* Step-by-Step Provisioning Cards */}
                   <div className="space-y-3">
                     {/* STEP 1: SUBDOMAIN CREATION */}
-                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                    <div
+                      ref={step1Ref}
+                      className={cn(
+                        "p-3.5 border rounded-xl bg-white space-y-2.5 shadow-2xs transition-all",
+                        activeStepNumber === 1 ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"
+                      )}
+                    >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className={cn(
@@ -760,7 +1288,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                               className="text-xs h-8 rounded-r-none font-mono"
                             />
                             <span className="text-[10px] bg-slate-100 border border-l-0 border-slate-200 px-2 h-8 flex items-center text-slate-500 font-mono rounded-r-md">
-                              .crm.pegatto.com
+                              .{godaddyProductType === 'QINTRA' ? 'qintra.in' : godaddyProductType === 'HR' ? 'pegattopeople.com' : 'pegatto.com'}
                             </span>
                           </div>
                         </div>
@@ -774,23 +1302,84 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             className="text-xs h-8 font-mono"
                           />
                         </div>
+
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Frontend Server IP (GoDaddy A Record)</label>
+                          <select
+                            value={godaddyIpInput}
+                            onChange={(e) => setGodaddyIpInput(e.target.value)}
+                            className="w-full h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-mono text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <option value="69.30.247.77">69.30.247.77 (CRM - Education / Realestate / Retails / IT)</option>
+                            <option value="69.197.176.205">69.197.176.205 (HRM)</option>
+                            <option value="209.209.40.238">209.209.40.238 (BoltMM)</option>
+                            <option value="163.123.181.180">163.123.181.180 (Qintra)</option>
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Port</label>
+                            <Input
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={godaddyPortInput}
+                              onChange={(e) => setGodaddyPortInput(e.target.value)}
+                              placeholder="3000"
+                              className="text-xs h-8 font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">DNS Zone</label>
+                            <select
+                              value={godaddyProductType}
+                              onChange={(e) => setGodaddyProductType(e.target.value as 'DEFAULT' | 'HR' | 'QINTRA')}
+                              className="w-full h-8 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                            >
+                              <option value="DEFAULT">pegatto.com</option>
+                              <option value="HR">pegattopeople.com (HR)</option>
+                              <option value="QINTRA">qintra.in (Qintra)</option>
+                            </select>
+                          </div>
+                        </div>
                       </div>
+
+                      {selectedOnboarding.checklist_data?.godaddy_domain && (
+                        <p className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1 font-mono">
+                          GoDaddy DNS: {selectedOnboarding.checklist_data.godaddy_domain} → {selectedOnboarding.checklist_data.godaddy_ip}:{selectedOnboarding.checklist_data.godaddy_port}
+                        </p>
+                      )}
 
                       <div className="flex justify-end pt-1">
                         <Button
                           size="sm"
-                          disabled={isAdvancingOnboarding || !subdomainInput}
+                          disabled={
+                            isAdvancingOnboarding ||
+                            !subdomainInput ||
+                            Boolean(selectedOnboarding.checklist_data?.subdomain_created)
+                          }
                           onClick={() => handleStepAction('create_subdomain')}
-                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white rounded-md px-3 gap-1"
+                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white rounded-md px-3 gap-1"
                         >
                           <Globe className="h-3 w-3" />
-                          <span>Save & Create Subdomain</span>
+                          <span>
+                            {selectedOnboarding.checklist_data?.subdomain_created
+                              ? 'Subdomain Configured'
+                              : 'Save & Create Subdomain'}
+                          </span>
                         </Button>
                       </div>
                     </div>
 
                     {/* STEP 2: DATABASE CREATION */}
-                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                    <div
+                      ref={step2Ref}
+                      className={cn(
+                        "p-3.5 border rounded-xl bg-white space-y-2.5 shadow-2xs transition-all",
+                        activeStepNumber === 2 ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"
+                      )}
+                    >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className={cn(
@@ -834,21 +1423,43 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         </div>
                       </div>
 
-                      <div className="flex justify-end pt-1">
+                      <div className="flex items-center justify-between pt-1 gap-2">
+                        {!selectedOnboarding.checklist_data?.subdomain_created ? (
+                          <span className="text-[10px] font-medium text-amber-700">
+                            Locked — Complete Step 1 (Subdomain) first.
+                          </span>
+                        ) : (
+                          <span />
+                        )}
                         <Button
                           size="sm"
-                          disabled={isAdvancingOnboarding || !dbNameInput}
+                          disabled={
+                            isAdvancingOnboarding ||
+                            !dbNameInput ||
+                            !selectedOnboarding.checklist_data?.subdomain_created ||
+                            Boolean(selectedOnboarding.checklist_data?.database_created)
+                          }
                           onClick={() => handleStepAction('create_database')}
-                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white rounded-md px-3 gap-1"
+                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white rounded-md px-3 gap-1"
                         >
                           <Database className="h-3 w-3" />
-                          <span>Provision Database</span>
+                          <span>
+                            {selectedOnboarding.checklist_data?.database_created
+                              ? 'Database Provisioned'
+                              : 'Provision Database'}
+                          </span>
                         </Button>
                       </div>
                     </div>
 
-                    {/* STEP 3: MIGRATIONS & SEEDING */}
-                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                    {/* STEP 3: SCHEMA MIGRATIONS (BACKUP SQL) */}
+                    <div
+                      ref={step3Ref}
+                      className={cn(
+                        "p-3.5 border rounded-xl bg-white space-y-2.5 shadow-2xs transition-all",
+                        activeStepNumber === 3 ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"
+                      )}
+                    >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className={cn(
@@ -858,13 +1469,25 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             {selectedOnboarding.checklist_data?.migrations_completed ? <Check className="h-3.5 w-3.5" /> : '3'}
                           </div>
                           <div>
-                            <p className="text-xs font-bold text-slate-900">Step 3: Schema Migrations & Initial Admin</p>
-                            <p className="text-[10px] text-slate-500">Apply database models, modules, and superuser</p>
+                            <p className="text-xs font-bold text-slate-900">Step 3: Schema Migrations (Backup SQL)</p>
+                            <p className="text-[10px] text-slate-500">Restore product tables &amp; schema into the tenant database</p>
                           </div>
                         </div>
                         {selectedOnboarding.checklist_data?.migrations_completed ? (
                           <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
                             <CheckCircle2 className="h-3 w-3" /> Migrated
+                          </span>
+                        ) : liveMigrationJob?.status === 'running' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 animate-pulse">
+                            <RefreshCw className="h-3 w-3 animate-spin" /> Running ({liveMigrationJob.progress_pct ?? 0}%)
+                          </span>
+                        ) : liveMigrationJob?.status === 'failed' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
+                            <XCircle className="h-3 w-3" /> Failed
+                          </span>
+                        ) : liveMigrationJob?.status === 'cancelled' ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-300">
+                            <XCircle className="h-3 w-3" /> Cancelled
                           </span>
                         ) : (
                           <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
@@ -873,7 +1496,226 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-2 pt-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[10px] font-semibold text-slate-600 block">
+                            Product SQL Backup ({selectedOnboarding.product_name || 'Product'})
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => openSqlBackupModal(selectedOnboarding.product_name)}
+                            className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 underline"
+                          >
+                            Manage Product SQL Backups
+                          </button>
+                        </div>
+
+                        {selectedProductBackup?.has_backup ? (
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              <span className="truncate font-mono text-[11px]">
+                                Saved: <strong>{selectedProductBackup.original_filename}</strong> ({(Number(selectedProductBackup.size_bytes || 0) / 1024).toFixed(1)} KB)
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-semibold text-emerald-700 shrink-0">Ready</span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800">
+                            <span className="text-[11px]">
+                              No saved .sql backup for <strong>{selectedOnboarding.product_name}</strong> yet.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openSqlBackupModal(selectedOnboarding.product_name)}
+                              className="px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-semibold hover:bg-amber-700"
+                            >
+                              Upload SQL
+                            </button>
+                          </div>
+                        )}
+
+                        <label className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 hover:bg-indigo-50/40 hover:border-indigo-300 cursor-pointer transition-colors">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Upload className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+                            <span className="text-[11px] text-slate-600 truncate font-mono">
+                              {migrationSqlFile
+                                ? `Override file: ${migrationSqlFile.name} (${(migrationSqlFile.size / 1024).toFixed(1)} KB)`
+                                : 'Optional: choose a one-off .sql file override'}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-semibold text-indigo-600 shrink-0">Browse</span>
+                          <input
+                            type="file"
+                            accept=".sql,application/sql,text/plain"
+                            className="hidden"
+                            onChange={(e) => setMigrationSqlFile(e.target.files?.[0] || null)}
+                          />
+                        </label>
+                      </div>
+
+                      {liveMigrationJob && liveMigrationJob.status !== 'idle' && (
+                        <div className="rounded-lg border border-slate-200 bg-slate-950 text-slate-100 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {liveMigrationJob.status === 'running' ? (
+                                <RefreshCw className="h-3.5 w-3.5 text-indigo-400 animate-spin shrink-0" />
+                              ) : liveMigrationJob.status === 'completed' ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                              ) : (
+                                <XCircle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                              )}
+                              <span className="font-semibold truncate">
+                                {liveMigrationJob.status === 'running'
+                                  ? 'Streaming migration in background...'
+                                  : liveMigrationJob.status === 'completed'
+                                    ? 'Migration Completed'
+                                    : liveMigrationJob.status === 'cancelled'
+                                      ? 'Migration Cancelled'
+                                      : 'Migration Failed'}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] text-slate-300 shrink-0">
+                              {liveMigrationJob.total_objects
+                                ? `${liveMigrationJob.restored_count || 0}/${liveMigrationJob.total_objects} (${liveMigrationJob.progress_pct ?? 0}%)`
+                                : `${liveMigrationJob.progress_pct ?? 0}%`}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div
+                              className={cn(
+                                "h-full transition-all duration-300",
+                                liveMigrationJob.status === 'failed'
+                                  ? "bg-rose-500"
+                                  : liveMigrationJob.status === 'completed'
+                                    ? "bg-emerald-500"
+                                    : "bg-indigo-500"
+                              )}
+                              style={{ width: `${Math.min(100, Math.max(0, liveMigrationJob.progress_pct || 0))}%` }}
+                            />
+                          </div>
+                          {liveMigrationJob.current_object && (
+                            <div className="text-[10px] font-mono text-indigo-300 truncate">
+                              {liveMigrationJob.current_object}
+                            </div>
+                          )}
+                          {Array.isArray(liveMigrationJob.logs) && liveMigrationJob.logs.length > 0 && (
+                            <div
+                              ref={migrationLogRef}
+                              className="max-h-36 overflow-y-auto rounded bg-black/50 p-2 font-mono text-[10px] leading-relaxed text-slate-300 space-y-0.5"
+                            >
+                              {liveMigrationJob.logs.map((line: string, idx: number) => (
+                                <div key={idx} className="whitespace-pre-wrap break-all">
+                                  {line}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-1 gap-2">
+                        {!selectedOnboarding.checklist_data?.database_created ? (
+                          <span className="text-[10px] font-medium text-amber-700">
+                            Locked — Complete Step 2 (Database) first.
+                          </span>
+                        ) : (
+                          <span />
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          {liveMigrationJob?.status === 'running' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isAdvancingOnboarding}
+                              onClick={() => handleStepAction('cancel_migration')}
+                              className="h-7 text-xs border-rose-300 text-rose-700 hover:bg-rose-50 rounded-md px-2.5 gap-1"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              <span>Cancel</span>
+                            </Button>
+                          )}
+                          {(liveMigrationJob?.status === 'running' ||
+                            liveMigrationJob?.status === 'failed' ||
+                            liveMigrationJob?.status === 'cancelled' ||
+                            Boolean(selectedOnboarding.checklist_data?.migrations_completed)) &&
+                            Boolean(selectedOnboarding.checklist_data?.database_created) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  isAdvancingOnboarding ||
+                                  (!migrationSqlFile && !selectedProductBackup?.has_backup)
+                                }
+                                onClick={() => handleStepAction('redo_migration')}
+                                className="h-7 text-xs border-indigo-300 text-indigo-700 hover:bg-indigo-50 rounded-md px-2.5 gap-1"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                <span>Redo</span>
+                              </Button>
+                            )}
+                          <Button
+                            size="sm"
+                            disabled={
+                              isAdvancingOnboarding ||
+                              liveMigrationJob?.status === 'running' ||
+                              !selectedOnboarding.checklist_data?.database_created ||
+                              Boolean(selectedOnboarding.checklist_data?.migrations_completed) ||
+                              (!migrationSqlFile && !selectedProductBackup?.has_backup)
+                            }
+                            onClick={() => handleStepAction('run_migrations')}
+                            className="h-7 text-xs bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white rounded-md px-3 gap-1"
+                          >
+                            {liveMigrationJob?.status === 'running' ? (
+                              <RefreshCw className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Layers className="h-3 w-3" />
+                            )}
+                            <span>
+                              {selectedOnboarding.checklist_data?.migrations_completed
+                                ? 'Migrations Completed'
+                                : liveMigrationJob?.status === 'running'
+                                  ? `Migrating... (${liveMigrationJob.progress_pct ?? 0}%)`
+                                  : 'Run SQL Migrations'}
+                            </span>
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* STEP 4: CREATE ADMIN CREDENTIALS */}
+                    <div
+                      ref={step4Ref}
+                      className={cn(
+                        "p-3.5 border rounded-xl bg-white space-y-2.5 shadow-2xs transition-all",
+                        activeStepNumber === 4 ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"
+                      )}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className={cn(
+                            "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
+                            selectedOnboarding.checklist_data?.credentials_created ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
+                          )}>
+                            {selectedOnboarding.checklist_data?.credentials_created ? <Check className="h-3.5 w-3.5" /> : '4'}
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-slate-900">Step 4: Create Admin Credentials</p>
+                            <p className="text-[10px] text-slate-500">Set up the initial tenant superuser login</p>
+                          </div>
+                        </div>
+                        {selectedOnboarding.checklist_data?.credentials_created ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                            <CheckCircle2 className="h-3 w-3" /> Created
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
+                            Pending
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                         <div>
                           <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Admin Email</label>
                           <Input
@@ -892,33 +1734,76 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             className="text-xs h-8 font-mono"
                           />
                         </div>
+                        <div>
+                          <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Admin Password</label>
+                          <div className="relative">
+                            <Input
+                              type={showAdminPassword ? 'text' : 'password'}
+                              value={adminPasswordInput}
+                              onChange={(e) => setAdminPasswordInput(e.target.value)}
+                              placeholder={selectedOnboarding.checklist_data?.credentials_created ? '••••••••' : 'Min 6 characters'}
+                              className="text-xs h-8 pr-12"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowAdminPassword((prev) => !prev)}
+                              className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-slate-500 hover:text-indigo-600"
+                            >
+                              {showAdminPassword ? 'Hide' : 'Show'}
+                            </button>
+                          </div>
+                        </div>
                       </div>
 
-                      <div className="flex justify-end pt-1">
+                      <div className="flex items-center justify-between pt-1 gap-2">
+                        {!selectedOnboarding.checklist_data?.migrations_completed ? (
+                          <span className="text-[10px] font-medium text-amber-700">
+                            Locked — Complete Step 3 (SQL Migrations) first.
+                          </span>
+                        ) : (
+                          <span />
+                        )}
                         <Button
                           size="sm"
-                          disabled={isAdvancingOnboarding}
-                          onClick={() => handleStepAction('run_migrations')}
-                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 text-white rounded-md px-3 gap-1"
+                          disabled={
+                            isAdvancingOnboarding ||
+                            !selectedOnboarding.checklist_data?.migrations_completed ||
+                            Boolean(selectedOnboarding.checklist_data?.credentials_created) ||
+                            !adminEmailInput.trim() ||
+                            !adminUsernameInput.trim() ||
+                            adminPasswordInput.length < 6
+                          }
+                          onClick={() => handleStepAction('create_credentials')}
+                          className="h-7 text-xs bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300 text-white rounded-md px-3 gap-1"
                         >
-                          <Layers className="h-3 w-3" />
-                          <span>Run Migrations & Seed Admin</span>
+                          <Shield className="h-3 w-3" />
+                          <span>
+                            {selectedOnboarding.checklist_data?.credentials_created
+                              ? 'Credentials Created'
+                              : 'Create Credentials'}
+                          </span>
                         </Button>
                       </div>
                     </div>
 
-                    {/* STEP 4: GO-LIVE & ACTIVATION */}
-                    <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2.5 shadow-2xs">
+                    {/* STEP 5: GO-LIVE & ACTIVATION */}
+                    <div
+                      ref={step5Ref}
+                      className={cn(
+                        "p-3.5 border rounded-xl bg-white space-y-2.5 shadow-2xs transition-all",
+                        activeStepNumber === 5 ? "border-indigo-400 ring-2 ring-indigo-100" : "border-slate-200"
+                      )}
+                    >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <div className={cn(
                             "w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold",
                             selectedOnboarding.provisioning_status === 'Activated' ? "bg-emerald-100 text-emerald-700" : "bg-indigo-100 text-indigo-700"
                           )}>
-                            {selectedOnboarding.provisioning_status === 'Activated' ? <Check className="h-3.5 w-3.5" /> : '4'}
+                            {selectedOnboarding.provisioning_status === 'Activated' ? <Check className="h-3.5 w-3.5" /> : '5'}
                           </div>
                           <div>
-                            <p className="text-xs font-bold text-slate-900">Step 4: Go-Live & Tenant Activation</p>
+                            <p className="text-xs font-bold text-slate-900">Step 5: Go-Live & Tenant Activation</p>
                             <p className="text-[10px] text-slate-500">Publish tenant live into global directory & start monitoring</p>
                           </div>
                         </div>
@@ -933,17 +1818,23 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center justify-between pt-1 gap-2">
                         <p className="text-[11px] text-slate-500">
                           {selectedOnboarding.provisioning_status === 'Activated'
                             ? 'Tenant is fully activated and running in production.'
-                            : 'All prerequisites verified. Click Activate to launch tenant.'}
+                            : !selectedOnboarding.checklist_data?.credentials_created
+                              ? 'Locked — Complete Steps 1, 2, 3, and 4 before activation.'
+                              : 'All prerequisites verified. Click Activate to launch tenant.'}
                         </p>
                         <Button
                           size="sm"
-                          disabled={isAdvancingOnboarding || selectedOnboarding.provisioning_status === 'Activated'}
+                          disabled={
+                            isAdvancingOnboarding ||
+                            !selectedOnboarding.checklist_data?.credentials_created ||
+                            selectedOnboarding.provisioning_status === 'Activated'
+                          }
                           onClick={() => handleStepAction('activate')}
-                          className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg px-4 gap-1.5 shadow-xs"
+                          className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold rounded-lg px-4 gap-1.5 shadow-xs"
                         >
                           <Rocket className="h-3.5 w-3.5" />
                           <span>{selectedOnboarding.provisioning_status === 'Activated' ? 'Activated' : 'Activate Tenant'}</span>
@@ -985,9 +1876,8 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
             </div>
 
             <Button
-              type="button"
-              onClick={() => toast.success('Add Tenant Manually modal')}
-              className="bg-[#6366f1] hover:bg-[#5046e5] text-white font-semibold text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              onClick={openCreateAppModal}
+              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>Add Tenant Manually</span>
@@ -1210,6 +2100,14 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             </button>
                             <button
                               type="button"
+                              onClick={() => openEditAppModal(pt)}
+                              className="p-1 text-slate-500 hover:text-indigo-600"
+                              title="Edit Application"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => handleApproveTenant(pt.id, pt.name)}
                               className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
                               title="Approve"
@@ -1312,7 +2210,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => toast.info('Full details view')}
+                      onClick={() => openEditAppModal(selectedPendingTenant)}
                       className="flex-1 h-8.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50 gap-1 rounded-lg"
                     >
                       <FileText className="h-3.5 w-3.5 text-indigo-600" />
@@ -2503,6 +3401,450 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
           <p className="text-xs text-slate-500">
             Configure global quotas, isolation profiles, default domain configurations and tenant lifecycle thresholds.
           </p>
+        </div>
+      )}
+
+      {/* ==============================================================
+          PRODUCT SQL BACKUP UPLOAD MODAL (Per-Product .sql Storage)
+         ============================================================== */}
+      {isSqlBackupModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-indigo-50 border border-indigo-100 rounded-xl">
+                  <Database className="h-5 w-5 text-indigo-600" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Product SQL Backup Repository</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Upload and store a backup .sql file per product. Step 3 onboarding will automatically migrate tables from it.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSqlBackupModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto px-6 py-5 space-y-5">
+              {/* Upload Form */}
+              <form onSubmit={handleUploadProductSql} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Select Product</label>
+                    <select
+                      value={sqlBackupProductName}
+                      onChange={(e) => setSqlBackupProductName(e.target.value)}
+                      className="w-full h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                    >
+                      {(productSqlBackups.length > 0
+                        ? productSqlBackups.map((p: any) => p.product_name)
+                        : DEFAULT_PRODUCT_OPTIONS.map((p) => p.label)
+                      ).map((name: string) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Backup SQL File (.sql)</label>
+                    <label className="flex items-center justify-between gap-2 h-9 px-3 rounded-md border border-slate-200 bg-white hover:border-indigo-400 cursor-pointer">
+                      <span className="text-xs text-slate-700 truncate font-mono">
+                        {sqlBackupFile ? `${sqlBackupFile.name} (${(sqlBackupFile.size / 1024).toFixed(1)} KB)` : 'Choose .sql file...'}
+                      </span>
+                      <Upload className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                      <input
+                        type="file"
+                        accept=".sql,application/sql,text/plain"
+                        className="hidden"
+                        onChange={(e) => setSqlBackupFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    disabled={isUploadingProductSql || !sqlBackupFile}
+                    className="h-8.5 px-4 text-xs font-semibold bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg gap-1.5"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{isUploadingProductSql ? 'Uploading...' : 'Save SQL Backup for Product'}</span>
+                  </Button>
+                </div>
+              </form>
+
+              {/* Saved SQL Backups List */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <th className="py-2.5 px-3">Product</th>
+                      <th className="py-2.5 px-3">Target DB Server</th>
+                      <th className="py-2.5 px-3">Saved SQL File</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {productSqlBackups.map((row: any) => (
+                      <tr key={row.product_id || row.product_name} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3 font-semibold text-slate-900">
+                          {row.product_name}
+                          <span className="ml-1.5 text-[10px] font-normal text-slate-400">({row.category || 'Product'})</span>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">{row.server_ip}</td>
+                        <td className="py-2.5 px-3">
+                          {row.has_backup ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                              <CheckCircle2 className="h-3 w-3" />
+                              {row.original_filename} ({(Number(row.size_bytes || 0) / 1024).toFixed(1)} KB)
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                              Not uploaded
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right space-x-2">
+                          <button
+                            type="button"
+                            onClick={() => setSqlBackupProductName(row.product_name)}
+                            className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                          >
+                            {row.has_backup ? 'Replace' : 'Select'}
+                          </button>
+                          {row.has_backup && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteProductSql(row.product_name)}
+                              className="text-[11px] font-semibold text-rose-600 hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==============================================================
+          CREATE / EDIT TENANT APPLICATION MODAL
+         ============================================================== */}
+      {isAppModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-indigo-50 border border-indigo-100 rounded-xl">
+                  <Building2 className="h-5 w-5 text-indigo-600" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">
+                      {appModalMode === 'create' ? 'Create Tenant Application' : 'Edit Tenant Application'}
+                    </h2>
+                    {appModalMode === 'edit' && editingAppId && (
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                        {editingAppId}
+                      </span>
+                    )}
+                    {appModalMode === 'edit' && (
+                      <span
+                        className={cn(
+                          'px-2 py-0.5 rounded-full text-[11px] font-bold',
+                          appForm.status === 'Approved'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : appForm.status === 'Rejected'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-800'
+                        )}
+                      >
+                        {appForm.status}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {appModalMode === 'create'
+                      ? 'Submit a new tenant application for review and onboarding.'
+                      : 'Update organization, contact, product, or provisioning preferences.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsAppModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                aria-label="Close modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSaveApplication} className="overflow-y-auto px-6 py-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Organization Name */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Organization Name <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    value={appForm.organization_name}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAppForm((prev) => ({
+                        ...prev,
+                        organization_name: val,
+                        url_name:
+                          appModalMode === 'create' && !prev.url_name
+                            ? val.toLowerCase().replace(/[^a-z0-9]/g, '')
+                            : prev.url_name,
+                      }));
+                      if (appFormErrors.organization_name) {
+                        setAppFormErrors((prev) => ({ ...prev, organization_name: '' }));
+                      }
+                    }}
+                    placeholder="e.g. Bright Future Academy"
+                    className={cn(
+                      'h-9 text-xs',
+                      appFormErrors.organization_name && 'border-rose-400 focus-visible:ring-rose-400'
+                    )}
+                  />
+                  {appFormErrors.organization_name && (
+                    <p className="text-[11px] text-rose-600 mt-1">{appFormErrors.organization_name}</p>
+                  )}
+                </div>
+
+                {/* Contact Person */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Contact Person <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    value={appForm.contact_person}
+                    onChange={(e) => {
+                      setAppForm((prev) => ({ ...prev, contact_person: e.target.value }));
+                      if (appFormErrors.contact_person) {
+                        setAppFormErrors((prev) => ({ ...prev, contact_person: '' }));
+                      }
+                    }}
+                    placeholder="e.g. Dr. Ramesh Nair"
+                    className={cn(
+                      'h-9 text-xs',
+                      appFormErrors.contact_person && 'border-rose-400 focus-visible:ring-rose-400'
+                    )}
+                  />
+                  {appFormErrors.contact_person && (
+                    <p className="text-[11px] text-rose-600 mt-1">{appFormErrors.contact_person}</p>
+                  )}
+                </div>
+
+                {/* Email */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Work Email <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    type="email"
+                    value={appForm.email}
+                    onChange={(e) => {
+                      setAppForm((prev) => ({ ...prev, email: e.target.value }));
+                      if (appFormErrors.email) {
+                        setAppFormErrors((prev) => ({ ...prev, email: '' }));
+                      }
+                    }}
+                    placeholder="admin@organization.com"
+                    className={cn(
+                      'h-9 text-xs',
+                      appFormErrors.email && 'border-rose-400 focus-visible:ring-rose-400'
+                    )}
+                  />
+                  {appFormErrors.email && (
+                    <p className="text-[11px] text-rose-600 mt-1">{appFormErrors.email}</p>
+                  )}
+                </div>
+
+                {/* Mobile */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mobile Number <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    value={appForm.mobile}
+                    onChange={(e) => {
+                      setAppForm((prev) => ({ ...prev, mobile: e.target.value }));
+                      if (appFormErrors.mobile) {
+                        setAppFormErrors((prev) => ({ ...prev, mobile: '' }));
+                      }
+                    }}
+                    placeholder="+91 98765 43210"
+                    className={cn(
+                      'h-9 text-xs',
+                      appFormErrors.mobile && 'border-rose-400 focus-visible:ring-rose-400'
+                    )}
+                  />
+                  {appFormErrors.mobile && (
+                    <p className="text-[11px] text-rose-600 mt-1">{appFormErrors.mobile}</p>
+                  )}
+                </div>
+
+                {/* Expected Users */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Expected Users <span className="text-rose-500">*</span>
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={appForm.expected_users}
+                    onChange={(e) => {
+                      setAppForm((prev) => ({ ...prev, expected_users: e.target.value }));
+                      if (appFormErrors.expected_users) {
+                        setAppFormErrors((prev) => ({ ...prev, expected_users: '' }));
+                      }
+                    }}
+                    className={cn(
+                      'h-9 text-xs',
+                      appFormErrors.expected_users && 'border-rose-400 focus-visible:ring-rose-400'
+                    )}
+                  />
+                  {appFormErrors.expected_users && (
+                    <p className="text-[11px] text-rose-600 mt-1">{appFormErrors.expected_users}</p>
+                  )}
+                </div>
+
+                {/* Product */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Product</label>
+                  <select
+                    value={appForm.product_name}
+                    onChange={(e) => {
+                      const selectedName = e.target.value;
+                      const match = productOptions.find((p) => p.name === selectedName);
+                      setAppForm((prev) => ({
+                        ...prev,
+                        product_name: selectedName,
+                        product: match?.id ?? null,
+                        product_icon: match?.icon || inferProductIcon(selectedName),
+                      }));
+                    }}
+                    className="w-full h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                  >
+                    {productOptions.map((opt) => (
+                      <option key={`${opt.id ?? 'def'}-${opt.name}`} value={opt.name}>
+                        {opt.name}
+                      </option>
+                    ))}
+                    {!productOptions.some((o) => o.name === appForm.product_name) && appForm.product_name && (
+                      <option value={appForm.product_name}>{appForm.product_name}</option>
+                    )}
+                  </select>
+                </div>
+
+                {/* Plan / Edition */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Plan / Edition</label>
+                  <select
+                    value={appForm.plan_name}
+                    onChange={(e) => setAppForm((prev) => ({ ...prev, plan_name: e.target.value }))}
+                    className="w-full h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="Starter">Starter</option>
+                    <option value="Standard">Standard</option>
+                    <option value="Growth">Growth</option>
+                    <option value="Enterprise">Enterprise</option>
+                  </select>
+                </div>
+
+                {/* Preferred Subdomain / URL Slug */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Preferred Subdomain
+                  </label>
+                  <div className="flex items-center">
+                    <Input
+                      value={appForm.url_name}
+                      onChange={(e) =>
+                        setAppForm((prev) => ({
+                          ...prev,
+                          url_name: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''),
+                        }))
+                      }
+                      placeholder="e.g. brightfuture"
+                      className="h-9 text-xs rounded-r-none"
+                    />
+                    <span className="h-9 px-2.5 flex items-center bg-slate-100 border border-l-0 border-slate-200 rounded-r-md text-[11px] font-medium text-slate-500">
+                      .pegatto.app
+                    </span>
+                  </div>
+                </div>
+
+                {/* Instance Name */}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Instance Name</label>
+                  <Input
+                    value={appForm.instance_name}
+                    onChange={(e) => setAppForm((prev) => ({ ...prev, instance_name: e.target.value }))}
+                    placeholder="e.g. brightfuture-prod"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                {/* Notes */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Notes / Remarks
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={appForm.review_notes}
+                    onChange={(e) => setAppForm((prev) => ({ ...prev, review_notes: e.target.value }))}
+                    placeholder="Optional onboarding requirements, custom domain notes, or approval comments..."
+                    className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsAppModalOpen(false)}
+                  className="h-9 px-4 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50 rounded-lg"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isCreatingApp || isUpdatingApp}
+                  className="h-9 px-5 text-xs font-semibold bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg shadow-xs"
+                >
+                  {isCreatingApp || isUpdatingApp
+                    ? 'Saving...'
+                    : appModalMode === 'create'
+                      ? 'Create Application'
+                      : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
     </div>

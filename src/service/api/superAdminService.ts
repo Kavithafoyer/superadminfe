@@ -4500,6 +4500,54 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       providesTags: ['TenantApplications'],
     }),
+    createTenantApplication: builder.mutation<any, {
+      organization_name: string;
+      contact_person: string;
+      email: string;
+      mobile: string;
+      product_name: string;
+      product_icon?: string;
+      product?: number | null;
+      plan_name: string;
+      plan?: number | null;
+      expected_users: number;
+      url_name?: string;
+      instance_name?: string;
+      review_notes?: string;
+    }>({
+      query: (body) => ({
+        url: 'tenant-management/applications/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['TenantApplications', 'TenantSummary'],
+    }),
+    updateTenantApplication: builder.mutation<any, {
+      id: string | number;
+      data: Partial<{
+        organization_name: string;
+        contact_person: string;
+        email: string;
+        mobile: string;
+        product_name: string;
+        product_icon: string;
+        product: number | null;
+        plan_name: string;
+        plan: number | null;
+        expected_users: number;
+        url_name: string;
+        instance_name: string;
+        review_notes: string;
+        status: 'Pending' | 'Approved' | 'Rejected';
+      }>;
+    }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/applications/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantApplications', 'TenantSummary'],
+    }),
     reviewTenantApplication: builder.mutation<any, { id: string | number; status: 'Approved' | 'Rejected'; review_notes?: string }>({
       query: ({ id, status, review_notes }) => ({
         url: `tenant-management/applications/${id}/review/`,
@@ -4517,19 +4565,24 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
     advanceTenantOnboarding: builder.mutation<any, {
       id: string | number;
-      action: string;
+      action?: string;
+      formData?: FormData;
       checklist_data?: any;
       subdomain?: string;
       custom_domain?: string;
+      ip_address?: string;
+      port?: number;
+      product_type?: string;
       database_name?: string;
       database_engine?: string;
       admin_email?: string;
       admin_username?: string;
+      admin_password?: string;
     }>({
-      query: ({ id, ...body }) => ({
+      query: ({ id, formData, ...body }) => ({
         url: `tenant-management/onboarding/${id}/advance/`,
         method: 'POST',
-        body,
+        body: formData || body,
       }),
       invalidatesTags: ['TenantOnboardings', 'TenantLifecycles', 'TenantSummary', 'TenantApplications'],
     }),
@@ -4604,991 +4657,1012 @@ export const superAdminApi = baseApi.injectEndpoints({
       query: () => 'tenant-management/dashboard-summary/',
       providesTags: ['TenantSummary'],
     }),
+    getProductSqlBackups: builder.query<{ status: boolean; count: number; data: any[] }, void>({
+      query: () => 'tenant-management/product-sql-backups/',
+      providesTags: ['TenantOnboardings'],
+    }),
+    uploadProductSqlBackup: builder.mutation<any, FormData>({
+      query: (formData) => ({
+        url: 'tenant-management/product-sql-backups/',
+        method: 'POST',
+        body: formData,
+      }),
+      invalidatesTags: ['TenantOnboardings'],
+    }),
+    deleteProductSqlBackup: builder.mutation<any, { product_name: string }>({
+      query: ({ product_name }) => ({
+        url: `tenant-management/product-sql-backups/?product_name=${encodeURIComponent(product_name)}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['TenantOnboardings'],
+    }),
+  }),
+  overrideExisting: true,
 
-    // Product Category Master Endpoints (Integrated with Live Django Backend)
-    getProductCategoryList: builder.query<
-      any,
-      { page?: number; search?: string } | void
-    >({
-      query: (params) => {
-        const page =
-          params && typeof params === "object" && params.page ? params.page : 1;
-        const search =
-          params && typeof params === "object" && params.search
-            ? `&search=${encodeURIComponent(params.search)}`
-            : "";
-        return `superadmin/ProductCategoryListwithPagination/?page=${page}${search}`;
-      },
-      providesTags: ["ProductCategories"],
+  // Product Category Master Endpoints (Integrated with Live Django Backend)
+  getProductCategoryList: builder.query<
+    any,
+    { page?: number; search?: string } | void
+  >({
+    query: (params) => {
+      const page =
+        params && typeof params === "object" && params.page ? params.page : 1;
+      const search =
+        params && typeof params === "object" && params.search
+          ? `&search=${encodeURIComponent(params.search)}`
+          : "";
+      return `superadmin/ProductCategoryListwithPagination/?page=${page}${search}`;
+    },
+    providesTags: ["ProductCategories"],
+  }),
+  getProductCategoryById: builder.query<any, string | number>({
+    query: (id) => `superadmin/ProductCategoryCRUD/?id=${id}`,
+    providesTags: ["ProductCategories"],
+  }),
+  createProductCategory: builder.mutation<any, Partial<any>>({
+    query: (payload) => ({
+      url: "superadmin/ProductCategoryCRUD/",
+      method: "POST",
+      body: payload,
     }),
-    getProductCategoryById: builder.query<any, string | number>({
-      query: (id) => `superadmin/ProductCategoryCRUD/?id=${id}`,
-      providesTags: ["ProductCategories"],
+    invalidatesTags: ["ProductCategories"],
+  }),
+  updateProductCategory: builder.mutation<any, Partial<any>>({
+    query: (payload) => ({
+      url: "superadmin/ProductCategoryCRUD/",
+      method: "PUT",
+      body: payload,
     }),
-    createProductCategory: builder.mutation<any, Partial<any>>({
-      query: (payload) => ({
-        url: "superadmin/ProductCategoryCRUD/",
-        method: "POST",
-        body: payload,
-      }),
-      invalidatesTags: ["ProductCategories"],
+    invalidatesTags: ["ProductCategories"],
+  }),
+  deleteProductCategory: builder.mutation<any, string | number>({
+    query: (id) => ({
+      url: `superadmin/ProductCategoryCRUD/?id=${id}`,
+      method: "DELETE",
     }),
-    updateProductCategory: builder.mutation<any, Partial<any>>({
-      query: (payload) => ({
-        url: "superadmin/ProductCategoryCRUD/",
-        method: "PUT",
-        body: payload,
-      }),
-      invalidatesTags: ["ProductCategories"],
-    }),
-    deleteProductCategory: builder.mutation<any, string | number>({
-      query: (id) => ({
-        url: `superadmin/ProductCategoryCRUD/?id=${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: ["ProductCategories"],
-    }),
+    invalidatesTags: ["ProductCategories"],
+  }),
 
-    // =========================================================================
-    // Purchase & Activation Endpoints (10 Live Django APIs)
-    // =========================================================================
-    getPurchaseActivationCRUD: builder.query<
-      any,
-      { id?: string | number; Purchase_Id?: string } | void
-    >({
-      query: (params) => {
-        if (!params) return "superadmin/PurchaseActivationCRUD/";
-        const qs = new URLSearchParams();
-        if (params.id) qs.set("id", String(params.id));
-        if (params.Purchase_Id) qs.set("Purchase_Id", params.Purchase_Id);
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseActivationCRUD/?${s}`
-          : "superadmin/PurchaseActivationCRUD/";
-      },
-      providesTags: ["PurchaseActivations"],
+  // =========================================================================
+  // Purchase & Activation Endpoints (10 Live Django APIs)
+  // =========================================================================
+  getPurchaseActivationCRUD: builder.query<
+    any,
+    { id?: string | number; Purchase_Id?: string } | void
+  >({
+    query: (params) => {
+      if (!params) return "superadmin/PurchaseActivationCRUD/";
+      const qs = new URLSearchParams();
+      if (params.id) qs.set("id", String(params.id));
+      if (params.Purchase_Id) qs.set("Purchase_Id", params.Purchase_Id);
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseActivationCRUD/?${s}`
+        : "superadmin/PurchaseActivationCRUD/";
+    },
+    providesTags: ["PurchaseActivations"],
+  }),
+  createPurchaseActivation: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/PurchaseActivationCRUD/",
+      method: "POST",
+      body,
     }),
-    createPurchaseActivation: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/PurchaseActivationCRUD/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["PurchaseActivations"],
+    invalidatesTags: ["PurchaseActivations"],
+  }),
+  updatePurchaseActivation: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/PurchaseActivationCRUD/",
+      method: "PUT",
+      body,
     }),
-    updatePurchaseActivation: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/PurchaseActivationCRUD/",
-        method: "PUT",
-        body,
-      }),
-      invalidatesTags: ["PurchaseActivations"],
+    invalidatesTags: ["PurchaseActivations"],
+  }),
+  deletePurchaseActivation: builder.mutation<any, { id: string | number }>({
+    query: ({ id }) => ({
+      url: `superadmin/PurchaseActivationCRUD/?id=${id}`,
+      method: "DELETE",
     }),
-    deletePurchaseActivation: builder.mutation<any, { id: string | number }>({
-      query: ({ id }) => ({
-        url: `superadmin/PurchaseActivationCRUD/?id=${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: ["PurchaseActivations"],
-    }),
-    getPurchaseActivationPaginated: builder.query<
-      any,
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseActivationListwithPagination/?${s}`
-          : "superadmin/PurchaseActivationListwithPagination/";
-      },
-      providesTags: ["PurchaseActivations"],
-    }),
-    searchPurchaseActivation: builder.query<
-      any,
-      { search?: string;[key: string]: any } | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseActivationSearch/?${s}`
-          : "superadmin/PurchaseActivationSearch/";
-      },
-      providesTags: ["PurchaseActivations"],
-    }),
-    getPurchaseActivationListWithoutPagination: builder.query<
-      any[],
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseActivationlistwithoutpaginaton/?${s}`
-          : "superadmin/PurchaseActivationlistwithoutpaginaton/";
-      },
-      transformResponse: (res: any) => {
-        const raw = res?.results || res?.data || res;
-        return Array.isArray(raw) ? raw : [];
-      },
-      providesTags: ["PurchaseActivations"],
-    }),
-    filterPurchaseActivation: builder.query<any, Record<string, any> | void>({
-      query: (body) => ({
-        url: "superadmin/PurchaseActivationFilter/",
-        method: "POST",
-        body: body || {},
-      }),
-      providesTags: ["PurchaseActivations"],
-    }),
-    getPurchaseActivationKPI: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseActivationKPI/?${s}`
-          : "superadmin/PurchaseActivationKPI/";
-      },
-      providesTags: ["PurchaseActivations"],
-    }),
-    purchaseActivationAction: builder.mutation<
-      any,
-      {
-        action: "activate" | "retry" | "mark_paid" | "mark_failed" | "cancel";
-        id?: number | string;
-        Purchase_Id?: string;
-        Purchase_Code?: string;
-        payment_status?: string;
-        payment_failed?: boolean;
-        reason?: string;
-      }
-    >({
-      query: (body) => ({
-        url: "superadmin/PurchaseActivationAction/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["PurchaseActivations"],
-    }),
-    getPurchaseActivationTab: builder.query<
-      any,
-      { tab: string; page?: number; page_size?: number;[key: string]: any }
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
+    invalidatesTags: ["PurchaseActivations"],
+  }),
+  getPurchaseActivationPaginated: builder.query<
+    any,
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
         Object.entries(params).forEach(([k, v]) => {
           if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
         });
-        return `superadmin/PurchaseActivationTabs/?${qs.toString()}`;
-      },
-      providesTags: ["PurchaseActivations"],
-    }),
-    getPurchaseActivationLookups: builder.query<any, void>({
-      query: () => "superadmin/PurchaseActivationLookups/",
-      providesTags: ["PurchaseActivations"],
-    }),
-
-    // =========================================================================
-    // Purchase Invoices Endpoints (8 Live Django APIs)
-    // =========================================================================
-    getPurchaseInvoiceCRUD: builder.query<
-      any,
-      { id?: string | number; Invoice_No?: string } | void
-    >({
-      query: (params) => {
-        if (!params) return "superadmin/PurchaseInvoiceCRUD/";
-        const qs = new URLSearchParams();
-        if (params.id) qs.set("id", String(params.id));
-        if (params.Invoice_No) qs.set("Invoice_No", params.Invoice_No);
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseInvoiceCRUD/?${s}`
-          : "superadmin/PurchaseInvoiceCRUD/";
-      },
-      providesTags: ["PurchaseInvoices"],
-    }),
-    createPurchaseInvoice: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/PurchaseInvoiceCRUD/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["PurchaseInvoices"],
-    }),
-    updatePurchaseInvoice: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/PurchaseInvoiceCRUD/",
-        method: "PUT",
-        body,
-      }),
-      invalidatesTags: ["PurchaseInvoices"],
-    }),
-    deletePurchaseInvoice: builder.mutation<any, { id: string | number }>({
-      query: ({ id }) => ({
-        url: `superadmin/PurchaseInvoiceCRUD/?id=${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: ["PurchaseInvoices"],
-    }),
-    getPurchaseInvoicePaginated: builder.query<any, Record<string, any> | void>(
-      {
-        query: (params) => {
-          const qs = new URLSearchParams();
-          if (params && typeof params === "object") {
-            Object.entries(params).forEach(([k, v]) => {
-              if (v !== undefined && v !== null && v !== "")
-                qs.set(k, String(v));
-            });
-          }
-          const s = qs.toString();
-          return s
-            ? `superadmin/PurchaseInvoiceListwithPagination/?${s}`
-            : "superadmin/PurchaseInvoiceListwithPagination/";
-        },
-        providesTags: ["PurchaseInvoices"],
-      },
-    ),
-    searchPurchaseInvoice: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseInvoiceSearch/?${s}`
-          : "superadmin/PurchaseInvoiceSearch/";
-      },
-      providesTags: ["PurchaseInvoices"],
-    }),
-    getPurchaseInvoiceListWithoutPagination: builder.query<
-      any[],
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseInvoicelistwithoutpaginaton/?${s}`
-          : "superadmin/PurchaseInvoicelistwithoutpaginaton/";
-      },
-      transformResponse: (res: any) => {
-        const raw = res?.results || res?.data || res;
-        return Array.isArray(raw) ? raw : [];
-      },
-      providesTags: ["PurchaseInvoices"],
-    }),
-    filterPurchaseInvoice: builder.query<any, Record<string, any> | void>({
-      query: (body) => ({
-        url: "superadmin/PurchaseInvoiceFilter/",
-        method: "POST",
-        body: body || {},
-      }),
-      providesTags: ["PurchaseInvoices"],
-    }),
-    getPurchaseInvoiceKPI: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchaseInvoiceKPI/?${s}`
-          : "superadmin/PurchaseInvoiceKPI/";
-      },
-      providesTags: ["PurchaseInvoices"],
-    }),
-    purchaseInvoiceAction: builder.mutation<
-      any,
-      {
-        action: "view_pdf" | "download" | "send" | "mark_paid" | "cancel";
-        id?: number | string;
-        Invoice_No?: string;
-        Invoice_Code?: string;
-        email?: string;
-        payment_method?: string;
-        payment_ref_no?: string;
       }
-    >({
-      query: (body) => ({
-        url: "superadmin/PurchaseInvoiceAction/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["PurchaseInvoices"],
-    }),
-
-    // =========================================================================
-    // Purchase Payment Transactions Endpoints (8 Live Django APIs)
-    // =========================================================================
-    getPurchasePaymentTransactionCRUD: builder.query<
-      any,
-      {
-        id?: string | number;
-        Transaction_Id?: string;
-        Order_Id?: string;
-      } | void
-    >({
-      query: (params) => {
-        if (!params) return "superadmin/PurchasePaymentTransactionCRUD/";
-        const qs = new URLSearchParams();
-        if (params.id) qs.set("id", String(params.id));
-        if (params.Transaction_Id)
-          qs.set("Transaction_Id", params.Transaction_Id);
-        if (params.Order_Id) qs.set("Order_Id", params.Order_Id);
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchasePaymentTransactionCRUD/?${s}`
-          : "superadmin/PurchasePaymentTransactionCRUD/";
-      },
-      providesTags: ["PurchasePaymentTransactions"],
-    }),
-    createPurchasePaymentTransaction: builder.mutation<
-      any,
-      Record<string, any>
-    >({
-      query: (body) => ({
-        url: "superadmin/PurchasePaymentTransactionCRUD/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
-    }),
-    updatePurchasePaymentTransaction: builder.mutation<
-      any,
-      Record<string, any>
-    >({
-      query: (body) => ({
-        url: "superadmin/PurchasePaymentTransactionCRUD/",
-        method: "PUT",
-        body,
-      }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
-    }),
-    deletePurchasePaymentTransaction: builder.mutation<
-      any,
-      { id: string | number }
-    >({
-      query: ({ id }) => ({
-        url: `superadmin/PurchasePaymentTransactionCRUD/?id=${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
-    }),
-    getPurchasePaymentTransactionPaginated: builder.query<
-      any,
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchasePaymentTransactionListwithPagination/?${s}`
-          : "superadmin/PurchasePaymentTransactionListwithPagination/";
-      },
-      providesTags: ["PurchasePaymentTransactions"],
-    }),
-    searchPurchasePaymentTransaction: builder.query<
-      any,
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchasePaymentTransactionSearch/?${s}`
-          : "superadmin/PurchasePaymentTransactionSearch/";
-      },
-      providesTags: ["PurchasePaymentTransactions"],
-    }),
-    getPurchasePaymentTransactionListWithoutPagination: builder.query<
-      any[],
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchasePaymentTransactionlistwithoutpaginaton/?${s}`
-          : "superadmin/PurchasePaymentTransactionlistwithoutpaginaton/";
-      },
-      transformResponse: (res: any) => {
-        const raw = res?.results || res?.data || res;
-        return Array.isArray(raw) ? raw : [];
-      },
-      providesTags: ["PurchasePaymentTransactions"],
-    }),
-    filterPurchasePaymentTransaction: builder.query<
-      any,
-      Record<string, any> | void
-    >({
-      query: (body) => ({
-        url: "superadmin/PurchasePaymentTransactionFilter/",
-        method: "POST",
-        body: body || {},
-      }),
-      providesTags: ["PurchasePaymentTransactions"],
-    }),
-    getPurchasePaymentTransactionKPI: builder.query<
-      any,
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/PurchasePaymentTransactionKPI/?${s}`
-          : "superadmin/PurchasePaymentTransactionKPI/";
-      },
-      providesTags: ["PurchasePaymentTransactions"],
-    }),
-    purchasePaymentTransactionAction: builder.mutation<
-      any,
-      {
-        action: "mark_success" | "mark_failed" | "refund" | "retry";
-        id?: number | string;
-        Transaction_Id?: string;
-        Order_Id?: string;
-        payment_ref_no?: string;
-        reason?: string;
-        refunded_amount?: number | string;
-      }
-    >({
-      query: (body) => ({
-        url: "superadmin/PurchasePaymentTransactionAction/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseActivations"],
-    }),
-
-    // =========================================================================
-    // Activation Queue Endpoints (8 Live Django APIs)
-    // =========================================================================
-    getActivationQueueCRUD: builder.query<
-      any,
-      {
-        id?: string | number;
-        Request_Id?: string;
-        Request_Code?: string;
-      } | void
-    >({
-      query: (params) => {
-        if (!params) return "superadmin/ActivationQueueRequestCRUD/";
-        const qs = new URLSearchParams();
-        if (params.id) qs.set("id", String(params.id));
-        if (params.Request_Id) qs.set("Request_Id", params.Request_Id);
-        if (params.Request_Code) qs.set("Request_Code", params.Request_Code);
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationQueueRequestCRUD/?${s}`
-          : "superadmin/ActivationQueueRequestCRUD/";
-      },
-      providesTags: ["ActivationQueueRequests"],
-    }),
-    createActivationQueue: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/ActivationQueueRequestCRUD/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["ActivationQueueRequests"],
-    }),
-    updateActivationQueue: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/ActivationQueueRequestCRUD/",
-        method: "PUT",
-        body,
-      }),
-      invalidatesTags: ["ActivationQueueRequests"],
-    }),
-    deleteActivationQueue: builder.mutation<any, { id: string | number }>({
-      query: ({ id }) => ({
-        url: `superadmin/ActivationQueueRequestCRUD/?id=${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: ["ActivationQueueRequests"],
-    }),
-    getActivationQueuePaginated: builder.query<any, Record<string, any> | void>(
-      {
-        query: (params) => {
-          const qs = new URLSearchParams();
-          if (params && typeof params === "object") {
-            Object.entries(params).forEach(([k, v]) => {
-              if (v !== undefined && v !== null && v !== "")
-                qs.set(k, String(v));
-            });
-          }
-          const s = qs.toString();
-          return s
-            ? `superadmin/ActivationQueueRequestListwithPagination/?${s}`
-            : "superadmin/ActivationQueueRequestListwithPagination/";
-        },
-        providesTags: ["ActivationQueueRequests"],
-      },
-    ),
-    searchActivationQueue: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationQueueRequestSearch/?${s}`
-          : "superadmin/ActivationQueueRequestSearch/";
-      },
-      providesTags: ["ActivationQueueRequests"],
-    }),
-    getActivationQueueListWithoutPagination: builder.query<
-      any[],
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationQueueRequestlistwithoutpaginaton/?${s}`
-          : "superadmin/ActivationQueueRequestlistwithoutpaginaton/";
-      },
-      transformResponse: (res: any) => {
-        const raw = res?.results || res?.data || res;
-        return Array.isArray(raw) ? raw : [];
-      },
-      providesTags: ["ActivationQueueRequests"],
-    }),
-    filterActivationQueue: builder.query<any, Record<string, any> | void>({
-      query: (body) => ({
-        url: "superadmin/ActivationQueueRequestFilter/",
-        method: "POST",
-        body: body || {},
-      }),
-      providesTags: ["ActivationQueueRequests"],
-    }),
-    getActivationQueueKPI: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationQueueRequestKPI/?${s}`
-          : "superadmin/ActivationQueueRequestKPI/";
-      },
-      providesTags: ["ActivationQueueRequests"],
-    }),
-    activationQueueAction: builder.mutation<
-      any,
-      {
-        action: "approve_activate" | "reject" | "move_to_review";
-        id?: number | string;
-        Request_Id?: string;
-        Request_Code?: string;
-        reason?: string;
-        reviewer_id?: number | string;
-      }
-    >({
-      query: (body) => ({
-        url: "superadmin/ActivationQueueAction/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["ActivationQueueRequests", "PurchaseActivations"],
-    }),
-
-    // =========================================================================
-    // Activation Records Endpoints (8 Live Django APIs)
-    // =========================================================================
-    getActivationRecordCRUD: builder.query<
-      any,
-      {
-        id?: string | number;
-        Activation_Id?: string;
-        Activation_Code?: string;
-      } | void
-    >({
-      query: (params) => {
-        if (!params) return "superadmin/ActivationRecordCRUD/";
-        const qs = new URLSearchParams();
-        if (params.id) qs.set("id", String(params.id));
-        if (params.Activation_Id) qs.set("Activation_Id", params.Activation_Id);
-        if (params.Activation_Code)
-          qs.set("Activation_Code", params.Activation_Code);
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationRecordCRUD/?${s}`
-          : "superadmin/ActivationRecordCRUD/";
-      },
-      providesTags: ["ActivationRecords"],
-    }),
-    createActivationRecord: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/ActivationRecordCRUD/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["ActivationRecords"],
-    }),
-    updateActivationRecord: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: "superadmin/ActivationRecordCRUD/",
-        method: "PUT",
-        body,
-      }),
-      invalidatesTags: ["ActivationRecords"],
-    }),
-    deleteActivationRecord: builder.mutation<any, { id: string | number }>({
-      query: ({ id }) => ({
-        url: `superadmin/ActivationRecordCRUD/?id=${id}`,
-        method: "DELETE",
-      }),
-      invalidatesTags: ["ActivationRecords"],
-    }),
-    getActivationRecordPaginated: builder.query<
-      any,
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationRecordListwithPagination/?${s}`
-          : "superadmin/ActivationRecordListwithPagination/";
-      },
-      providesTags: ["ActivationRecords"],
-    }),
-    searchActivationRecord: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationRecordSearch/?${s}`
-          : "superadmin/ActivationRecordSearch/";
-      },
-      providesTags: ["ActivationRecords"],
-    }),
-    getActivationRecordListWithoutPagination: builder.query<
-      any[],
-      Record<string, any> | void
-    >({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationRecordlistwithoutpaginaton/?${s}`
-          : "superadmin/ActivationRecordlistwithoutpaginaton/";
-      },
-      transformResponse: (res: any) => {
-        const raw = res?.results || res?.data || res;
-        return Array.isArray(raw) ? raw : [];
-      },
-      providesTags: ["ActivationRecords"],
-    }),
-    filterActivationRecord: builder.query<any, Record<string, any> | void>({
-      query: (body) => ({
-        url: "superadmin/ActivationRecordFilter/",
-        method: "POST",
-        body: body || {},
-      }),
-      providesTags: ["ActivationRecords"],
-    }),
-    getActivationRecordKPI: builder.query<any, Record<string, any> | void>({
-      query: (params) => {
-        const qs = new URLSearchParams();
-        if (params && typeof params === "object") {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-          });
-        }
-        const s = qs.toString();
-        return s
-          ? `superadmin/ActivationRecordKPI/?${s}`
-          : "superadmin/ActivationRecordKPI/";
-      },
-      providesTags: ["ActivationRecords"],
-    }),
-    activationRecordAction: builder.mutation<
-      any,
-      {
-        action:
-        | "deactivate"
-        | "revoke"
-        | "renew"
-        | "activate"
-        | "edit_activation";
-        id?: number | string;
-        Activation_Id?: string;
-        Activation_Code?: string;
-        extend_days?: number;
-        new_valid_to?: string;
-      } & Record<string, any>
-    >({
-      query: (body) => ({
-        url: "superadmin/ActivationRecordAction/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["ActivationRecords", "PurchaseActivations"],
-    }),
-    getSubscriptionHistoryList: builder.query<any[], void>({
-      query: () => "superadmin/SubscriptionHistorylistwithoutpaginaton/",
-      transformResponse: (res: any) => {
-        const raw = res?.results || res?.data || res;
-        return Array.isArray(raw) ? raw : [];
-      },
-      providesTags: ["Subscriptions"],
-    }),
-    getSubscriptionHistoryPaginated: builder.query<
-      any,
-      { page?: number } | void
-    >({
-      query: (params) =>
-        `superadmin/SubscriptionHistoryListwithPagination/?page=${params?.page ?? 1}`,
-      providesTags: ["Subscriptions"],
-    }),
-    filterSubscriptionHistory: builder.query<
-      any,
-      {
-        Action?: string;
-        Created_By?: string;
-        fromdate?: string;
-        todate?: string;
-        page?: number;
-      }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionHistoryFilter/",
-        method: "POST",
-        body,
-      }),
-      providesTags: ["Subscriptions"],
-    }),
-    searchSubscriptionHistory: builder.query<
-      any,
-      { search: string; page?: number }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionHistorySearch/",
-        method: "PUT",
-        body,
-      }),
-      providesTags: ["Subscriptions"],
-    }),
-    activateSubscription: builder.mutation<any, { Subscription_Id: number }>({
-      query: (body) => ({
-        url: "superadmin/SubscriptionActivate/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    changeSubscriptionPlan: builder.mutation<
-      any,
-      { Subscription_Id: number; New_Plan_Id: number }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionChangePlan/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    cancelSubscription: builder.mutation<
-      any,
-      { Subscription_Id: number; Cancellation_Reason: string }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionCancel/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    suspendSubscription: builder.mutation<
-      any,
-      { Subscription_Id: number; Remarks: string }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionSuspend/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    reactivateSubscription: builder.mutation<
-      any,
-      { Subscription_Id: number; Remarks: string }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionReactivate/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    updateSubscriptionAutoRenewal: builder.mutation<
-      any,
-      { Subscription_Id: number; Auto_Renewal_Flag: boolean }
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionAutoRenewalUpdate/",
-        method: "PATCH",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    getSubscriptionUsageOverview: builder.query<
-      any,
-      { Subscription_Id: number }
-    >({
-      query: ({ Subscription_Id }) =>
-        `superadmin/SubscriptionUsageOverview/?Subscription_Id=${Subscription_Id}`,
-      providesTags: ["Subscriptions"],
-    }),
-    startTenantTrial: builder.mutation<any, { Subscription_Id: number }>({
-      query: (body) => ({
-        url: "superadmin/TenantTrialStart/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    extendTenantTrial: builder.mutation<
-      any,
-      { Subscription_Id: number; Extension_Days: number; Remarks: string }
-    >({
-      query: (body) => ({
-        url: "superadmin/TenantTrialExtend/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    convertTenantTrial: builder.mutation<
-      any,
-      { Subscription_Id: number; Payment_Id: number }
-    >({
-      query: (body) => ({
-        url: "superadmin/TenantTrialConvert/",
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["Subscriptions"],
-    }),
-    filterSubscriptionLifecycle: builder.query<
-      { count: number; page: number; page_size: number; results: any[] },
-      Record<string, any> | void
-    >({
-      query: (body) => ({
-        url: "superadmin/SubscriptionLifecycleFilter/",
-        method: "POST",
-        body: body || {},
-      }),
-      providesTags: ["Subscriptions"],
-    }),
-    getSubscriptionLifecycleKPI: builder.query<any, Record<string, any> | void>(
-      {
-        query: (params) => {
-          const qs = new URLSearchParams();
-          if (params && typeof params === "object") {
-            Object.entries(params).forEach(([k, v]) => {
-              if (v !== undefined && v !== null && v !== "")
-                qs.set(k, String(v));
-            });
-          }
-          const s = qs.toString();
-          return s
-            ? `superadmin/SubscriptionLifecycleKPI/?${s}`
-            : "superadmin/SubscriptionLifecycleKPI/";
-        },
-        providesTags: ["Subscriptions"],
-      },
-    ),
-    getSubscriptionLifecycleDetail: builder.query<
-      any,
-      { Subscription_Id: number }
-    >({
-      query: ({ Subscription_Id }) =>
-        `superadmin/SubscriptionLifecycleDetail/?Subscription_Id=${Subscription_Id}`,
-      providesTags: ["Subscriptions"],
-    }),
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseActivationListwithPagination/?${s}`
+        : "superadmin/PurchaseActivationListwithPagination/";
+    },
+    providesTags: ["PurchaseActivations"],
   }),
+  searchPurchaseActivation: builder.query<
+    any,
+    { search?: string;[key: string]: any } | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseActivationSearch/?${s}`
+        : "superadmin/PurchaseActivationSearch/";
+    },
+    providesTags: ["PurchaseActivations"],
+  }),
+  getPurchaseActivationListWithoutPagination: builder.query<
+    any[],
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseActivationlistwithoutpaginaton/?${s}`
+        : "superadmin/PurchaseActivationlistwithoutpaginaton/";
+    },
+    transformResponse: (res: any) => {
+      const raw = res?.results || res?.data || res;
+      return Array.isArray(raw) ? raw : [];
+    },
+    providesTags: ["PurchaseActivations"],
+  }),
+  filterPurchaseActivation: builder.query<any, Record<string, any> | void>({
+    query: (body) => ({
+      url: "superadmin/PurchaseActivationFilter/",
+      method: "POST",
+      body: body || {},
+    }),
+    providesTags: ["PurchaseActivations"],
+  }),
+  getPurchaseActivationKPI: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseActivationKPI/?${s}`
+        : "superadmin/PurchaseActivationKPI/";
+    },
+    providesTags: ["PurchaseActivations"],
+  }),
+  purchaseActivationAction: builder.mutation<
+    any,
+    {
+      action: "activate" | "retry" | "mark_paid" | "mark_failed" | "cancel";
+      id?: number | string;
+      Purchase_Id?: string;
+      Purchase_Code?: string;
+      payment_status?: string;
+      payment_failed?: boolean;
+      reason?: string;
+    }
+  >({
+    query: (body) => ({
+      url: "superadmin/PurchaseActivationAction/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["PurchaseActivations"],
+  }),
+  getPurchaseActivationTab: builder.query<
+    any,
+    { tab: string; page?: number; page_size?: number;[key: string]: any }
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      });
+      return `superadmin/PurchaseActivationTabs/?${qs.toString()}`;
+    },
+    providesTags: ["PurchaseActivations"],
+  }),
+  getPurchaseActivationLookups: builder.query<any, void>({
+    query: () => "superadmin/PurchaseActivationLookups/",
+    providesTags: ["PurchaseActivations"],
+  }),
+
+  // =========================================================================
+  // Purchase Invoices Endpoints (8 Live Django APIs)
+  // =========================================================================
+  getPurchaseInvoiceCRUD: builder.query<
+    any,
+    { id?: string | number; Invoice_No?: string } | void
+  >({
+    query: (params) => {
+      if (!params) return "superadmin/PurchaseInvoiceCRUD/";
+      const qs = new URLSearchParams();
+      if (params.id) qs.set("id", String(params.id));
+      if (params.Invoice_No) qs.set("Invoice_No", params.Invoice_No);
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseInvoiceCRUD/?${s}`
+        : "superadmin/PurchaseInvoiceCRUD/";
+    },
+    providesTags: ["PurchaseInvoices"],
+  }),
+  createPurchaseInvoice: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/PurchaseInvoiceCRUD/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["PurchaseInvoices"],
+  }),
+  updatePurchaseInvoice: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/PurchaseInvoiceCRUD/",
+      method: "PUT",
+      body,
+    }),
+    invalidatesTags: ["PurchaseInvoices"],
+  }),
+  deletePurchaseInvoice: builder.mutation<any, { id: string | number }>({
+    query: ({ id }) => ({
+      url: `superadmin/PurchaseInvoiceCRUD/?id=${id}`,
+      method: "DELETE",
+    }),
+    invalidatesTags: ["PurchaseInvoices"],
+  }),
+  getPurchaseInvoicePaginated: builder.query<any, Record<string, any> | void>(
+    {
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === "object") {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "")
+              qs.set(k, String(v));
+          });
+        }
+        const s = qs.toString();
+        return s
+          ? `superadmin/PurchaseInvoiceListwithPagination/?${s}`
+          : "superadmin/PurchaseInvoiceListwithPagination/";
+      },
+      providesTags: ["PurchaseInvoices"],
+    },
+  ),
+  searchPurchaseInvoice: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseInvoiceSearch/?${s}`
+        : "superadmin/PurchaseInvoiceSearch/";
+    },
+    providesTags: ["PurchaseInvoices"],
+  }),
+  getPurchaseInvoiceListWithoutPagination: builder.query<
+    any[],
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseInvoicelistwithoutpaginaton/?${s}`
+        : "superadmin/PurchaseInvoicelistwithoutpaginaton/";
+    },
+    transformResponse: (res: any) => {
+      const raw = res?.results || res?.data || res;
+      return Array.isArray(raw) ? raw : [];
+    },
+    providesTags: ["PurchaseInvoices"],
+  }),
+  filterPurchaseInvoice: builder.query<any, Record<string, any> | void>({
+    query: (body) => ({
+      url: "superadmin/PurchaseInvoiceFilter/",
+      method: "POST",
+      body: body || {},
+    }),
+    providesTags: ["PurchaseInvoices"],
+  }),
+  getPurchaseInvoiceKPI: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchaseInvoiceKPI/?${s}`
+        : "superadmin/PurchaseInvoiceKPI/";
+    },
+    providesTags: ["PurchaseInvoices"],
+  }),
+  purchaseInvoiceAction: builder.mutation<
+    any,
+    {
+      action: "view_pdf" | "download" | "send" | "mark_paid" | "cancel";
+      id?: number | string;
+      Invoice_No?: string;
+      Invoice_Code?: string;
+      email?: string;
+      payment_method?: string;
+      payment_ref_no?: string;
+    }
+  >({
+    query: (body) => ({
+      url: "superadmin/PurchaseInvoiceAction/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["PurchaseInvoices"],
+  }),
+
+  // =========================================================================
+  // Purchase Payment Transactions Endpoints (8 Live Django APIs)
+  // =========================================================================
+  getPurchasePaymentTransactionCRUD: builder.query<
+    any,
+    {
+      id?: string | number;
+      Transaction_Id?: string;
+      Order_Id?: string;
+    } | void
+  >({
+    query: (params) => {
+      if (!params) return "superadmin/PurchasePaymentTransactionCRUD/";
+      const qs = new URLSearchParams();
+      if (params.id) qs.set("id", String(params.id));
+      if (params.Transaction_Id)
+        qs.set("Transaction_Id", params.Transaction_Id);
+      if (params.Order_Id) qs.set("Order_Id", params.Order_Id);
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchasePaymentTransactionCRUD/?${s}`
+        : "superadmin/PurchasePaymentTransactionCRUD/";
+    },
+    providesTags: ["PurchasePaymentTransactions"],
+  }),
+  createPurchasePaymentTransaction: builder.mutation<
+    any,
+    Record<string, any>
+  >({
+    query: (body) => ({
+      url: "superadmin/PurchasePaymentTransactionCRUD/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["PurchasePaymentTransactions"],
+  }),
+  updatePurchasePaymentTransaction: builder.mutation<
+    any,
+    Record<string, any>
+  >({
+    query: (body) => ({
+      url: "superadmin/PurchasePaymentTransactionCRUD/",
+      method: "PUT",
+      body,
+    }),
+    invalidatesTags: ["PurchasePaymentTransactions"],
+  }),
+  deletePurchasePaymentTransaction: builder.mutation<
+    any,
+    { id: string | number }
+  >({
+    query: ({ id }) => ({
+      url: `superadmin/PurchasePaymentTransactionCRUD/?id=${id}`,
+      method: "DELETE",
+    }),
+    invalidatesTags: ["PurchasePaymentTransactions"],
+  }),
+  getPurchasePaymentTransactionPaginated: builder.query<
+    any,
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchasePaymentTransactionListwithPagination/?${s}`
+        : "superadmin/PurchasePaymentTransactionListwithPagination/";
+    },
+    providesTags: ["PurchasePaymentTransactions"],
+  }),
+  searchPurchasePaymentTransaction: builder.query<
+    any,
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchasePaymentTransactionSearch/?${s}`
+        : "superadmin/PurchasePaymentTransactionSearch/";
+    },
+    providesTags: ["PurchasePaymentTransactions"],
+  }),
+  getPurchasePaymentTransactionListWithoutPagination: builder.query<
+    any[],
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchasePaymentTransactionlistwithoutpaginaton/?${s}`
+        : "superadmin/PurchasePaymentTransactionlistwithoutpaginaton/";
+    },
+    transformResponse: (res: any) => {
+      const raw = res?.results || res?.data || res;
+      return Array.isArray(raw) ? raw : [];
+    },
+    providesTags: ["PurchasePaymentTransactions"],
+  }),
+  filterPurchasePaymentTransaction: builder.query<
+    any,
+    Record<string, any> | void
+  >({
+    query: (body) => ({
+      url: "superadmin/PurchasePaymentTransactionFilter/",
+      method: "POST",
+      body: body || {},
+    }),
+    providesTags: ["PurchasePaymentTransactions"],
+  }),
+  getPurchasePaymentTransactionKPI: builder.query<
+    any,
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/PurchasePaymentTransactionKPI/?${s}`
+        : "superadmin/PurchasePaymentTransactionKPI/";
+    },
+    providesTags: ["PurchasePaymentTransactions"],
+  }),
+  purchasePaymentTransactionAction: builder.mutation<
+    any,
+    {
+      action: "mark_success" | "mark_failed" | "refund" | "retry";
+      id?: number | string;
+      Transaction_Id?: string;
+      Order_Id?: string;
+      payment_ref_no?: string;
+      reason?: string;
+      refunded_amount?: number | string;
+    }
+  >({
+    query: (body) => ({
+      url: "superadmin/PurchasePaymentTransactionAction/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["PurchasePaymentTransactions", "PurchaseActivations"],
+  }),
+
+  // =========================================================================
+  // Activation Queue Endpoints (8 Live Django APIs)
+  // =========================================================================
+  getActivationQueueCRUD: builder.query<
+    any,
+    {
+      id?: string | number;
+      Request_Id?: string;
+      Request_Code?: string;
+    } | void
+  >({
+    query: (params) => {
+      if (!params) return "superadmin/ActivationQueueRequestCRUD/";
+      const qs = new URLSearchParams();
+      if (params.id) qs.set("id", String(params.id));
+      if (params.Request_Id) qs.set("Request_Id", params.Request_Id);
+      if (params.Request_Code) qs.set("Request_Code", params.Request_Code);
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationQueueRequestCRUD/?${s}`
+        : "superadmin/ActivationQueueRequestCRUD/";
+    },
+    providesTags: ["ActivationQueueRequests"],
+  }),
+  createActivationQueue: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/ActivationQueueRequestCRUD/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["ActivationQueueRequests"],
+  }),
+  updateActivationQueue: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/ActivationQueueRequestCRUD/",
+      method: "PUT",
+      body,
+    }),
+    invalidatesTags: ["ActivationQueueRequests"],
+  }),
+  deleteActivationQueue: builder.mutation<any, { id: string | number }>({
+    query: ({ id }) => ({
+      url: `superadmin/ActivationQueueRequestCRUD/?id=${id}`,
+      method: "DELETE",
+    }),
+    invalidatesTags: ["ActivationQueueRequests"],
+  }),
+  getActivationQueuePaginated: builder.query<any, Record<string, any> | void>(
+    {
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === "object") {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "")
+              qs.set(k, String(v));
+          });
+        }
+        const s = qs.toString();
+        return s
+          ? `superadmin/ActivationQueueRequestListwithPagination/?${s}`
+          : "superadmin/ActivationQueueRequestListwithPagination/";
+      },
+      providesTags: ["ActivationQueueRequests"],
+    },
+  ),
+  searchActivationQueue: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationQueueRequestSearch/?${s}`
+        : "superadmin/ActivationQueueRequestSearch/";
+    },
+    providesTags: ["ActivationQueueRequests"],
+  }),
+  getActivationQueueListWithoutPagination: builder.query<
+    any[],
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationQueueRequestlistwithoutpaginaton/?${s}`
+        : "superadmin/ActivationQueueRequestlistwithoutpaginaton/";
+    },
+    transformResponse: (res: any) => {
+      const raw = res?.results || res?.data || res;
+      return Array.isArray(raw) ? raw : [];
+    },
+    providesTags: ["ActivationQueueRequests"],
+  }),
+  filterActivationQueue: builder.query<any, Record<string, any> | void>({
+    query: (body) => ({
+      url: "superadmin/ActivationQueueRequestFilter/",
+      method: "POST",
+      body: body || {},
+    }),
+    providesTags: ["ActivationQueueRequests"],
+  }),
+  getActivationQueueKPI: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationQueueRequestKPI/?${s}`
+        : "superadmin/ActivationQueueRequestKPI/";
+    },
+    providesTags: ["ActivationQueueRequests"],
+  }),
+  activationQueueAction: builder.mutation<
+    any,
+    {
+      action: "approve_activate" | "reject" | "move_to_review";
+      id?: number | string;
+      Request_Id?: string;
+      Request_Code?: string;
+      reason?: string;
+      reviewer_id?: number | string;
+    }
+  >({
+    query: (body) => ({
+      url: "superadmin/ActivationQueueAction/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["ActivationQueueRequests", "PurchaseActivations"],
+  }),
+
+  // =========================================================================
+  // Activation Records Endpoints (8 Live Django APIs)
+  // =========================================================================
+  getActivationRecordCRUD: builder.query<
+    any,
+    {
+      id?: string | number;
+      Activation_Id?: string;
+      Activation_Code?: string;
+    } | void
+  >({
+    query: (params) => {
+      if (!params) return "superadmin/ActivationRecordCRUD/";
+      const qs = new URLSearchParams();
+      if (params.id) qs.set("id", String(params.id));
+      if (params.Activation_Id) qs.set("Activation_Id", params.Activation_Id);
+      if (params.Activation_Code)
+        qs.set("Activation_Code", params.Activation_Code);
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationRecordCRUD/?${s}`
+        : "superadmin/ActivationRecordCRUD/";
+    },
+    providesTags: ["ActivationRecords"],
+  }),
+  createActivationRecord: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/ActivationRecordCRUD/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["ActivationRecords"],
+  }),
+  updateActivationRecord: builder.mutation<any, Record<string, any>>({
+    query: (body) => ({
+      url: "superadmin/ActivationRecordCRUD/",
+      method: "PUT",
+      body,
+    }),
+    invalidatesTags: ["ActivationRecords"],
+  }),
+  deleteActivationRecord: builder.mutation<any, { id: string | number }>({
+    query: ({ id }) => ({
+      url: `superadmin/ActivationRecordCRUD/?id=${id}`,
+      method: "DELETE",
+    }),
+    invalidatesTags: ["ActivationRecords"],
+  }),
+  getActivationRecordPaginated: builder.query<
+    any,
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationRecordListwithPagination/?${s}`
+        : "superadmin/ActivationRecordListwithPagination/";
+    },
+    providesTags: ["ActivationRecords"],
+  }),
+  searchActivationRecord: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationRecordSearch/?${s}`
+        : "superadmin/ActivationRecordSearch/";
+    },
+    providesTags: ["ActivationRecords"],
+  }),
+  getActivationRecordListWithoutPagination: builder.query<
+    any[],
+    Record<string, any> | void
+  >({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationRecordlistwithoutpaginaton/?${s}`
+        : "superadmin/ActivationRecordlistwithoutpaginaton/";
+    },
+    transformResponse: (res: any) => {
+      const raw = res?.results || res?.data || res;
+      return Array.isArray(raw) ? raw : [];
+    },
+    providesTags: ["ActivationRecords"],
+  }),
+  filterActivationRecord: builder.query<any, Record<string, any> | void>({
+    query: (body) => ({
+      url: "superadmin/ActivationRecordFilter/",
+      method: "POST",
+      body: body || {},
+    }),
+    providesTags: ["ActivationRecords"],
+  }),
+  getActivationRecordKPI: builder.query<any, Record<string, any> | void>({
+    query: (params) => {
+      const qs = new URLSearchParams();
+      if (params && typeof params === "object") {
+        Object.entries(params).forEach(([k, v]) => {
+          if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+        });
+      }
+      const s = qs.toString();
+      return s
+        ? `superadmin/ActivationRecordKPI/?${s}`
+        : "superadmin/ActivationRecordKPI/";
+    },
+    providesTags: ["ActivationRecords"],
+  }),
+  activationRecordAction: builder.mutation<
+    any,
+    {
+      action:
+      | "deactivate"
+      | "revoke"
+      | "renew"
+      | "activate"
+      | "edit_activation";
+      id?: number | string;
+      Activation_Id?: string;
+      Activation_Code?: string;
+      extend_days?: number;
+      new_valid_to?: string;
+    } & Record<string, any>
+  >({
+    query: (body) => ({
+      url: "superadmin/ActivationRecordAction/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["ActivationRecords", "PurchaseActivations"],
+  }),
+  getSubscriptionHistoryList: builder.query<any[], void>({
+    query: () => "superadmin/SubscriptionHistorylistwithoutpaginaton/",
+    transformResponse: (res: any) => {
+      const raw = res?.results || res?.data || res;
+      return Array.isArray(raw) ? raw : [];
+    },
+    providesTags: ["Subscriptions"],
+  }),
+  getSubscriptionHistoryPaginated: builder.query<
+    any,
+    { page?: number } | void
+  >({
+    query: (params) =>
+      `superadmin/SubscriptionHistoryListwithPagination/?page=${params?.page ?? 1}`,
+    providesTags: ["Subscriptions"],
+  }),
+  filterSubscriptionHistory: builder.query<
+    any,
+    {
+      Action?: string;
+      Created_By?: string;
+      fromdate?: string;
+      todate?: string;
+      page?: number;
+    }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionHistoryFilter/",
+      method: "POST",
+      body,
+    }),
+    providesTags: ["Subscriptions"],
+  }),
+  searchSubscriptionHistory: builder.query<
+    any,
+    { search: string; page?: number }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionHistorySearch/",
+      method: "PUT",
+      body,
+    }),
+    providesTags: ["Subscriptions"],
+  }),
+  activateSubscription: builder.mutation<any, { Subscription_Id: number }>({
+    query: (body) => ({
+      url: "superadmin/SubscriptionActivate/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  changeSubscriptionPlan: builder.mutation<
+    any,
+    { Subscription_Id: number; New_Plan_Id: number }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionChangePlan/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  cancelSubscription: builder.mutation<
+    any,
+    { Subscription_Id: number; Cancellation_Reason: string }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionCancel/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  suspendSubscription: builder.mutation<
+    any,
+    { Subscription_Id: number; Remarks: string }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionSuspend/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  reactivateSubscription: builder.mutation<
+    any,
+    { Subscription_Id: number; Remarks: string }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionReactivate/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  updateSubscriptionAutoRenewal: builder.mutation<
+    any,
+    { Subscription_Id: number; Auto_Renewal_Flag: boolean }
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionAutoRenewalUpdate/",
+      method: "PATCH",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  getSubscriptionUsageOverview: builder.query<
+    any,
+    { Subscription_Id: number }
+  >({
+    query: ({ Subscription_Id }) =>
+      `superadmin/SubscriptionUsageOverview/?Subscription_Id=${Subscription_Id}`,
+    providesTags: ["Subscriptions"],
+  }),
+  startTenantTrial: builder.mutation<any, { Subscription_Id: number }>({
+    query: (body) => ({
+      url: "superadmin/TenantTrialStart/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  extendTenantTrial: builder.mutation<
+    any,
+    { Subscription_Id: number; Extension_Days: number; Remarks: string }
+  >({
+    query: (body) => ({
+      url: "superadmin/TenantTrialExtend/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  convertTenantTrial: builder.mutation<
+    any,
+    { Subscription_Id: number; Payment_Id: number }
+  >({
+    query: (body) => ({
+      url: "superadmin/TenantTrialConvert/",
+      method: "POST",
+      body,
+    }),
+    invalidatesTags: ["Subscriptions"],
+  }),
+  filterSubscriptionLifecycle: builder.query<
+    { count: number; page: number; page_size: number; results: any[] },
+    Record<string, any> | void
+  >({
+    query: (body) => ({
+      url: "superadmin/SubscriptionLifecycleFilter/",
+      method: "POST",
+      body: body || {},
+    }),
+    providesTags: ["Subscriptions"],
+  }),
+  getSubscriptionLifecycleKPI: builder.query<any, Record<string, any> | void>(
+    {
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === "object") {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "")
+              qs.set(k, String(v));
+          });
+        }
+        const s = qs.toString();
+        return s
+          ? `superadmin/SubscriptionLifecycleKPI/?${s}`
+          : "superadmin/SubscriptionLifecycleKPI/";
+      },
+      providesTags: ["Subscriptions"],
+    },
+  ),
+  getSubscriptionLifecycleDetail: builder.query<
+    any,
+    { Subscription_Id: number }
+  >({
+    query: ({ Subscription_Id }) =>
+      `superadmin/SubscriptionLifecycleDetail/?Subscription_Id=${Subscription_Id}`,
+    providesTags: ["Subscriptions"],
+  }),
+}),
 });
 
 export const {
@@ -5858,6 +5932,8 @@ export const {
   useGetSubscriptionLifecycleDetailQuery,
   // Tenant Management 5-Stage Lifecycle Hooks
   useGetTenantApplicationsQuery,
+  useCreateTenantApplicationMutation,
+  useUpdateTenantApplicationMutation,
   useReviewTenantApplicationMutation,
   useGetTenantOnboardingListQuery,
   useAdvanceTenantOnboardingMutation,
@@ -5872,6 +5948,9 @@ export const {
   useUpdateTenantRetentionSettingMutation,
   useGetTenantPolicyVersionsQuery,
   useGetTenantDashboardSummaryQuery,
+  useGetProductSqlBackupsQuery,
+  useUploadProductSqlBackupMutation,
+  useDeleteProductSqlBackupMutation,
 } = superAdminApi;
 
 /**
