@@ -1,3 +1,12 @@
+declare global {
+  interface Window {
+    __ENV__?: {
+      NEXT_PUBLIC_API_URL?: string;
+      NEXT_PUBLIC_TENANT_NAME?: string;
+    };
+  }
+}
+
 export function getTenantName(
   hostname = typeof window === 'undefined' ? '' : window.location.hostname,
 ): string {
@@ -22,20 +31,28 @@ export function getTenantName(
     return subdomain;
   }
 
-  return process.env.NEXT_PUBLIC_TENANT_NAME || 'pegatto_superadmin';
+  const envTenant =
+    (typeof window !== 'undefined' ? window.__ENV__?.NEXT_PUBLIC_TENANT_NAME : undefined) ||
+    process.env.NEXT_PUBLIC_TENANT_NAME;
+
+  return envTenant || 'pegatto_superadmin';
 }
 
 /**
- * Normalizes an API host URL to ensure it always includes a protocol (http:// or https://)
- * and trims trailing slashes, preventing browser relative-URL resolution.
+ * Normalizes an API host URL from `.env` (`NEXT_PUBLIC_API_URL`) to ensure it always
+ * includes a protocol (http:// or https://) and trims trailing slashes.
+ * Does not fall back to window.location.origin or hardcoded hosts.
  */
-export function normalizeApiUrl(rawUrl?: string): string {
-  const url = (rawUrl || process.env.NEXT_PUBLIC_API_URL || '').trim();
+export function normalizeApiUrl(rawUrl?: string, allowEmpty = false): string {
+  const url = (
+    rawUrl ||
+    (typeof window !== 'undefined' ? window.__ENV__?.NEXT_PUBLIC_API_URL : undefined) ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    ''
+  ).trim();
   if (!url) {
-    if (typeof window !== 'undefined') {
-      return window.location.origin;
-    }
-    return '';
+    if (allowEmpty) return '';
+    throw new Error('NEXT_PUBLIC_API_URL is not configured. Set NEXT_PUBLIC_API_URL in your .env file.');
   }
   let cleaned = url.replace(/\/$/, '');
   if (!/^https?:\/\//i.test(cleaned)) {

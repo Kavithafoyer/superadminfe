@@ -12,11 +12,9 @@ out
 .git
 .gitignore
 
-# Environment files
-.env
+# Environment files (keep .env so Next.js/Docker reads configured URLs, ignore local/dev overrides)
 .env.local
 .env.development
-.env.production
 .env.test
 
 # IDEs

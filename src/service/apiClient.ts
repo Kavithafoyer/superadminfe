@@ -3,8 +3,8 @@ import { refreshAccessToken } from './tokenRefresh';
 import { getTenantName, normalizeApiUrl } from './tenant';
 export { getTenantName, normalizeApiUrl } from './tenant';
 
-// Base API URL
-export const BASE_URL = normalizeApiUrl();
+// Base API URL (lazy-safe at module load; actual requests strictly require NEXT_PUBLIC_API_URL)
+export const BASE_URL = normalizeApiUrl(undefined, true);
 export const SHOW_ALL_MENUS = true;
 
 /**

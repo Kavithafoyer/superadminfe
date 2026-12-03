@@ -31,7 +31,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   refreshPromise = (async () => {
     const tenant = getTenantName() || 'pegatto_superadmin';
-    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+    const primaryHost = normalizeApiUrl();
 
     const sendRefreshReq = async (host: string) => {
       const url = `${host}/${tenant}/token/refresh/`;
