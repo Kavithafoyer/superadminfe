@@ -24,7 +24,7 @@ export interface ProductOption {
 export interface TenantOption {
   Instance_Id: number;
   Tenant_Name: string;
-  Product_Id: string;
+  Product_Id: string | null;
 }
 
 interface SummaryStatCardProps {

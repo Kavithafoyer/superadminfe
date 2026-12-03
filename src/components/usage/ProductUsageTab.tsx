@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   Boxes,
   Building2,
@@ -15,7 +14,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -26,8 +24,8 @@ import { Button } from '@/components/ui/button';
 import { getProductBadgeStyle } from '@/components/Purchase & Activation/purchaseActivationUtils';
 import {
   ApiDuration,
-  filterProductMaster,
   getProductUsageOverview,
+  ProductUsageFilterParams,
   ProductUsageOverviewResponse,
 } from '@/service/api/usageApi';
 import {
@@ -41,8 +39,6 @@ import {
 } from './UsageShared';
 import {
   exportRowsToCsv,
-  formatApiWindowLabel,
-  formatCompactNumber,
   formatMs,
   formatNumber,
   formatPercent,
@@ -58,7 +54,8 @@ interface ProductUsageTabProps {
 }
 
 type ProductSection = 'table' | 'charts';
-const PAGE_SIZE = 7;
+const PAGE_SIZE = 10;
+const DEFAULT_FILTERS: ProductUsageFilterParams = { duration: '24h' };
 
 /**
  * Product Usage tab powered by `GET superadmin/ProductUsageOverview/`.
@@ -73,51 +70,28 @@ export function ProductUsageTab({
   const [duration, setDuration] = useState<ApiDuration>('24h');
   const [startDateInput, setStartDateInput] = useState<string>(() => getDaysAgoIsoDate(7));
   const [endDateInput, setEndDateInput] = useState<string>(() => getTodayIsoDate());
-  const [appliedStartDate, setAppliedStartDate] = useState<string>(() => getDaysAgoIsoDate(7));
-  const [appliedEndDate, setAppliedEndDate] = useState<string>(() => getTodayIsoDate());
   const [searchInput, setSearchInput] = useState<string>('');
-  const [appliedSearch, setAppliedSearch] = useState<string>('');
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [activeSection, setActiveSection] = useState<ProductSection>('table');
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   const [data, setData] = useState<ProductUsageOverviewResponse | null>(null);
-  const [matchedSearchCodes, setMatchedSearchCodes] = useState<string[] | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const activeWindowLabel = useMemo(
-    () =>
-      duration === 'custom'
-        ? formatApiWindowLabel('custom', appliedStartDate, appliedEndDate)
-        : duration,
-    [duration, appliedStartDate, appliedEndDate]
-  );
+  const activeWindowLabel = data?.Duration ?? '';
 
   const loadData = useCallback(
     async (force = false, isCancelled?: () => boolean) => {
       setLoading(true);
       setError(null);
       try {
-        const trimmedSearch = appliedSearch.trim();
-        const [res, filterRes] = await Promise.all([
-          getProductUsageOverview(
-            {
-              Product_Id: selectedProduct !== 'all' ? selectedProduct : undefined,
-              duration,
-              start_date: duration === 'custom' ? appliedStartDate : undefined,
-              end_date: duration === 'custom' ? appliedEndDate : undefined,
-            },
-            { force }
-          ),
-          trimmedSearch
-            ? filterProductMaster({ search: trimmedSearch })
-            : Promise.resolve(null),
-        ]);
+        const res = await getProductUsageOverview(filters, { force });
+        if (res.Status !== 'Success' || !Array.isArray(res.Product_Details)) {
+          throw new Error('The API returned an invalid Product Usage response.');
+        }
         if (!isCancelled?.()) {
           setData(res);
-          setMatchedSearchCodes(
-            filterRes ? filterRes.map((p) => p.Product_Id.toLowerCase()) : null
-          );
           setCurrentPage(1);
         }
       } catch (err) {
@@ -132,7 +106,7 @@ export function ProductUsageTab({
         }
       }
     },
-    [selectedProduct, duration, appliedStartDate, appliedEndDate, appliedSearch]
+    [filters]
   );
 
   useEffect(() => {
@@ -143,12 +117,7 @@ export function ProductUsageTab({
     };
   }, [loadData, refreshSignal]);
 
-  const productList = useMemo(() => {
-    const base = data?.Product_Details ?? [];
-    if (matchedSearchCodes === null) return base;
-    const codeSet = new Set(matchedSearchCodes);
-    return base.filter((p) => codeSet.has((p.Product_Id || '').toLowerCase()));
-  }, [data, matchedSearchCodes]);
+  const productList = useMemo(() => data?.Product_Details ?? [], [data]);
   const paginatedProducts = useMemo(() => {
     const totalPages = Math.max(1, Math.ceil(productList.length / PAGE_SIZE));
     const safePage = Math.min(currentPage, totalPages);
@@ -157,9 +126,10 @@ export function ProductUsageTab({
   }, [productList, currentPage]);
 
   useEffect(() => {
+    if (loading || error || productList.length === 0) return;
     onRegisterExport(() => {
       exportRowsToCsv(
-        `superadmin-product-usage-${duration}-${new Date().toISOString().slice(0, 10)}.csv`,
+        `superadmin-product-usage-${activeWindowLabel.replaceAll(' ', '-')}-${new Date().toISOString().slice(0, 10)}.csv`,
         [
           'Product ID',
           'Product Name',
@@ -176,6 +146,8 @@ export function ProductUsageTab({
           'Allocated Users',
           'Allocated Storage (GB)',
           'API Requests',
+          'Successful API Requests',
+          'Failed API Requests',
           'Success Rate (%)',
           'Failure Rate (%)',
           'Avg Latency (ms)',
@@ -198,6 +170,8 @@ export function ProductUsageTab({
           p.Total_Allocated_Users,
           p.Total_Allocated_Storage,
           p.Total_API_Requests ?? 'N/A',
+          p.Successful_API_Requests ?? 'N/A',
+          p.Failed_API_Requests ?? 'N/A',
           p.Success_Rate ?? 'N/A',
           p.Failure_Rate ?? 'N/A',
           p.Average_Response_Time_ms ?? 'N/A',
@@ -207,22 +181,26 @@ export function ProductUsageTab({
       );
     });
     return () => onRegisterExport(null);
-  }, [onRegisterExport, productList, duration]);
+  }, [onRegisterExport, productList, activeWindowLabel, loading, error]);
 
   const chartData = useMemo(
     () =>
       productList.map((p) => ({
         name: p.Product_Id,
         Tenants: p.Total_Tenants,
-        API_Requests: p.Total_API_Requests ?? 0,
+        API_Requests: p.Total_API_Requests,
       })),
     [productList]
   );
 
   const apiTrafficChartData = useMemo(
-    () => chartData.filter((d) => d.API_Requests > 0),
+    () => chartData.filter((d) => d.API_Requests != null),
     [chartData]
   );
+
+  const noTelemetryMessage = data?.Telemetry_Status === 'No_Data'
+    ? 'No API metrics were collected for these products in this period.'
+    : 'API monitoring is unavailable. Request counts, success rates, and response times could not be loaded.';
 
   const dropdownOptions = useMemo(() => {
     if (products.length > 0) return products;
@@ -243,10 +221,14 @@ export function ProductUsageTab({
         toast.error('From Date cannot be after To Date.');
         return;
       }
-      setAppliedStartDate(startDateInput);
-      setAppliedEndDate(endDateInput);
     }
-    setAppliedSearch(searchInput.trim());
+    setFilters({
+      Product_Id: selectedProduct === 'all' ? undefined : selectedProduct,
+      search: searchInput.trim(),
+      duration,
+      start_date: duration === 'custom' ? startDateInput : undefined,
+      end_date: duration === 'custom' ? endDateInput : undefined,
+    });
     setCurrentPage(1);
   };
 
@@ -257,10 +239,8 @@ export function ProductUsageTab({
     setDuration('24h');
     setStartDateInput(defaultStart);
     setEndDateInput(defaultEnd);
-    setAppliedStartDate(defaultStart);
-    setAppliedEndDate(defaultEnd);
     setSearchInput('');
-    setAppliedSearch('');
+    setFilters(DEFAULT_FILTERS);
     setCurrentPage(1);
   };
 
@@ -295,8 +275,16 @@ export function ProductUsageTab({
               Product
             </label>
             <select
+              aria-label="Product"
               value={selectedProduct}
-              onChange={(e) => setSelectedProduct(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                setSelectedProduct(value);
+                setFilters((current) => ({
+                  ...current,
+                  Product_Id: value === 'all' ? undefined : value,
+                }));
+              }}
               className="w-full h-9 rounded-lg border border-gray-200 bg-white px-3 pr-7 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 focus:border-[#6222cc]"
             >
               <option value="all">All Products</option>
@@ -313,10 +301,19 @@ export function ProductUsageTab({
               API Metrics Duration
             </label>
             <select
+              aria-label="API Metrics Duration"
               value={duration}
               onChange={(e) => {
                 const next = e.target.value as ApiDuration;
                 setDuration(next);
+                if (next !== 'custom') {
+                  setFilters((current) => ({
+                    ...current,
+                    duration: next,
+                    start_date: undefined,
+                    end_date: undefined,
+                  }));
+                }
               }}
               className="w-full h-9 rounded-lg border border-gray-200 bg-white px-3 pr-7 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 focus:border-[#6222cc]"
             >
@@ -364,7 +361,7 @@ export function ProductUsageTab({
               className="bg-[#6222cc] hover:bg-[#521bb0] text-white h-9 px-4 flex-1 sm:flex-initial"
             >
               <Filter className="w-3.5 h-3.5 mr-1.5" />
-              Apply
+              Apply Filters
             </Button>
             <Button
               type="button"
@@ -394,25 +391,17 @@ export function ProductUsageTab({
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Boxes className="w-4 h-4 text-[#6222cc]" />
                 <strong className="text-gray-900">
-                  {formatNumber(matchedSearchCodes !== null ? productList.length : data.Total_Products)}
+                  {formatNumber(data.Total_Products)}
                 </strong>{' '}
                 Products (
-                {formatNumber(
-                  matchedSearchCodes !== null
-                    ? productList.filter((p) => p.Product_Status === 'Active').length
-                    : data.Active_Products
-                )}{' '}
+                {formatNumber(data.Active_Products)}{' '}
                 Active)
               </span>
               <span className="text-gray-300">|</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Building2 className="w-4 h-4 text-blue-600" />
                 <strong className="text-gray-900">
-                  {formatNumber(
-                    matchedSearchCodes !== null
-                      ? productList.reduce((acc, p) => acc + p.Total_Tenants, 0)
-                      : data.Total_Tenants
-                  )}
+                  {formatNumber(data.Total_Tenants)}
                 </strong>{' '}
                 Mapped Tenants
               </span>
@@ -420,11 +409,7 @@ export function ProductUsageTab({
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Users className="w-4 h-4 text-emerald-600" />
                 <strong className="text-gray-900">
-                  {formatNumber(
-                    matchedSearchCodes !== null
-                      ? productList.reduce((acc, p) => acc + p.Total_Allocated_Users, 0)
-                      : data.Total_Allocated_Users
-                  )}
+                  {formatNumber(data.Total_Allocated_Users)}
                 </strong>{' '}
                 Seats
               </span>
@@ -432,26 +417,16 @@ export function ProductUsageTab({
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Database className="w-4 h-4 text-amber-600" />
                 <strong className="text-gray-900">
-                  {formatStorageGb(
-                    matchedSearchCodes !== null
-                      ? productList.reduce((acc, p) => acc + p.Total_Allocated_Storage, 0)
-                      : data.Total_Allocated_Storage
-                  )}
+                  {formatStorageGb(data.Total_Allocated_Storage)}
                 </strong>
               </span>
-              {(matchedSearchCodes !== null
-                ? productList.reduce((acc, p) => acc + p.Missing_Subscriptions, 0)
-                : data.Missing_Subscriptions) > 0 && (
+              {data.Missing_Subscriptions > 0 && (
                 <>
                   <span className="text-gray-300">|</span>
                   <span className="inline-flex items-center gap-1 text-rose-700 font-medium">
                     <AlertTriangle className="w-3.5 h-3.5" />
-                    {formatNumber(
-                      matchedSearchCodes !== null
-                        ? productList.reduce((acc, p) => acc + p.Missing_Subscriptions, 0)
-                        : data.Missing_Subscriptions
-                    )}{' '}
-                    Unmapped
+                    {formatNumber(data.Missing_Subscriptions)}{' '}
+                    Missing subscriptions
                   </span>
                 </>
               )}
@@ -461,26 +436,20 @@ export function ProductUsageTab({
               value={activeSection}
               onChange={setActiveSection}
               options={[
-                { id: 'table', label: 'Product Breakdown', count: productList.length },
+                { id: 'table', label: 'Product Breakdown' },
                 { id: 'charts', label: 'Comparison Charts' },
               ]}
             />
           </div>
 
+          {productList.length > 0 && apiTrafficChartData.length === 0 && (
+            <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+              {noTelemetryMessage}
+            </p>
+          )}
+
           {activeSection === 'table' && (
             <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-              <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-900">Product Breakdown</h3>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Subscription status counts, allocated entitlements, and Prometheus API SLA ({activeWindowLabel})
-                  </p>
-                </div>
-                <span className="text-xs font-medium text-gray-500">
-                  {formatNumber(productList.length)} products
-                </span>
-              </div>
-
               {paginatedProducts.length === 0 ? (
                 <UsageEmptyState
                   title="No products found"
@@ -498,7 +467,7 @@ export function ProductUsageTab({
                           <th className="py-2.5 px-4 text-right">Subscriptions</th>
                           <th className="py-2.5 px-4 text-right">Quota (Seats / Storage)</th>
                           <th className="py-2.5 px-4 text-right">
-                            API Req ({duration === 'custom' ? 'Custom' : duration})
+                            API Requests ({activeWindowLabel})
                           </th>
                           <th className="py-2.5 px-4 text-right">Success / Fail</th>
                           <th
@@ -553,7 +522,7 @@ export function ProductUsageTab({
                               item.Expired_Subscriptions === 0 &&
                               item.Cancelled_Subscriptions === 0 &&
                               item.Missing_Subscriptions === 0 ? (
-                                <span className="text-gray-400">—</span>
+                                <span className="text-gray-500">None reported</span>
                               ) : (
                                 <div className="flex flex-col items-end gap-0.5">
                                   <div className="flex flex-wrap justify-end gap-1 text-[11px]">
@@ -580,7 +549,7 @@ export function ProductUsageTab({
                                   </div>
                                   {item.Missing_Subscriptions > 0 && (
                                     <span className="text-[10px] text-rose-600 font-medium">
-                                      {item.Missing_Subscriptions} unmapped
+                                      {formatNumber(item.Missing_Subscriptions)} missing
                                     </span>
                                   )}
                                 </div>
@@ -598,48 +567,56 @@ export function ProductUsageTab({
                               {item.Total_API_Requests != null ? (
                                 <>
                                   <div className="font-semibold text-gray-900">
-                                    {formatCompactNumber(item.Total_API_Requests)}
+                                    {formatNumber(item.Total_API_Requests)}
                                   </div>
                                   <div className="text-[11px] text-gray-500">
-                                    {formatNumber(item.Successful_API_Requests, '0')} ok •{' '}
-                                    {formatNumber(item.Failed_API_Requests, '0')} fail
+                                    {[
+                                      item.Successful_API_Requests == null ? null : `${formatNumber(item.Successful_API_Requests)} succeeded`,
+                                      item.Failed_API_Requests == null ? null : `${formatNumber(item.Failed_API_Requests)} failed`,
+                                    ].filter(Boolean).join(' • ')}
                                   </div>
                                 </>
                               ) : (
-                                <span className="text-gray-400">—</span>
+                                <span className="text-gray-500">N/A</span>
                               )}
                             </td>
                             <td className="py-2.5 px-4 text-right">
-                              {item.Success_Rate != null ? (
+                              {(item.Success_Rate != null || item.Failure_Rate != null) ? (
                                 <>
-                                  <div className="text-emerald-700 font-medium">
-                                    {formatPercent(item.Success_Rate)}
-                                  </div>
-                                  <div className="text-[11px] text-rose-600">
-                                    {formatPercent(item.Failure_Rate, '0%')} fail
-                                  </div>
+                                  {item.Success_Rate != null && (
+                                    <div className="text-emerald-700 font-medium">
+                                      {formatPercent(item.Success_Rate)} success
+                                    </div>
+                                  )}
+                                  {item.Failure_Rate != null && (
+                                    <div className="text-[11px] text-rose-600">
+                                      {formatPercent(item.Failure_Rate)} fail
+                                    </div>
+                                  )}
                                 </>
                               ) : (
-                                <span className="text-gray-400">—</span>
+                                <span className="text-gray-500">N/A</span>
                               )}
                             </td>
                             <td className="py-2.5 px-4 text-right text-gray-700">
-                              {item.Average_Response_Time_ms != null ? (
+                              {(item.Average_Response_Time_ms != null || item.P95_Response_Time_ms != null) ? (
                                 <>
-                                  <div className="font-medium text-gray-900">
-                                    Avg: {formatMs(item.Average_Response_Time_ms)}
-                                  </div>
+                                  {item.Average_Response_Time_ms != null && (
+                                    <div className="font-medium text-gray-900">
+                                      Avg: {formatMs(item.Average_Response_Time_ms)}
+                                    </div>
+                                  )}
                                   {item.P95_Response_Time_ms != null && (
                                     <div
                                       className="text-[11px] text-gray-500"
                                       title="95% of API calls completed within this response time"
                                     >
-                                      95% under: {formatMs(item.P95_Response_Time_ms)}
+                                      P95: {formatMs(item.P95_Response_Time_ms)}
                                     </div>
                                   )}
                                 </>
                               ) : (
-                                <span className="text-gray-400">—</span>
+                                <span className="text-gray-500">N/A</span>
                               )}
                             </td>
                             <td className="py-2.5 px-4">
@@ -650,15 +627,13 @@ export function ProductUsageTab({
                       </tbody>
                     </table>
                   </div>
-                  {productList.length > PAGE_SIZE && (
-                    <PaginationBar
-                      totalItems={productList.length}
-                      pageSize={PAGE_SIZE}
-                      currentPage={currentPage}
-                      onPageChange={setCurrentPage}
-                      itemLabel="products"
-                    />
-                  )}
+                  <PaginationBar
+                    totalItems={productList.length}
+                    pageSize={PAGE_SIZE}
+                    currentPage={currentPage}
+                    onPageChange={setCurrentPage}
+                    itemLabel="products"
+                  />
                 </>
               )}
             </div>
@@ -669,9 +644,6 @@ export function ProductUsageTab({
               <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm">
                 <div className="mb-3">
                   <h3 className="text-sm font-semibold text-gray-900">Tenants per Product</h3>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Provisioned tenant footprint by product code
-                  </p>
                 </div>
                 {chartData.length === 0 ? (
                   <UsageEmptyState title="No products to chart" />
@@ -687,7 +659,7 @@ export function ProductUsageTab({
                         />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                         <Tooltip
-                          formatter={(val) => [formatNumber(Number(val ?? 0)), 'Tenants']}
+                          formatter={(val) => [formatNumber(typeof val === 'number' ? val : null), 'Tenants']}
                         />
                         <Bar
                           dataKey="Tenants"
@@ -707,16 +679,11 @@ export function ProductUsageTab({
                     <h3 className="text-sm font-semibold text-gray-900">
                       API Requests by Product ({activeWindowLabel})
                     </h3>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      Live Prometheus traffic volume across services
-                    </p>
                   </div>
-                  <Activity className="w-4 h-4 text-[#6222cc]" />
                 </div>
                 {apiTrafficChartData.length === 0 ? (
                   <UsageEmptyState
-                    title={`No API requests recorded (${activeWindowLabel})`}
-                    description="Try selecting a longer duration window or generate traffic on product backends."
+                    title={productList.length === 0 ? 'No products to chart' : 'No API metrics to chart'}
                   />
                 ) : (
                   <div className="h-64 w-full">
@@ -733,9 +700,8 @@ export function ProductUsageTab({
                         />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                         <Tooltip
-                          formatter={(val) => [formatNumber(Number(val ?? 0)), 'API Requests']}
+                          formatter={(val) => [formatNumber(typeof val === 'number' ? val : null), 'API Requests']}
                         />
-                        <Legend wrapperStyle={{ fontSize: '12px' }} />
                         <Bar
                           dataKey="API_Requests"
                           name="API Requests"

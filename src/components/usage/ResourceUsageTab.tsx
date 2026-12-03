@@ -136,9 +136,9 @@ export function ResourceUsageTab({
     () =>
       filteredServers.map((s) => ({
         Server: s.Server_Name,
-        CPU: s.CPU_Usage ?? 0,
-        Memory: s.Memory_Usage ?? 0,
-        Disk: s.Disk_Usage ?? 0,
+        CPU: s.CPU_Usage,
+        Memory: s.Memory_Usage,
+        Disk: s.Disk_Usage,
       })),
     [filteredServers]
   );
@@ -383,7 +383,7 @@ export function ResourceUsageTab({
                         />
                         <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} />
                         <Tooltip
-                          formatter={(val) => [formatPercent(Number(val ?? 0)), 'Usage']}
+                          formatter={(val) => [formatPercent(typeof val === 'number' ? val : null), 'Usage']}
                         />
                         <Legend wrapperStyle={{ fontSize: '12px' }} />
                         <Bar dataKey="CPU" fill="#6222cc" maxBarSize={36} radius={[4, 4, 0, 0]} />

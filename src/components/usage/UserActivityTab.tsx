@@ -55,7 +55,7 @@ interface UserActivityTabProps {
 }
 
 type ActivitySection = 'trends' | 'breakdown' | 'logs';
-const TABLE_PAGE_SIZE = 6;
+const TABLE_PAGE_SIZE = 10;
 
 /**
  * User Activity tab powered by `GET superadmin/UserActivityOverview/`.
@@ -89,7 +89,7 @@ export function UserActivityTab({
           setTenantOptions(
             res.Tenant_Details.map((t) => ({
               Instance_Id: t.id,
-              Tenant_Name: `${t.Tenant_Name} (${t.Tenant_Id})`,
+              Tenant_Name: [t.Tenant_Name, t.Tenant_Id && `(${t.Tenant_Id})`].filter(Boolean).join(' ') || t.Domain_Name || `Instance ${t.id}`,
               Product_Id: t.Product_Id,
             }))
           );
@@ -107,11 +107,11 @@ export function UserActivityTab({
     const base =
       tenantOptions.length > 0
         ? tenantOptions
-        : (data?.Tenant_Activity ?? []).map((t) => ({
+        : (data?.Tenant_Activity ?? []).flatMap((t) => t.Instance_Id == null ? [] : [{
             Instance_Id: t.Instance_Id,
-            Tenant_Name: `${t.Tenant_Name} (${t.Tenant_Id})`,
+            Tenant_Name: t.Tenant_Name || t.Domain_Name || `Instance ${t.Instance_Id}`,
             Product_Id: t.Product_Id,
-          }));
+          }]);
     if (selectedProduct === 'all') return base;
     return base.filter((t) => t.Product_Id === selectedProduct);
   }, [tenantOptions, data, selectedProduct]);
@@ -129,6 +129,9 @@ export function UserActivityTab({
           },
           { force }
         );
+        if (res.Status !== 'Success' || !Array.isArray(res.Recent_Activities)) {
+          throw new Error('The API returned an invalid User Activity response.');
+        }
         if (!isCancelled?.()) {
           setData(res);
           setTenantPage(1);
@@ -159,10 +162,11 @@ export function UserActivityTab({
   }, [loadData, refreshSignal]);
 
   useEffect(() => {
+    if (loading || error || !data?.Recent_Activities.length) return;
     onRegisterExport(() => {
-      const recent = data?.Recent_Activities ?? [];
+      const recent = data.Recent_Activities;
       exportRowsToCsv(
-        `superadmin-user-activity-${duration}-${new Date().toISOString().slice(0, 10)}.csv`,
+        `superadmin-user-activity-${data.Duration}-${new Date().toISOString().slice(0, 10)}.csv`,
         [
           'Instance ID',
           'Tenant ID',
@@ -186,7 +190,7 @@ export function UserActivityTab({
       );
     });
     return () => onRegisterExport(null);
-  }, [onRegisterExport, data, duration]);
+  }, [onRegisterExport, data, loading, error]);
 
   const dailySeries = useMemo(
     () =>
@@ -212,8 +216,8 @@ export function UserActivityTab({
     if (!q) return list;
     return list.filter(
       (t) =>
-        t.Tenant_Name.toLowerCase().includes(q) ||
-        t.Product_Name.toLowerCase().includes(q) ||
+        t.Tenant_Name?.toLowerCase().includes(q) ||
+        t.Product_Name?.toLowerCase().includes(q) ||
         String(t.Tenant_Id).toLowerCase().includes(q)
     );
   }, [data, tenantSearch]);
@@ -344,20 +348,20 @@ export function UserActivityTab({
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <UserCheck className="w-4 h-4 text-[#6222cc]" />
-                DAU <strong className="text-gray-900">{formatNumber(data.Daily_Active_Users)}</strong> •
-                WAU <strong className="text-gray-900">{formatNumber(data.Weekly_Active_Users)}</strong> •
-                MAU <strong className="text-gray-900">{formatNumber(data.Monthly_Active_Users)}</strong>
+                Today <strong className="text-gray-900">{formatNumber(data.Daily_Active_Users)}</strong> •
+                Last 7 days <strong className="text-gray-900">{formatNumber(data.Weekly_Active_Users)}</strong> •
+                This month <strong className="text-gray-900">{formatNumber(data.Monthly_Active_Users)}</strong>
               </span>
               <span className="text-gray-300">|</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Users className="w-4 h-4 text-emerald-600" />
-                <strong className="text-gray-900">{formatNumber(data.Total_Tracked_Users)}</strong> Tracked
+                <strong className="text-gray-900">{formatNumber(data.Total_Tracked_Users)}</strong> Tracked users (all time)
               </span>
               <span className="text-gray-300">|</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Activity className="w-4 h-4 text-blue-600" />
-                <strong className="text-gray-900">{formatNumber(data.Period_Activity_Records)}</strong> Events ({duration})
-                <span className="text-gray-400">• {formatNumber(data.Total_Login_Records)} Logins</span>
+                <strong className="text-gray-900">{formatNumber(data.Period_Activity_Records)}</strong> Events ({data.Duration})
+                <span className="text-gray-600">• {formatNumber(data.Total_Login_Records)} logins (all time)</span>
               </span>
               <span className="text-gray-300">|</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
@@ -408,12 +412,12 @@ export function UserActivityTab({
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <h3 className="text-sm font-semibold text-gray-900">Daily Activity Trend</h3>
-                    <p className="text-xs text-gray-500">Distinct users/day ({duration})</p>
+                    <p className="text-xs text-gray-500">Distinct users per day ({data.Duration})</p>
                   </div>
                   <Calendar className="w-4 h-4 text-[#6222cc]" />
                 </div>
-                {dailySeries.length === 0 ? (
-                  <UsageEmptyState title="No daily activity points" />
+                {data.Period_Activity_Records === 0 || dailySeries.length === 0 ? (
+                  <UsageEmptyState title="No activity recorded in this period" />
                 ) : (
                   <div className="h-56 w-full">
                     <ResponsiveContainer width="100%" height="100%">
@@ -428,7 +432,7 @@ export function UserActivityTab({
                         <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#64748b' }} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#64748b' }} />
                         <Tooltip
-                          formatter={(val) => [formatNumber(Number(val ?? 0)), 'Active Users']}
+                          formatter={(val) => [formatNumber(typeof val === 'number' ? val : null), 'Active Users']}
                         />
                         <Area
                           type="monotone"
@@ -448,7 +452,7 @@ export function UserActivityTab({
                 <div className="flex items-center justify-between mb-3">
                   <div>
                     <h3 className="text-sm font-semibold text-gray-900">Monthly Activity Trend</h3>
-                    <p className="text-xs text-gray-500">Monthly active users rollup</p>
+                    <p className="text-xs text-gray-500">Distinct users by month within {data.Duration}</p>
                   </div>
                   <LogIn className="w-4 h-4 text-blue-600" />
                 </div>
@@ -462,7 +466,7 @@ export function UserActivityTab({
                         <XAxis dataKey="month" interval={0} tick={{ fontSize: 10, fill: '#64748b' }} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: '#64748b' }} />
                         <Tooltip
-                          formatter={(val) => [formatNumber(Number(val ?? 0)), 'Active Users']}
+                          formatter={(val) => [formatNumber(typeof val === 'number' ? val : null), 'Active Users']}
                         />
                         <Bar dataKey="Active_Users" fill="#2563eb" maxBarSize={42} radius={[6, 6, 0, 0]} />
                       </BarChart>
@@ -690,7 +694,7 @@ export function UserActivityTab({
                   <div>
                     <h3 className="text-sm font-semibold text-gray-900">Recent Activity Stream</h3>
                     <p className="text-xs text-gray-500">
-                      Latest tracked user events across instances
+                      Latest recorded events in the selected {data.Duration} window
                     </p>
                   </div>
                   <span className="text-xs text-gray-500">

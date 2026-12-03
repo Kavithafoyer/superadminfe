@@ -2,6 +2,22 @@ import { fetchFromApi } from '../apiClient';
 
 export type ApiDuration = '1h' | '24h' | '7d' | '30d' | 'custom';
 export type ActivityDuration = '7d' | '30d' | '90d';
+export type UsageTrendDuration = '7d' | '30d' | '90d' | 'custom';
+
+export interface UsageTrendFilters {
+  Product_Id?: string;
+  duration: UsageTrendDuration;
+  start_date?: string;
+  end_date?: string;
+}
+
+export interface UsageTrendResponse {
+  Status: string;
+  Product_Id: string | null;
+  Start_Date: string;
+  End_Date: string;
+  Points: { Date: string; API_Requests: number | null }[];
+}
 export type TenantStatusFilter = 'active' | 'inactive' | 'suspended';
 
 export interface UsageProductDistributionItem {
@@ -20,6 +36,7 @@ export interface ApiProductBreakdownItem {
   Total_API_Requests: number;
   Successful_API_Requests: number;
   Failed_API_Requests: number;
+  Other_API_Requests?: number | null;
   Success_Rate: number | null;
   Failure_Rate: number | null;
   Error_Rate: number | null;
@@ -106,6 +123,8 @@ export interface ProductUsageDetailItem {
 
 export interface ProductUsageOverviewResponse {
   Status: string;
+  Duration: string;
+  Telemetry_Status?: 'Available' | 'Partial_Data' | 'No_Data' | 'Unavailable';
   Total_Products: number;
   Active_Products: number;
   Inactive_Products: number;
@@ -125,22 +144,22 @@ export interface TenantUsageFilterParams {
 
 export interface TenantUsageDetailItem {
   id: number;
-  Tenant_Id: string | number;
-  Tenant_Name: string;
-  Domain_Name: string;
+  Tenant_Id: string | number | null;
+  Tenant_Name: string | null;
+  Domain_Name: string | null;
   Customer_Id: string | number | null;
-  Product_Id: string;
-  Product_Name: string;
+  Product_Id: string | null;
+  Product_Name: string | null;
   Subscription_Id: string | number | null;
   Subscription_Status: string | null;
   Plan_Id: string | number | null;
   Plan_Name: string | null;
   Base_Users: number | null;
   Additional_Users: number | null;
-  Allocated_Users: number;
+  Allocated_Users: number | null;
   Base_Storage: number | null;
   Additional_Storage: number | null;
-  Allocated_Storage: number;
+  Allocated_Storage: number | null;
   Active_Users: number | null;
   Storage_Used: number | null;
   Total_API_Requests: number | null;
@@ -290,6 +309,7 @@ export interface ApiUsageOverviewResponse {
   Total_API_Requests: number | null;
   Successful_API_Requests: number | null;
   Failed_API_Requests: number | null;
+  Other_API_Requests?: number | null;
   Success_Rate: number | null;
   Failure_Rate: number | null;
   Error_Rate: number | null;
@@ -318,11 +338,12 @@ const responseCache = new Map<string, CacheEntry>();
 export function invalidateUsageCache(endpointPrefix?: string): void {
   if (!endpointPrefix) {
     responseCache.clear();
+    inFlightRequests.clear();
     return;
   }
-  for (const key of responseCache.keys()) {
-    if (key.startsWith(endpointPrefix)) {
-      responseCache.delete(key);
+  for (const entries of [responseCache, inFlightRequests]) {
+    for (const key of entries.keys()) {
+      if (key.startsWith(endpointPrefix)) entries.delete(key);
     }
   }
 }
@@ -346,14 +367,18 @@ async function fetchUsageEndpoint<T>(
 
   const requestPromise = fetchFromApi<T>(endpoint)
     .then((data) => {
-      responseCache.set(endpoint, {
-        data,
-        expiresAt: Date.now() + USAGE_CACHE_TTL_MS,
-      });
+      if (inFlightRequests.get(endpoint) === requestPromise) {
+        responseCache.set(endpoint, {
+          data,
+          expiresAt: Date.now() + USAGE_CACHE_TTL_MS,
+        });
+      }
       return data;
     })
     .finally(() => {
-      inFlightRequests.delete(endpoint);
+      if (inFlightRequests.get(endpoint) === requestPromise) {
+        inFlightRequests.delete(endpoint);
+      }
     });
 
   inFlightRequests.set(endpoint, requestPromise);
@@ -366,7 +391,7 @@ function buildQuery(params?: Record<string, string | number | undefined | null>)
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null) {
       const trimmed = String(value).trim();
-      if (trimmed !== '' && trimmed !== 'all') {
+      if (trimmed !== '' && (key !== 'Product_Id' || trimmed !== 'all')) {
         searchParams.set(key, trimmed);
       }
     }
@@ -449,6 +474,17 @@ export function getUsageOverview(
   options?: UsageRequestOptions
 ): Promise<UsageOverviewResponse> {
   return fetchUsageEndpoint<UsageOverviewResponse>('superadmin/UsageOverview/', options);
+}
+
+export function getUsageTrend(filters: UsageTrendFilters, options?: UsageRequestOptions) {
+  const custom = filters.duration === 'custom';
+  const query = buildQuery({
+    Product_Id: filters.Product_Id,
+    duration: custom ? undefined : filters.duration,
+    start_date: custom ? filters.start_date : undefined,
+    end_date: custom ? filters.end_date : undefined,
+  });
+  return fetchUsageEndpoint<UsageTrendResponse>(`superadmin/UsageTrend/${query}`, options);
 }
 
 /**
