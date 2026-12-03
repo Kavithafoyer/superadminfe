@@ -111,7 +111,7 @@ export function TenantStatusLifecycleScreen() {
   const handleAction = (actionName: string) => {
     const selected = tenants.find((t) => t.id === selectedTenantId) || tenants[0];
     if (actionName === 'Suspend Tenant') {
-      router.push('/tenant-management/suspension');
+      router.push('/tenant-management/usage');
       return;
     }
     if (!selected) {
@@ -279,7 +279,9 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Terminated</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">2</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">
+              {tenants.filter((t) => t.status === 'Terminated').length}
+            </div>
           </div>
         </div>
       </div>
@@ -415,8 +417,8 @@ export function TenantStatusLifecycleScreen() {
         <div className="lg:col-span-9 bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 text-[#6222cc]" />
-              <h3 className="text-sm font-bold text-slate-900">Tenants (286)</h3>
+              <Building2 className="h-4 w-4 text-indigo-600" />
+              <h3 className="text-sm font-bold text-slate-900">Tenants ({filteredTenants.length})</h3>
             </div>
 
             <div className="flex items-center gap-2 max-w-sm">
@@ -468,127 +470,127 @@ export function TenantStatusLifecycleScreen() {
                   </tr>
                 ) : (
                   filteredTenants.map((tenant, idx) => {
-                  const isSelected = tenant.id === selectedTenantId;
-                  return (
-                    <tr
-                      key={tenant.id}
-                      onClick={() => setSelectedTenantId(tenant.id)}
-                      className={cn(
-                        'hover:bg-slate-50/70 transition-colors cursor-pointer',
-                        isSelected && 'bg-blue-50/40'
-                      )}
-                    >
-                      <td className="py-3 px-3">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => setSelectedTenantId(tenant.id)}
-                          className="rounded border-slate-300 accent-indigo-600"
-                        />
-                      </td>
-                      <td className="py-3 px-2 font-semibold text-slate-500">{idx + 1}</td>
-                      <td className="py-3 px-3 font-bold text-slate-900">{tenant.name}</td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-1.5 font-medium text-slate-800">
-                          {renderProductIcon(tenant.productIcon)}
-                          <span>{tenant.product}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-600">{tenant.plan}</td>
-                      <td className="py-3 px-3 text-center">
-                        <span
-                          className={cn(
-                            'px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
-                            tenant.status === 'Active'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : tenant.status === 'Onboarding'
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
-                              : tenant.status === 'Trial'
-                              ? 'bg-blue-50 text-[#6222cc] border-blue-200'
-                              : tenant.status === 'Suspended'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          )}
-                        >
-                          {tenant.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-600">{tenant.since}</td>
-                      <td className="py-3 px-3 text-slate-600">{tenant.nextRenewal}</td>
+                    const isSelected = tenant.id === selectedTenantId;
+                    return (
+                      <tr
+                        key={tenant.id}
+                        onClick={() => setSelectedTenantId(tenant.id)}
+                        className={cn(
+                          'hover:bg-slate-50/70 transition-colors cursor-pointer',
+                          isSelected && 'bg-blue-50/40'
+                        )}
+                      >
+                        <td className="py-3 px-3">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => setSelectedTenantId(tenant.id)}
+                            className="rounded border-slate-300 accent-indigo-600"
+                          />
+                        </td>
+                        <td className="py-3 px-2 font-semibold text-slate-500">{idx + 1}</td>
+                        <td className="py-3 px-3 font-bold text-slate-900">{tenant.name}</td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5 font-medium text-slate-800">
+                            {renderProductIcon(tenant.productIcon)}
+                            <span>{tenant.product}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">{tenant.plan}</td>
+                        <td className="py-3 px-3 text-center">
+                          <span
+                            className={cn(
+                              'px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+                              tenant.status === 'Active'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : tenant.status === 'Onboarding'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : tenant.status === 'Trial'
+                                    ? 'bg-blue-50 text-[#6222cc] border-blue-200'
+                                    : tenant.status === 'Suspended'
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                            )}
+                          >
+                            {tenant.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">{tenant.since}</td>
+                        <td className="py-3 px-3 text-slate-600">{tenant.nextRenewal}</td>
 
-                      {/* 4-Stage Lifecycle Indicator Chain */}
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          {[1, 2, 3, 4].map((dot) => {
-                            const isFilled = dot <= tenant.lifecycleStage;
-                            let dotColor = 'bg-slate-200 border-slate-300';
-                            if (isFilled) {
-                              if (tenant.status === 'Active') dotColor = 'bg-emerald-500 border-emerald-600';
-                              else if (tenant.status === 'Suspended') dotColor = 'bg-amber-500 border-amber-600';
-                              else if (tenant.status === 'Terminated') dotColor = 'bg-rose-500 border-rose-600';
-                              else dotColor = 'bg-[#6222cc] border-indigo-700';
-                            }
-                            return (
-                              <React.Fragment key={dot}>
-                                <div
-                                  className={cn('w-2.5 h-2.5 rounded-full border', dotColor)}
-                                />
-                                {dot < 4 && (
+                        {/* 4-Stage Lifecycle Indicator Chain */}
+                        <td className="py-3 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            {[1, 2, 3, 4].map((dot) => {
+                              const isFilled = dot <= tenant.lifecycleStage;
+                              let dotColor = 'bg-slate-200 border-slate-300';
+                              if (isFilled) {
+                                if (tenant.status === 'Active') dotColor = 'bg-emerald-500 border-emerald-600';
+                                else if (tenant.status === 'Suspended') dotColor = 'bg-amber-500 border-amber-600';
+                                else if (tenant.status === 'Terminated') dotColor = 'bg-rose-500 border-rose-600';
+                                else dotColor = 'bg-[#6222cc] border-indigo-700';
+                              }
+                              return (
+                                <React.Fragment key={dot}>
                                   <div
-                                    className={cn(
-                                      'w-2 h-0.5',
-                                      dot < tenant.lifecycleStage
-                                        ? tenant.status === 'Active'
-                                          ? 'bg-emerald-500'
-                                          : 'bg-blue-500'
-                                        : 'bg-slate-200'
-                                    )}
+                                    className={cn('w-2.5 h-2.5 rounded-full border', dotColor)}
                                   />
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-                        </div>
-                      </td>
+                                  {dot < 4 && (
+                                    <div
+                                      className={cn(
+                                        'w-2 h-0.5',
+                                        dot < tenant.lifecycleStage
+                                          ? tenant.status === 'Active'
+                                            ? 'bg-emerald-500'
+                                            : 'bg-blue-500'
+                                          : 'bg-slate-200'
+                                      )}
+                                    />
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
+                          </div>
+                        </td>
 
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5 text-[#6222cc]">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.info(`Viewing ${tenant.name}`);
-                            }}
-                            className="p-1 hover:bg-blue-50 rounded"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.info(`Editing ${tenant.name}`);
-                            }}
-                            className="p-1 hover:bg-blue-50 rounded"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.info(`More options for ${tenant.name}`);
-                            }}
-                            className="p-1 hover:bg-slate-100 rounded text-slate-400"
-                          >
-                            <MoreVertical className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+                        <td className="py-3 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5 text-[#6222cc]">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toast.info(`Viewing ${tenant.name}`);
+                              }}
+                              className="p-1 hover:bg-blue-50 rounded"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toast.info(`Editing ${tenant.name}`);
+                              }}
+                              className="p-1 hover:bg-blue-50 rounded"
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toast.info(`More options for ${tenant.name}`);
+                              }}
+                              className="p-1 hover:bg-slate-100 rounded text-slate-400"
+                            >
+                              <MoreVertical className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>

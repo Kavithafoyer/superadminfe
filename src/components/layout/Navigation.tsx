@@ -591,39 +591,24 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
     return [targetPath, '/products/modules', '/products/features'].includes(currentPath);
   }
 
-  // Tenant Management aliases & deep routes
+  // Tenant Management routes
   if (targetPath === '/tenant-management/onboarding') {
     return (
       currentPath === '/tenant-management' ||
-      currentPath === '/tenant-management/onboarding' ||
-      currentPath === '/tenant-management/provisioning'
+      currentPath === '/tenant-management/onboarding'
     );
   }
-  if (targetPath === '/tenant-management/registration' || targetPath === '/tenant-management/application') {
-    return (
-      currentPath === '/tenant-management/registration' ||
-      currentPath === '/tenant-management/application'
-    );
+  if (targetPath === '/tenant-management/registration') {
+    return currentPath === '/tenant-management/registration';
   }
   if (targetPath === '/tenant-management/all') {
-    return (
-      currentPath === '/tenant-management/all' ||
-      currentPath === '/tenant-management/lifecycle' ||
-      currentPath === '/tenant-management/settings'
-    );
+    return currentPath === '/tenant-management/all';
   }
-  if (targetPath === '/tenant-management/usage' || targetPath === '/tenant-management/health') {
-    return (
-      currentPath === '/tenant-management/usage' ||
-      currentPath === '/tenant-management/health' ||
-      currentPath === '/tenant-management/suspension'
-    );
+  if (targetPath === '/tenant-management/usage') {
+    return currentPath === '/tenant-management/usage';
   }
   if (targetPath === '/tenant-management/export-deletion') {
-    return (
-      currentPath === '/tenant-management/export-deletion' ||
-      currentPath === '/tenant-management/retention-policy'
-    );
+    return currentPath === '/tenant-management/export-deletion';
   }
 
   // Customer Management aliases & deep routes
