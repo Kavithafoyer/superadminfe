@@ -8,7 +8,7 @@ export type ProductType =
 
 export type PlanEdition = "Standard" | "Professional" | "Enterprise";
 
-export type PaymentStatus = "Paid" | "Pending" | "Failed" | "Refunded";
+export type PaymentStatus = "Paid" | "UnPaid" | "Pending" | "Failed" | "Refunded";
 
 export type ActivationStatus = "Activated" | "Pending" | "Failed" | "Active";
 
@@ -35,6 +35,7 @@ export interface PurchaseRecord {
   planEdition: PlanEdition;
   purchaseDate: string;
   amount: number;
+  currency?: string;
   paymentStatus: PaymentStatus;
   activationStatus: ActivationStatus;
   channel?: string;
@@ -117,6 +118,9 @@ export interface InvoiceRecord {
   invoiceDate: string;
   dueDate: string;
   amount: number;
+  currency?: string;
+  taxPercentage?: number;
+  purchaseCode?: string;
   status: "Paid" | "Pending" | "Overdue" | "Draft" | "Cancelled";
   amountExclTax: number;
   gst18: number;

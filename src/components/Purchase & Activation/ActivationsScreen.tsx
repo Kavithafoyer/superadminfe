@@ -27,7 +27,6 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
-import { INITIAL_ACTIVATIONS } from './purchaseActivationData';
 import { ActivationRecord, ProductType, PlanEdition } from './purchaseActivationTypes';
 import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
 import { ActivateLicenseModal } from './ActivateLicenseModal';
@@ -98,9 +97,9 @@ function mapBackendToActivation(row: any): LiveActivationRecord {
 }
 
 export function ActivationsScreen() {
-  const [selectedActivation, setSelectedActivation] = useState<LiveActivationRecord>(INITIAL_ACTIVATIONS[0]);
+  const [selectedActivation, setSelectedActivation] = useState<LiveActivationRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(true);
 
   // Filters
   const [productFilter, setProductFilter] = useState('All Products');
@@ -603,13 +602,16 @@ export function ActivationsScreen() {
                   </tr>
                 ) : (
                   filteredActivations.map((activation) => {
-                    const isSelected = selectedActivation?.id === activation.id;
+                    const isSelected = !isModalOpen && selectedActivation?.id === activation.id;
                     const isChecked = selectedIds.includes(activation.id);
 
                     return (
                       <tr
                         key={activation.id}
-                        onClick={() => setSelectedActivation(activation)}
+                        onClick={() => {
+                          setSelectedActivation(activation);
+                          setIsModalOpen(false);
+                        }}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -844,7 +846,7 @@ export function ActivationsScreen() {
                 refetchTab();
               }}
             />
-          ) : (
+          ) : selectedActivation ? (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           {/* Header */}
           <div className="flex items-center justify-between pb-1">
@@ -1027,6 +1029,10 @@ export function ActivationsScreen() {
             </Button>
           </div>
         </div>
+          ) : (
+            <p className="rounded-xl border border-slate-200 bg-white p-5 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+              Select an activation from the table to view details.
+            </p>
           )}
         </div>
       </div>

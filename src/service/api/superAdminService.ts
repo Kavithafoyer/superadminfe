@@ -3093,6 +3093,25 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["Subscriptions"],
     }),
+    getCustomerSubscriptionPage: builder.query<
+      {
+        next?: string | null;
+        results: {
+          id: number;
+          Customer_Id: { id: number } | number;
+          Subscription_Id?: string;
+          Subscription_Name?: string;
+          Plan_Name?: string;
+        }[];
+      },
+      { customerId: string; page: number }
+    >({
+      query: ({ customerId, page }) => ({
+        url: "superadmin/subscriptionlist/",
+        params: { customer_id: customerId, page, page_size: 25 },
+      }),
+      providesTags: ["Subscriptions"],
+    }),
     getSubscriptionsFullList: builder.query<SubscriptionRecord[], void>({
       query: () => "superadmin/SubscriptionsFullList/",
       transformResponse: (res: any) => {
@@ -5676,6 +5695,7 @@ export const {
   useUpdateSubscriptionMutation,
   useDeleteSubscriptionMutation,
   useGetSubscriptionByIdQuery,
+  useGetCustomerSubscriptionPageQuery,
   useArchiveSubscriptionMutation,
   useSearchSubscriptionsQuery,
   useFilterSubscriptionsQuery,
