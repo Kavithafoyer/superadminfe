@@ -139,7 +139,7 @@ const mapAccountToCustomer = (acc: any): CustomerRecord => {
 
   return {
     id: String(acc.id || acc.Account_Id || ''),
-    name: acc.Organization_Name || acc.name || 'Unnamed Customer',
+    name: acc.Organization_Name || acc.Contact_Name || acc.name || 'Unnamed Customer',
     customerId: acc.Account_Id || (acc.id ? `ACC-${acc.id}` : 'CUST-0001'),
     industry: acc.Industry || 'Information Technology',
     industryIcon,
