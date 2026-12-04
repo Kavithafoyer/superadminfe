@@ -14,18 +14,19 @@ import {
   Server,
 } from 'lucide-react';
 import {
-  Area,
-  AreaChart,
-  CartesianGrid,
+  // Area,
+  // AreaChart,
+  // CartesianGrid,
   Cell,
   Pie,
   PieChart,
   ResponsiveContainer,
   Tooltip,
-  XAxis,
-  YAxis,
+  // XAxis,
+  // YAxis,
 } from 'recharts';
 import { Button } from '@/components/ui/button';
+import { OverviewUsageTrend } from './OverviewUsageTrend';
 import {
   Dialog,
   DialogContent,
@@ -38,16 +39,16 @@ import {
   getStatusBadgeStyle,
 } from '@/components/Purchase & Activation/purchaseActivationUtils';
 import {
-  ActivityDuration,
+  // ActivityDuration,
   ApiUsageOverviewResponse,
   getApiUsageOverview,
   getTenantUsageOverview,
-  getUserActivityOverview,
+  // getUserActivityOverview,
   TenantStatusFilter,
   TenantUsageDetailItem,
   TenantUsageOverviewResponse,
   UsageOverviewResponse,
-  UserActivityOverviewResponse,
+  // UserActivityOverviewResponse,
 } from '@/service/api/usageApi';
 import {
   MonitoringStatusBadge,
@@ -63,7 +64,7 @@ import {
   formatMs,
   formatNumber,
   formatPercent,
-  formatShortDate,
+  // formatShortDate,
   formatStorageGb,
   PRODUCT_CHART_COLORS,
 } from './usageUtils';
@@ -79,7 +80,7 @@ interface OverviewTabProps {
   refreshSignal: number;
 }
 
-const TENANT_PAGE_SIZE = 6;
+const TENANT_PAGE_SIZE = 10;
 const ROUTE_PAGE_SIZE = 5;
 
 /**
@@ -99,13 +100,13 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const [selectedProduct, setSelectedProduct] = useState<string>('all');
   const [selectedStatus, setSelectedStatus] = useState<TenantStatusFilter | ''>('');
-  const [activityDuration, setActivityDuration] = useState<ActivityDuration>('30d');
+  // const [activityDuration, setActivityDuration] = useState<ActivityDuration>('30d');
   const [searchInput, setSearchInput] = useState<string>('');
   const [appliedSearch, setAppliedSearch] = useState<string>('');
 
-  const [activityData, setActivityData] = useState<UserActivityOverviewResponse | null>(null);
-  const [activityError, setActivityError] = useState<string | null>(null);
-  const [activityLoading, setActivityLoading] = useState<boolean>(true);
+  // const [activityData, setActivityData] = useState<UserActivityOverviewResponse | null>(null);
+  // const [activityError, setActivityError] = useState<string | null>(null);
+  // const [activityLoading, setActivityLoading] = useState<boolean>(true);
 
   const [tenantData, setTenantData] = useState<TenantUsageOverviewResponse | null>(null);
   const [tenantError, setTenantError] = useState<string | null>(null);
@@ -123,18 +124,18 @@ export function OverviewTab({
     async (force = false, isCancelled?: () => boolean) => {
       const productParam = selectedProduct !== 'all' ? selectedProduct : undefined;
 
-      setActivityLoading(true);
+      // setActivityLoading(true);
       setTenantLoading(true);
       setApiLoading(true);
-      setActivityError(null);
+      // setActivityError(null);
       setTenantError(null);
       setApiError(null);
 
-      const [activityRes, tenantRes, apiRes] = await Promise.allSettled([
-        getUserActivityOverview(
-          { Product_Id: productParam, duration: activityDuration },
-          { force }
-        ),
+      const [/* activityRes, */ tenantRes, apiRes] = await Promise.allSettled([
+        // getUserActivityOverview(
+          // { Product_Id: productParam, duration: activityDuration },
+          // { force }
+        // ),
         getTenantUsageOverview(
           {
             Product_Id: productParam,
@@ -148,17 +149,17 @@ export function OverviewTab({
 
       if (isCancelled?.()) return;
 
-      if (activityRes.status === 'fulfilled') {
-        setActivityData(activityRes.value);
-      } else {
-        setActivityData(null);
-        setActivityError(
-          activityRes.reason instanceof Error
-            ? activityRes.reason.message
-            : 'Failed to load activity trend.'
-        );
-      }
-      setActivityLoading(false);
+      // if (activityRes.status === 'fulfilled') {
+        // setActivityData(activityRes.value);
+      // } else {
+        // setActivityData(null);
+        // setActivityError(
+          // activityRes.reason instanceof Error
+            // ? activityRes.reason.message
+            // : 'Failed to load activity trend.'
+        // );
+      // }
+      // setActivityLoading(false);
 
       if (tenantRes.status === 'fulfilled') {
         setTenantData(tenantRes.value);
@@ -184,7 +185,7 @@ export function OverviewTab({
       }
       setApiLoading(false);
     },
-    [selectedProduct, selectedStatus, activityDuration, appliedSearch]
+    [selectedProduct, selectedStatus, /* activityDuration, */ appliedSearch]
   );
 
   useEffect(() => {
@@ -204,7 +205,7 @@ export function OverviewTab({
   const handleResetFilters = () => {
     setSelectedProduct('all');
     setSelectedStatus('');
-    setActivityDuration('30d');
+    // setActivityDuration('30d');
     setSearchInput('');
     setAppliedSearch('');
     setCurrentPage(1);
@@ -219,30 +220,34 @@ export function OverviewTab({
     return tenants.slice(start, start + TENANT_PAGE_SIZE);
   }, [tenants, currentPage]);
 
-  const hasPerTenantTelemetry = useMemo(
-    () =>
-      tenants.some(
-        (t) =>
-          t.Active_Users != null ||
-          t.Storage_Used != null ||
-          t.Total_API_Requests != null
-      ),
-    [tenants]
-  );
+  const hasTenantApiCounts = tenants.some((tenant) => tenant.Total_API_Requests != null);
 
-  const trendSeries = useMemo(() => {
-    const list = activityData?.Daily_Activity_Trend ?? [];
-    return list.map((pt) => ({
-      date: formatShortDate(pt.Date) || pt.Date,
-      rawDate: pt.Date,
-      Active_Users: pt.Active_Users,
-    }));
-  }, [activityData]);
+  // const trendSeries = useMemo(() => {
+    // const list = activityData?.Daily_Activity_Trend ?? [];
+    // return list.map((pt) => ({
+      // date: formatShortDate(pt.Date) || pt.Date,
+      // rawDate: pt.Date,
+      // Active_Users: pt.Active_Users,
+    // }));
+  // }, [activityData]);
 
   const distribution = useMemo(() => overview?.Product_Distribution ?? [], [overview]);
+  const tenantDistribution = useMemo(() => {
+    const mapped = distribution.filter((product) => product.Total_Tenants > 0);
+    if (!overview?.Unmapped_Tenants || !overview.Total_Tenants) return mapped;
+    return [
+      ...mapped,
+      {
+        Product_Id: '',
+        Product_Name: 'Unmapped tenants',
+        Total_Tenants: overview.Unmapped_Tenants,
+        Percentage: (overview.Unmapped_Tenants / overview.Total_Tenants) * 100,
+      },
+    ];
+  }, [distribution, overview]);
   const apiBreakdown = useMemo(
-    () => apiData?.Product_Breakdown ?? overview?.Product_API_Breakdown ?? [],
-    [apiData, overview]
+    () => apiData?.Product_Breakdown ?? [],
+    [apiData]
   );
   const topRoutes = useMemo(() => apiData?.Top_API_Routes ?? [], [apiData]);
   const paginatedRoutes = useMemo(() => {
@@ -253,6 +258,9 @@ export function OverviewTab({
   }, [topRoutes, routePage]);
 
   useEffect(() => {
+    const hasTenantFilters = selectedProduct !== 'all' || selectedStatus !== '' || appliedSearch !== '';
+    if (tenantLoading || tenantError ||
+        (tenants.length === 0 && (hasTenantFilters || distribution.length === 0))) return;
     onRegisterExport(() => {
       if (tenants.length > 0) {
         exportRowsToCsv(
@@ -275,8 +283,8 @@ export function OverviewTab({
             t.Domain_Name,
             t.Product_Name || t.Product_Id,
             t.Plan_Name || 'No Plan',
-            t.Allocated_Users ?? '',
-            t.Allocated_Storage ?? '',
+            t.Allocated_Users ?? 'N/A',
+            t.Allocated_Storage ?? 'N/A',
             t.Subscription_Status || 'N/A',
             t.Tenant_Status,
             t.Monitoring_Status,
@@ -309,7 +317,7 @@ export function OverviewTab({
       }
     });
     return () => onRegisterExport(null);
-  }, [onRegisterExport, tenants, distribution]);
+  }, [onRegisterExport, tenants, distribution, tenantLoading, tenantError, selectedProduct, selectedStatus, appliedSearch]);
 
   return (
     <div className="space-y-4">
@@ -322,7 +330,7 @@ export function OverviewTab({
       )}
 
       {overview &&
-        (overview.Prometheus_Status === 'Unavailable' ||
+        (overview.Prometheus_Status === 'Unavailable' || overview.Prometheus_Status === 'Partial_Data' ||
           overview.Unavailable_Metrics.length > 0) && (
           <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
             <div className="flex items-start sm:items-center gap-2">
@@ -332,13 +340,12 @@ export function OverviewTab({
                   Monitoring Status: {overview.Prometheus_Status.replace(/_/g, ' ')}.
                 </strong>{' '}
                 {overview.Prometheus_Status === 'Unavailable'
-                  ? 'Prometheus telemetry is currently unreachable. Real-time CPU, memory, disk, and API metrics are unavailable.'
-                  : `Unavailable telemetry signals: ${overview.Unavailable_Metrics.join(', ')}`}
+                  ? 'CPU, memory, disk, and API metrics are unavailable.'
+                  : overview.Unavailable_Metrics.length > 0
+                    ? `Unavailable telemetry signals: ${overview.Unavailable_Metrics.join(', ')}`
+                    : 'Some metrics returned no samples.'}
               </span>
             </div>
-            <span className="text-[11px] text-amber-700 font-medium shrink-0">
-              API Scope: {overview.API_Metric_Scope}
-            </span>
           </div>
         )}
 
@@ -358,7 +365,7 @@ export function OverviewTab({
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Name, domain, customer ID..."
+                placeholder="Tenant name or domain..."
                 className="w-full h-9 rounded-lg border border-gray-200 pl-9 pr-3 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 focus:border-[#6222cc]"
               />
             </div>
@@ -369,6 +376,7 @@ export function OverviewTab({
               Product
             </label>
             <select
+              aria-label="Overview product"
               value={selectedProduct}
               onChange={(e) => {
                 setSelectedProduct(e.target.value);
@@ -391,6 +399,7 @@ export function OverviewTab({
               Tenant Status
             </label>
             <select
+              aria-label="Overview tenant status"
               value={selectedStatus}
               onChange={(e) => {
                 setSelectedStatus(e.target.value as TenantStatusFilter | '');
@@ -405,6 +414,7 @@ export function OverviewTab({
             </select>
           </div>
 
+          {/* Activity window temporarily disabled.
           <div className="w-full sm:w-[calc(33%-6px)] lg:flex-1 min-w-[145px]">
             <label className="block text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-1">
               Activity Window
@@ -419,6 +429,7 @@ export function OverviewTab({
               <option value="90d">Last 90 Days</option>
             </select>
           </div>
+          */}
 
           <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
             <Button
@@ -426,7 +437,7 @@ export function OverviewTab({
               className="bg-[#6222cc] hover:bg-[#521bb0] text-white h-9 px-4 flex-1 sm:flex-initial"
             >
               <Filter className="w-3.5 h-3.5 mr-1.5" />
-              Apply
+              Apply Search
             </Button>
             <Button
               type="button"
@@ -438,6 +449,9 @@ export function OverviewTab({
             </Button>
           </div>
         </div>
+        <p className="mt-2 text-xs text-gray-500">
+          Product filters the usage trend, tenant table, and 24-hour API panels. Status and search filter the tenant table.
+        </p>
       </form>
 
       {/* Main Two-Column Dashboard Layout:
@@ -447,7 +461,11 @@ export function OverviewTab({
         {/* LEFT 8 COLUMNS */}
         <div className="lg:col-span-8 space-y-4">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-            {/* Daily Active Users Usage Trend */}
+            <OverviewUsageTrend
+              productId={selectedProduct === 'all' ? undefined : selectedProduct}
+              refreshSignal={refreshSignal}
+            />
+            {/* Daily Active Users Usage Trend temporarily disabled.
             <div className="xl:col-span-7 bg-white rounded-xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
               <div className="flex items-start justify-between gap-2 mb-3">
                 <div>
@@ -502,7 +520,7 @@ export function OverviewTab({
                         axisLine={false}
                       />
                       <Tooltip
-                        formatter={(val) => [formatNumber(Number(val ?? 0)), 'Active Users']}
+                        formatter={(val) => [formatNumber(typeof val === 'number' ? val : null), 'Active Users']}
                         contentStyle={{
                           fontSize: '12px',
                           borderRadius: '8px',
@@ -545,14 +563,15 @@ export function OverviewTab({
                 </div>
               )}
             </div>
+            */}
 
             {/* Usage by Product Donut */}
-            <div className="xl:col-span-5 bg-white rounded-xl border border-gray-200 p-4 shadow-sm flex flex-col justify-between">
+            <div className="min-w-0 xl:col-span-4 bg-white rounded-xl border border-gray-200 p-4 shadow-sm flex flex-col">
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div>
                   <h3 className="text-sm font-semibold text-gray-900">Usage by Product</h3>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Tenant share across products
+                    Share of all platform tenants
                   </p>
                 </div>
                 <button
@@ -566,25 +585,29 @@ export function OverviewTab({
 
               {overviewLoading ? (
                 <div className="h-48 w-full rounded-lg bg-gray-50 animate-pulse" />
-              ) : distribution.length === 0 ? (
-                <UsageEmptyState title="No products found" />
+              ) : !overview?.Total_Tenants ? (
+                <UsageEmptyState title="No tenant distribution available" />
               ) : (
                 <div className="flex-1 flex flex-col justify-between gap-2">
                   <div className="relative h-36 w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
-                          data={distribution}
+                          data={tenantDistribution}
                           dataKey="Total_Tenants"
                           nameKey="Product_Name"
                           innerRadius={42}
                           outerRadius={60}
                           paddingAngle={2}
                         >
-                          {distribution.map((entry, idx) => (
+                          {tenantDistribution.map((entry, idx) => (
                             <Cell
                               key={entry.Product_Id}
-                              fill={PRODUCT_CHART_COLORS[idx % PRODUCT_CHART_COLORS.length]}
+                              fill={
+                                entry.Product_Id
+                                  ? PRODUCT_CHART_COLORS[idx % PRODUCT_CHART_COLORS.length]
+                                  : '#94a3b8'
+                              }
                             />
                           ))}
                         </Pie>
@@ -594,7 +617,7 @@ export function OverviewTab({
                               | UsageOverviewResponse['Product_Distribution'][number]
                               | undefined;
                             return [
-                              `${formatNumber(Number(val ?? 0))} tenants (${formatPercent(
+                              `${formatNumber(typeof val === 'number' ? val : null)} tenants (${formatPercent(
                                 payload?.Percentage
                               )})`,
                               payload?.Product_Name || 'Product',
@@ -611,8 +634,8 @@ export function OverviewTab({
                     </div>
                   </div>
 
-                  <div className="space-y-1">
-                    {distribution.slice(0, 6).map((item, idx) => (
+                  <div className="max-h-32 space-y-1 overflow-y-auto">
+                    {tenantDistribution.map((item, idx) => (
                       <div
                         key={item.Product_Id}
                         className="flex items-center justify-between text-xs"
@@ -621,8 +644,9 @@ export function OverviewTab({
                           <span
                             className="w-2 h-2 rounded-full shrink-0"
                             style={{
-                              backgroundColor:
-                                PRODUCT_CHART_COLORS[idx % PRODUCT_CHART_COLORS.length],
+                              backgroundColor: item.Product_Id
+                                ? PRODUCT_CHART_COLORS[idx % PRODUCT_CHART_COLORS.length]
+                                : '#94a3b8',
                             }}
                           />
                           <span className="truncate text-gray-700 font-medium">
@@ -703,12 +727,12 @@ export function OverviewTab({
                         <th className="py-2.5 px-3">Product</th>
                         <th className="py-2.5 px-3">Plan / Edition</th>
                         <th className="py-2.5 px-3 text-right">
-                          {hasPerTenantTelemetry ? 'Active / Seats' : 'Seats'}
+                          Allocated Users
                         </th>
                         <th className="py-2.5 px-3 text-right">
-                          {hasPerTenantTelemetry ? 'Storage' : 'Quota'}
+                          Allocated Storage
                         </th>
-                        {hasPerTenantTelemetry && (
+                        {hasTenantApiCounts && (
                           <th className="py-2.5 px-3 text-right">API Calls</th>
                         )}
                         <th className="py-2.5 px-3">Status</th>
@@ -735,31 +759,22 @@ export function OverviewTab({
                           <td className="py-2.5 px-3">
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${getProductBadgeStyle(
-                                tenant.Product_Name || tenant.Product_Id
+                                tenant.Product_Name || tenant.Product_Id || ''
                               )}`}
                             >
                               {tenant.Product_Name || tenant.Product_Id || '—'}
                             </span>
                           </td>
                           <td className="py-2.5 px-3 text-gray-700">
-                            {tenant.Plan_Name || (
-                              <span className="text-gray-400 italic">Standard</span>
-                            )}
+                            {tenant.Plan_Name || (tenant.Subscription_Id == null ? 'No subscription' : 'No plan recorded')}
                           </td>
                           <td className="py-2.5 px-3 text-right font-semibold text-gray-900 whitespace-nowrap">
-                            {hasPerTenantTelemetry && tenant.Active_Users != null
-                              ? `${formatNumber(tenant.Active_Users)} / ${formatNumber(
-                                  tenant.Allocated_Users,
-                                  '—'
-                                )}`
-                              : formatNumber(tenant.Allocated_Users, '—')}
+                            {formatNumber(tenant.Allocated_Users)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-medium text-gray-700 whitespace-nowrap">
-                            {hasPerTenantTelemetry && tenant.Storage_Used != null
-                              ? formatStorageGb(tenant.Storage_Used)
-                              : formatStorageGb(tenant.Allocated_Storage, '—')}
+                            {formatStorageGb(tenant.Allocated_Storage)}
                           </td>
-                          {hasPerTenantTelemetry && (
+                          {hasTenantApiCounts && (
                             <td className="py-2.5 px-3 text-right font-medium text-gray-700 whitespace-nowrap">
                               {formatCompactNumber(tenant.Total_API_Requests, '—')}
                             </td>
@@ -808,7 +823,7 @@ export function OverviewTab({
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
                 <h3 className="text-sm font-semibold text-gray-900">Product API Traffic (24h)</h3>
-                <p className="text-xs text-gray-500 mt-0.5">Live requests & SLA by product</p>
+                <p className="text-xs text-gray-500 mt-0.5">Requests, success rate, and average response time</p>
               </div>
               <button
                 type="button"
@@ -821,7 +836,7 @@ export function OverviewTab({
 
             {apiLoading && !overview ? (
               <div className="h-28 rounded-lg bg-gray-50 animate-pulse" />
-            ) : apiError && apiBreakdown.length === 0 ? (
+            ) : apiError ? (
               <UsageErrorState
                 title="API breakdown unavailable"
                 message={apiError}
@@ -1041,17 +1056,17 @@ export function OverviewTab({
               <div className="p-3 rounded-lg bg-slate-50">
                 <div className="text-gray-500">Allocated Seats</div>
                 <div className="font-semibold text-gray-900 mt-0.5">
-                  {formatNumber(selectedTenant.Allocated_Users, '0')} (Base{' '}
-                  {formatNumber(selectedTenant.Base_Users, '0')} + Add{' '}
-                  {formatNumber(selectedTenant.Additional_Users, '0')})
+                  {formatNumber(selectedTenant.Allocated_Users)} (Base{' '}
+                  {formatNumber(selectedTenant.Base_Users)} + Add{' '}
+                  {formatNumber(selectedTenant.Additional_Users)})
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50">
                 <div className="text-gray-500">Allocated Storage</div>
                 <div className="font-semibold text-gray-900 mt-0.5">
-                  {formatStorageGb(selectedTenant.Allocated_Storage, '0 GB')} (Base{' '}
-                  {formatStorageGb(selectedTenant.Base_Storage, '0 GB')} + Add{' '}
-                  {formatStorageGb(selectedTenant.Additional_Storage, '0 GB')})
+                  {formatStorageGb(selectedTenant.Allocated_Storage)} (Base{' '}
+                  {formatStorageGb(selectedTenant.Base_Storage)} + Add{' '}
+                  {formatStorageGb(selectedTenant.Additional_Storage)})
                 </div>
               </div>
               {(selectedTenant.Active_Users != null ||

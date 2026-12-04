@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
   Boxes,
@@ -28,33 +30,26 @@ import { OverviewTab } from './OverviewTab';
 import { ProductUsageTab } from './ProductUsageTab';
 import { ResourceUsageTab } from './ResourceUsageTab';
 import { TenantUsageTab } from './TenantUsageTab';
-import { UserActivityTab } from './UserActivityTab';
+// Temporarily disabled until user activity events are available.
+// import { UserActivityTab } from './UserActivityTab';
 import { MonitoringStatusBadge, ProductOption } from './UsageShared';
 import {
-  formatCompactNumber,
   formatDateTime,
   formatMs,
   formatNumber,
   formatPercent,
   formatStorageGb,
 } from './usageUtils';
+import { USAGE_TABS } from './usageNavigation';
+import type { UsageTabName } from './usageNavigation';
 
-const USAGE_TABS = [
-  'Overview',
-  'Product Usage',
-  'Tenant Usage',
-  'User Activity',
-  'Resource Usage',
-  'API Usage',
-] as const;
-
-export type UsageTabName = (typeof USAGE_TABS)[number];
+export type { UsageTabName } from './usageNavigation';
 
 const TAB_ICONS: Record<UsageTabName, React.ReactNode> = {
   Overview: <LayoutDashboard className="w-4 h-4" />,
   'Product Usage': <Boxes className="w-4 h-4" />,
   'Tenant Usage': <Building2 className="w-4 h-4" />,
-  'User Activity': <Users className="w-4 h-4" />,
+  // 'User Activity': <Users className="w-4 h-4" />,
   'Resource Usage': <Server className="w-4 h-4" />,
   'API Usage': <Activity className="w-4 h-4" />,
 };
@@ -65,7 +60,9 @@ const TAB_ICONS: Record<UsageTabName, React.ReactNode> = {
  * UserActivityOverview, ResourceUsageOverview, and APIUsageOverview.
  */
 export function UsageScreen() {
-  const [activeSubTab, setActiveSubTab] = useState<UsageTabName>('Overview');
+  const pathname = usePathname();
+  const router = useRouter();
+  const activeSubTab = USAGE_TABS.find(({ path }) => path === pathname)?.label ?? 'Overview';
   const [overview, setOverview] = useState<UsageOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState<boolean>(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -184,7 +181,7 @@ export function UsageScreen() {
           {overview && (
             <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5 text-xs text-gray-600 shadow-xs">
               <Clock className="w-3.5 h-3.5 text-gray-400" />
-              <span>Updated: {formatDateTime(overview.Last_Updated, 'Just now')}</span>
+              <span>Updated: {formatDateTime(overview.Last_Updated, 'N/A')}</span>
               <span className="text-gray-300">|</span>
               <MonitoringStatusBadge status={overview.Prometheus_Status} />
             </div>
@@ -241,21 +238,17 @@ export function UsageScreen() {
           </div>
           <div className="min-w-0">
             <div className="text-xs font-medium text-gray-500">
-              {overview?.Active_Users !== null && overview?.Active_Users !== undefined
-                ? 'Active Users'
-                : 'Allocated Seats'}
+              Allocated Users
             </div>
             <div className="text-2xl font-bold text-gray-900 mt-0.5">
               {overviewLoading && !overview
                 ? '...'
-                : formatNumber(overview?.Active_Users ?? overview?.Total_Allocated_Users)}
+                : formatNumber(overview?.Total_Allocated_Users)}
             </div>
             <div className="text-[11px] text-gray-500 mt-0.5 truncate">
-              {overview
-                ? overview.Active_Users !== null && overview.Active_Users !== undefined
-                  ? `Allocated Seats: ${formatNumber(overview.Total_Allocated_Users)}`
-                  : `${formatNumber(overview.Total_Tracked_Users)} Tracked Users`
-                : 'Loading seat allocations'}
+              {overview && overview.Unavailable_Subscriptions > 0
+                ? `${formatNumber(overview.Unavailable_Subscriptions)} tenants without a subscription`
+                : overviewLoading && !overview ? 'Loading allocations' : null}
             </div>
           </div>
         </div>
@@ -283,7 +276,7 @@ export function UsageScreen() {
                 ? overview.Total_Storage_Used !== null &&
                   overview.Total_Storage_Used !== undefined
                   ? `Quota: ${formatStorageGb(overview.Total_Allocated_Storage)}`
-                  : `Provisioned across ${formatNumber(overview.Total_Tenants)} tenants`
+                  : `Across ${formatNumber(overview.Total_Tenants - overview.Unavailable_Subscriptions)} tenants with subscriptions`
                 : 'Loading storage quota'}
             </div>
           </div>
@@ -294,7 +287,7 @@ export function UsageScreen() {
             <Cpu className="w-5 h-5 text-amber-600" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-medium text-gray-500">Compute Usage</div>
+            <div className="text-xs font-medium text-gray-500">Average CPU Usage</div>
             <div className="text-2xl font-bold text-gray-900 mt-0.5">
               {overviewLoading && !overview
                 ? '...'
@@ -329,7 +322,7 @@ export function UsageScreen() {
             <div className="text-2xl font-bold text-gray-900 mt-0.5">
               {overviewLoading && !overview
                 ? '...'
-                : formatCompactNumber(overview?.API_Calls_This_Month, '—')}
+                : formatNumber(overview?.API_Calls_This_Month)}
             </div>
             <div className="text-[11px] text-gray-500 mt-0.5 truncate">
               {overview
@@ -342,7 +335,7 @@ export function UsageScreen() {
                     : null,
                 ]
                   .filter(Boolean)
-                  .join(' • ') || `Scope: ${overview.API_Metric_Scope}`
+                  .join(' • ') || 'API metrics unavailable'
                 : 'Loading API traffic'}
             </div>
           </div>
@@ -354,23 +347,22 @@ export function UsageScreen() {
         aria-label="Usage analytics sections"
         className="flex items-center gap-1.5 border-b border-gray-200 overflow-x-auto pb-0"
       >
-        {USAGE_TABS.map((tab) => {
-          const isActive = activeSubTab === tab;
+        {USAGE_TABS.map(({ label, path }) => {
+          const isActive = activeSubTab === label;
           return (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveSubTab(tab)}
+            <Link
+              key={path}
+              href={path}
+              scroll={false}
+              aria-current={isActive ? 'page' : undefined}
               className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap border-b-2 rounded-t-lg transition-all cursor-pointer shrink-0 ${isActive
                   ? 'border-[#6222cc] bg-white text-[#6222cc] font-semibold shadow-2xs'
                   : 'border-transparent text-gray-500 font-medium hover:text-gray-900 hover:bg-white/60'
                 }`}
             >
-              {TAB_ICONS[tab]}
-              <span>{tab}</span>
-            </button>
+              {TAB_ICONS[label]}
+              <span>{label}</span>
+            </Link>
           );
         })}
       </nav>
@@ -383,7 +375,10 @@ export function UsageScreen() {
           overviewError={overviewError}
           onRetryOverview={() => loadOverview(true)}
           products={products}
-          onNavigateTab={(tab) => setActiveSubTab(tab as UsageTabName)}
+          onNavigateTab={(tab) => {
+            const destination = USAGE_TABS.find(({ label }) => label === tab);
+            if (destination) router.push(destination.path, { scroll: false });
+          }}
           onRegisterExport={registerExporter}
           refreshSignal={refreshSignal}
         />
@@ -405,13 +400,13 @@ export function UsageScreen() {
         />
       )}
 
-      {activeSubTab === 'User Activity' && (
+      {/* {activeSubTab === 'User Activity' && (
         <UserActivityTab
           products={products}
           onRegisterExport={registerExporter}
           refreshSignal={refreshSignal}
         />
-      )}
+      )} */}
 
       {activeSubTab === 'Resource Usage' && (
         <ResourceUsageTab
@@ -433,7 +428,9 @@ export function UsageScreen() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-gray-500 pt-2">
           <span className="flex items-center gap-1.5">
             <Activity className="w-3.5 h-3.5 text-[#6222cc]" />
-            API Telemetry Scope: <strong className="text-gray-700">{overview.API_Metric_Scope}</strong>{' '}
+            API telemetry scope: <strong className="text-gray-700">
+              {overview.API_Metric_Scope === 'All_Products' ? 'Products reporting telemetry' : overview.API_Metric_Scope}
+            </strong>{' '}
             • Period Start: {formatDateTime(overview.API_Period_Start)}
           </span>
           <span>

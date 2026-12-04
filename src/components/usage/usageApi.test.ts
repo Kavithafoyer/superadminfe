@@ -7,6 +7,7 @@ import {
   getResourceUsageOverview,
   getTenantUsageOverview,
   getUsageOverview,
+  getUsageTrend,
   getUserActivityOverview,
   invalidateUsageCache,
 } from '../../service/api/usageApi';
@@ -36,6 +37,21 @@ describe('usageApi endpoints, query serialization, and deduplication', () => {
     await getResourceUsageOverview();
     expect(mockFetchFromApi).toHaveBeenNthCalledWith(1, 'superadmin/UsageOverview/');
     expect(mockFetchFromApi).toHaveBeenNthCalledWith(2, 'superadmin/ResourceUsageOverview/');
+  });
+
+  it('sends the trend product and only the dates for a custom window', async () => {
+    await getUsageTrend({ duration: '7d', Product_Id: 'all' });
+    await getUsageTrend({
+      Product_Id: 'Education',
+      duration: 'custom',
+      start_date: '2026-12-01',
+      end_date: '2026-12-03',
+    });
+    expect(mockFetchFromApi).toHaveBeenNthCalledWith(1, 'superadmin/UsageTrend/?duration=7d');
+    expect(mockFetchFromApi).toHaveBeenNthCalledWith(
+      2,
+      'superadmin/UsageTrend/?Product_Id=Education&start_date=2026-12-01&end_date=2026-12-03'
+    );
   });
 
   it('serializes ProductUsageOverview, TenantUsageOverview, UserActivityOverview, and APIUsageOverview filters cleanly', async () => {
@@ -79,6 +95,31 @@ describe('usageApi endpoints, query serialization, and deduplication', () => {
     expect(mockFetchFromApi).toHaveBeenCalledTimes(2);
   });
 
+  it('preserves a literal all search while omitting the all-products filter', async () => {
+    await getProductUsageOverview({ Product_Id: 'all', search: 'all' });
+    expect(mockFetchFromApi).toHaveBeenCalledWith(
+      'superadmin/ProductUsageOverview/?search=all'
+    );
+  });
+
+  it('keeps refreshed data when an invalidated request finishes later', async () => {
+    let finishOldRequest!: (response: { Status: string; Total_Tenants: number }) => void;
+    mockFetchFromApi.mockReturnValueOnce(
+      new Promise((resolve) => { finishOldRequest = resolve; })
+    );
+    const oldRequest = getUsageOverview();
+    invalidateUsageCache();
+
+    mockFetchFromApi.mockResolvedValueOnce({ Status: 'Success', Total_Tenants: 18 });
+    const refreshed = await getUsageOverview();
+    finishOldRequest({ Status: 'Success', Total_Tenants: 12 });
+    await oldRequest;
+
+    expect(refreshed.Total_Tenants).toBe(18);
+    expect((await getUsageOverview()).Total_Tenants).toBe(18);
+    expect(mockFetchFromApi).toHaveBeenCalledTimes(2);
+  });
+
   it('normalizes ProductMasterdropdownlist options and filters inactive/deleted entries', async () => {
     mockFetchFromApi.mockResolvedValueOnce([
       { id: 13, Product_Code: 'boltMM', Product_Name: 'BoltMM', Is_Active: true, Is_Deleted: false },
@@ -113,6 +154,8 @@ describe('usageUtils formatting and null telemetry safety', () => {
     expect(formatStorageGb(undefined)).toBe('N/A');
     expect(formatPercent(null)).toBe('N/A');
     expect(formatMs(undefined)).toBe('N/A');
+    expect(formatCompactNumber(0)).toBe('0');
+    expect(formatPercent(0)).toBe('0%');
   });
 
   it('formats numbers, storage TB conversion, percentages, and monitoring labels', () => {

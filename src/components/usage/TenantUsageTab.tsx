@@ -52,7 +52,7 @@ interface TenantUsageTabProps {
   refreshSignal: number;
 }
 
-const PAGE_SIZE = 7;
+const PAGE_SIZE = 10;
 
 /**
  * Tenant Usage tab powered by `GET superadmin/TenantUsageOverview/`.
@@ -88,9 +88,13 @@ export function TenantUsageTab({
           },
           { force }
         );
+        if (res.Status !== 'Success' || !Array.isArray(res.Tenant_Details)) {
+          throw new Error('The API returned an invalid Tenant Usage response.');
+        }
         if (!isCancelled?.()) {
           setData(res);
           setCurrentPage(1);
+          setSelectedTenant(null);
         }
       } catch (err) {
         if (!isCancelled?.()) {
@@ -135,6 +139,7 @@ export function TenantUsageTab({
   );
 
   useEffect(() => {
+    if (loading || error || tenants.length === 0) return;
     onRegisterExport(() => {
       exportRowsToCsv(
         `superadmin-tenant-usage-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -173,14 +178,14 @@ export function TenantUsageTab({
           t.Product_Id,
           t.Product_Name,
           t.Subscription_Id ?? '',
-          t.Subscription_Status ?? 'Unmapped',
-          t.Plan_Name ?? 'Unmapped',
-          t.Base_Users ?? 0,
-          t.Additional_Users ?? 0,
-          t.Allocated_Users,
-          t.Base_Storage ?? 0,
-          t.Additional_Storage ?? 0,
-          t.Allocated_Storage,
+          t.Subscription_Status ?? 'N/A',
+          t.Plan_Name ?? 'N/A',
+          t.Base_Users ?? 'N/A',
+          t.Additional_Users ?? 'N/A',
+          t.Allocated_Users ?? 'N/A',
+          t.Base_Storage ?? 'N/A',
+          t.Additional_Storage ?? 'N/A',
+          t.Allocated_Storage ?? 'N/A',
           t.Active_Users ?? 'N/A',
           t.Storage_Used ?? 'N/A',
           t.Total_API_Requests ?? 'N/A',
@@ -193,7 +198,7 @@ export function TenantUsageTab({
       );
     });
     return () => onRegisterExport(null);
-  }, [onRegisterExport, tenants]);
+  }, [onRegisterExport, tenants, loading, error]);
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,7 +231,7 @@ export function TenantUsageTab({
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Tenant ID, name, domain, plan..."
+                placeholder="Tenant name or domain..."
                 className="w-full h-9 rounded-lg border border-gray-200 pl-9 pr-3 text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 focus:border-[#6222cc]"
               />
             </div>
@@ -278,7 +283,7 @@ export function TenantUsageTab({
               className="bg-[#6222cc] hover:bg-[#521bb0] text-white h-9 px-4 flex-1 sm:flex-initial"
             >
               <Filter className="w-3.5 h-3.5 mr-1.5" />
-              Apply
+              Apply Search
             </Button>
             <Button
               type="button"
@@ -307,7 +312,7 @@ export function TenantUsageTab({
               <span className="inline-flex items-center gap-1.5 font-medium text-gray-700">
                 <Building2 className="w-4 h-4 text-[#6222cc]" />
                 <strong className="text-gray-900">{formatNumber(data.Total_Tenants)}</strong>{' '}
-                Total Tenants
+                {selectedStatus ? 'Tenants before status filter' : 'Total Tenants'}
               </span>
               <span className="text-gray-300">|</span>
               <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
@@ -325,9 +330,11 @@ export function TenantUsageTab({
                 <strong>{formatNumber(data.Suspended_Tenants)}</strong> Suspended
               </span>
             </div>
-            <span className="text-gray-500 font-medium">
-              {formatNumber(data.Filtered_Count)} matching tenants
-            </span>
+            {selectedStatus && (
+              <span className="text-gray-500 font-medium">
+                {formatNumber(data.Filtered_Count)} matching tenants
+              </span>
+            )}
           </div>
 
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -345,8 +352,8 @@ export function TenantUsageTab({
                         <th className="py-2.5 px-4">Tenant</th>
                         <th className="py-2.5 px-4">Product</th>
                         <th className="py-2.5 px-4">Subscription & Plan</th>
-                        <th className="py-2.5 px-4 text-right">Seats (Base + Add)</th>
-                        <th className="py-2.5 px-4 text-right">Storage (Base + Add)</th>
+                        <th className="py-2.5 px-4 text-right">Allocated Users</th>
+                        <th className="py-2.5 px-4 text-right">Allocated Storage</th>
                         {hasTelemetryColumn && <th className="py-2.5 px-4">Telemetry</th>}
                         <th className="py-2.5 px-4">Status</th>
                         <th className="py-2.5 px-4 text-center">Inspect</th>
@@ -370,10 +377,10 @@ export function TenantUsageTab({
                           <td className="py-2.5 px-4">
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border ${getProductBadgeStyle(
-                                tenant.Product_Name || tenant.Product_Id
+                                tenant.Product_Name || tenant.Product_Id || ''
                               )}`}
                             >
-                              {tenant.Product_Name || tenant.Product_Id}
+                              {tenant.Product_Name || tenant.Product_Id || 'Unmapped'}
                             </span>
                             <div className="text-[11px] text-gray-500 font-mono mt-0.5">
                               {tenant.Product_Id}
@@ -381,12 +388,10 @@ export function TenantUsageTab({
                           </td>
                           <td className="py-2.5 px-4">
                             <div className="font-medium text-gray-900">
-                              {tenant.Plan_Name || (
-                                <span className="text-amber-700 italic">No Subscription</span>
-                              )}
+                              {tenant.Plan_Name || (tenant.Subscription_Id == null ? 'No subscription' : 'No plan recorded')}
                             </div>
                             <div className="text-[11px] text-gray-500">
-                              {tenant.Subscription_Id
+                              {tenant.Subscription_Id != null
                                 ? `Sub #${tenant.Subscription_Id} • ${
                                     tenant.Subscription_Status || 'Unknown'
                                   }`
@@ -397,19 +402,21 @@ export function TenantUsageTab({
                             <div className="font-semibold text-gray-900">
                               {formatNumber(tenant.Allocated_Users)}
                             </div>
-                            <div className="text-[11px] text-gray-500">
-                              {formatNumber(tenant.Base_Users, '0')} +{' '}
-                              {formatNumber(tenant.Additional_Users, '0')}
-                            </div>
+                            {tenant.Base_Users != null && tenant.Additional_Users != null && (
+                              <div className="text-[11px] text-gray-500">
+                                {formatNumber(tenant.Base_Users)} base + {formatNumber(tenant.Additional_Users)} add-on
+                              </div>
+                            )}
                           </td>
                           <td className="py-2.5 px-4 text-right">
                             <div className="font-semibold text-gray-900">
                               {formatStorageGb(tenant.Allocated_Storage)}
                             </div>
-                            <div className="text-[11px] text-gray-500">
-                              {formatNumber(tenant.Base_Storage, '0')} +{' '}
-                              {formatNumber(tenant.Additional_Storage, '0')} GB
-                            </div>
+                            {tenant.Base_Storage != null && tenant.Additional_Storage != null && (
+                              <div className="text-[11px] text-gray-500">
+                                {formatStorageGb(tenant.Base_Storage)} base + {formatStorageGb(tenant.Additional_Storage)} add-on
+                              </div>
+                            )}
                           </td>
                           {hasTelemetryColumn && (
                             <td className="py-2.5 px-4">
@@ -435,7 +442,7 @@ export function TenantUsageTab({
                               type="button"
                               onClick={() => setSelectedTenant(tenant)}
                               className="p-1.5 rounded-md text-gray-500 hover:text-[#6222cc] hover:bg-[#6222cc]/10 transition-colors"
-                              title="View full tenant telemetry and plan details"
+                              aria-label={`View details for ${tenant.Tenant_Name || tenant.Tenant_Id || tenant.id}`}
                             >
                               <Eye className="w-4 h-4" />
                             </button>
@@ -477,7 +484,8 @@ export function TenantUsageTab({
               <div className="p-3 rounded-lg bg-slate-50">
                 <div className="text-gray-500">Product</div>
                 <div className="font-semibold text-gray-900 mt-0.5">
-                  {selectedTenant.Product_Name} ({selectedTenant.Product_Id})
+                  {selectedTenant.Product_Name || selectedTenant.Product_Id || 'Unmapped'}
+                  {selectedTenant.Product_Name && selectedTenant.Product_Id && ` (${selectedTenant.Product_Id})`}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50">
@@ -496,24 +504,26 @@ export function TenantUsageTab({
               <div className="p-3 rounded-lg bg-slate-50">
                 <div className="text-gray-500">Plan & Subscription Status</div>
                 <div className="font-semibold text-gray-900 mt-0.5">
-                  {selectedTenant.Plan_Name || 'No Plan'} (
-                  {selectedTenant.Subscription_Status || 'None'})
+                  {selectedTenant.Plan_Name || 'No plan recorded'}
+                  {selectedTenant.Subscription_Status
+                    ? ` · ${selectedTenant.Subscription_Status}`
+                    : selectedTenant.Subscription_Id == null ? ' · No subscription' : ''}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50">
                 <div className="text-gray-500">Allocated Users</div>
                 <div className="font-semibold text-gray-900 mt-0.5">
-                  {formatNumber(selectedTenant.Allocated_Users)} (Base{' '}
-                  {formatNumber(selectedTenant.Base_Users, '0')} + Add{' '}
-                  {formatNumber(selectedTenant.Additional_Users, '0')})
+                  {formatNumber(selectedTenant.Allocated_Users)}
+                  {selectedTenant.Base_Users != null && selectedTenant.Additional_Users != null &&
+                    ` (${formatNumber(selectedTenant.Base_Users)} base + ${formatNumber(selectedTenant.Additional_Users)} add-on)`}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-slate-50">
                 <div className="text-gray-500">Allocated Storage</div>
                 <div className="font-semibold text-gray-900 mt-0.5">
-                  {formatStorageGb(selectedTenant.Allocated_Storage)} (Base{' '}
-                  {formatStorageGb(selectedTenant.Base_Storage, '0 GB')} + Add{' '}
-                  {formatStorageGb(selectedTenant.Additional_Storage, '0 GB')})
+                  {formatStorageGb(selectedTenant.Allocated_Storage)}
+                  {selectedTenant.Base_Storage != null && selectedTenant.Additional_Storage != null &&
+                    ` (${formatStorageGb(selectedTenant.Base_Storage)} base + ${formatStorageGb(selectedTenant.Additional_Storage)} add-on)`}
                 </div>
               </div>
               {(selectedTenant.Active_Users != null ||
