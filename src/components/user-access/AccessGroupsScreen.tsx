@@ -159,8 +159,8 @@ export function AccessGroupsScreen() {
           </div>
 
           <div className="divide-y divide-slate-100">
-            <div className="grid grid-cols-12 py-2 px-2 text-[11px] font-semibold text-slate-500">
-              <span className="col-span-6">Group Name</span>
+            <div className="grid grid-cols-12 py-2 px-2 text-[11px] font-semibold text-slate-500 items-center">
+              <span className="col-span-6 flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /> Group Name</span>
               <span className="col-span-2 text-center">Users</span>
               <span className="col-span-4 text-right">Status</span>
             </div>
@@ -176,7 +176,8 @@ export function AccessGroupsScreen() {
                     isSelected ? 'bg-indigo-50/80' : 'hover:bg-slate-50'
                   )}
                 >
-                  <div className="col-span-6 flex items-center gap-2.5 min-w-0 pr-2">
+                  <div className="col-span-6 flex items-center gap-2 min-w-0 pr-2">
+                    <input type="checkbox" checked={isSelected} readOnly className="rounded border-slate-300 accent-[#6366f1] shrink-0" />
                     <span className={cn('h-8 w-8 rounded-full flex items-center justify-center shrink-0', g.iconTone)}>
                       <Users className="h-4 w-4" />
                     </span>
@@ -196,6 +197,26 @@ export function AccessGroupsScreen() {
                 </button>
               );
             })}
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+            <div className="flex items-center gap-1">
+              {['«', '‹', '1', '2', '3', '4', '5', '...', '28', '›'].map((p, idx) => (
+                <span
+                  key={idx}
+                  className={cn(
+                    'h-6 min-w-6 px-1.5 rounded-md flex items-center justify-center font-semibold',
+                    p === '1' ? 'bg-[#6366f1] text-white' : 'hover:bg-slate-100 text-slate-600'
+                  )}
+                >
+                  {p}
+                </span>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span>Rows per page:</span>
+              <span className="px-2 py-0.5 rounded border border-slate-200 bg-white font-semibold text-slate-700">10</span>
+            </div>
           </div>
         </div>
 

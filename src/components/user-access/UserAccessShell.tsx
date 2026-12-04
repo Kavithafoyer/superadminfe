@@ -110,10 +110,10 @@ export function UserAccessShell({ activeTab, title, description, children }: Use
               key={tab.id}
               href={tab.href}
               className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border',
+                'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all border',
                 isActive
-                  ? 'bg-[#6366f1] text-white border-[#6366f1] shadow-xs'
-                  : 'bg-white text-slate-600 border-slate-200/80 hover:bg-slate-50 hover:text-slate-900'
+                  ? 'bg-gradient-to-r from-[#6366f1] to-[#7c3aed] text-white border-transparent shadow-md shadow-indigo-500/20'
+                  : 'bg-white text-slate-600 border-slate-100 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:bg-slate-50 hover:text-slate-900'
               )}
             >
               <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-white' : 'text-slate-500')} />
@@ -137,12 +137,12 @@ export interface KpiToneConfig {
 }
 
 export const KPI_TONES: Record<'purple' | 'green' | 'amber' | 'rose' | 'blue' | 'indigo', KpiToneConfig> = {
-  purple: { bg: 'bg-[#f5f3ff]', border: 'border-purple-100', iconBg: 'bg-purple-100/80', iconText: 'text-purple-600' },
-  green: { bg: 'bg-[#ecfdf5]', border: 'border-emerald-100', iconBg: 'bg-emerald-100/80', iconText: 'text-emerald-600' },
-  amber: { bg: 'bg-[#fffbeb]', border: 'border-amber-100', iconBg: 'bg-amber-100/80', iconText: 'text-amber-600' },
-  rose: { bg: 'bg-[#fff1f2]', border: 'border-rose-100', iconBg: 'bg-rose-100/80', iconText: 'text-rose-600' },
-  blue: { bg: 'bg-[#eff6ff]', border: 'border-blue-100', iconBg: 'bg-blue-100/80', iconText: 'text-blue-600' },
-  indigo: { bg: 'bg-[#eef2ff]', border: 'border-indigo-100', iconBg: 'bg-indigo-100/80', iconText: 'text-[#6366f1]' },
+  purple: { bg: 'bg-gradient-to-br from-[#f5f3ff] to-[#ede9fe]/70', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-purple-600' },
+  green: { bg: 'bg-gradient-to-br from-[#ecfdf5] to-[#d1fae5]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-emerald-600' },
+  amber: { bg: 'bg-gradient-to-br from-[#fffbeb] to-[#fef3c7]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-amber-600' },
+  rose: { bg: 'bg-gradient-to-br from-[#fff1f2] to-[#ffe4e6]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-rose-600' },
+  blue: { bg: 'bg-gradient-to-br from-[#eff6ff] to-[#dbeafe]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-blue-600' },
+  indigo: { bg: 'bg-gradient-to-br from-[#eef2ff] to-[#e0e7ff]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-[#6366f1]' },
 };
 
 export function KpiTile({
@@ -160,14 +160,20 @@ export function KpiTile({
 }) {
   const t = KPI_TONES[tone];
   return (
-    <div className={cn('rounded-2xl border p-3.5 flex items-center gap-3 shadow-2xs', t.bg, t.border)}>
-      <div className={cn('h-10 w-10 rounded-xl flex items-center justify-center shrink-0', t.iconBg, t.iconText)}>
+    <div
+      className={cn(
+        'rounded-[20px] border p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-transform hover:-translate-y-0.5',
+        t.bg,
+        t.border
+      )}
+    >
+      <div className={cn('h-11 w-11 rounded-full flex items-center justify-center shrink-0', t.iconBg, t.iconText)}>
         <Icon className="h-5 w-5" />
       </div>
       <div className="min-w-0">
         <div className="text-[11px] font-semibold text-slate-600 truncate">{label}</div>
         <div className="flex items-baseline gap-1.5 mt-0.5">
-          <span className="text-xl font-bold text-slate-900 leading-none">{value}</span>
+          <span className="text-[22px] font-bold text-slate-900 leading-none tracking-tight">{value}</span>
           {subBadge && <span className="text-[11px] font-semibold text-slate-500">{subBadge}</span>}
         </div>
       </div>

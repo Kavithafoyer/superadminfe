@@ -187,6 +187,19 @@ export function PartnerAdminAccessScreen() {
               );
             })}
           </div>
+          <div className="flex items-center justify-center gap-1 pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+            {['«', '‹', '1', '2', '3', '4', '5', '...', '342', '›'].map((p, idx) => (
+              <span
+                key={idx}
+                className={cn(
+                  'h-6 min-w-6 px-1.5 rounded-md flex items-center justify-center font-semibold',
+                  p === '1' ? 'bg-[#6366f1] text-white' : 'hover:bg-slate-100 text-slate-600'
+                )}
+              >
+                {p}
+              </span>
+            ))}
+          </div>
         </div>
 
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
@@ -256,6 +269,7 @@ export function PartnerAdminAccessScreen() {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
+                      <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></th>
                       <th className="py-2.5 px-2">User</th>
                       <th className="py-2.5 px-2">Email</th>
                       <th className="py-2.5 px-2">Role (Partner)</th>
@@ -268,6 +282,7 @@ export function PartnerAdminAccessScreen() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredUsers.map((u) => (
                       <tr key={u.id} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></td>
                         <td className="py-2.5 px-2">
                           <div className="flex items-center gap-2">
                             <span className={cn('h-7 w-7 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0', u.avatarTone)}>{u.initials}</span>

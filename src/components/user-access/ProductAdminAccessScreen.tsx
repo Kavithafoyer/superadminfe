@@ -218,6 +218,7 @@ export function ProductAdminAccessScreen() {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
+                    <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></th>
                     <th className="py-2.5 px-3">User</th>
                     <th className="py-2.5 px-3">Role (in Product)</th>
                     <th className="py-2.5 px-3">Access Scope</th>
@@ -229,6 +230,7 @@ export function ProductAdminAccessScreen() {
                 <tbody className="divide-y divide-slate-100">
                   {visibleAssignments.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></td>
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-2">
                           <span className={cn('h-8 w-8 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0', a.avatarTone)}>
