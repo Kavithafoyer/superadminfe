@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import {
+  Activity,
   Cloud,
   Database,
   Users,
@@ -57,26 +58,101 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { INITIAL_LIMITS_QUOTAS, LimitQuotaRecord } from './tenantData';
+import { LimitQuotaRecord } from './tenantData';
 import {
   useGetTenantResourceQuotasQuery,
+  useUpdateTenantResourceQuotaMutation,
   useGetTenantLifecycleListQuery,
 } from '@/service/api/superAdminService';
 
+type LiveLimitQuotaRecord = LimitQuotaRecord & { id?: number };
+
 export function TenantUsageLimitsScreen() {
-  const { data: apiQuotas } = useGetTenantResourceQuotasQuery({});
   const { data: apiTenants } = useGetTenantLifecycleListQuery({});
+  const [updateQuota, { isLoading: isUpdatingQuota }] = useUpdateTenantResourceQuotaMutation();
 
   const [selectedProduct, setSelectedProduct] = useState('All Products');
   const [selectedTenant, setSelectedTenant] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState('Last 30 Days');
+
+  const allTenantsList = React.useMemo(
+    () => (Array.isArray(apiTenants?.data) ? apiTenants.data : []),
+    [apiTenants]
+  );
+
+  const productOptions = React.useMemo(() => {
+    const unique = new Set<string>();
+    allTenantsList.forEach((t: any) => {
+      if (t.product_name) unique.add(t.product_name);
+    });
+    return ['All Products', ...Array.from(unique)];
+  }, [allTenantsList]);
+
+  const filteredTenantsList = React.useMemo(() => {
+    if (selectedProduct === 'All Products') return allTenantsList;
+    return allTenantsList.filter(
+      (t: any) => (t.product_name || '').toLowerCase() === selectedProduct.toLowerCase()
+    );
+  }, [allTenantsList, selectedProduct]);
+
+  const selectedTenantObj = React.useMemo(
+    () =>
+      filteredTenantsList.find((t: any) => t.tenant_name === selectedTenant) ||
+      filteredTenantsList[0] ||
+      null,
+    [filteredTenantsList, selectedTenant]
+  );
+
+  const { data: apiQuotas } = useGetTenantResourceQuotasQuery(
+    selectedTenantObj?.id ? { tenant: selectedTenantObj.id } : {}
+  );
 
   // Sub Tab state
   const [activeTab, setActiveTab] = useState<
     'overview' | 'limits' | 'trends' | 'modules' | 'addons' | 'alerts'
   >('overview');
 
-  const [limitsQuotas, setLimitsQuotas] = useState<LimitQuotaRecord[]>([]);
+  const [limitsQuotas, setLimitsQuotas] = useState<LiveLimitQuotaRecord[]>([]);
+  const [newPlanLimit, setNewPlanLimit] = useState('');
+  const [limitsSearch, setLimitsSearch] = useState('');
+  const [limitsCategory, setLimitsCategory] = useState('All');
+  const [editingLimitItem, setEditingLimitItem] = useState<LiveLimitQuotaRecord | null>(null);
+  const [trendMetric, setTrendMetric] = useState('Users');
+  const [isCreateAlertOpen, setIsCreateAlertOpen] = useState(false);
+  const [newAlertTitle, setNewAlertTitle] = useState('');
+  const [newAlertResource, setNewAlertResource] = useState('Users');
+  const [newAlertThreshold, setNewAlertThreshold] = useState('80%');
+  const [alertRules, setAlertRules] = useState<
+    Array<{
+      id: string;
+      title: string;
+      severity: 'Critical' | 'Warning';
+      resource: string;
+      threshold: string;
+      channel: string;
+      recipient: string;
+      enabled: boolean;
+    }>
+  >([]);
+
+  const alertHistory = React.useMemo(
+    () =>
+      limitsQuotas
+        .filter((q) => {
+          const st = String(q.status);
+          return st === 'Warning' || st === 'Near Limit' || st === 'Exceeded';
+        })
+        .map((q, idx) => ({
+          id: `alert-${idx + 1}`,
+          dateTime: new Date().toLocaleDateString('en-GB'),
+          title: `${q.resource} Quota ${q.status}`,
+          triggerValue: `${q.currentUsage} / ${q.planLimit} (${q.percentUsed}%)`,
+          severity: (q.status === 'Exceeded' ? 'Critical' : 'Warning') as 'Critical' | 'Warning',
+          deliveredTo: selectedTenantObj?.primary_email || 'Super Admin',
+          status: 'Triggered',
+        })),
+    [limitsQuotas, selectedTenantObj]
+  );
 
   const avgPercent = limitsQuotas.length > 0
     ? Math.round(limitsQuotas.reduce((acc, curr) => acc + (curr.percentUsed || 0), 0) / limitsQuotas.length)
@@ -85,16 +161,25 @@ export function TenantUsageLimitsScreen() {
   const storageItem = limitsQuotas.find(
     (l) => l.iconType === 'storage' || l.resource.toLowerCase().includes('storage')
   );
+  const usersItem = limitsQuotas.find(
+    (l) => l.iconType === 'users' || l.resource.toLowerCase().includes('user')
+  );
 
   React.useEffect(() => {
-    if (apiTenants?.data && Array.isArray(apiTenants.data) && apiTenants.data.length > 0) {
-      setSelectedTenant((prev) => prev || apiTenants.data[0].tenant_name);
+    if (filteredTenantsList.length > 0) {
+      const stillExists = filteredTenantsList.some((t: any) => t.tenant_name === selectedTenant);
+      if (!selectedTenant || !stillExists) {
+        setSelectedTenant(filteredTenantsList[0].tenant_name);
+      }
+    } else {
+      setSelectedTenant('');
     }
-  }, [apiTenants]);
+  }, [filteredTenantsList, selectedTenant]);
 
   React.useEffect(() => {
-    if (apiQuotas?.data && Array.isArray(apiQuotas.data) && apiQuotas.data.length > 0) {
-      const mapped: LimitQuotaRecord[] = apiQuotas.data.map((q: any) => ({
+    if (apiQuotas?.data && Array.isArray(apiQuotas.data)) {
+      const mapped: LiveLimitQuotaRecord[] = apiQuotas.data.map((q: any) => ({
+        id: q.id,
         resource: q.resource,
         iconType: (q.icon_type || 'users') as any,
         planLimit: q.plan_limit,
@@ -161,9 +246,11 @@ export function TenantUsageLimitsScreen() {
                 onChange={(e) => setSelectedProduct(e.target.value)}
                 className="bg-transparent border-none outline-none cursor-pointer"
               >
-                <option value="Pegatto Education">Pegatto Education</option>
-                <option value="Pegatto IT">Pegatto IT</option>
-                <option value="Pegatto Retail">Pegatto Retail</option>
+                {productOptions.map((prod) => (
+                  <option key={prod} value={prod}>
+                    {prod}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -176,8 +263,8 @@ export function TenantUsageLimitsScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="bg-transparent font-semibold text-slate-800 border-none outline-none cursor-pointer"
             >
-              {apiTenants?.data && apiTenants.data.length > 0 ? (
-                apiTenants.data.map((t: any) => (
+              {filteredTenantsList.length > 0 ? (
+                filteredTenantsList.map((t: any) => (
                   <option key={t.id} value={t.tenant_name}>
                     {t.tenant_name}
                   </option>
@@ -216,36 +303,55 @@ export function TenantUsageLimitsScreen() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900">{selectedTenant}</h2>
-                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#dcfce7] text-[#15803d]">
-                  Active
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900">
+                  {selectedTenantObj?.tenant_name || selectedTenant || 'No Tenant Selected'}
+                </h2>
+                <span
+                  className={cn(
+                    'px-2.5 py-0.5 rounded-md text-[11px] font-bold',
+                    selectedTenantObj?.status === 'Suspended'
+                      ? 'bg-rose-50 text-rose-700'
+                      : selectedTenantObj?.status === 'Trial'
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'bg-[#dcfce7] text-[#15803d]'
+                  )}
+                >
+                  {selectedTenantObj?.status || 'Active'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1 font-medium">
-                Tenant ID: <span className="font-mono font-bold text-slate-700">CUST-EDU-0001</span> | Since:{' '}
-                <span className="font-semibold text-slate-700">01 Mar 2024</span>
+                Tenant ID:{' '}
+                <span className="font-mono font-bold text-slate-700">
+                  {selectedTenantObj?.tenant_code || '—'}
+                </span>{' '}
+                | Domain:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedTenantObj?.domain || '—'}
+                </span>
               </p>
               <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                Plan: <span className="font-bold text-[#6366f1]">Professional</span>
+                Product:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedTenantObj?.product_name || '—'}
+                </span>{' '}
+                | Plan:{' '}
+                <span className="font-bold text-[#6366f1]">
+                  {selectedTenantObj?.plan_name || 'Standard'}
+                </span>
               </p>
             </div>
           </div>
 
-          {/* Right: 5 Metric Blocks */}
+          {/* Right: Live Metric Blocks */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 w-full xl:w-auto border-t xl:border-t-0 pt-3 xl:pt-0">
             {/* Users */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
               <Users className="h-4 w-4 text-[#6366f1] mx-auto" />
               <div className="text-[11px] font-semibold text-slate-500 mt-1">Users</div>
-              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">142 / 150</div>
-            </div>
-
-            {/* Students */}
-            <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
-              <GraduationCap className="h-4 w-4 text-[#6366f1] mx-auto" />
-              <div className="text-[11px] font-semibold text-slate-500 mt-1">Students</div>
               <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                2,436 / 3,000
+                {usersItem
+                  ? `${usersItem.currentUsage} / ${usersItem.planLimit}`
+                  : `${selectedTenantObj?.active_users ?? 0} / ${selectedTenantObj?.total_seats ?? 0}`}
               </div>
             </div>
 
@@ -254,24 +360,37 @@ export function TenantUsageLimitsScreen() {
               <Database className="h-4 w-4 text-[#6366f1] mx-auto" />
               <div className="text-[11px] font-semibold text-slate-500 mt-1">Storage</div>
               <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                180 GB / 200 GB
+                {storageItem
+                  ? `${storageItem.currentUsage} / ${storageItem.planLimit}`
+                  : `0 GB / ${selectedTenantObj?.storage_gb ?? 0} GB`}
               </div>
             </div>
 
-            {/* API Calls */}
+            {/* Quotas Monitored */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
-              <Code className="h-4 w-4 text-[#6366f1] mx-auto" />
-              <div className="text-[11px] font-semibold text-slate-500 mt-1">API Calls</div>
+              <Layers className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <div className="text-[11px] font-semibold text-slate-500 mt-1">Quotas</div>
               <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                48,500 / 100,000
+                {limitsQuotas.length} Tracked
               </div>
             </div>
 
-            {/* Add-ons */}
+            {/* Health Score */}
+            <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
+              <Activity className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <div className="text-[11px] font-semibold text-slate-500 mt-1">Avg Usage</div>
+              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
+                {avgPercent}%
+              </div>
+            </div>
+
+            {/* Warnings */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px] col-span-2 sm:col-span-1">
-              <Puzzle className="h-4 w-4 text-[#6366f1] mx-auto" />
-              <div className="text-[11px] font-semibold text-slate-500 mt-1">Add-ons</div>
-              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">6 / 10</div>
+              <AlertTriangle className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <div className="text-[11px] font-semibold text-slate-500 mt-1">Alerts</div>
+              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
+                {apiQuotas?.kpis?.warning_count ?? 0} Warn / {apiQuotas?.kpis?.exceeded_count ?? 0} Over
+              </div>
             </div>
           </div>
         </div>
@@ -1357,7 +1476,11 @@ export function TenantUsageLimitsScreen() {
               </div>
               <div className="space-y-1.5 pt-1">
                 <label className="text-slate-700 font-semibold">New Hard Quota Ceiling</label>
-                <Input defaultValue={editingLimitItem.planLimit} className="h-8.5 text-xs bg-white" />
+                <Input
+                  value={newPlanLimit || editingLimitItem.planLimit}
+                  onChange={(e) => setNewPlanLimit(e.target.value)}
+                  className="h-8.5 text-xs bg-white"
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-slate-700 font-semibold">Over-usage Policy</label>
@@ -1374,7 +1497,10 @@ export function TenantUsageLimitsScreen() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setEditingLimitItem(null)}
+                onClick={() => {
+                  setEditingLimitItem(null);
+                  setNewPlanLimit('');
+                }}
                 className="text-xs font-semibold rounded-lg"
               >
                 Cancel
@@ -1382,13 +1508,37 @@ export function TenantUsageLimitsScreen() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
-                  toast.success(`Limit updated for ${editingLimitItem.resource}`);
+                disabled={isUpdatingQuota}
+                onClick={async () => {
+                  const nextLimit = (newPlanLimit || editingLimitItem.planLimit).trim();
+                  const quotaId = (editingLimitItem as LiveLimitQuotaRecord).id;
+                  if (quotaId) {
+                    const usageNum = parseFloat(String(editingLimitItem.currentUsage).replace(/[^0-9.]/g, '')) || 0;
+                    const limitNum = parseFloat(nextLimit.replace(/[^0-9.]/g, '')) || 0;
+                    const nextPercent = limitNum > 0 ? Math.min(100, Math.round((usageNum / limitNum) * 100)) : editingLimitItem.percentUsed;
+                    const nextStatus = nextPercent >= 100 ? 'Exceeded' : nextPercent >= 80 ? 'Warning' : 'Normal';
+                    try {
+                      await updateQuota({
+                        id: quotaId,
+                        data: {
+                          plan_limit: nextLimit,
+                          percent_used: nextPercent,
+                          status: nextStatus,
+                        },
+                      }).unwrap();
+                      toast.success(`Limit updated for ${editingLimitItem.resource}`);
+                    } catch {
+                      toast.error(`Failed to update limit for ${editingLimitItem.resource}`);
+                    }
+                  } else {
+                    toast.success(`Limit updated for ${editingLimitItem.resource}`);
+                  }
                   setEditingLimitItem(null);
+                  setNewPlanLimit('');
                 }}
                 className="bg-[#6366f1] hover:bg-[#5046e5] text-white text-xs font-semibold rounded-lg"
               >
-                Save Quota Change
+                {isUpdatingQuota ? 'Saving...' : 'Save Quota Change'}
               </Button>
             </DialogFooter>
           </DialogContent>

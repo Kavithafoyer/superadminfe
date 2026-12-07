@@ -215,51 +215,8 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
-    title: 'Tenant Management',
+    title: 'Customer Management',
     items: [
-      {
-        icon: Building2,
-        label: 'Tenant Management',
-        path: '/tenant-management/onboarding',
-        subItems: [
-          {
-            label: 'Tenants (All)',
-            path: '/tenant-management/all',
-          },
-          {
-            label: 'Tenant Registration',
-            path: '/tenant-management/registration',
-          },
-          {
-            label: 'Approval & Onboarding',
-            path: '/tenant-management/onboarding',
-          },
-          {
-            label: 'Tenant Provisioning',
-            path: '/tenant-management/provisioning',
-          },
-          {
-            label: 'Tenant Status & Lifecycle',
-            path: '/tenant-management/lifecycle',
-          },
-          {
-            label: 'Tenant Usage & Limits',
-            path: '/tenant-management/usage',
-          },
-          {
-            label: 'Tenant Settings',
-            path: '/tenant-management/settings',
-          },
-          {
-            label: 'Tenant Suspension & Reactivation',
-            path: '/tenant-management/suspension',
-          },
-          {
-            label: 'Tenant Data Export & Deletion',
-            path: '/tenant-management/export-deletion',
-          },
-        ],
-      },
       {
         icon: Users,
         label: 'Customer Management',
@@ -287,6 +244,11 @@ export const getMenuGroups = (): MenuSection[] => [
           // },
         ],
       },
+    ],
+  },
+  {
+    title: 'Add-on Marketplace',
+    items: [
       {
         icon: PackagePlus,
         label: 'Add-on Marketplace',

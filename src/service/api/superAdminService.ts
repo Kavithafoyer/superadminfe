@@ -4559,12 +4559,35 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantOnboardings', 'TenantLifecycles', 'TenantSummary', 'TenantApplications'],
     }),
-    getTenantLifecycleList: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+    getTenantLifecycleList: builder.query<{ status: boolean; count: number; kpis?: any; data: any[] }, any>({
       query: (params) => ({
         url: 'tenant-management/tenants/',
         params,
       }),
       providesTags: ['TenantLifecycles'],
+    }),
+    createTenantLifecycle: builder.mutation<any, any>({
+      query: (body) => ({
+        url: 'tenant-management/tenants/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
+    }),
+    updateTenantLifecycle: builder.mutation<any, { id: string | number; data: any }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/tenants/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
+    }),
+    deleteTenantLifecycle: builder.mutation<any, string | number>({
+      query: (id) => ({
+        url: `tenant-management/tenants/${id}/`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
     }),
     syncTenantInstances: builder.mutation<any, void>({
       query: () => ({
@@ -4573,12 +4596,35 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
     }),
-    getTenantResourceQuotas: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+    getTenantResourceQuotas: builder.query<{ status: boolean; count: number; kpis?: any; data: any[] }, any>({
       query: (params) => ({
         url: 'tenant-management/usage-quotas/',
         params,
       }),
       providesTags: ['TenantQuotas'],
+    }),
+    createTenantResourceQuota: builder.mutation<any, Partial<any>>({
+      query: (payload) => ({
+        url: 'tenant-management/usage-quotas/',
+        method: 'POST',
+        body: payload,
+      }),
+      invalidatesTags: ['TenantQuotas', 'TenantLifecycles', 'TenantSummary'],
+    }),
+    updateTenantResourceQuota: builder.mutation<any, { id: number; data: Partial<any> }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/usage-quotas/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantQuotas', 'TenantLifecycles', 'TenantSummary'],
+    }),
+    deleteTenantResourceQuota: builder.mutation<any, number>({
+      query: (id) => ({
+        url: `tenant-management/usage-quotas/${id}/`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['TenantQuotas', 'TenantLifecycles', 'TenantSummary'],
     }),
     getTenantSuspensions: builder.query<{ status: boolean; count: number; data: any[] }, any>({
       query: (params) => ({
@@ -4595,7 +4641,7 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantSuspensions', 'TenantLifecycles', 'TenantSummary'],
     }),
-    getTenantExportDeletionJobs: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+    getTenantExportDeletionJobs: builder.query<{ status: boolean; count: number; kpis?: any; data: any[] }, any>({
       query: (params) => ({
         url: 'tenant-management/export-deletion-jobs/',
         params,
@@ -4607,6 +4653,21 @@ export const superAdminApi = baseApi.injectEndpoints({
         url: 'tenant-management/export-deletion-jobs/',
         method: 'POST',
         body: payload,
+      }),
+      invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
+    }),
+    updateTenantExportDeletionJob: builder.mutation<any, { id: number; data: Partial<any> }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/export-deletion-jobs/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
+    }),
+    deleteTenantExportDeletionJob: builder.mutation<any, number>({
+      query: (id) => ({
+        url: `tenant-management/export-deletion-jobs/${id}/`,
+        method: 'DELETE',
       }),
       invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
     }),
@@ -5904,12 +5965,20 @@ export const {
   useGetTenantOnboardingListQuery,
   useAdvanceTenantOnboardingMutation,
   useGetTenantLifecycleListQuery,
+  useCreateTenantLifecycleMutation,
+  useUpdateTenantLifecycleMutation,
+  useDeleteTenantLifecycleMutation,
   useSyncTenantInstancesMutation,
   useGetTenantResourceQuotasQuery,
+  useCreateTenantResourceQuotaMutation,
+  useUpdateTenantResourceQuotaMutation,
+  useDeleteTenantResourceQuotaMutation,
   useGetTenantSuspensionsQuery,
   useToggleTenantSuspensionMutation,
   useGetTenantExportDeletionJobsQuery,
   useCreateTenantExportDeletionJobMutation,
+  useUpdateTenantExportDeletionJobMutation,
+  useDeleteTenantExportDeletionJobMutation,
   useGetTenantRetentionSettingsQuery,
   useUpdateTenantRetentionSettingMutation,
   useGetTenantPolicyVersionsQuery,

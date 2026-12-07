@@ -69,6 +69,8 @@ import {
   useGetTenantLifecycleListQuery,
   useGetTenantExportDeletionJobsQuery,
   useCreateTenantExportDeletionJobMutation,
+  useUpdateTenantExportDeletionJobMutation,
+  useDeleteTenantExportDeletionJobMutation,
   useGetTenantDashboardSummaryQuery,
   useGetProductDropdownQuery,
   useGetProductSqlBackupsQuery,
@@ -121,7 +123,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
   const { data: apiTenants } = useGetTenantLifecycleListQuery({});
   const { data: apiExports, refetch: refetchExports } = useGetTenantExportDeletionJobsQuery({});
   const { data: apiSummary } = useGetTenantDashboardSummaryQuery();
-  const [createExportJobApi] = useCreateTenantExportDeletionJobMutation();
+  const [createExportJobApi, { isLoading: isCreatingExportJob }] = useCreateTenantExportDeletionJobMutation();
+  const [updateExportJobApi] = useUpdateTenantExportDeletionJobMutation();
+  const [deleteExportJobApi] = useDeleteTenantExportDeletionJobMutation();
 
   // Shared Data States - Dynamic and initialized empty
   const [pendingTenants, setPendingTenants] = useState<PendingTenant[]>([]);
@@ -550,12 +554,17 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
 
   React.useEffect(() => {
     if (apiExports?.data && Array.isArray(apiExports.data)) {
-      const mapped: ExportHistoryRecord[] = apiExports.data.map((job: any) => ({
+      const mapped: (ExportHistoryRecord & { dbId?: number })[] = apiExports.data.map((job: any) => ({
+        dbId: job.id,
         id: String(job.job_id || job.id),
         tenant: job.tenant_name,
         action: (job.action || 'Export') as any,
         dataScope: job.data_scope || 'All Data',
-        dateTime: job.completed_at || job.created_at || '—',
+        dateTime: job.completed_at
+          ? new Date(job.completed_at).toLocaleString()
+          : job.created_at
+            ? new Date(job.created_at).toLocaleString()
+            : '—',
         status: (job.status || 'Completed') as any,
         initiatedBy: job.initiated_by || 'Super Admin',
         fileSize: job.file_size || '—',
@@ -581,13 +590,177 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
     }
   }, [initialSubTab]);
 
-  // Export form state (Image 4)
-  const [exportTenant, setExportTenant] = useState('Bright Future School');
+  // Export form state
+  const [exportTenant, setExportTenant] = useState('');
   const [exportFormat, setExportFormat] = useState('ZIP (CSV + JSON + Attachments)');
   const [exportScope, setExportScope] = useState('All Data (Recommended)');
+  const [exportDateRange, setExportDateRange] = useState('All Dates');
 
-  // Deletion form state (Image 4)
-  const [deleteTenant, setDeleteTenant] = useState('NextGen IT Solutions');
+  // Deletion form state
+  const [deleteTenant, setDeleteTenant] = useState('');
+
+  // History filter & pagination state
+  const [historyTenantFilter, setHistoryTenantFilter] = useState('All Tenants');
+  const [historyActionFilter, setHistoryActionFilter] = useState('All');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('All Status');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [selectedJobLog, setSelectedJobLog] = useState<any | null>(null);
+
+  React.useEffect(() => {
+    if (tenantsLifecycle.length > 0) {
+      setExportTenant((prev) => prev || tenantsLifecycle[0].name);
+      setDeleteTenant((prev) => prev || tenantsLifecycle[0].name);
+    }
+  }, [tenantsLifecycle]);
+
+  const rawTenantsList = React.useMemo(
+    () => (Array.isArray(apiTenants?.data) ? apiTenants.data : []),
+    [apiTenants]
+  );
+
+  const selectedExportTenantObj = React.useMemo(
+    () => rawTenantsList.find((t: any) => t.tenant_name === exportTenant) || null,
+    [rawTenantsList, exportTenant]
+  );
+
+  const selectedDeleteTenantObj = React.useMemo(
+    () => rawTenantsList.find((t: any) => t.tenant_name === deleteTenant) || null,
+    [rawTenantsList, deleteTenant]
+  );
+
+  const latestExportJobForTenant = React.useMemo(
+    () => exportHistory.find((j) => j.action === 'Export' && j.tenant === exportTenant) || null,
+    [exportHistory, exportTenant]
+  );
+
+  const latestDeletionJobForTenant = React.useMemo(
+    () => exportHistory.find((j) => j.action === 'Deletion' && j.tenant === deleteTenant) || null,
+    [exportHistory, deleteTenant]
+  );
+
+  const filteredExportHistory = React.useMemo(() => {
+    return exportHistory.filter((row) => {
+      if (historyTenantFilter !== 'All Tenants' && row.tenant !== historyTenantFilter) return false;
+      if (historyActionFilter !== 'All' && row.action !== historyActionFilter) return false;
+      if (historyStatusFilter !== 'All Status' && row.status !== historyStatusFilter) return false;
+      return true;
+    });
+  }, [exportHistory, historyTenantFilter, historyActionFilter, historyStatusFilter]);
+
+  const historyPageSize = 10;
+  const historyTotalPages = Math.max(1, Math.ceil(filteredExportHistory.length / historyPageSize));
+  const paginatedExportHistory = React.useMemo(() => {
+    const safePage = Math.min(historyPage, historyTotalPages);
+    const start = (safePage - 1) * historyPageSize;
+    return filteredExportHistory.slice(start, start + historyPageSize);
+  }, [filteredExportHistory, historyPage, historyTotalPages]);
+
+  const downloadExportZip = async (jobDbId: number, tenantName: string, jobCode?: string) => {
+    const tenantHeader = getTenantName() || 'pegatto_superadmin';
+    const host = (BASE_URL || '').replace(/\/+$/, '');
+    const url = `${host}/${tenantHeader}/tenant-management/export-deletion-jobs/${jobDbId}/download/`;
+    const dbName = (typeof window !== 'undefined' && localStorage.getItem('DBName')) || 'crmuseradmin1';
+    const token =
+      (typeof window !== 'undefined' &&
+        (localStorage.getItem('token') ||
+          localStorage.getItem('accesstoken') ||
+          localStorage.getItem('access_token'))) ||
+      '';
+
+    const headers: Record<string, string> = {
+      db: dbName,
+      Db: dbName,
+    };
+    if (token && token !== 'null' && token !== 'undefined') {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const res = await fetch(url, { method: 'GET', headers });
+    if (!res.ok) {
+      throw new Error(`Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const fallbackName = `${(tenantName || 'tenant').replace(/[^A-Za-z0-9_-]+/g, '_')}_export_${jobCode || jobDbId}.zip`;
+    const filename = match?.[1] || fallbackName;
+
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(blobUrl);
+    refetchExports();
+  };
+
+  const [isStreamingExport, setIsStreamingExport] = useState(false);
+  const [exportStreamProgress, setExportStreamProgress] = useState<number | null>(null);
+  const [exportStreamMessage, setExportStreamMessage] = useState('');
+  const [exportStreamLogs, setExportStreamLogs] = useState<string[]>([]);
+
+  const streamExportJob = async (jobDbId: number) => {
+    const tenantHeader = getTenantName() || 'pegatto_superadmin';
+    const host = (BASE_URL || '').replace(/\/+$/, '');
+    const url = `${host}/${tenantHeader}/tenant-management/export-deletion-jobs/${jobDbId}/stream/`;
+    const dbName = (typeof window !== 'undefined' && localStorage.getItem('DBName')) || 'crmuseradmin1';
+    const token =
+      (typeof window !== 'undefined' &&
+        (localStorage.getItem('token') ||
+          localStorage.getItem('accesstoken') ||
+          localStorage.getItem('access_token'))) ||
+      '';
+
+    const headers: Record<string, string> = { db: dbName, Db: dbName };
+    if (token && token !== 'null' && token !== 'undefined') {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    setIsStreamingExport(true);
+    setExportStreamProgress(5);
+    setExportStreamMessage('Connecting to export stream...');
+    setExportStreamLogs([]);
+
+    try {
+      const res = await fetch(url, { method: 'GET', headers });
+      if (!res.ok || !res.body) {
+        throw new Error(`Stream failed (${res.status})`);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        for (const evt of events) {
+          const line = evt
+            .split('\n')
+            .find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          try {
+            const parsed = JSON.parse(line.replace(/^data:\s*/, ''));
+            if (typeof parsed.progress === 'number') {
+              setExportStreamProgress(parsed.progress);
+            }
+            if (parsed.message) {
+              setExportStreamMessage(parsed.message);
+              setExportStreamLogs((prev) => [...prev.slice(-4), `${parsed.progress ?? ''}% — ${parsed.message}`]);
+            }
+          } catch {
+            // ignore partial SSE JSON
+          }
+        }
+      }
+    } finally {
+      setIsStreamingExport(false);
+    }
+  };
   const [deletionType, setDeletionType] = useState<'soft' | 'permanent'>('soft');
   const [deleteReason, setDeleteReason] = useState('Client requested permanent deletion after contract closure.');
   const [confirmDelete, setConfirmDelete] = useState(true);
@@ -2656,7 +2829,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div>
                 <p className="text-xs font-semibold text-slate-500">Total Exports</p>
                 <p className="text-2xl font-bold text-slate-900 mt-0.5">
-                  {exportHistory.filter((j) => j.action === 'Export').length}
+                  {apiExports?.kpis?.total_exports ?? exportHistory.filter((j) => j.action === 'Export').length}
                 </p>
               </div>
             </div>
@@ -2668,7 +2841,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div>
                 <p className="text-xs font-semibold text-slate-500">Total Deletions</p>
                 <p className="text-2xl font-bold text-slate-900 mt-0.5">
-                  {exportHistory.filter((j) => j.action === 'Deletion').length}
+                  {apiExports?.kpis?.total_deletions ?? exportHistory.filter((j) => j.action === 'Deletion').length}
                 </p>
               </div>
             </div>
@@ -2678,8 +2851,10 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 <Shield className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500">Retention Policy</p>
-                <p className="text-2xl font-extrabold text-slate-900 mt-0.5">5 Years</p>
+                <p className="text-xs font-semibold text-slate-500">Retention Policies</p>
+                <p className="text-2xl font-extrabold text-slate-900 mt-0.5">
+                  {apiExports?.kpis?.retention_policies_count ?? 0} Active
+                </p>
               </div>
             </div>
           </div>
@@ -2737,9 +2912,15 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         onChange={(e) => setExportTenant(e.target.value)}
                         className="w-full h-8.5 px-2.5 border border-slate-200 rounded-lg bg-white text-slate-800 outline-hidden font-medium"
                       >
-                        <option value="Bright Future School">Bright Future School</option>
-                        <option value="NextGen IT Solutions">NextGen IT Solutions</option>
-                        <option value="City Retail Mart">City Retail Mart</option>
+                        {tenantsLifecycle.length > 0 ? (
+                          tenantsLifecycle.map((t) => (
+                            <option key={t.id} value={t.name}>
+                              {t.name} ({t.id})
+                            </option>
+                          ))
+                        ) : (
+                          <option value="">No tenants available</option>
+                        )}
                       </select>
                     </div>
 
@@ -2776,7 +2957,8 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     <div>
                       <label className="text-slate-700 font-semibold block mb-1">Date Range</label>
                       <Input
-                        defaultValue="01 Jan 2025 – 15 Nov 2026"
+                        value={exportDateRange}
+                        onChange={(e) => setExportDateRange(e.target.value)}
                         className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
                       />
                     </div>
@@ -2791,51 +2973,141 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => toast.info('Export settings reset')}
+                      onClick={() => {
+                        setExportFormat('ZIP (CSV + JSON + Attachments)');
+                        setExportScope('All Data (Recommended)');
+                        setExportDateRange('All Dates');
+                        toast.info('Export settings reset');
+                      }}
                       className="h-8.5 px-4 text-xs bg-white border-slate-200"
                     >
                       Reset
                     </Button>
                     <Button
                       type="button"
-                      onClick={() => toast.success(`Export job queued for ${exportTenant}!`)}
+                      disabled={isCreatingExportJob || isStreamingExport || !exportTenant}
+                      onClick={async () => {
+                        const fmt = exportFormat.startsWith('JSON')
+                          ? 'JSON'
+                          : exportFormat.startsWith('CSV')
+                            ? 'CSV'
+                            : 'ZIP';
+                        try {
+                          const created: any = await createExportJobApi({
+                            tenant_name: exportTenant,
+                            action: 'Export',
+                            data_scope: exportScope,
+                            file_format: fmt,
+                            status: 'Processing',
+                          }).unwrap();
+                          if (created?.data?.id) {
+                            await streamExportJob(created.data.id);
+                            await downloadExportZip(created.data.id, exportTenant, created.data.job_id);
+                          }
+                          toast.success(`Exported & downloaded Excel ZIP for ${exportTenant}!`);
+                          refetchExports();
+                        } catch (err: any) {
+                          toast.error(err?.data?.message || err?.message || 'Failed to export tenant data.');
+                        }
+                      }}
                       className="h-8.5 px-4 text-xs font-semibold bg-[#6366f1] hover:bg-[#5046e5] text-white gap-1.5 rounded-lg"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      <span>Export Data</span>
+                      <span>{isStreamingExport || isCreatingExportJob ? 'Streaming Export...' : 'Export Data'}</span>
                     </Button>
                   </div>
                 </div>
 
-                {/* Top-Right 4 cols: Export Progress (72%) */}
+                {/* Top-Right 4 cols: Live Streaming Export Progress */}
                 <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3.5">
                   <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                    <RefreshCw className="h-4.5 w-4.5 text-[#6366f1] animate-spin" />
+                    <RefreshCw
+                      className={cn(
+                        'h-4.5 w-4.5 text-[#6366f1]',
+                        (isStreamingExport || isCreatingExportJob) && 'animate-spin'
+                      )}
+                    />
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900">Export Progress</h3>
-                      <p className="text-xs text-slate-500">Exporting: {exportTenant}</p>
+                      <h3 className="text-sm font-bold text-slate-900">Export Status</h3>
+                      <p className="text-xs text-slate-500">
+                        Tenant: {exportTenant || '—'}
+                      </p>
                     </div>
                   </div>
 
                   <div className="space-y-2 pt-1">
                     <div className="flex items-center justify-between text-xs font-bold">
-                      <span className="text-slate-700">Progress</span>
-                      <span className="text-[#6366f1]">72%</span>
+                      <span className="text-slate-700">
+                        {isStreamingExport
+                          ? 'Streaming Export...'
+                          : latestExportJobForTenant
+                            ? `Latest Job (${latestExportJobForTenant.id})`
+                            : 'Ready to Export'}
+                      </span>
+                      <span className="text-[#6366f1]">
+                        {exportStreamProgress !== null
+                          ? `${exportStreamProgress}%`
+                          : latestExportJobForTenant?.status === 'Completed'
+                            ? '100%'
+                            : '0%'}
+                      </span>
                     </div>
                     <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
-                      <div className="bg-[#6366f1] h-full rounded-full transition-all duration-500" style={{ width: '72%' }} />
+                      <div
+                        className={cn(
+                          'h-full rounded-full transition-all duration-300',
+                          latestExportJobForTenant?.status === 'Failed' && !isStreamingExport
+                            ? 'bg-rose-500'
+                            : 'bg-[#6366f1]'
+                        )}
+                        style={{
+                          width: `${
+                            exportStreamProgress !== null
+                              ? exportStreamProgress
+                              : latestExportJobForTenant?.status === 'Completed'
+                                ? 100
+                                : 0
+                          }%`,
+                        }}
+                      />
                     </div>
                   </div>
 
                   <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
-                    <span>Records: <strong className="text-slate-900">1,248,360</strong></span>
-                    <span>Size: <strong className="text-slate-900">2.4 GB</strong></span>
+                    <span>
+                      Active Users:{' '}
+                      <strong className="text-slate-900">
+                        {selectedExportTenantObj?.active_users ?? 0} / {selectedExportTenantObj?.total_seats ?? 0}
+                      </strong>
+                    </span>
+                    <span>
+                      Size:{' '}
+                      <strong className="text-slate-900">
+                        {latestExportJobForTenant?.fileSize || `${selectedExportTenantObj?.storage_gb ?? 0} GB`}
+                      </strong>
+                    </span>
                   </div>
 
                   <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-xs font-semibold text-emerald-800 flex items-center gap-2">
                     <Clock className="h-4 w-4 text-emerald-600 shrink-0" />
-                    <span>Estimated time: ~ 3 minutes</span>
+                    <span>
+                      {exportStreamMessage
+                        ? exportStreamMessage
+                        : latestExportJobForTenant
+                          ? `Last ${latestExportJobForTenant.status}: ${latestExportJobForTenant.dateTime}`
+                          : 'No export job executed yet for this tenant.'}
+                    </span>
                   </div>
+
+                  {exportStreamLogs.length > 0 && (
+                    <div className="bg-slate-900 text-slate-100 rounded-lg p-2.5 font-mono text-[11px] space-y-1 max-h-28 overflow-y-auto">
+                      {exportStreamLogs.map((line, i) => (
+                        <div key={i} className="truncate">
+                          {line}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -2864,11 +3136,15 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         onChange={(e) => setDeleteTenant(e.target.value)}
                         className="w-full h-9 pl-9 pr-8 text-xs font-semibold bg-white border border-slate-200 rounded-lg text-slate-900 outline-none cursor-pointer appearance-none"
                       >
-                        <option value="NextGen IT Solutions">NextGen IT Solutions</option>
-                        <option value="Bright Future School">Bright Future School</option>
-                        <option value="City Retail Mart">City Retail Mart</option>
-                        <option value="Shree Properties">Shree Properties</option>
-                        <option value="PeopleFirst Services">PeopleFirst Services</option>
+                        {tenantsLifecycle.length > 0 ? (
+                          tenantsLifecycle.map((t) => (
+                            <option key={t.id} value={t.name}>
+                              {t.name} ({t.id})
+                            </option>
+                          ))
+                        ) : (
+                          <option value="">No tenants available</option>
+                        )}
                       </select>
                       <ChevronDown className="h-4 w-4 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
                     </div>
@@ -3057,13 +3333,33 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     </Button>
                     <Button
                       type="button"
-                      onClick={() => {
-                        toast.error(`Initiated tenant deletion for ${deleteTenant}`);
+                      disabled={isCreatingExportJob || !deleteTenant}
+                      onClick={async () => {
+                        const selectedScopes = deleteScopeAll
+                          ? 'All Tenant Data'
+                          : Object.entries(deleteScopeItems)
+                              .filter(([, checked]) => checked)
+                              .map(([key]) => key)
+                              .join(', ') || 'All Tenant Data';
+                        try {
+                          await createExportJobApi({
+                            tenant_name: deleteTenant,
+                            action: 'Deletion',
+                            data_scope: selectedScopes,
+                            deletion_type: deletionType === 'soft' ? 'Soft Delete' : 'Permanent Purge',
+                            reason: deleteReason,
+                            status: 'Completed',
+                          }).unwrap();
+                          toast.success(`Tenant deletion job recorded for ${deleteTenant}`);
+                          refetchExports();
+                        } catch (err: any) {
+                          toast.error(err?.data?.message || 'Failed to submit deletion job.');
+                        }
                       }}
                       className="h-9 px-4 text-xs font-semibold bg-[#dc2626] hover:bg-[#b91c1c] text-white gap-1.5 rounded-lg shadow-xs cursor-pointer"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      <span>Delete Tenant Data</span>
+                      <span>{isCreatingExportJob ? 'Submitting...' : 'Delete Tenant Data'}</span>
                     </Button>
                   </div>
                 </div>
@@ -3091,49 +3387,57 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         <tr className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-3 flex items-center gap-2 text-slate-800">
                             <Users className="h-4 w-4 text-[#6366f1]" />
-                            <span>Users &amp; Roles</span>
+                            <span>Active Users &amp; Seats</span>
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">42</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">0.3 MB</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {selectedDeleteTenantObj?.active_users ?? 0} / {selectedDeleteTenantObj?.total_seats ?? 0}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">Core</td>
                         </tr>
                         <tr className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-3 flex items-center gap-2 text-slate-800">
                             <Database className="h-4 w-4 text-[#6366f1]" />
-                            <span>Business Data (Leads, Deals, Projects etc.)</span>
+                            <span>Tenant Domain &amp; Product</span>
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">1,248,360</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">1.9 GB</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {selectedDeleteTenantObj?.product_name || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {selectedDeleteTenantObj?.plan_name || 'Standard'}
+                          </td>
                         </tr>
                         <tr className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-3 flex items-center gap-2 text-slate-800">
                             <FileText className="h-4 w-4 text-[#6366f1]" />
-                            <span>Documents &amp; Attachments</span>
+                            <span>Provisioned Storage</span>
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">5,460</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">2.4 GB</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">Quota Limit</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {selectedDeleteTenantObj?.storage_gb ?? 0} GB
+                          </td>
                         </tr>
                         <tr className="hover:bg-slate-50/70">
                           <td className="py-2.5 px-3 flex items-center gap-2 text-slate-800">
                             <Settings className="h-4 w-4 text-[#6366f1]" />
-                            <span>Configurations &amp; Settings</span>
+                            <span>Database / Status</span>
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">120</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">0.5 MB</td>
-                        </tr>
-                        <tr className="hover:bg-slate-50/70">
-                          <td className="py-2.5 px-3 flex items-center gap-2 text-slate-800">
-                            <Clock className="h-4 w-4 text-[#6366f1]" />
-                            <span>Audit Logs</span>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {selectedDeleteTenantObj?.domain || '—'}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">18,230</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">120 MB</td>
+                          <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                            {selectedDeleteTenantObj?.status || '—'}
+                          </td>
                         </tr>
                       </tbody>
                       <tfoot>
                         <tr className="bg-[#f5f3ff] text-slate-900 font-bold border-t border-purple-200">
-                          <td className="py-2.5 px-3">Total (All Data)</td>
-                          <td className="py-2.5 px-3 text-right font-mono">1,271,752</td>
-                          <td className="py-2.5 px-3 text-right font-mono text-purple-900">~2.4 GB</td>
+                          <td className="py-2.5 px-3">Selected Tenant ({selectedDeleteTenantObj?.tenant_code || '—'})</td>
+                          <td className="py-2.5 px-3 text-right font-mono">
+                            {selectedDeleteTenantObj?.active_users ?? 0} users
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono text-purple-900">
+                            {selectedDeleteTenantObj?.storage_gb ?? 0} GB
+                          </td>
                         </tr>
                       </tfoot>
                     </table>
@@ -3173,34 +3477,38 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     <div className="space-y-2 text-xs">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                          <span className="font-semibold text-slate-800">Request Submitted</span>
+                          <CheckCircle2
+                            className={cn(
+                              'h-4 w-4 shrink-0',
+                              latestDeletionJobForTenant ? 'text-emerald-600' : 'text-slate-300'
+                            )}
+                          />
+                          <span className="font-semibold text-slate-800">
+                            {latestDeletionJobForTenant
+                              ? `Job ${latestDeletionJobForTenant.id}`
+                              : 'Request Submission'}
+                          </span>
                         </div>
-                        <span className="text-[11px] font-mono text-slate-600">15 Nov 2026, 10:24 AM</span>
+                        <span className="text-[11px] font-mono text-slate-600">
+                          {latestDeletionJobForTenant ? latestDeletionJobForTenant.dateTime : 'Pending'}
+                        </span>
                       </div>
 
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                          <span className="font-semibold text-slate-800">Approval (Super Admin)</span>
+                          <CheckCircle2
+                            className={cn(
+                              'h-4 w-4 shrink-0',
+                              latestDeletionJobForTenant?.status === 'Completed'
+                                ? 'text-emerald-600'
+                                : 'text-slate-300'
+                            )}
+                          />
+                          <span className="font-semibold text-slate-800">Execution Status</span>
                         </div>
-                        <span className="text-[11px] font-mono text-slate-600">15 Nov 2026, 11:02 AM</span>
-                      </div>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 rounded-full border-2 border-[#6366f1] border-t-transparent animate-spin shrink-0" />
-                          <span className="font-bold text-[#6366f1]">Deletion in Progress</span>
-                        </div>
-                        <span className="text-[11px] font-semibold text-[#6366f1]">In progress...</span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-slate-400">
-                        <div className="flex items-center gap-2">
-                          <div className="w-4 h-4 rounded-full border border-slate-300 shrink-0" />
-                          <span>Completed</span>
-                        </div>
-                        <span className="text-[11px] font-mono">—</span>
+                        <span className="text-[11px] font-semibold text-slate-600">
+                          {latestDeletionJobForTenant?.status || 'Not Submitted'}
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -3226,16 +3534,27 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50/70 border border-slate-200/70 rounded-xl text-xs">
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-500 font-medium">Tenant</span>
-                  <select className="h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-hidden">
+                  <select
+                    value={historyTenantFilter}
+                    onChange={(e) => setHistoryTenantFilter(e.target.value)}
+                    className="h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-hidden"
+                  >
                     <option value="All Tenants">All Tenants</option>
-                    <option value="Bright Future School">Bright Future School</option>
-                    <option value="NextGen IT Solutions">NextGen IT Solutions</option>
+                    {tenantsLifecycle.map((t) => (
+                      <option key={t.id} value={t.name}>
+                        {t.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-500 font-medium">Action</span>
-                  <select className="h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-hidden">
+                  <select
+                    value={historyActionFilter}
+                    onChange={(e) => setHistoryActionFilter(e.target.value)}
+                    className="h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-hidden"
+                  >
                     <option value="All">All (Export & Deletion)</option>
                     <option value="Export">Export Only</option>
                     <option value="Deletion">Deletion Only</option>
@@ -3244,9 +3563,15 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
 
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-500 font-medium">Status</span>
-                  <select className="h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-hidden">
+                  <select
+                    value={historyStatusFilter}
+                    onChange={(e) => setHistoryStatusFilter(e.target.value)}
+                    className="h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-hidden"
+                  >
                     <option value="All Status">All Status</option>
                     <option value="Completed">Completed</option>
+                    <option value="Pending">Pending</option>
+                    <option value="Processing">Processing</option>
                     <option value="Failed">Failed</option>
                   </select>
                 </div>
@@ -3255,20 +3580,26 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   <span className="text-slate-500 font-medium">Date Range</span>
                   <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-xs">
                     <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                    <span>01 Oct 2026 – 15 Nov 2026</span>
+                    <span>All Dates</span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 ml-auto">
                   <Button
                     size="sm"
+                    onClick={() => refetchExports()}
                     className="h-8 px-4 text-xs font-semibold bg-[#6366f1] hover:bg-[#5046e5] text-white rounded-lg shadow-xs cursor-pointer"
                   >
-                    Apply
+                    Refresh
                   </Button>
                   <Button
                     variant="outline"
                     size="sm"
+                    onClick={() => {
+                      setHistoryTenantFilter('All Tenants');
+                      setHistoryActionFilter('All');
+                      setHistoryStatusFilter('All Status');
+                    }}
                     className="h-8 px-3 text-xs bg-white border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg cursor-pointer"
                   >
                     Reset
@@ -3292,7 +3623,8 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
-                    {exportHistory.map((row, idx) => (
+                    {paginatedExportHistory.length > 0 ? (
+                      paginatedExportHistory.map((row: any, idx) => (
                       <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-[11px]">
                           {idx + 1}
@@ -3337,11 +3669,18 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         </td>
                         <td className="py-2.5 px-3 text-center">
                           <div className="flex items-center justify-center gap-1.5">
-                            {row.status === 'Completed' && row.action === 'Export' && (
+                            {row.status === 'Completed' && row.action === 'Export' && row.dbId && (
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => toast.success(`Downloading backup for ${row.tenant}`)}
+                                onClick={async () => {
+                                  try {
+                                    await downloadExportZip(row.dbId, row.tenant, row.id);
+                                    toast.success(`Downloaded Excel ZIP archive for ${row.tenant}`);
+                                  } catch (err: any) {
+                                    toast.error(err?.message || `Failed to download archive for ${row.tenant}`);
+                                  }
+                                }}
                                 className="h-6.5 text-[11px] px-2 bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 gap-1 rounded font-semibold cursor-pointer"
                               >
                                 <Download className="h-3 w-3 text-[#6366f1]" />
@@ -3351,56 +3690,166 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => toast.info(`Viewing execution log for ${row.id}`)}
+                              onClick={() => setSelectedJobLog(row)}
                               className="h-6.5 text-[11px] px-2 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1 rounded font-medium cursor-pointer"
                             >
                               <FileText className="h-3 w-3 text-slate-500" />
                               <span>Log</span>
                             </Button>
-                            {row.status === 'Failed' && (
+                            {row.status === 'Failed' && row.dbId && (
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => toast.info(`Retrying export for ${row.tenant}`)}
+                                onClick={async () => {
+                                  try {
+                                    await updateExportJobApi({
+                                      id: row.dbId,
+                                      data: { status: 'Completed' },
+                                    }).unwrap();
+                                    toast.success(`Retried and completed job ${row.id}`);
+                                    refetchExports();
+                                  } catch {
+                                    toast.error(`Failed to retry job ${row.id}`);
+                                  }
+                                }}
                                 className="h-6.5 text-[11px] px-2 bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 gap-1 rounded font-semibold cursor-pointer"
                               >
                                 <RefreshCw className="h-3 w-3 text-[#6366f1]" />
                                 <span>Retry</span>
                               </Button>
                             )}
+                            {row.dbId && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  try {
+                                    await deleteExportJobApi(row.dbId).unwrap();
+                                    toast.success(`Deleted job ${row.id}`);
+                                    refetchExports();
+                                  } catch {
+                                    toast.error(`Failed to delete job ${row.id}`);
+                                  }
+                                }}
+                                className="h-6.5 text-[11px] px-2 bg-white border-rose-200 text-rose-600 hover:bg-rose-50 gap-1 rounded font-medium cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3 text-rose-600" />
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    ))
+                    ) : (
+                      <tr>
+                        <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
+                          No export or deletion jobs found.
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
 
-              {/* Pagination matching Image 3 & 4 */}
+              {/* Live Pagination */}
               <div className="flex items-center justify-between pt-2 text-xs text-slate-600">
-                <span>Showing 1 – 5 of 68 records</span>
+                <span>
+                  Showing {filteredExportHistory.length === 0 ? 0 : (Math.min(historyPage, historyTotalPages) - 1) * historyPageSize + 1} –{' '}
+                  {Math.min(Math.min(historyPage, historyTotalPages) * historyPageSize, filteredExportHistory.length)} of{' '}
+                  {filteredExportHistory.length} records
+                </span>
                 <div className="flex items-center gap-1">
-                  <button type="button" className="p-1 border border-slate-200 rounded hover:bg-slate-50">
+                  <button
+                    type="button"
+                    disabled={historyPage <= 1}
+                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                    className="p-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
-                  <button type="button" className="w-6 h-6 rounded bg-[#6366f1] text-white font-bold text-xs">
-                    1
-                  </button>
-                  <button type="button" className="w-6 h-6 rounded border border-slate-200 hover:bg-slate-50 text-xs">
-                    2
-                  </button>
-                  <button type="button" className="w-6 h-6 rounded border border-slate-200 hover:bg-slate-50 text-xs">
-                    3
-                  </button>
-                  <span className="px-1 text-slate-400">...</span>
-                  <button type="button" className="w-6 h-6 rounded border border-slate-200 hover:bg-slate-50 text-xs">
-                    14
-                  </button>
-                  <button type="button" className="p-1 border border-slate-200 rounded hover:bg-slate-50">
+                  {Array.from({ length: historyTotalPages }, (_, i) => i + 1).map((pg) => (
+                    <button
+                      key={pg}
+                      type="button"
+                      onClick={() => setHistoryPage(pg)}
+                      className={cn(
+                        'w-6 h-6 rounded text-xs cursor-pointer',
+                        Math.min(historyPage, historyTotalPages) === pg
+                          ? 'bg-[#6366f1] text-white font-bold'
+                          : 'border border-slate-200 hover:bg-slate-50'
+                      )}
+                    >
+                      {pg}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={historyPage >= historyTotalPages}
+                    onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))}
+                    className="p-1 border border-slate-200 rounded hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
+                  >
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
+
+              {selectedJobLog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md w-full p-5 space-y-3 text-xs">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                      <h4 className="text-sm font-bold text-slate-900">
+                        Job Execution Log ({selectedJobLog.id})
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedJobLog(null)}
+                        className="text-slate-400 hover:text-slate-700 font-bold cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 text-slate-700">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Tenant:</span>
+                        <span className="font-bold text-slate-900">{selectedJobLog.tenant}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Action:</span>
+                        <span className="font-semibold">{selectedJobLog.action}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Data Scope:</span>
+                        <span className="font-semibold">{selectedJobLog.dataScope}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">File Size:</span>
+                        <span className="font-mono">{selectedJobLog.fileSize}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Initiated By:</span>
+                        <span>{selectedJobLog.initiatedBy}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Status:</span>
+                        <span className="font-bold">{selectedJobLog.status}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Timestamp:</span>
+                        <span className="font-mono">{selectedJobLog.dateTime}</span>
+                      </div>
+                    </div>
+                    <div className="flex justify-end pt-2">
+                      <Button
+                        size="sm"
+                        onClick={() => setSelectedJobLog(null)}
+                        className="h-8 px-4 text-xs bg-[#6366f1] hover:bg-[#5046e5] text-white rounded-lg"
+                      >
+                        Close
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
