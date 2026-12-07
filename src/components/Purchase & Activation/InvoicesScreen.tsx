@@ -51,6 +51,10 @@ interface LiveInvoiceRecord extends InvoiceRecord {
   backendId?: number;
 }
 
+function canEmailInvoice(invoice: LiveInvoiceRecord) {
+  return Boolean(invoice.backendId) && invoice.status !== 'Cancelled';
+}
+
 function mapBackendToInvoice(row: any): LiveInvoiceRecord {
   const status: InvoiceRecord['status'] = (row.Status || row.Payment_Status || 'Pending') as any;
   const totalAmt = Number(row.Total_Amount ?? row.NetAmount ?? 0);
@@ -244,6 +248,7 @@ export function InvoicesScreen() {
     inv: LiveInvoiceRecord,
     action: 'view_pdf' | 'download' | 'send' | 'mark_paid' | 'cancel'
   ) => {
+    if (action === 'send' && (isActionRunning || !canEmailInvoice(inv))) return;
     if (action === 'download' && inv.backendId) {
       const ok = await downloadSinglePurchaseInvoiceCsv(inv.backendId, inv.id);
       if (ok) toast.success(`Downloaded ${inv.id}`);
@@ -618,7 +623,7 @@ export function InvoicesScreen() {
       {/* 6. Main Content Area: Table + Right Side Details Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Table Column (8 cols on large) */}
-        <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="min-w-0 lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-800">
@@ -640,7 +645,7 @@ export function InvoicesScreen() {
                   {visibleCols.dueDate && <th className="p-3.5 font-bold">Due Date</th>}
                   {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
                   {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
-                  <th className="p-3.5 font-bold text-center">Actions</th>
+                  <th className="sticky right-0 z-10 w-px whitespace-nowrap border-l border-slate-100 bg-white px-3 py-3.5 text-center font-bold dark:border-slate-800 dark:bg-slate-900">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -740,11 +745,28 @@ export function InvoicesScreen() {
                             </span>
                           </td>
                         )}
-                        <td className="p-3.5 text-center relative">
+                        <td
+                          className={cn(
+                            'sticky right-0 w-px whitespace-nowrap border-l border-slate-100 px-3 py-2 text-center dark:border-slate-800',
+                            openActionRowId === inv.id ? 'z-20' : 'z-10',
+                            isSelected ? 'bg-[#f6f2fe] dark:bg-[#201238]' : 'bg-white dark:bg-slate-900'
+                          )}
+                        >
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            <button
+                              type="button"
+                              disabled={isActionRunning || !canEmailInvoice(inv)}
+                              onClick={() => handleInvoiceAction(inv, 'send')}
+                              title="Send Invoice Email"
+                              aria-label={`Send invoice ${inv.id} by email`}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-semibold text-[#6222cc] hover:bg-purple-50 dark:text-purple-300 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Send Invoice</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -763,16 +785,6 @@ export function InvoicesScreen() {
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <Download className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isActionRunning || inv.status === 'Cancelled' || !inv.backendId}
-                              onClick={() => handleInvoiceAction(inv, 'send')}
-                              title="Send Invoice Email"
-                              aria-label={`Send invoice ${inv.id} by email`}
-                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              <Mail className="h-4 w-4" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
@@ -1169,7 +1181,7 @@ export function InvoicesScreen() {
             <Button
               variant="outline"
               size="sm"
-              disabled={isActionRunning}
+              disabled={isActionRunning || !canEmailInvoice(selectedInvoice)}
               onClick={() => handleInvoiceAction(selectedInvoice, 'send')}
               className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold flex items-center gap-1.5 justify-center cursor-pointer shadow-2xs"
             >
