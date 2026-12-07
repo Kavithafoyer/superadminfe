@@ -30,7 +30,8 @@ import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { INITIAL_INVOICES } from './purchaseActivationData';
 import { InvoiceRecord } from './purchaseActivationTypes';
-import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
+import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
+import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import { CreateInvoiceModal } from './CreateInvoiceModal';
 import { StandardInvoiceTemplate, printStandardInvoice } from './StandardInvoiceTemplate';
 import {
@@ -67,6 +68,9 @@ function mapBackendToInvoice(row: any): LiveInvoiceRecord {
     invoiceDate: row.Invoice_Date || '-',
     dueDate: row.Due_Date || row.Invoice_Date || '-',
     amount: totalAmt,
+    currency: row.Currency || undefined,
+    taxPercentage: Number(row.Tax_Percentage ?? 18),
+    purchaseCode: row.purchase_code || undefined,
     status,
     amountExclTax: exclTax,
     gst18: taxAmt,
@@ -94,7 +98,8 @@ export function InvoicesScreen() {
   const { data: companyDetails } = useGetCompanyDetailsQuery();
   const [selectedInvoice, setSelectedInvoice] = useState<LiveInvoiceRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(true);
+  const [createResetKey, setCreateResetKey] = useState(0);
   const [pdfPreviewInvoice, setPdfPreviewInvoice] = useState<any | null>(null);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
@@ -283,7 +288,10 @@ export function InvoicesScreen() {
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
     const item = filteredInvoices.find((inv) => inv.id === id);
-    if (item) setSelectedInvoice(item);
+    if (item) {
+      setIsModalOpen(false);
+      setSelectedInvoice(item);
+    }
   };
 
   return (
@@ -305,7 +313,10 @@ export function InvoicesScreen() {
         </div>
 
         <Button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => {
+            setCreateResetKey((k) => k + 1);
+            setIsModalOpen(true);
+          }}
           className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
         >
           <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -640,7 +651,10 @@ export function InvoicesScreen() {
                     return (
                       <tr
                         key={inv.id}
-                        onClick={() => setSelectedInvoice(inv)}
+                        onClick={() => {
+                          setIsModalOpen(false);
+                          setSelectedInvoice(inv);
+                        }}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -694,7 +708,7 @@ export function InvoicesScreen() {
                         )}
                         {visibleCols.amount && (
                           <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
-                            {inv.amount.toLocaleString('en-IN')}
+                            {formatPurchaseAmount(inv.amount, inv.currency)}
                           </td>
                         )}
                         {visibleCols.status && (
@@ -902,20 +916,25 @@ export function InvoicesScreen() {
 
         {/* Right Side Details or Inline Create Invoice Panel */}
         <div className="lg:col-span-4 flex flex-col gap-4">
-          {isModalOpen ? (
+          {isModalOpen || !selectedInvoice ? (
             <CreateInvoiceModal
+              key={createResetKey}
               inline
-              isOpen={isModalOpen}
-              onClose={() => setIsModalOpen(false)}
+              isOpen={true}
+              canClose={Boolean(selectedInvoice)}
+              onClose={() => {
+                if (selectedInvoice) {
+                  setIsModalOpen(false);
+                } else {
+                  setCreateResetKey((k) => k + 1);
+                }
+              }}
               onSuccess={(newInv) => {
                 setSelectedInvoice(newInv);
+                setIsModalOpen(false);
                 refetchInvoices();
               }}
             />
-          ) : !selectedInvoice ? (
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-6 text-center text-xs text-slate-400">
-              Select an invoice row to view details.
-            </div>
           ) : (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           {/* Header */}
@@ -960,19 +979,25 @@ export function InvoicesScreen() {
             <div className="grid grid-cols-12 gap-1 py-0.5">
               <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Amount (Excl. Tax)</span>
               <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {formatINR(selectedInvoice.amountExclTax)}
+                : {formatPurchaseAmount(selectedInvoice.amountExclTax, selectedInvoice.currency)}
               </span>
             </div>
+            {selectedInvoice.purchaseCode && (
+              <div className="grid grid-cols-12 text-xs">
+                <span className="col-span-5 font-medium">Purchase</span>
+                <span className="col-span-7">: {selectedInvoice.purchaseCode}</span>
+              </div>
+            )}
             <div className="grid grid-cols-12 gap-1 py-0.5">
-              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">GST (18%)</span>
+              <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Tax ({selectedInvoice.taxPercentage ?? 18}%)</span>
               <span className="col-span-7 font-semibold text-slate-900 dark:text-slate-100">
-                : {formatINR(selectedInvoice.gst18)}
+                : {formatPurchaseAmount(selectedInvoice.gst18, selectedInvoice.currency)}
               </span>
             </div>
             <div className="grid grid-cols-12 gap-1 py-0.5 font-bold text-xs">
               <span className="col-span-5 text-slate-900 dark:text-slate-100">Total Amount</span>
               <span className="col-span-7 text-slate-900 dark:text-slate-100">
-                : {formatINR(selectedInvoice.amount)}
+                : {formatPurchaseAmount(selectedInvoice.amount, selectedInvoice.currency)}
               </span>
             </div>
           </div>

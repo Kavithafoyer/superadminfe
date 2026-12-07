@@ -1,15 +1,20 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import { X, Receipt, Loader2, Eye, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
+import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import { InvoiceRecord } from './purchaseActivationTypes';
 import { StandardInvoiceTemplate, printStandardInvoice } from './StandardInvoiceTemplate';
 import {
   useCreatePurchaseInvoiceMutation,
-  useGetPurchaseActivationLookupsQuery,
+  useGetAccountFullListQuery,
+  useGetPurchaseActivationCRUDQuery,
+  useGetPurchaseActivationListWithoutPaginationQuery,
+  useGetSubscriptionByIdQuery,
   useGetCompanyDetailsQuery,
 } from '@/service/api/superAdminService';
 
@@ -18,23 +23,22 @@ interface Props {
   onClose: () => void;
   onSuccess: (newInvoice: InvoiceRecord) => void;
   inline?: boolean;
+  canClose?: boolean;
 }
 
-export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false }: Props) {
-  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
+export function CreateInvoiceModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  inline = false,
+  canClose = true,
+}: Props) {
   const { data: companyDetails } = useGetCompanyDetailsQuery();
   const [createPurchaseInvoice, { isLoading: isSaving }] = useCreatePurchaseInvoiceMutation();
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
   const [customerId, setCustomerId] = useState('');
-  const [customerTenant, setCustomerTenant] = useState('');
-  const [productId, setProductId] = useState('');
-  const [productName, setProductName] = useState('Pegatto CRM');
-  const [planId, setPlanId] = useState('');
-  const [planName, setPlanName] = useState('Professional');
-  const [amount, setAmount] = useState('49900');
-  const [taxPct, setTaxPct] = useState('18');
-  const [currency, setCurrency] = useState('INR');
+  const [purchaseId, setPurchaseId] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
   const [paymentMethod, setPaymentMethod] = useState('Online Gateway');
@@ -42,50 +46,70 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
   const [notes, setNotes] = useState('');
   const [status, setStatus] = useState<'Paid' | 'Pending' | 'Draft'>('Pending');
 
-  const customersList = lookups?.customers || [];
-  const productsList = lookups?.products || [];
-  const plansList = lookups?.plans || [];
-
-  useEffect(() => {
-    if (productsList.length > 0 && !productId) {
-      setProductId(String(productsList[0].id));
-      setProductName(productsList[0].Product_Name || 'Pegatto CRM');
-    }
-  }, [productsList, productId]);
-
-  useEffect(() => {
-    if (plansList.length > 0 && !planId) {
-      setPlanId(String(plansList[0].id));
-      setPlanName(plansList[0].Plan_Name || 'Professional');
-    }
-  }, [plansList, planId]);
+  const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen });
+  const purchases = useGetPurchaseActivationListWithoutPaginationQuery(
+    isOpen && customerId ? { Customer_Id: customerId } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
+  const customerPurchases = purchases.currentData?.filter((row) => String(row.Customer_Id) === customerId) ?? [];
+  const purchaseDetails = useGetPurchaseActivationCRUDQuery(
+    isOpen && purchaseId ? { id: purchaseId } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
+  const row = purchaseDetails.currentData;
+  const purchase = row && String(row.id) === purchaseId && String(row.Customer_Id) === customerId && !row.Is_Deleted
+    ? row
+    : undefined;
+  const subscriptionId = purchase?.Subscription_Id;
+  const subscriptionDetails = useGetSubscriptionByIdQuery(
+    isOpen && subscriptionId ? subscriptionId : skipToken
+  );
+  const subscription = subscriptionId && String(subscriptionDetails.currentData?.id) === String(subscriptionId)
+    ? subscriptionDetails.currentData
+    : undefined;
+  const customer = customers.currentData?.find((account) => String(account.id) === customerId);
+  const customerTenant = purchase?.customer_name || purchase?.Customer_Name ||
+    customer?.Organization_Name || customer?.Contact_Name || customer?.Account_Id;
+  const productName = purchase?.product_name || purchase?.Product_Name;
+  const planName = purchase?.plan_edition_display || purchase?.Plan_Edition_Name || purchase?.plan_name;
+  const addons: { id: number; Addon_Name?: string; Addon_Code?: string }[] = purchase?.allocated_addons_details ?? [];
+  const addonNames = addons.map((addon) => addon.Addon_Name || addon.Addon_Code || `#${addon.id}`);
+  const totalAmt = purchase?.Amount == null || purchase.Amount === '' ? NaN : Number(purchase.Amount);
+  const currency = String(purchase?.Currency || 'INR').toUpperCase();
+  const currencySymbol = new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: /^[A-Z]{3}$/.test(currency) ? currency : 'INR',
+  }).formatToParts(0).find((part) => part.type === 'currency')?.value;
+  const taxRate = Number(subscription?.TaxPercentage ?? 0);
+  const exclTax = Number((totalAmt / (1 + taxRate / 100)).toFixed(2));
+  const gstAmt = Number((totalAmt - exclTax).toFixed(2));
+  const failedQuery = [customers, purchases, purchaseDetails, subscriptionDetails].find((query) => query.isError);
+  const isLoadingDetails = purchaseDetails.isFetching || subscriptionDetails.isFetching;
+  const canInvoice = Boolean(purchase && customer && customerTenant && Number.isFinite(totalAmt) && totalAmt >= 0 &&
+    Number.isFinite(taxRate) && taxRate >= 0 && taxRate < 1000 && /^[A-Z]{3}$/.test(currency) &&
+    (!subscriptionId || subscription) &&
+    !failedQuery && !isLoadingDetails && !purchases.isFetching);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerTenant.trim() && !customerId) {
-      toast.error('Please select or enter customer/tenant name');
-      return;
-    }
-
-    const totalAmt = Number(amount) || 0;
-    const taxRate = Math.max(0, Number(taxPct) || 0);
-    const exclTax = taxRate > 0 ? Math.round(totalAmt / (1 + taxRate / 100)) : totalAmt;
-    const gstAmt = totalAmt - exclTax;
+    if (!canInvoice || !purchase || isSaving) return;
 
     try {
       const res: any = await createPurchaseInvoice({
-        ...(customerId ? { Customer_Id: Number(customerId) } : {}),
-        Customer_Name: customerTenant.trim(),
-        ...(productId ? { Product_Id: Number(productId) } : {}),
+        Purchase_Id: purchase.id,
+        Customer_Id: Number(customerId),
+        Customer_Name: customerTenant,
+        Product_Id: purchase.Product_Id || undefined,
         Product_Name: productName,
-        ...(planId ? { Plan_Id: Number(planId) } : {}),
+        Plan_Id: purchase.Plan_Id || undefined,
+        Edition_Id: purchase.Edition_Id || undefined,
         Plan_Edition_Name: planName,
         Invoice_Date: invoiceDate || undefined,
         Due_Date: dueDate || undefined,
         Currency: currency,
-        Currency_Symbol: currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '₹',
+        Currency_Symbol: currencySymbol,
         Amount_Excl_Tax: exclTax,
         Tax_Percentage: taxRate,
         Tax_Amount: gstAmt,
@@ -99,19 +123,22 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
       const created = res?.data || res;
       const newInvoice: InvoiceRecord = {
         id: created?.Invoice_No || created?.Invoice_Code || `INV-${created?.id || 'NEW'}`,
-        customerTenant: created?.Customer_Name || customerTenant.trim(),
+        customerTenant: created?.Customer_Name || customerTenant,
         productPlan: `${created?.Product_Name || productName} – ${created?.Plan_Edition_Name || planName}`,
         invoiceDate: created?.Invoice_Date || invoiceDate,
         dueDate: created?.Due_Date || dueDate,
         amount: Number(created?.Total_Amount ?? totalAmt),
-        status: (created?.Status || status) as any,
+        currency: created?.Currency || currency,
+        purchaseCode: created?.purchase_code || purchase.Purchase_Id || purchase.Purchase_Code,
+        taxPercentage: Number(created?.Tax_Percentage ?? taxRate),
+        status: created?.Status || status,
         amountExclTax: Number(created?.Amount_Excl_Tax ?? exclTax),
         gst18: Number(created?.Tax_Amount ?? gstAmt),
         paymentInfo: {
           status: created?.Status || status,
           date: created?.Payment_Date || (status === 'Paid' ? 'Paid today' : 'Pending'),
-          method: created?.Payment_Method || 'Online Gateway',
-          transactionId: created?.Payment_Ref_No || '-',
+          method: created?.Payment_Method || paymentMethod,
+          transactionId: created?.Payment_Ref_No || paymentRefNo || '-',
         },
         timeline: [
           { title: 'Invoice Created', date: 'Just now', completed: true },
@@ -142,113 +169,90 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
           </div>
           <div>
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">Create Invoice</h3>
-            <p className="text-xs text-slate-500">Generate a billing invoice for subscription or service</p>
+            <p className="text-xs text-slate-500">Generate an invoice from a customer purchase</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        {canClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} className="p-5 space-y-4">
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-            Customer / Tenant <span className="text-red-500">*</span>
-          </label>
-          {customersList.length > 0 && (
-            <select
-              value={customerId}
-              onChange={(e) => {
-                const cid = e.target.value;
-                setCustomerId(cid);
-                const found = customersList.find((c: any) => String(c.id) === cid);
-                if (found) setCustomerTenant(found.Organization_Name || found.Contact_Name || '');
-              }}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] mb-2"
-            >
-              <option value="">Select Existing Customer (or type below)</option>
-              {customersList.map((c: any) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.Organization_Name || c.Contact_Name} ({c.Account_Id})
-                </option>
-              ))}
-            </select>
-          )}
-          <Input
-            value={customerTenant}
-            onChange={(e) => setCustomerTenant(e.target.value)}
-            placeholder="e.g. Euro Textiles"
-            className="text-xs h-9"
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Customer / Tenant
+          <select
             required
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Product
-            </label>
-            <select
-              value={productId || productName}
-              onChange={(e) => {
-                const val = e.target.value;
-                const found = productsList.find((p: any) => String(p.id) === val);
-                if (found) {
-                  setProductId(String(found.id));
-                  setProductName(found.Product_Name);
-                } else {
-                  setProductId('');
-                  setProductName(val);
-                }
-              }}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            >
-              {productsList.length > 0 ? (
-                productsList.map((p: any) => (
-                  <option key={p.id} value={String(p.id)}>
-                    {p.Product_Name}
-                  </option>
-                ))
-              ) : (
-                <option value="Pegatto CRM">Pegatto CRM</option>
-              )}
-            </select>
+            value={customerId}
+            onChange={(e) => {
+              setCustomerId(e.target.value);
+              setPurchaseId('');
+            }}
+            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <option value="">{customers.isFetching ? 'Loading customers...' : 'Select a customer'}</option>
+            {customers.currentData?.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.Organization_Name || account.Contact_Name || account.Account_Id}
+                {account.Account_Id && (account.Organization_Name || account.Contact_Name) ? ` (${account.Account_Id})` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Purchase
+          <select
+            required
+            value={purchaseId}
+            onChange={(e) => setPurchaseId(e.target.value)}
+            disabled={!customerId || purchases.isFetching}
+            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <option value="">{purchases.isFetching ? 'Loading purchases...' : 'Select a purchase'}</option>
+            {customerPurchases.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.Purchase_Id || item.Purchase_Code || item.id}
+                {item.Purchase_Date ? ` · ${item.Purchase_Date}` : ''}
+                {item.product_name || item.Product_Name ? ` · ${item.product_name || item.Product_Name}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        {failedQuery ? (
+          <div role="alert" className="flex items-center gap-2 text-xs text-rose-600">
+            Could not load invoice details.
+            <Button type="button" variant="outline" size="sm" onClick={() => failedQuery.refetch()}>Retry</Button>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Plan / Edition
-            </label>
-            <select
-              value={planId || planName}
-              onChange={(e) => {
-                const val = e.target.value;
-                const found = plansList.find((pl: any) => String(pl.id) === val);
-                if (found) {
-                  setPlanId(String(found.id));
-                  setPlanName(found.Plan_Name);
-                } else {
-                  setPlanId('');
-                  setPlanName(val);
-                }
-              }}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            >
-              {plansList.length > 0 ? (
-                plansList.map((pl: any) => (
-                  <option key={pl.id} value={String(pl.id)}>
-                    {pl.Plan_Name}
-                  </option>
-                ))
-              ) : (
-                <option value="Professional">Professional</option>
-              )}
-            </select>
-          </div>
-        </div>
+        ) : customerId && !purchases.isFetching && purchases.currentData && customerPurchases.length === 0 ? (
+          <p role="status" className="text-xs text-slate-500">No purchases found for this customer.</p>
+        ) : purchaseId && isLoadingDetails ? (
+          <p role="status" className="text-xs text-slate-500">Loading purchase and subscription details...</p>
+        ) : purchaseId && !canInvoice ? (
+          <p role="status" className="text-xs text-slate-500">This purchase is missing valid invoice details.</p>
+        ) : null}
+        {canInvoice && purchase && (
+          <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
+            <div><dt>Purchase date</dt><dd className="font-semibold">{purchase.Purchase_Date || '—'}</dd></div>
+            <div><dt>Purchase payment status</dt><dd className="font-semibold">{purchase.Payment_Status || '—'}</dd></div>
+            <div><dt>Product</dt><dd className="font-semibold">{productName || '—'}</dd></div>
+            <div><dt>Plan / Edition</dt><dd className="font-semibold">{[purchase.plan_name, planName].filter((name, index, all) => name && all.indexOf(name) === index).join(' / ') || '—'}</dd></div>
+            <div><dt>Subscription</dt><dd className="font-semibold">{[purchase.subscription_code || subscription?.Subscription_Id, subscription?.Subscription_Name].filter(Boolean).join(' – ') || '—'}</dd></div>
+            <div><dt>Billing period</dt><dd className="font-semibold">{subscription?.SubscriptionPeriod || '—'}</dd></div>
+            <div><dt>Valid from</dt><dd className="font-semibold">{purchase.License_Valid_From || subscription?.start_date || '—'}</dd></div>
+            <div><dt>Valid to</dt><dd className="font-semibold">{purchase.License_Valid_To || subscription?.end_date || '—'}</dd></div>
+            <div className="col-span-2">
+              <dt>Add-ons on this purchase</dt>
+              <dd className="font-semibold">{addonNames.join(', ') || 'None'}</dd>
+            </div>
+            <div><dt>Tax rate</dt><dd className="font-semibold">{taxRate}%</dd></div>
+            <div><dt>Invoice total</dt><dd className="font-semibold">{formatPurchaseAmount(totalAmt, currency)}</dd></div>
+          </dl>
+        )}
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -268,53 +272,11 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
             </label>
             <Input
               type="date"
+              min={invoiceDate || undefined}
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
               className="text-xs h-9"
             />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2.5">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Total Amount
-            </label>
-            <Input
-              type="number"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="49900"
-              className="text-xs h-9"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Tax (%)
-            </label>
-            <Input
-              type="number"
-              min={0}
-              value={taxPct}
-              onChange={(e) => setTaxPct(e.target.value)}
-              placeholder="18"
-              className="text-xs h-9"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Currency
-            </label>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] h-9"
-            >
-              <option value="INR">INR (₹)</option>
-              <option value="USD">USD ($)</option>
-              <option value="EUR">EUR (€)</option>
-              <option value="GBP">GBP (£)</option>
-            </select>
           </div>
         </div>
 
@@ -325,7 +287,7 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
             </label>
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as any)}
+              onChange={(e) => setStatus(e.target.value as typeof status)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] h-9"
             >
               <option value="Paid">Paid</option>
@@ -355,6 +317,7 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
             Payment Ref No.
           </label>
           <Input
+            maxLength={150}
             value={paymentRefNo}
             onChange={(e) => setPaymentRefNo(e.target.value)}
             placeholder="e.g. RZP8FZ7K9A2"
@@ -382,6 +345,7 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
             type="button"
             variant="outline"
             onClick={() => setIsPreviewOpen(true)}
+            disabled={!canInvoice || isSaving}
             className="text-xs h-9 border-purple-200 text-[#6222cc] hover:bg-purple-50 cursor-pointer"
           >
             <Eye className="h-3.5 w-3.5 mr-1.5" />
@@ -389,7 +353,7 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
           </Button>
           <Button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || !canInvoice}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 cursor-pointer"
           >
             {isSaving ? (
@@ -404,12 +368,7 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
         </div>
       </form>
 
-      {isPreviewOpen && (() => {
-        const totalNum = Number(amount || 0);
-        const taxRate = Number(taxPct || 18);
-        const exclNum = Number((totalNum / (1 + taxRate / 100)).toFixed(2));
-        const taxNum = Number((totalNum - exclNum).toFixed(2));
-        const selectedProd = productsList.find((p: any) => String(p.id) === String(productId));
+      {isPreviewOpen && canInvoice && purchase && (() => {
         const previewData = {
           Invoice_No: 'INV-PREVIEW',
           Invoice_Date: invoiceDate,
@@ -419,13 +378,13 @@ export function CreateInvoiceModal({ isOpen, onClose, onSuccess, inline = false 
           Payment_Ref_No: paymentRefNo || '-',
           Customer_Name: customerTenant || 'Customer',
           Product_Name: productName,
-          product_code: selectedProd?.Product_Code || '-',
-          product_plan_display: planName ? `${productName} – ${planName}` : productName,
-          Amount_Excl_Tax: exclNum,
+          product_code: purchase.product_code || '-',
+          product_plan_display: [productName, planName, addonNames.length ? `Add-ons: ${addonNames.join(', ')}` : ''].filter(Boolean).join(' – '),
+          Amount_Excl_Tax: exclTax,
           Tax_Percentage: taxRate,
-          Tax_Amount: taxNum,
-          Total_Amount: totalNum,
-          Currency_Symbol: currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹',
+          Tax_Amount: gstAmt,
+          Total_Amount: totalAmt,
+          Currency_Symbol: currencySymbol,
           Notes: notes,
         };
         return (

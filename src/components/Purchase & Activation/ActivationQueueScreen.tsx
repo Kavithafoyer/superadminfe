@@ -9,6 +9,7 @@ import {
   Zap,
   Search,
   Download,
+  Plus,
   LayoutGrid,
   Eye,
   MoreVertical,
@@ -25,6 +26,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CreateActivationRequestForm } from './CreateActivationRequestForm';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { QueueRecord, PriorityLevel, ProductType, PlanEdition } from './purchaseActivationTypes';
 import { getProductBadgeStyle } from './purchaseActivationUtils';
@@ -117,6 +119,7 @@ function mapBackendToQueue(row: any): LiveQueueRecord {
 export function ActivationQueueScreen() {
   const router = useRouter();
   const [selectedRequest, setSelectedRequest] = useState<LiveQueueRecord | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(true);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
@@ -417,13 +420,22 @@ export function ActivationQueueScreen() {
           </p>
         </div>
 
-        <Button
-          onClick={handleExport}
-          className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
-        >
-          <Download className="h-4 w-4 stroke-[2.5]" />
-          <span>Export Queue</span>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={handleExport}
+            className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
+          >
+            <Download className="h-4 w-4 stroke-[2.5]" />
+            <span>Export Queue</span>
+          </Button>
+          <Button
+            onClick={() => setIsCreateOpen(true)}
+            className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold rounded-lg cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Create Request
+          </Button>
+        </div>
       </div>
 
       {/* 2. Top Metric Cards (Live KPI API) */}
@@ -767,13 +779,16 @@ export function ActivationQueueScreen() {
                   </tr>
                 ) : (
                   requests.map((req) => {
-                    const isSelected = selectedRequest?.id === req.id;
+                    const isSelected = !isCreateOpen && selectedRequest?.id === req.id;
                     const isChecked = selectedIds.includes(req.id);
 
                     return (
                       <tr
                         key={req.id}
-                        onClick={() => setSelectedRequest(req)}
+                        onClick={() => {
+                          setSelectedRequest(req);
+                          setIsCreateOpen(false);
+                        }}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -852,7 +867,10 @@ export function ActivationQueueScreen() {
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedRequest(req)}
+                              onClick={() => {
+                                setSelectedRequest(req);
+                                setIsCreateOpen(false);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -1012,7 +1030,18 @@ export function ActivationQueueScreen() {
           </div>
         </div>
 
-        {/* Right Side Details Panel */}
+        {isCreateOpen ? (
+          <div className="lg:col-span-4">
+            <CreateActivationRequestForm
+              onClose={() => setIsCreateOpen(false)}
+              onSuccess={(created) => {
+                setSelectedRequest(mapBackendToQueue(created));
+                setIsCreateOpen(false);
+                refetchAll();
+              }}
+            />
+          </div>
+        ) : (
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           <div className="flex items-center justify-between pb-1">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -1155,6 +1184,7 @@ export function ActivationQueueScreen() {
             </>
           )}
         </div>
+        )}
       </div>
     </div>
   );

@@ -28,7 +28,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { PurchaseRecord, ProductType, PlanEdition } from './purchaseActivationTypes';
-import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
+import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
+import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import { RegisterPurchaseModal } from './RegisterPurchaseModal';
 import {
   useGetPurchaseActivationPaginatedQuery,
@@ -75,6 +76,7 @@ function mapBackendPurchase(row: any): LivePurchaseRecord {
     planEdition: (row.plan_edition_display || row.Plan_Edition_Name || row.plan_name || 'Standard') as PlanEdition,
     purchaseDate: row.Purchase_Date || '-',
     amount: Number(row.Amount || 0),
+    currency: row.Currency || undefined,
     paymentStatus: (row.Payment_Status || 'Pending') as any,
     activationStatus: (row.Activation_Status || 'Pending') as any,
     channel: row.Purchase_Channel || 'Direct',
@@ -88,7 +90,8 @@ function mapBackendPurchase(row: any): LivePurchaseRecord {
 export function PurchasesScreen() {
   const [selectedPurchase, setSelectedPurchase] = useState<LivePurchaseRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(true);
+  const [createResetKey, setCreateResetKey] = useState(0);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
   const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -214,7 +217,10 @@ export function PurchasesScreen() {
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
     const item = filteredPurchases.find((p) => p.id === id);
-    if (item) setSelectedPurchase(item);
+    if (item) {
+      setIsModalOpen(false);
+      setSelectedPurchase(item);
+    }
   };
 
   const handleReset = () => {
@@ -283,7 +289,10 @@ export function PurchasesScreen() {
         </div>
 
         <Button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => {
+            setCreateResetKey((k) => k + 1);
+            setIsModalOpen(true);
+          }}
           className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
         >
           <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -596,7 +605,10 @@ export function PurchasesScreen() {
                     return (
                       <tr
                         key={purchase.id}
-                        onClick={() => setSelectedPurchase(purchase)}
+                        onClick={() => {
+                          setIsModalOpen(false);
+                          setSelectedPurchase(purchase);
+                        }}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -650,7 +662,7 @@ export function PurchasesScreen() {
                         )}
                         {visibleCols.amount && (
                           <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100">
-                            {formatINR(purchase.amount)}
+                            {formatPurchaseAmount(purchase.amount, purchase.currency)}
                           </td>
                         )}
                         {visibleCols.paymentStatus && (
@@ -847,20 +859,25 @@ export function PurchasesScreen() {
 
         {/* Right Side Details or Inline Register Purchase Panel */}
         <div className="lg:col-span-4 flex flex-col gap-4">
-          {isModalOpen ? (
+          {isModalOpen || !selectedPurchase ? (
             <RegisterPurchaseModal
+              key={createResetKey}
               inline
-              isOpen={isModalOpen}
-              onClose={() => setIsModalOpen(false)}
+              isOpen={true}
+              canClose={Boolean(selectedPurchase)}
+              onClose={() => {
+                if (selectedPurchase) {
+                  setIsModalOpen(false);
+                } else {
+                  setCreateResetKey((k) => k + 1);
+                }
+              }}
               onSuccess={(newP) => {
                 setSelectedPurchase(newP);
+                setIsModalOpen(false);
                 refetchPurchases();
               }}
             />
-          ) : !selectedPurchase ? (
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-6 text-center text-xs text-slate-400">
-              Select a purchase row to view details and timeline.
-            </div>
           ) : (
             <>
               {/* Card 1: Purchase Details */}
@@ -903,7 +920,7 @@ export function PurchasesScreen() {
               <div className="flex justify-between items-center">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Amount</span>
                 <span className="font-bold text-slate-900 dark:text-slate-100">
-                  {formatINR(selectedPurchase.amount)}
+                  {formatPurchaseAmount(selectedPurchase.amount, selectedPurchase.currency)}
                 </span>
               </div>
               <div className="flex justify-between items-center">
