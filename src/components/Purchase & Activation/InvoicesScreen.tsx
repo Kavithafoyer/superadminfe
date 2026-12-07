@@ -71,6 +71,12 @@ function mapBackendToInvoice(row: any): LiveInvoiceRecord {
     currency: row.Currency || undefined,
     taxPercentage: Number(row.Tax_Percentage ?? 18),
     purchaseCode: row.purchase_code || undefined,
+    customerId: row.Customer_Id ? Number(row.Customer_Id) : undefined,
+    notes: row.Notes || undefined,
+    sentToEmail: row.Sent_To_Email || undefined,
+    sentAt: row.Sent_At || undefined,
+    purchaseId: row.Purchase_Id ? Number(row.Purchase_Id) : undefined,
+    outstandingAmount: row.Outstanding_Amount == null ? undefined : Number(row.Outstanding_Amount),
     status,
     amountExclTax: exclTax,
     gst18: taxAmt,
@@ -96,6 +102,7 @@ function mapBackendToInvoice(row: any): LiveInvoiceRecord {
 
 export function InvoicesScreen() {
   const { data: companyDetails } = useGetCompanyDetailsQuery();
+  const [draftToEdit, setDraftToEdit] = useState<InvoiceRecord>();
   const [selectedInvoice, setSelectedInvoice] = useState<LiveInvoiceRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(true);
@@ -252,7 +259,15 @@ export function InvoicesScreen() {
         setPdfPreviewInvoice(res?.data || inv);
         return;
       }
-      toast.success(`Action "${action}" completed for ${inv.id}`);
+      if (action === 'send') {
+        toast.success(`Invoice sent to ${res?.data?.Sent_To_Email || 'the customer'}.`);
+        if (!res?.has_payment_link && Number(res?.data?.Outstanding_Amount) > 0) {
+          toast.info(res?.payment_link_unavailable_reason || 'The email was sent without a Pay Now link.');
+        }
+      } else {
+        toast.success(`Action "${action}" completed for ${inv.id}`);
+      }
+      if (res?.data && selectedInvoice?.id === inv.id) setSelectedInvoice(mapBackendToInvoice(res.data));
       refetchInvoices();
     } catch (err: any) {
       toast.error(err?.data?.Error || `Failed to run ${action}`);
@@ -314,6 +329,7 @@ export function InvoicesScreen() {
 
         <Button
           onClick={() => {
+            setDraftToEdit(undefined);
             setCreateResetKey((k) => k + 1);
             setIsModalOpen(true);
           }}
@@ -395,6 +411,7 @@ export function InvoicesScreen() {
         {[
           { label: `All Invoices (${kpiData?.tab_counts?.all_invoices ?? kpiData?.total_invoices ?? 0})`, key: 'All Invoices' },
           { label: `Paid (${kpiData?.tab_counts?.paid ?? kpiData?.paid_count ?? 0})`, key: 'Paid' },
+          { label: 'Partially Paid', key: 'Partially Paid' },
           { label: `Pending (${kpiData?.tab_counts?.pending ?? kpiData?.pending_count ?? 0})`, key: 'Pending' },
           { label: `Overdue (${kpiData?.tab_counts?.overdue ?? kpiData?.overdue_count ?? 0})`, key: 'Overdue' },
           { label: `Draft (${kpiData?.tab_counts?.draft ?? kpiData?.draft_count ?? 0})`, key: 'Draft' },
@@ -749,6 +766,16 @@ export function InvoicesScreen() {
                             </button>
                             <button
                               type="button"
+                              disabled={isActionRunning || inv.status === 'Cancelled' || !inv.backendId}
+                              onClick={() => handleInvoiceAction(inv, 'send')}
+                              title="Send Invoice Email"
+                              aria-label={`Send invoice ${inv.id} by email`}
+                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Mail className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
                               onClick={(e) => {
                                 const rect = e.currentTarget.getBoundingClientRect();
                                 if (openActionRowId === inv.id) {
@@ -787,6 +814,7 @@ export function InvoicesScreen() {
                               >
                                 View PDF
                               </button>
+                              {!inv.purchaseId && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -798,17 +826,7 @@ export function InvoicesScreen() {
                               >
                                 Mark Paid
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenActionRowId(null);
-                                  setActionMenuPos(null);
-                                  handleInvoiceAction(inv, 'send');
-                                }}
-                                className="w-full px-3 py-1.5 text-left hover:bg-purple-50 text-slate-700 dark:text-slate-200 cursor-pointer"
-                              >
-                                Send Invoice Email
-                              </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -919,10 +937,12 @@ export function InvoicesScreen() {
           {isModalOpen || !selectedInvoice ? (
             <CreateInvoiceModal
               key={createResetKey}
+              draft={draftToEdit}
               inline
               isOpen={true}
               canClose={Boolean(selectedInvoice)}
               onClose={() => {
+                setDraftToEdit(undefined);
                 if (selectedInvoice) {
                   setIsModalOpen(false);
                 } else {
@@ -930,6 +950,7 @@ export function InvoicesScreen() {
                 }
               }}
               onSuccess={(newInv) => {
+                setDraftToEdit(undefined);
                 setSelectedInvoice(newInv);
                 setIsModalOpen(false);
                 refetchInvoices();
@@ -1001,6 +1022,18 @@ export function InvoicesScreen() {
               </span>
             </div>
           </div>
+
+          {selectedInvoice.outstandingAmount !== undefined && (
+            <p className="text-xs font-semibold">
+              Outstanding balance {formatPurchaseAmount(selectedInvoice.outstandingAmount, selectedInvoice.currency)}
+            </p>
+          )}
+
+          {selectedInvoice.sentAt && selectedInvoice.sentToEmail && (
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Last emailed to {selectedInvoice.sentToEmail} on {new Date(selectedInvoice.sentAt).toLocaleString('en-IN')}
+            </p>
+          )}
 
           {/* Payment Information */}
           <div className="space-y-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
@@ -1085,7 +1118,21 @@ export function InvoicesScreen() {
             </div>
           </div>
 
-          {selectedInvoice.status !== 'Paid' && (
+          {selectedInvoice.status === 'Draft' && selectedInvoice.purchaseId && selectedInvoice.customerId && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDraftToEdit(selectedInvoice);
+                setCreateResetKey((key) => key + 1);
+                setIsModalOpen(true);
+              }}
+            >
+              Edit Draft
+            </Button>
+          )}
+
+          {!selectedInvoice.purchaseId && selectedInvoice.status !== 'Paid' && (
             <Button
               type="button"
               size="sm"
@@ -1127,7 +1174,7 @@ export function InvoicesScreen() {
               className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold flex items-center gap-1.5 justify-center cursor-pointer shadow-2xs"
             >
               <Mail className="h-3.5 w-3.5" />
-              <span>Send</span>
+              <span>Send Invoice</span>
             </Button>
           </div>
         </div>

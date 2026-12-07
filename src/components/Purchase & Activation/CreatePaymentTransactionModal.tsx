@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import { X, CreditCard, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
+import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import {
   useCreatePurchasePaymentTransactionMutation,
-  useGetPurchaseActivationLookupsQuery,
+  useGetAccountFullListQuery,
+  useGetPurchaseInvoiceCRUDQuery,
+  useGetPurchaseInvoiceListWithoutPaginationQuery,
 } from '@/service/api/superAdminService';
 
 interface Props {
@@ -23,63 +27,79 @@ export function CreatePaymentTransactionModal({
   onSuccess,
   inline = false,
 }: Props) {
-  const { data: lookups } = useGetPurchaseActivationLookupsQuery();
   const [createPaymentTxn, { isLoading: isSaving }] = useCreatePurchasePaymentTransactionMutation();
 
   const [customerId, setCustomerId] = useState('');
-  const [customerName, setCustomerName] = useState('');
-  const [productId, setProductId] = useState('');
-  const [productName, setProductName] = useState('Pegatto CRM');
-  const [planId, setPlanId] = useState('');
-  const [planName, setPlanName] = useState('Professional');
+  const [invoiceId, setInvoiceId] = useState('');
+  const [requestKey, setRequestKey] = useState('');
+  const [amountOverride, setAmountOverride] = useState<string | null>(null);
   const [transactionType, setTransactionType] = useState('Purchase');
   const [paymentMethod, setPaymentMethod] = useState('Razorpay (UPI)');
-  const [amount, setAmount] = useState('49900');
-  const [currency, setCurrency] = useState('INR');
-  const [status, setStatus] = useState<'Success' | 'Pending' | 'Failed' | 'Refunded'>('Success');
+  const [status, setStatus] = useState<'Success' | 'Pending' | 'Failed'>('Success');
   const [orderId, setOrderId] = useState('');
   const [paymentRefNo, setPaymentRefNo] = useState('');
   const [notes, setNotes] = useState('');
 
-  const customersList = lookups?.customers || [];
-  const productsList = lookups?.products || [];
-  const plansList = lookups?.plans || [];
+  const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen });
+  const invoices = useGetPurchaseInvoiceListWithoutPaginationQuery(
+    isOpen && customerId ? { Customer_Id: customerId } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
+  const invoiceDetails = useGetPurchaseInvoiceCRUDQuery(
+    isOpen && invoiceId ? { id: invoiceId } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
 
-  useEffect(() => {
-    if (productsList.length > 0 && !productId) {
-      setProductId(String(productsList[0].id));
-      setProductName(productsList[0].Product_Name || 'Pegatto CRM');
-    }
-  }, [productsList, productId]);
+  const customer = customers.currentData?.find((account) => String(account.id) === customerId);
+  const customerInvoices = invoices.currentData?.filter((row) => String(row.Customer_Id) === customerId) ?? [];
+  const row = invoiceDetails.currentData;
+  const invoice = row && String(row.id) === invoiceId && String(row.Customer_Id) === customerId && !row.Is_Deleted
+    ? row
+    : undefined;
+  const customerName = invoice?.customer_name || invoice?.Customer_Name ||
+    customer?.Organization_Name || customer?.Contact_Name || customer?.Account_Id;
+  const productName = invoice?.product_name || invoice?.Product_Name;
+  const planName = invoice?.plan_edition_display || invoice?.Plan_Edition_Name || invoice?.plan_name;
+  const invoiceTotal = invoice?.Total_Amount == null || invoice.Total_Amount === '' ? NaN : Number(invoice.Total_Amount);
+  const outstanding = Number(invoice?.Outstanding_Amount);
+  const isPayable = invoice && !invoice.Billing_Block_Reason && !['Paid', 'Draft', 'Cancelled'].includes(invoice.Status) &&
+    Number.isFinite(outstanding) && outstanding > 0;
+  const amount = amountOverride ?? (isPayable ? outstanding.toFixed(2) : '');
+  const currency = String(invoice?.Currency || 'INR').toUpperCase();
+  const failedQuery = [customers, invoices, invoiceDetails].find((query) => query.isError);
+  const invoiceReady = Boolean(customer && invoice && Number.isFinite(invoiceTotal) && invoiceTotal >= 0 &&
+    /^[A-Z]{3}$/.test(currency) && !failedQuery && !invoices.isFetching && !invoiceDetails.isFetching);
+  const canSubmit = invoiceReady && isPayable && Number(amount) > 0 && Number(amount) <= outstanding && /^\d{1,10}(?:\.\d{1,2})?$/.test(amount);
 
-  useEffect(() => {
-    if (plansList.length > 0 && !planId) {
-      setPlanId(String(plansList[0].id));
-      setPlanName(plansList[0].Plan_Name || 'Professional');
-    }
-  }, [plansList, planId]);
+  function selectInvoice(id: string) {
+    setInvoiceId(id);
+    setRequestKey(id ? crypto.randomUUID() : '');
+    setAmountOverride(null);
+  }
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName.trim() && !customerId) {
-      toast.error('Please select or enter customer/tenant name');
-      return;
-    }
+    if (!canSubmit || !invoice || isSaving) return;
 
     try {
-      const currencySymbol = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
-      const res: any = await createPaymentTxn({
-        ...(customerId ? { Customer_Id: Number(customerId) } : {}),
-        Customer_Name: customerName.trim(),
-        ...(productId ? { Product_Id: Number(productId) } : {}),
+      const currencySymbol = new Intl.NumberFormat('en-IN', { style: 'currency', currency })
+        .formatToParts(0).find((part) => part.type === 'currency')?.value;
+      const res = await createPaymentTxn({
+        Invoice_Id: invoice.id,
+        Request_Key: requestKey || undefined,
+        Purchase_Id: invoice.Purchase_Id || undefined,
+        Customer_Id: Number(customerId),
+        Customer_Name: customerName,
+        Product_Id: invoice.Product_Id || undefined,
         Product_Name: productName,
-        ...(planId ? { Plan_Id: Number(planId) } : {}),
+        Plan_Id: invoice.Plan_Id || undefined,
+        Edition_Id: invoice.Edition_Id || undefined,
         Plan_Edition_Name: planName,
         Transaction_Type: transactionType,
         Payment_Method: paymentMethod,
-        Amount: Number(amount || 0),
+        Amount: Number(amount).toFixed(2),
         Currency: currency,
         Currency_Symbol: currencySymbol,
         Status: status,
@@ -125,124 +145,85 @@ export function CreatePaymentTransactionModal({
       </div>
 
       <form onSubmit={handleSubmit} className="p-5 space-y-3.5">
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-            Customer / Tenant <span className="text-rose-500">*</span>
-          </label>
-          {customersList.length > 0 && (
-            <select
-              value={customerId}
-              onChange={(e) => {
-                const val = e.target.value;
-                setCustomerId(val);
-                const found = customersList.find((c: any) => String(c.id) === val);
-                if (found) setCustomerName(found.Organization_Name || found.Contact_Name || '');
-              }}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] mb-2"
-            >
-              <option value="">Select Existing Customer (or type below)</option>
-              {customersList.map((c: any) => (
-                <option key={c.id} value={String(c.id)}>
-                  {c.Organization_Name || c.Contact_Name} ({c.Account_Id})
-                </option>
-              ))}
-            </select>
-          )}
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Customer / Tenant
+          <select
+            required
+            value={customerId}
+            onChange={(e) => {
+              setCustomerId(e.target.value);
+              selectInvoice('');
+            }}
+            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <option value="">{customers.isFetching ? 'Loading customers...' : 'Select a customer'}</option>
+            {customers.currentData?.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.Organization_Name || account.Contact_Name || account.Account_Id}
+                {account.Account_Id && (account.Organization_Name || account.Contact_Name) ? ` (${account.Account_Id})` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Invoice
+          <select
+            required
+            value={invoiceId}
+            disabled={!customerId || invoices.isFetching}
+            onChange={(e) => selectInvoice(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
+          >
+            <option value="">{invoices.isFetching ? 'Loading invoices...' : 'Select an invoice'}</option>
+            {customerInvoices.map((item) => (
+              <option key={item.id} value={item.id}>
+                {[item.Invoice_No || item.Invoice_Code || item.id, item.Invoice_Date, item.product_name || item.Product_Name]
+                  .filter(Boolean).join(' / ')}
+              </option>
+            ))}
+          </select>
+        </label>
+        {failedQuery ? (
+          <div role="alert" className="flex items-center gap-2 text-xs text-rose-600">
+            Could not load payment details.
+            <Button type="button" variant="outline" size="sm" onClick={() => failedQuery.refetch()}>Retry</Button>
+          </div>
+        ) : customerId && invoices.currentData && !invoices.isFetching && customerInvoices.length === 0 ? (
+          <p role="status" className="text-xs text-slate-500">No invoices found for this customer.</p>
+        ) : invoiceId && invoiceDetails.isFetching ? (
+          <p role="status" className="text-xs text-slate-500">Loading invoice details...</p>
+        ) : invoiceId && !invoiceReady && !invoices.isFetching ? (
+          <p role="status" className="text-xs text-slate-500">This invoice is missing valid payment details.</p>
+        ) : null}
+        {invoiceReady && invoice && (
+          <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
+            <div><dt>Invoice date</dt><dd className="font-semibold">{invoice.Invoice_Date || '-'}</dd></div>
+            <div><dt>Due date</dt><dd className="font-semibold">{invoice.Due_Date || '-'}</dd></div>
+            <div><dt>Invoice status</dt><dd className="font-semibold">{invoice.Status || '-'}</dd></div>
+            <div><dt>Purchase</dt><dd className="font-semibold">{invoice.purchase_code || '-'}</dd></div>
+            <div><dt>Product</dt><dd className="font-semibold">{productName || '-'}</dd></div>
+            <div><dt>Plan / Edition</dt><dd className="font-semibold">{[invoice.plan_name, planName].filter((name, index, all) => name && all.indexOf(name) === index).join(' / ') || '-'}</dd></div>
+            <div><dt>Invoice total</dt><dd className="font-semibold">{formatPurchaseAmount(invoiceTotal, currency)}</dd></div>
+            <div><dt>Outstanding balance</dt><dd className="font-semibold">{Number.isFinite(outstanding) ? formatPurchaseAmount(outstanding, currency) : '-'}</dd></div>
+          </dl>
+        )}
+        {invoiceReady && !isPayable && (
+          <p role="status" className="text-xs text-slate-500">{invoice?.Billing_Block_Reason || 'This invoice has no payable balance or has not been issued.'}</p>
+        )}
+        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+          Payment amount{invoiceReady ? ` (${currency})` : ''}
           <Input
-            value={customerName}
-            onChange={(e) => setCustomerName(e.target.value)}
-            placeholder="e.g. Euro Textiles"
-            className="text-xs h-9"
+            type="number"
+            min="0.01"
+            max={isPayable ? outstanding : undefined}
+            step="0.01"
+            value={invoiceReady ? amount : ''}
+            onChange={(e) => setAmountOverride(e.target.value)}
+            disabled={!invoiceReady || !isPayable}
+            className="mt-1 text-xs h-9"
             required
           />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Product
-            </label>
-            <select
-              value={productId || productName}
-              onChange={(e) => {
-                const val = e.target.value;
-                const found = productsList.find((p: any) => String(p.id) === val);
-                if (found) {
-                  setProductId(String(found.id));
-                  setProductName(found.Product_Name);
-                } else {
-                  setProductId('');
-                  setProductName(val);
-                }
-              }}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            >
-              {productsList.map((p: any) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.Product_Name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Plan / Edition
-            </label>
-            <select
-              value={planId || planName}
-              onChange={(e) => {
-                const val = e.target.value;
-                const found = plansList.find((pl: any) => String(pl.id) === val);
-                if (found) {
-                  setPlanId(String(found.id));
-                  setPlanName(found.Plan_Name);
-                } else {
-                  setPlanId('');
-                  setPlanName(val);
-                }
-              }}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            >
-              {plansList.map((pl: any) => (
-                <option key={pl.id} value={String(pl.id)}>
-                  {pl.Plan_Name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Amount <span className="text-rose-500">*</span>
-            </label>
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              className="text-xs h-9"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Currency
-            </label>
-            <select
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            >
-              <option value="INR">INR (₹)</option>
-              <option value="USD">USD ($)</option>
-              <option value="EUR">EUR (€)</option>
-            </select>
-          </div>
-        </div>
+        </label>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
@@ -258,7 +239,6 @@ export function CreatePaymentTransactionModal({
               <option value="Renewal">Renewal</option>
               <option value="Add-on">Add-on</option>
               <option value="Upgrade">Upgrade</option>
-              <option value="Refund">Refund</option>
             </select>
           </div>
           <div>
@@ -292,7 +272,6 @@ export function CreatePaymentTransactionModal({
               <option value="Success">Success</option>
               <option value="Pending">Pending</option>
               <option value="Failed">Failed</option>
-              <option value="Refunded">Refunded</option>
             </select>
           </div>
           <div>
@@ -339,7 +318,7 @@ export function CreatePaymentTransactionModal({
           </Button>
           <Button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || !canSubmit}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 cursor-pointer"
           >
             {isSaving ? (

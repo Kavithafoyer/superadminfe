@@ -29,7 +29,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { PaymentTxnRecord } from './purchaseActivationTypes';
-import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
+import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
+import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import { CreatePaymentTransactionModal } from './CreatePaymentTransactionModal';
 import {
   useGetPurchasePaymentTransactionPaginatedQuery,
@@ -42,6 +43,7 @@ import {
 } from '@/service/api/superAdminService';
 
 interface LivePaymentTxnRecord extends PaymentTxnRecord {
+  currency?: string;
   backendId?: number;
   productName?: string;
   planEdition?: string;
@@ -84,6 +86,7 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
     transactionType: row.Transaction_Type || 'Purchase',
     paymentMethod: row.Payment_Method || row.Payment_Mode || 'Online / UPI',
     amount: Number(row.Amount || 0),
+    currency: row.Currency || undefined,
     refundedAmount: Number(row.Refunded_Amount || 0),
     dateTime: formatDateTime(row.Transaction_Date || row.Payment_Date),
     status,
@@ -628,7 +631,7 @@ export function PaymentTransactionsScreen() {
                   { key: 'orderId', label: 'Order ID' },
                   { key: 'customer', label: 'Customer / Tenant' },
                   { key: 'productPlan', label: 'Product / Plan' },
-                  { key: 'amount', label: 'Amount (₹)' },
+                  { key: 'amount', label: 'Amount' },
                   { key: 'method', label: 'Payment Method' },
                   { key: 'status', label: 'Status' },
                   { key: 'dateTime', label: 'Date & Time' },
@@ -671,7 +674,7 @@ export function PaymentTransactionsScreen() {
                   {visibleCols.orderId && <th className="p-3.5 font-bold">Order ID</th>}
                   {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
                   {visibleCols.productPlan && <th className="p-3.5 font-bold">Product / Plan</th>}
-                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
+                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount</th>}
                   {visibleCols.method && <th className="p-3.5 font-bold">Payment Method</th>}
                   {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
                   {visibleCols.dateTime && <th className="p-3.5 font-bold">Date & Time</th>}
@@ -753,7 +756,7 @@ export function PaymentTransactionsScreen() {
                         )}
                         {visibleCols.amount && (
                           <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                            {txn.amount.toLocaleString('en-IN')}
+                            {formatPurchaseAmount(txn.amount, txn.currency)}
                           </td>
                         )}
                         {visibleCols.method && (
@@ -1044,7 +1047,7 @@ export function PaymentTransactionsScreen() {
                 <div className="grid grid-cols-12 gap-1 py-0.5">
                   <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Amount</span>
                   <span className="col-span-7 font-bold text-slate-900 dark:text-slate-100">
-                    : {formatINR(selectedTxn.amount)}
+                    : {formatPurchaseAmount(selectedTxn.amount, selectedTxn.currency)}
                   </span>
                 </div>
                 <div className="grid grid-cols-12 gap-1 py-0.5">

@@ -8,7 +8,7 @@ export type ProductType =
 
 export type PlanEdition = "Standard" | "Professional" | "Enterprise";
 
-export type PaymentStatus = "Paid" | "UnPaid" | "Pending" | "Failed" | "Refunded";
+export type PaymentStatus = "Paid" | "UnPaid" | "Partially Paid" | "Pending" | "Failed" | "Refunded";
 
 export type ActivationStatus = "Activated" | "Pending" | "Failed" | "Active";
 
@@ -112,6 +112,13 @@ export interface PaymentTransactionRecord {
 
 // 5. Invoice Item
 export interface InvoiceRecord {
+  backendId?: number;
+  purchaseId?: number;
+  customerId?: number;
+  notes?: string;
+  sentToEmail?: string;
+  sentAt?: string;
+  outstandingAmount?: number;
   id: string; // e.g. INV-100458
   customerTenant: string;
   productPlan: string;
@@ -121,7 +128,7 @@ export interface InvoiceRecord {
   currency?: string;
   taxPercentage?: number;
   purchaseCode?: string;
-  status: "Paid" | "Pending" | "Overdue" | "Draft" | "Cancelled";
+  status: "Paid" | "Pending" | "Overdue" | "Partially Paid" | "Draft" | "Cancelled";
   amountExclTax: number;
   gst18: number;
   paymentInfo?: {

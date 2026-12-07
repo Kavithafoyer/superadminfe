@@ -5028,7 +5028,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
     updatePurchasePaymentTransaction: builder.mutation<
       any,
@@ -5039,7 +5039,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "PUT",
         body,
       }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
     deletePurchasePaymentTransaction: builder.mutation<
       any,
@@ -5049,7 +5049,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         url: `superadmin/PurchasePaymentTransactionCRUD/?id=${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
     getPurchasePaymentTransactionPaginated: builder.query<
       any,
@@ -5155,7 +5155,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseActivations"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
 
     // =========================================================================
