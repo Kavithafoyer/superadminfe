@@ -11,6 +11,7 @@ import { InvoiceRecord } from './purchaseActivationTypes';
 import { StandardInvoiceTemplate, printStandardInvoice } from './StandardInvoiceTemplate';
 import {
   useCreatePurchaseInvoiceMutation,
+  useUpdatePurchaseInvoiceMutation,
   useGetAccountFullListQuery,
   useGetPurchaseActivationCRUDQuery,
   useGetPurchaseActivationListWithoutPaginationQuery,
@@ -24,6 +25,7 @@ interface Props {
   onSuccess: (newInvoice: InvoiceRecord) => void;
   inline?: boolean;
   canClose?: boolean;
+  draft?: InvoiceRecord;
 }
 
 export function CreateInvoiceModal({
@@ -32,19 +34,22 @@ export function CreateInvoiceModal({
   onSuccess,
   inline = false,
   canClose = true,
+  draft,
 }: Props) {
   const { data: companyDetails } = useGetCompanyDetailsQuery();
-  const [createPurchaseInvoice, { isLoading: isSaving }] = useCreatePurchaseInvoiceMutation();
+  const [createPurchaseInvoice, { isLoading: isCreating }] = useCreatePurchaseInvoiceMutation();
+  const [updatePurchaseInvoice, { isLoading: isUpdating }] = useUpdatePurchaseInvoiceMutation();
+  const isSaving = isCreating || isUpdating;
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
-  const [customerId, setCustomerId] = useState('');
-  const [purchaseId, setPurchaseId] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
-  const [paymentMethod, setPaymentMethod] = useState('Online Gateway');
-  const [paymentRefNo, setPaymentRefNo] = useState('');
-  const [notes, setNotes] = useState('');
-  const [status, setStatus] = useState<'Paid' | 'Pending' | 'Draft'>('Pending');
+  const [customerId, setCustomerId] = useState(() => draft?.customerId ? String(draft.customerId) : '');
+  const [purchaseId, setPurchaseId] = useState(() => draft?.purchaseId ? String(draft.purchaseId) : '');
+  const [invoiceDate, setInvoiceDate] = useState(() => draft?.invoiceDate || new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState(() => draft?.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
+  const [paymentMethod, setPaymentMethod] = useState(draft?.paymentInfo?.method || 'Online Gateway');
+  const [paymentRefNo, setPaymentRefNo] = useState(draft?.paymentInfo?.transactionId === '-' ? '' : draft?.paymentInfo?.transactionId || '');
+  const [notes, setNotes] = useState(draft?.notes || '');
+  const [status, setStatus] = useState<'Pending' | 'Draft'>(draft ? 'Draft' : 'Pending');
 
   const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen });
   const purchases = useGetPurchaseActivationListWithoutPaginationQuery(
@@ -97,7 +102,7 @@ export function CreateInvoiceModal({
     if (!canInvoice || !purchase || isSaving) return;
 
     try {
-      const res: any = await createPurchaseInvoice({
+      const payload = {
         Purchase_Id: purchase.id,
         Customer_Id: Number(customerId),
         Customer_Name: customerTenant,
@@ -116,12 +121,16 @@ export function CreateInvoiceModal({
         Total_Amount: totalAmt,
         Status: status,
         Payment_Method: paymentMethod || undefined,
-        Payment_Ref_No: paymentRefNo.trim() || undefined,
-        Notes: notes.trim() || undefined,
-      }).unwrap();
+        Payment_Ref_No: paymentRefNo.trim() || null,
+        Notes: notes.trim() || null,
+      };
+      const res = await (draft?.backendId
+        ? updatePurchaseInvoice({ ...payload, id: draft.backendId })
+        : createPurchaseInvoice(payload)).unwrap();
 
       const created = res?.data || res;
       const newInvoice: InvoiceRecord = {
+        backendId: Number(created?.id),
         id: created?.Invoice_No || created?.Invoice_Code || `INV-${created?.id || 'NEW'}`,
         customerTenant: created?.Customer_Name || customerTenant,
         productPlan: `${created?.Product_Name || productName} – ${created?.Plan_Edition_Name || planName}`,
@@ -129,6 +138,10 @@ export function CreateInvoiceModal({
         dueDate: created?.Due_Date || dueDate,
         amount: Number(created?.Total_Amount ?? totalAmt),
         currency: created?.Currency || currency,
+        customerId: Number(created?.Customer_Id || customerId),
+        notes: created?.Notes || undefined,
+        purchaseId: Number(created?.Purchase_Id || purchase.id),
+        outstandingAmount: Number(created?.Outstanding_Amount ?? totalAmt),
         purchaseCode: created?.purchase_code || purchase.Purchase_Id || purchase.Purchase_Code,
         taxPercentage: Number(created?.Tax_Percentage ?? taxRate),
         status: created?.Status || status,
@@ -136,18 +149,18 @@ export function CreateInvoiceModal({
         gst18: Number(created?.Tax_Amount ?? gstAmt),
         paymentInfo: {
           status: created?.Status || status,
-          date: created?.Payment_Date || (status === 'Paid' ? 'Paid today' : 'Pending'),
+          date: created?.Payment_Date || 'Pending',
           method: created?.Payment_Method || paymentMethod,
           transactionId: created?.Payment_Ref_No || paymentRefNo || '-',
         },
         timeline: [
           { title: 'Invoice Created', date: 'Just now', completed: true },
-          { title: 'Payment Received', date: status === 'Paid' ? 'Just now' : 'Pending', completed: status === 'Paid' },
+          { title: 'Payment Received', date: created?.Payment_Date || 'Pending', completed: created?.Status === 'Paid' },
         ],
       };
 
+      toast.success(`Invoice ${newInvoice.id} is ready.`);
       onSuccess(newInvoice);
-      toast.success(`Invoice ${newInvoice.id} created successfully!`);
       onClose();
     } catch (err: any) {
       toast.error(err?.data?.Error || err?.data?.detail || 'Failed to create invoice');
@@ -168,7 +181,7 @@ export function CreateInvoiceModal({
             <Receipt className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">Create Invoice</h3>
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">{draft ? 'Edit Draft Invoice' : 'Create Invoice'}</h3>
             <p className="text-xs text-slate-500">Generate an invoice from a customer purchase</p>
           </div>
         </div>
@@ -189,6 +202,7 @@ export function CreateInvoiceModal({
           <select
             required
             value={customerId}
+            disabled={Boolean(draft)}
             onChange={(e) => {
               setCustomerId(e.target.value);
               setPurchaseId('');
@@ -210,7 +224,7 @@ export function CreateInvoiceModal({
             required
             value={purchaseId}
             onChange={(e) => setPurchaseId(e.target.value)}
-            disabled={!customerId || purchases.isFetching}
+            disabled={Boolean(draft) || !customerId || purchases.isFetching}
             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
           >
             <option value="">{purchases.isFetching ? 'Loading purchases...' : 'Select a purchase'}</option>
@@ -290,8 +304,7 @@ export function CreateInvoiceModal({
               onChange={(e) => setStatus(e.target.value as typeof status)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] h-9"
             >
-              <option value="Paid">Paid</option>
-              <option value="Pending">Pending</option>
+              <option value="Pending">Issue invoice (Pending payment)</option>
               <option value="Draft">Draft</option>
             </select>
           </div>
@@ -362,7 +375,7 @@ export function CreateInvoiceModal({
                 Creating...
               </>
             ) : (
-              'Generate Invoice'
+              draft ? 'Save Invoice' : 'Generate Invoice'
             )}
           </Button>
         </div>

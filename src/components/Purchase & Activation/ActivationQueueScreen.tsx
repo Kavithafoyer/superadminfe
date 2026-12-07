@@ -35,6 +35,7 @@ import {
   useFilterActivationQueueQuery,
   useGetActivationQueueKPIQuery,
   useDeleteActivationQueueMutation,
+  useActivationQueueActionMutation,
   useGetPurchaseActivationLookupsQuery,
   downloadActivationQueueExportCsv,
 } from '@/service/api/superAdminService';
@@ -150,10 +151,11 @@ export function ActivationQueueScreen() {
   const [rowsPerPage, setRowsPerPage] = useState('10');
 
   const { data: lookups } = useGetPurchaseActivationLookupsQuery();
-  const { data: approvalInbox = [], refetch: refetchApprovals } = useGetApprovalInboxQuery(
+  const { data: approvalInbox = [], isSuccess: approvalsLoaded, isFetching: approvalsLoading, refetch: refetchApprovals } = useGetApprovalInboxQuery(
     { status: 'ALL', scope: 'all' },
     { refetchOnMountOrArgChange: true }
   );
+  const [runQueueAction, { isLoading: isDeciding }] = useActivationQueueActionMutation();
   const [deleteQueueRequest] = useDeleteActivationQueueMutation();
 
   const statusParam = statusSubTab === 'All Requests' ? undefined : statusSubTab;
@@ -311,14 +313,22 @@ export function ActivationQueueScreen() {
     refetchApprovals();
   };
 
-  const handleNavigateToApproval = (req: LiveQueueRecord) => {
+  const handleApprovalAction = async (req: LiveQueueRecord, action: 'approve_activate' | 'reject') => {
+    if (isDeciding || approvalsLoading) return;
     const linked = getLinkedApproval(req);
     setOpenActionRowId(null);
     setActionMenuPos(null);
-    if (linked) {
-      router.push(`/approvals/${linked.id}`);
-    } else {
-      router.push('/approvals');
+    if (linked || !approvalsLoaded || !req.backendId) {
+      router.push(linked ? `/approvals/${linked.id}` : '/approvals');
+      return;
+    }
+    try {
+      const result = await runQueueAction({ action, id: req.backendId }).unwrap();
+      if (result?.data) setSelectedRequest(mapBackendToQueue(result.data));
+      toast.success(action === 'approve_activate' ? 'Activation approved and provisioned.' : 'Activation request rejected.');
+      refetchAll();
+    } catch (error: any) {
+      toast.error(error?.data?.Error || 'Could not update the activation request.');
     }
   };
 
@@ -924,7 +934,7 @@ export function ActivationQueueScreen() {
                   {activeRow.status !== 'Approved' && (
                     <button
                       type="button"
-                      onClick={() => handleNavigateToApproval(activeRow)}
+                      onClick={() => handleApprovalAction(activeRow, 'approve_activate')}
                       className="w-full px-3 py-1.5 text-left text-emerald-600 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer font-medium"
                     >
                       <Check className="h-3.5 w-3.5" />
@@ -934,7 +944,7 @@ export function ActivationQueueScreen() {
                   {activeRow.status !== 'Rejected' && activeRow.status !== 'Approved' && (
                     <button
                       type="button"
-                      onClick={() => handleNavigateToApproval(activeRow)}
+                      onClick={() => handleApprovalAction(activeRow, 'reject')}
                       className="w-full px-3 py-1.5 text-left text-amber-600 hover:bg-amber-50 flex items-center gap-2 cursor-pointer font-medium"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -1163,8 +1173,8 @@ export function ActivationQueueScreen() {
               <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <Button
                   size="sm"
-                  disabled={selectedRequest.status === 'Approved'}
-                  onClick={() => handleNavigateToApproval(selectedRequest)}
+                  disabled={isDeciding || approvalsLoading || selectedRequest.status === 'Approved' || selectedRequest.status === 'Rejected'}
+                  onClick={() => handleApprovalAction(selectedRequest, 'approve_activate')}
                   className="text-xs bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold flex items-center gap-1 justify-center shadow-xs cursor-pointer"
                 >
                   <Check className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -1173,8 +1183,8 @@ export function ActivationQueueScreen() {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={selectedRequest.status === 'Rejected' || selectedRequest.status === 'Approved'}
-                  onClick={() => handleNavigateToApproval(selectedRequest)}
+                  disabled={isDeciding || approvalsLoading || selectedRequest.status === 'Rejected' || selectedRequest.status === 'Approved'}
+                  onClick={() => handleApprovalAction(selectedRequest, 'reject')}
                   className="text-xs border-rose-300 text-rose-600 hover:bg-rose-50 font-semibold flex items-center gap-1 justify-center cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5 stroke-[2.5]" />
