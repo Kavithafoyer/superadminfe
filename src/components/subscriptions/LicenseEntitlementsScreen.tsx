@@ -177,6 +177,7 @@ export function LicenseEntitlementsScreen() {
   const [itemToDelete, setItemToDelete] = useState<{ type: 'license' | 'entitlement'; id: string | number; name: string } | null>(null);
 
   // Side Panel Mode for Tab 3 (Tenant Seat Allocation)
+  const [isSeatPanelOpen, setIsSeatPanelOpen] = useState(false);
   const [seatPanelMode, setSeatPanelMode] = useState<'assign' | 'adjust'>('assign');
   const [editingAssignment, setEditingAssignment] = useState<LicenseMasterRecord | null>(null);
   const [manageSeatsCount, setManageSeatsCount] = useState<number>(50);
@@ -1039,6 +1040,7 @@ export function LicenseEntitlementsScreen() {
     setEditingAssignment(assignment.rawLicense);
     setManageSeatsCount(assignment.totalSeats);
     setSeatPanelMode('adjust');
+    setIsSeatPanelOpen(true);
   };
 
   const handleManageSeatsSubmit = async () => {
@@ -1242,10 +1244,10 @@ export function LicenseEntitlementsScreen() {
     if (Array.isArray(rawCards) && rawCards.length > 0) {
       return rawCards.map((c) => {
         let icon = Key;
-        let colorTheme = 'text-[#6366f1] bg-purple-50 border-purple-100';
+        let colorTheme = 'text-[#6222cc] bg-purple-50 border-purple-100';
         if (c.key === 'total_licenses') {
           icon = Key;
-          colorTheme = 'text-[#6366f1] bg-purple-50 border-purple-100';
+          colorTheme = 'text-[#6222cc] bg-purple-50 border-purple-100';
         } else if (c.key === 'active_licenses') {
           icon = CheckCircle2;
           colorTheme = 'text-emerald-600 bg-emerald-50 border-emerald-100';
@@ -1272,7 +1274,7 @@ export function LicenseEntitlementsScreen() {
         label: 'Total Licenses',
         value: kpiData?.total_licenses ?? totalCount,
         icon: Key,
-        colorTheme: 'text-[#6366f1] bg-purple-50 border-purple-100',
+        colorTheme: 'text-[#6222cc] bg-purple-50 border-purple-100',
       },
       {
         key: 'active_licenses',
@@ -1346,7 +1348,7 @@ export function LicenseEntitlementsScreen() {
             className="text-xs h-9 gap-1.5 border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer rounded-lg"
           >
             {isExporting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6366f1]" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
             ) : (
               <Download className="h-3.5 w-3.5 text-slate-500" />
             )}
@@ -1357,19 +1359,10 @@ export function LicenseEntitlementsScreen() {
             <Button
               type="button"
               onClick={handleStartCreateLicense}
-              className="bg-[#6366f1] hover:bg-[#4f46e5] text-white font-medium text-xs sm:text-sm h-9 px-4 rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-medium text-xs sm:text-sm h-9 px-4 rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>Issue New License</span>
-            </Button>
-          ) : activeTab === 'entitlements' ? (
-            <Button
-              type="button"
-              onClick={handleStartCreateEntitlement}
-              className="bg-[#6366f1] hover:bg-[#4f46e5] text-white font-medium text-xs sm:text-sm h-9 px-4 rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Define Entitlement</span>
             </Button>
           ) : null}
         </div>
@@ -1388,7 +1381,7 @@ export function LicenseEntitlementsScreen() {
                 <span className="text-xs font-semibold text-slate-500">{card.label}</span>
                 <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
                   {isKpiLoading ? (
-                    <Loader2 className="h-5 w-5 animate-spin text-[#6366f1]" />
+                    <Loader2 className="h-5 w-5 animate-spin text-[#6222cc]" />
                   ) : (
                     card.value ?? 0
                   )}
@@ -1416,7 +1409,7 @@ export function LicenseEntitlementsScreen() {
               className={cn(
                 'pb-3 font-semibold transition-all relative cursor-pointer',
                 activeTab === tab.id
-                  ? 'text-[#6366f1] border-b-2 border-[#6366f1] -mb-[1px]'
+                  ? 'text-[#6222cc] border-b-2 border-[#6222cc] -mb-[1px]'
                   : 'text-slate-500 hover:text-slate-800'
               )}
             >
@@ -1443,7 +1436,7 @@ export function LicenseEntitlementsScreen() {
                       setFilterProduct(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-slate-800 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                    className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-slate-800 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                   >
                     <option value="All Products">All Products</option>
                     {productDropdownList.map((p) => (
@@ -1462,7 +1455,7 @@ export function LicenseEntitlementsScreen() {
                       setFilterStatus(e.target.value);
                       setCurrentPage(1);
                     }}
-                    className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-slate-800 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                    className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-slate-800 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                   >
                     <option value="All Status">All Status</option>
                     <option value="Active">Active</option>
@@ -1511,7 +1504,7 @@ export function LicenseEntitlementsScreen() {
                     setSearchQuery('');
                     setCurrentPage(1);
                   }}
-                  className="text-xs text-[#6366f1] h-8"
+                  className="text-xs text-[#6222cc] h-8"
                 >
                   Clear Filters
                 </Button>
@@ -1525,7 +1518,7 @@ export function LicenseEntitlementsScreen() {
             <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Key className="h-4 w-4 text-[#6366f1]" />
+                  <Key className="h-4 w-4 text-[#6222cc]" />
                   <h3 className="font-bold text-slate-900 text-xs sm:text-sm">Licenses Directory</h3>
                   <span className="px-2 py-0.5 text-[10px] rounded-full bg-slate-100 font-semibold text-slate-600">
                     {totalCount} Total
@@ -1537,7 +1530,7 @@ export function LicenseEntitlementsScreen() {
                   variant="ghost"
                   size="sm"
                   onClick={handleStartCreateLicense}
-                  className="text-xs text-[#6366f1] hover:bg-purple-50 h-7 px-2 font-semibold gap-1"
+                  className="text-xs text-[#6222cc] hover:bg-purple-50 h-7 px-2 font-semibold gap-1"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>New License</span>
@@ -1561,7 +1554,7 @@ export function LicenseEntitlementsScreen() {
                     {isLicensesLoading ? (
                       <tr>
                         <td colSpan={7} className="py-12 text-center text-slate-400">
-                          <Loader2 className="h-6 w-6 animate-spin mx-auto text-[#6366f1] mb-2" />
+                          <Loader2 className="h-6 w-6 animate-spin mx-auto text-[#6222cc] mb-2" />
                           <span>Loading licenses...</span>
                         </td>
                       </tr>
@@ -1575,7 +1568,7 @@ export function LicenseEntitlementsScreen() {
                             variant="outline"
                             size="sm"
                             onClick={handleStartCreateLicense}
-                            className="mt-3 text-xs text-[#6366f1] border-purple-200 hover:bg-purple-50"
+                            className="mt-3 text-xs text-[#6222cc] border-purple-200 hover:bg-purple-50"
                           >
                             <Plus className="h-3.5 w-3.5 mr-1" />
                             <span>Issue License in Right Panel</span>
@@ -1596,12 +1589,12 @@ export function LicenseEntitlementsScreen() {
                             className={cn(
                               'transition-colors cursor-pointer',
                               isSelected
-                                ? 'bg-indigo-50/70 border-l-3 border-l-[#6366f1]'
+                                ? 'bg-purple-50/70 border-l-3 border-l-[#6222cc]'
                                 : 'hover:bg-slate-50/70'
                             )}
                           >
                             <td className="py-3 px-3 font-semibold text-slate-900 whitespace-nowrap">
-                              <span className="font-mono text-[#6366f1] text-[11px]">{lKey}</span>
+                              <span className="font-mono text-[#6222cc] text-[11px]">{lKey}</span>
                             </td>
                             <td className="py-3 px-3 text-slate-800 font-medium whitespace-nowrap">
                               {customerName}
@@ -1637,7 +1630,7 @@ export function LicenseEntitlementsScreen() {
                                     handleSelectLicenseRow(lKey || null);
                                     setLicenseRightTab('edit');
                                   }}
-                                  className="p-1 rounded text-slate-400 hover:text-[#6366f1] hover:bg-slate-100 cursor-pointer"
+                                  className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-slate-100 cursor-pointer"
                                   title="Edit License in Right Panel"
                                 >
                                   <Edit2 className="h-3.5 w-3.5" />
@@ -1672,7 +1665,7 @@ export function LicenseEntitlementsScreen() {
                   >
                     &lt;
                   </button>
-                  <span className="h-6 px-2 rounded bg-[#6366f1] text-white font-semibold flex items-center justify-center">
+                  <span className="h-6 px-2 rounded bg-[#6222cc] text-white font-semibold flex items-center justify-center">
                     {currentPage} / {totalPages}
                   </span>
                   <button
@@ -1697,7 +1690,7 @@ export function LicenseEntitlementsScreen() {
                   {/* Create Header */}
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <div className="flex items-center gap-2.5">
-                      <div className="p-2 bg-indigo-50 text-[#6366f1] rounded-xl border border-indigo-100">
+                      <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl border border-purple-100">
                         <Key className="h-4 w-4" />
                       </div>
                       <div>
@@ -1707,7 +1700,7 @@ export function LicenseEntitlementsScreen() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="bg-indigo-100 text-[#4f46e5] text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
+                      <span className="bg-purple-100 text-[#521cb0] text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
                         New
                       </span>
                       {selectedLicense && (
@@ -1748,7 +1741,7 @@ export function LicenseEntitlementsScreen() {
                           className={cn(
                             'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer',
                             createLicenseStep === item.step
-                              ? 'bg-[#6366f1] text-white shadow-2xs'
+                              ? 'bg-[#6222cc] text-white shadow-2xs'
                               : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                           )}
                         >
@@ -1766,7 +1759,7 @@ export function LicenseEntitlementsScreen() {
                             <select
                               value={newLicenseForm.Customer_Id}
                               onChange={(e) => setNewLicenseForm({ ...newLicenseForm, Customer_Id: Number(e.target.value) || e.target.value })}
-                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                             >
                               {accountList.map((acc: any) => (
                                 <option key={acc.id} value={acc.id}>
@@ -1781,7 +1774,7 @@ export function LicenseEntitlementsScreen() {
                             <select
                               value={newLicenseForm.Product_Id}
                               onChange={(e) => setNewLicenseForm({ ...newLicenseForm, Product_Id: Number(e.target.value) || e.target.value })}
-                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                             >
                               {productDropdownList.map((prod) => (
                                 <option key={prod.id} value={prod.id}>
@@ -1799,7 +1792,7 @@ export function LicenseEntitlementsScreen() {
                             <select
                               value={newLicenseForm.License_Type}
                               onChange={(e) => setNewLicenseForm({ ...newLicenseForm, License_Type: e.target.value as any })}
-                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                             >
                               <option value="Subscription">Subscription</option>
                               <option value="Perpetual">Perpetual</option>
@@ -1856,7 +1849,7 @@ export function LicenseEntitlementsScreen() {
                             <select
                               value={newLicenseForm.Status}
                               onChange={(e) => setNewLicenseForm({ ...newLicenseForm, Status: e.target.value as LicenseStatus })}
-                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                             >
                               <option value="Active">Active</option>
                               <option value="Expiring">Expiring</option>
@@ -1870,7 +1863,7 @@ export function LicenseEntitlementsScreen() {
                                 type="checkbox"
                                 checked={Boolean(newLicenseForm.Auto_Renew)}
                                 onChange={(e) => setNewLicenseForm({ ...newLicenseForm, Auto_Renew: e.target.checked })}
-                                className="rounded border-slate-300 accent-[#6366f1] text-[#6366f1] h-4 w-4"
+                                className="rounded border-slate-300 accent-[#6222cc] text-[#6222cc] h-4 w-4"
                               />
                               <span className="font-semibold text-slate-700 text-xs">Auto-Renew License</span>
                             </label>
@@ -1894,7 +1887,7 @@ export function LicenseEntitlementsScreen() {
                       <div className="p-3.5 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3.5">
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                            <Layers className="h-3.5 w-3.5 text-[#6366f1]" />
+                            <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
                             Select Features &amp; Add-ons ({(newLicenseForm.entitlements || []).length} selected)
                           </span>
                           {(newLicenseForm.entitlements || []).length > 0 && (
@@ -1926,8 +1919,8 @@ export function LicenseEntitlementsScreen() {
                                     className={cn(
                                       'flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] cursor-pointer transition-all',
                                       selected
-                                        ? 'bg-indigo-50 border-indigo-300 text-[#4f46e5] font-semibold'
-                                        : 'bg-white border-slate-200 text-slate-700 hover:border-indigo-200'
+                                        ? 'bg-purple-50 border-purple-300 text-[#521cb0] font-semibold'
+                                        : 'bg-white border-slate-200 text-slate-700 hover:border-purple-200'
                                     )}
                                   >
                                     <input
@@ -1956,7 +1949,7 @@ export function LicenseEntitlementsScreen() {
                                             ];
                                         setNewLicenseForm({ ...newLicenseForm, entitlements: next });
                                       }}
-                                      className="rounded border-slate-300 accent-[#6366f1] h-3.5 w-3.5 shrink-0"
+                                      className="rounded border-slate-300 accent-[#6222cc] h-3.5 w-3.5 shrink-0"
                                     />
                                     <span className="truncate">{feat.Feature_Name}</span>
                                   </label>
@@ -2198,7 +2191,7 @@ export function LicenseEntitlementsScreen() {
                             variant="outline"
                             size="sm"
                             onClick={handleAddPresetEntitlement}
-                            className="h-8 text-xs w-full border-indigo-200 text-[#6366f1] hover:bg-indigo-50"
+                            className="h-8 text-xs w-full border-purple-200 text-[#6222cc] hover:bg-purple-50"
                           >
                             <Plus className="h-3.5 w-3.5 mr-1" /> Add Entitlement
                           </Button>
@@ -2210,7 +2203,7 @@ export function LicenseEntitlementsScreen() {
                       <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                            <Users className="h-3.5 w-3.5 text-[#6366f1]" />
+                            <Users className="h-3.5 w-3.5 text-[#6222cc]" />
                             Initial User Seat Allocation
                           </span>
                           <span className="text-[10px] font-semibold text-slate-500">
@@ -2280,7 +2273,7 @@ export function LicenseEntitlementsScreen() {
                               ]);
                               setDraftSeatInput({ Assignee_Name: '', Assignee_Email: '', Role_Name: 'Standard User', Seats_Allocated: 1 });
                             }}
-                            className="h-8 text-xs w-full border-indigo-200 text-[#6366f1] hover:bg-indigo-50"
+                            className="h-8 text-xs w-full border-purple-200 text-[#6222cc] hover:bg-purple-50"
                           >
                             <Plus className="h-3.5 w-3.5 mr-1" /> Add User Seat
                           </Button>
@@ -2351,7 +2344,7 @@ export function LicenseEntitlementsScreen() {
                               setCreateLicenseStep(3);
                             }
                           }}
-                          className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
+                          className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
                         >
                           Next &rarr;
                         </Button>
@@ -2359,7 +2352,7 @@ export function LicenseEntitlementsScreen() {
                         <Button
                           type="submit"
                           disabled={isCreatingLicense}
-                          className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
+                          className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
                         >
                           {isCreatingLicense ? (
                             <>
@@ -2386,7 +2379,7 @@ export function LicenseEntitlementsScreen() {
                   <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-mono font-bold text-[#6366f1]">
+                        <span className="text-xs font-mono font-bold text-[#6222cc]">
                           {selectedLicense.License_Key || selectedLicense.licenseKey}
                         </span>
                         <button
@@ -2420,7 +2413,7 @@ export function LicenseEntitlementsScreen() {
                         type="button"
                         size="sm"
                         onClick={handleStartCreateLicense}
-                        className="bg-indigo-50 hover:bg-indigo-100 text-[#4f46e5] text-xs h-7 px-2 font-semibold rounded-lg"
+                        className="bg-purple-50 hover:bg-purple-100 text-[#521cb0] text-xs h-7 px-2 font-semibold rounded-lg"
                       >
                         <Plus className="h-3 w-3 mr-1" />
                         <span>New</span>
@@ -2436,7 +2429,7 @@ export function LicenseEntitlementsScreen() {
                       className={cn(
                         'text-xs font-semibold px-3 py-1.5 rounded-lg transition-all cursor-pointer',
                         licenseRightTab === 'overview'
-                          ? 'bg-slate-900 text-white shadow-2xs'
+                          ? 'bg-[#6222cc] text-white shadow-2xs'
                           : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
                       )}
                     >
@@ -2448,7 +2441,7 @@ export function LicenseEntitlementsScreen() {
                       className={cn(
                         'text-xs font-semibold px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1',
                         licenseRightTab === 'edit'
-                          ? 'bg-slate-900 text-white shadow-2xs'
+                          ? 'bg-[#6222cc] text-white shadow-2xs'
                           : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
                       )}
                     >
@@ -2508,7 +2501,7 @@ export function LicenseEntitlementsScreen() {
                             <div>
                               <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                                 <div
-                                  className={cn('h-full transition-all', isOver ? 'bg-rose-500' : 'bg-[#6366f1]')}
+                                  className={cn('h-full transition-all', isOver ? 'bg-rose-500' : 'bg-[#6222cc]')}
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
@@ -2527,7 +2520,7 @@ export function LicenseEntitlementsScreen() {
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <h4 className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
-                            <Layers className="h-3.5 w-3.5 text-[#6366f1]" />
+                            <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
                             Nested Entitlements ({(selectedLicense.entitlements || []).length})
                           </h4>
                           <Button
@@ -2535,7 +2528,7 @@ export function LicenseEntitlementsScreen() {
                             variant="ghost"
                             size="sm"
                             onClick={() => setIsAddingInlineEntitlement(!isAddingInlineEntitlement)}
-                            className="text-[11px] h-7 text-[#6366f1] hover:bg-purple-50"
+                            className="text-[11px] h-7 text-[#6222cc] hover:bg-purple-50"
                           >
                             <Plus className="h-3 w-3 mr-1" />
                             <span>Add Quota</span>
@@ -2620,7 +2613,7 @@ export function LicenseEntitlementsScreen() {
                                 size="sm"
                                 disabled={isCreatingEntitlement}
                                 onClick={handleInlineAddEntitlement}
-                                className="h-7 text-[11px] bg-[#6366f1] text-white"
+                                className="h-7 text-[11px] bg-[#6222cc] text-white"
                               >
                                 {isCreatingEntitlement && <Loader2 className="h-3 w-3 animate-spin mr-1" />}
                                 Add to License
@@ -2703,7 +2696,7 @@ export function LicenseEntitlementsScreen() {
                               className={cn(
                                 'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer',
                                 editLicenseStep === item.step
-                                  ? 'bg-[#6366f1] text-white shadow-2xs'
+                                  ? 'bg-[#6222cc] text-white shadow-2xs'
                                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
                               )}
                             >
@@ -2721,7 +2714,7 @@ export function LicenseEntitlementsScreen() {
                                 <select
                                   value={editingLicense.Customer_Id ?? ''}
                                   onChange={(e) => setEditingLicense({ ...editingLicense, Customer_Id: Number(e.target.value) || e.target.value })}
-                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                                 >
                                   {accountList.map((acc: any) => (
                                     <option key={acc.id} value={acc.id}>
@@ -2736,7 +2729,7 @@ export function LicenseEntitlementsScreen() {
                                 <select
                                   value={editingLicense.Product_Id ?? ''}
                                   onChange={(e) => setEditingLicense({ ...editingLicense, Product_Id: Number(e.target.value) || e.target.value })}
-                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                                 >
                                   {productDropdownList.map((prod) => (
                                     <option key={prod.id} value={prod.id}>
@@ -2754,7 +2747,7 @@ export function LicenseEntitlementsScreen() {
                                 <select
                                   value={editingLicense.License_Type || 'Subscription'}
                                   onChange={(e) => setEditingLicense({ ...editingLicense, License_Type: e.target.value as any })}
-                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                                 >
                                   <option value="Subscription">Subscription</option>
                                   <option value="Perpetual">Perpetual</option>
@@ -2811,7 +2804,7 @@ export function LicenseEntitlementsScreen() {
                                 <select
                                   value={editingLicense.Status}
                                   onChange={(e) => setEditingLicense({ ...editingLicense, Status: e.target.value as LicenseStatus })}
-                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                                 >
                                   <option value="Active">Active</option>
                                   <option value="Expiring">Expiring</option>
@@ -2825,7 +2818,7 @@ export function LicenseEntitlementsScreen() {
                                   type="checkbox"
                                   checked={Boolean(editingLicense.Auto_Renew)}
                                   onChange={(e) => setEditingLicense({ ...editingLicense, Auto_Renew: e.target.checked })}
-                                  className="rounded border-slate-300 accent-[#6366f1] text-[#6366f1] h-4 w-4"
+                                  className="rounded border-slate-300 accent-[#6222cc] text-[#6222cc] h-4 w-4"
                                 />
                                 <span className="text-slate-700 font-medium text-xs">Enable Automatic Renewal</span>
                               </label>
@@ -2847,7 +2840,7 @@ export function LicenseEntitlementsScreen() {
                           <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3">
                             <div className="flex items-center justify-between">
                               <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                                <Layers className="h-3.5 w-3.5 text-[#6366f1]" />
+                                <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
                                 Attached Entitlements ({editLicenseEntitlements.length})
                               </span>
                               <span className="text-[10px] text-slate-400">Included with this key</span>
@@ -2912,7 +2905,7 @@ export function LicenseEntitlementsScreen() {
                                                   Entitlement_Type: 'Feature',
                                                   Feature_Id: feat.id,
                                                   Qty_Limit: editEntitlementInputLimit,
-                                                  Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : null,
+                                                  Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
                                                   Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
                                                   Status: editEntitlementInputStatus,
                                                   Scope: editEntitlementInputScope,
@@ -2925,8 +2918,8 @@ export function LicenseEntitlementsScreen() {
                                           className={cn(
                                             'inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border transition-colors cursor-pointer',
                                             isSelected
-                                              ? 'bg-[#6366f1] text-white border-[#6366f1]'
-                                              : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
+                                              ? 'bg-[#6222cc] text-white border-[#6222cc]'
+                                              : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'
                                           )}
                                         >
                                           {isSelected ? <Check className="h-3 w-3 shrink-0" /> : <Plus className="h-3 w-3 shrink-0" />}
@@ -2968,7 +2961,7 @@ export function LicenseEntitlementsScreen() {
                                                 Entitlement_Type: 'Addon',
                                                 Addon_Id: addon.id,
                                                 Qty_Limit: editEntitlementInputLimit,
-                                                Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : null,
+                                                Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
                                                 Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
                                                 Status: editEntitlementInputStatus,
                                                 Scope: editEntitlementInputScope,
@@ -2981,8 +2974,8 @@ export function LicenseEntitlementsScreen() {
                                         className={cn(
                                           'inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border transition-colors cursor-pointer',
                                           isSelected
-                                            ? 'bg-[#6366f1] text-white border-[#6366f1]'
-                                            : 'bg-white text-slate-700 border-slate-200 hover:border-indigo-300'
+                                            ? 'bg-[#6222cc] text-white border-[#6222cc]'
+                                            : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'
                                         )}
                                       >
                                         {isSelected ? <Check className="h-3 w-3 shrink-0" /> : <Plus className="h-3 w-3 shrink-0" />}
@@ -3015,7 +3008,7 @@ export function LicenseEntitlementsScreen() {
                                   <select
                                     value={editEntitlementInputType}
                                     onChange={(e) => setEditEntitlementInputType(e.target.value as EntitlementType)}
-                                    className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-indigo-500"
+                                    className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-purple-500"
                                   >
                                     <option value="Feature">Feature</option>
                                     <option value="Addon">Addon</option>
@@ -3031,7 +3024,7 @@ export function LicenseEntitlementsScreen() {
                                   <select
                                     value={editEntitlementInputLimit}
                                     onChange={(e) => setEditEntitlementInputLimit(e.target.value as QtyLimitType)}
-                                    className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-indigo-500"
+                                    className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-purple-500"
                                   >
                                     <option value="Included">Included</option>
                                     <option value="Limited">Limited</option>
@@ -3070,7 +3063,7 @@ export function LicenseEntitlementsScreen() {
                                   <select
                                     value={editEntitlementInputStatus}
                                     onChange={(e) => setEditEntitlementInputStatus(e.target.value as 'Enabled' | 'Disabled' | 'Suspended')}
-                                    className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-indigo-500"
+                                    className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-purple-500"
                                   >
                                     <option value="Enabled">Enabled</option>
                                     <option value="Disabled">Disabled</option>
@@ -3114,7 +3107,7 @@ export function LicenseEntitlementsScreen() {
                                       Entitlement_Name: name,
                                       Entitlement_Type: editEntitlementInputType,
                                       Qty_Limit: editEntitlementInputLimit,
-                                      Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : null,
+                                      Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
                                       Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
                                       Status: editEntitlementInputStatus,
                                       Scope: editEntitlementInputScope,
@@ -3124,7 +3117,7 @@ export function LicenseEntitlementsScreen() {
                                   ]);
                                   setEditEntitlementInputName('');
                                 }}
-                                className="h-8 text-xs w-full border-indigo-200 text-[#6366f1] hover:bg-indigo-50"
+                                className="h-8 text-xs w-full border-purple-200 text-[#6222cc] hover:bg-purple-50"
                               >
                                 <Plus className="h-3.5 w-3.5 mr-1" /> Add Entitlement
                               </Button>
@@ -3143,7 +3136,7 @@ export function LicenseEntitlementsScreen() {
                             <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3">
                               <div className="flex items-center justify-between">
                                 <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                                  <Users className="h-3.5 w-3.5 text-[#6366f1]" />
+                                  <Users className="h-3.5 w-3.5 text-[#6222cc]" />
                                   User Seat Allocation
                                 </span>
                                 <span className="text-[10px] font-semibold text-slate-500">
@@ -3159,7 +3152,7 @@ export function LicenseEntitlementsScreen() {
                                       <div>
                                         <span className="font-semibold text-slate-800">{ua.Assignee_Name}</span>
                                         <span className="text-slate-500 ml-1.5 text-[10px]">
-                                          ({ua.Role_Name || 'Standard User'} • {ua.Seats_Allocated} seat{ua.Seats_Allocated > 1 ? 's' : ''})
+                                          ({ua.Role_Name || 'Standard User'} • {ua.Seats_Allocated ?? 0} seat{(ua.Seats_Allocated ?? 0) > 1 ? 's' : ''})
                                         </span>
                                       </div>
                                       <button
@@ -3245,7 +3238,7 @@ export function LicenseEntitlementsScreen() {
                                     ]);
                                     setEditDraftSeatInput({ Assignee_Name: '', Assignee_Email: '', Role_Name: 'Standard User', Seats_Allocated: 1 });
                                   }}
-                                  className="h-8 text-xs w-full border-indigo-200 text-[#6366f1] hover:bg-indigo-50"
+                                  className="h-8 text-xs w-full border-purple-200 text-[#6222cc] hover:bg-purple-50"
                                 >
                                   <Plus className="h-3.5 w-3.5 mr-1" /> Add User Seat
                                 </Button>
@@ -3253,9 +3246,9 @@ export function LicenseEntitlementsScreen() {
 
                               {editDraftSeats.length > 0 && (
                                 <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
-                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-indigo-500">Pending New Seats</div>
+                                  <div className="text-[10px] font-semibold uppercase tracking-wider text-purple-500">Pending New Seats</div>
                                   {editDraftSeats.map((s, idx) => (
-                                    <div key={idx} className="flex items-center justify-between p-2 bg-white rounded-lg border border-indigo-200 text-[11px]">
+                                    <div key={idx} className="flex items-center justify-between p-2 bg-white rounded-lg border border-purple-200 text-[11px]">
                                       <div>
                                         <span className="font-semibold text-slate-800">{s.Assignee_Name}</span>
                                         <span className="text-slate-500 ml-1.5 text-[10px]">
@@ -3319,7 +3312,7 @@ export function LicenseEntitlementsScreen() {
                                   setEditLicenseStep(3);
                                 }
                               }}
-                              className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
+                              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
                             >
                               Next &rarr;
                             </Button>
@@ -3327,7 +3320,7 @@ export function LicenseEntitlementsScreen() {
                             <Button
                               type="submit"
                               disabled={isUpdatingLicense || isRunningLicenseAction}
-                              className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
+                              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
                             >
                               {(isUpdatingLicense || isRunningLicenseAction) && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
                               <span>Save Changes</span>
@@ -3345,7 +3338,7 @@ export function LicenseEntitlementsScreen() {
                   <Button
                     type="button"
                     onClick={handleStartCreateLicense}
-                    className="mt-3 bg-[#6366f1] text-white text-xs h-8 px-3"
+                    className="mt-3 bg-[#6222cc] text-white text-xs h-8 px-3"
                   >
                     <Plus className="h-3 w-3 mr-1" />
                     <span>Issue First License</span>
@@ -3367,7 +3360,7 @@ export function LicenseEntitlementsScreen() {
             <div className="lg:col-span-12 bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-[#6366f1]" />
+                  <Layers className="h-4 w-4 text-[#6222cc]" />
                   <h3 className="text-sm font-bold text-slate-900">Entitlements Catalog</h3>
                   <span className="px-2 py-0.5 text-[10px] rounded-full bg-slate-100 font-semibold text-slate-600">
                     {entitlementsList.length} items
@@ -3428,7 +3421,7 @@ export function LicenseEntitlementsScreen() {
                     {isEntitlementsLoading ? (
                       <tr>
                         <td colSpan={7} className="py-12 text-center text-slate-400">
-                          <Loader2 className="h-6 w-6 animate-spin mx-auto text-[#6366f1] mb-2" />
+                          <Loader2 className="h-6 w-6 animate-spin mx-auto text-[#6222cc] mb-2" />
                           <span>Loading entitlements...</span>
                         </td>
                       </tr>
@@ -3437,14 +3430,6 @@ export function LicenseEntitlementsScreen() {
                         <td colSpan={7} className="py-12 text-center text-slate-400">
                           <AlertCircle className="h-7 w-7 mx-auto text-slate-300 mb-2" />
                           <p className="font-semibold text-slate-700">No entitlements found</p>
-                          <Button
-                            type="button"
-                            onClick={handleStartCreateEntitlement}
-                            className="mt-3 text-xs bg-[#6366f1] text-white"
-                          >
-                            <Plus className="h-3 w-3 mr-1" />
-                            <span>Define New Entitlement</span>
-                          </Button>
                         </td>
                       </tr>
                     ) : (
@@ -3459,11 +3444,11 @@ export function LicenseEntitlementsScreen() {
                             className={cn(
                               'transition-colors cursor-pointer',
                               isSelected
-                                ? 'bg-indigo-50/70 border-l-3 border-l-[#6366f1]'
+                                ? 'bg-purple-50/70 border-l-3 border-l-[#6222cc]'
                                 : 'hover:bg-slate-50/70'
                             )}
                           >
-                            <td className="py-3 px-3 font-mono text-[#6366f1] font-semibold whitespace-nowrap">
+                            <td className="py-3 px-3 font-mono text-[#6222cc] font-semibold whitespace-nowrap">
                               {ent.Entitlement_Id || `ENT-${ent.id}`}
                             </td>
                             <td className="py-3 px-3 font-semibold text-slate-900 whitespace-nowrap">
@@ -3512,7 +3497,7 @@ export function LicenseEntitlementsScreen() {
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
-                    <div className="p-2 bg-indigo-50 text-[#6366f1] rounded-xl border border-indigo-100">
+                    <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl border border-purple-100">
                       <Layers className="h-4 w-4" />
                     </div>
                     <div>
@@ -3528,7 +3513,7 @@ export function LicenseEntitlementsScreen() {
                       type="button"
                       size="sm"
                       onClick={handleStartCreateEntitlement}
-                      className="bg-indigo-50 hover:bg-indigo-100 text-[#4f46e5] text-xs h-7 px-2 font-semibold rounded-lg"
+                      className="bg-purple-50 hover:bg-purple-100 text-[#521cb0] text-xs h-7 px-2 font-semibold rounded-lg"
                     >
                       <Plus className="h-3 w-3 mr-1" />
                       <span>New</span>
@@ -3553,7 +3538,7 @@ export function LicenseEntitlementsScreen() {
                       <select
                         value={entitlementCatalogForm.Entitlement_Type}
                         onChange={(e) => setEntitlementCatalogForm({ ...entitlementCatalogForm, Entitlement_Type: e.target.value as EntitlementType })}
-                        className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                        className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                       >
                         <option value="Feature">Feature</option>
                         <option value="Addon">Addon</option>
@@ -3568,7 +3553,7 @@ export function LicenseEntitlementsScreen() {
                       <select
                         value={entitlementCatalogForm.Qty_Limit}
                         onChange={(e) => setEntitlementCatalogForm({ ...entitlementCatalogForm, Qty_Limit: e.target.value as QtyLimitType })}
-                        className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                        className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                       >
                         <option value="Included">Included</option>
                         <option value="Limited">Limited</option>
@@ -3606,7 +3591,7 @@ export function LicenseEntitlementsScreen() {
                       <select
                         value={entitlementCatalogForm.Status}
                         onChange={(e) => setEntitlementCatalogForm({ ...entitlementCatalogForm, Status: e.target.value as any })}
-                        className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-indigo-500 outline-none"
+                        className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                       >
                         <option value="Enabled">Enabled</option>
                         <option value="Disabled">Disabled</option>
@@ -3649,7 +3634,7 @@ export function LicenseEntitlementsScreen() {
                     <Button
                       type="submit"
                       disabled={isCreatingEntitlement || isUpdatingEntitlement}
-                      className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
+                      className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
                     >
                       {(isCreatingEntitlement || isUpdatingEntitlement) && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
                       <span>{isCreateEntitlementMode ? 'Define Entitlement' : 'Save Changes'}</span>
@@ -3668,8 +3653,8 @@ export function LicenseEntitlementsScreen() {
          ============================================================== */}
       {activeTab === 'assignments' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* LEFT: SEAT UTILIZATION & USER ASSIGNMENTS (FULL WIDTH LIST) */}
-          <div className="lg:col-span-12 space-y-4">
+          {/* LEFT: SEAT UTILIZATION & USER ASSIGNMENTS */}
+          <div className={cn(isSeatPanelOpen ? 'lg:col-span-7' : 'lg:col-span-12', 'space-y-4')}>
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -3707,7 +3692,7 @@ export function LicenseEntitlementsScreen() {
                         <tr key={String(asg.id)} className="hover:bg-slate-50/70">
                           <td className="py-3 px-3 font-semibold text-slate-900">{asg.tenantName}</td>
                           <td className="py-3 px-3 text-slate-700">{asg.product}</td>
-                          <td className="py-3 px-3 font-mono text-[#6366f1]">{asg.licenseKey}</td>
+                          <td className="py-3 px-3 font-mono text-[#6222cc]">{asg.licenseKey}</td>
                           <td className="py-3 px-3 font-semibold">
                             <span className={asg.overAllocated ? 'text-rose-600 font-bold' : 'text-slate-800'}>
                               {asg.activeSeats} / {asg.totalSeats}
@@ -3739,6 +3724,7 @@ export function LicenseEntitlementsScreen() {
                                 size="sm"
                                 onClick={() => {
                                   setSeatPanelMode('assign');
+                                  setIsSeatPanelOpen(true);
                                   setAssignSeatForm({
                                     License_Id: asg.id,
                                     License_Key: asg.licenseKey,
@@ -3748,7 +3734,7 @@ export function LicenseEntitlementsScreen() {
                                     Seats_Allocated: 1,
                                   });
                                 }}
-                                className="text-xs h-7 px-2 bg-[#6366f1] hover:bg-[#4f46e5] text-white"
+                                className="text-xs h-7 px-2 bg-[#6222cc] hover:bg-[#521cb0] text-white"
                               >
                                 Assign
                               </Button>
@@ -3797,7 +3783,7 @@ export function LicenseEntitlementsScreen() {
                           <td className="py-2.5 px-3 font-semibold text-slate-900">{ua.Assignee_Name || '—'}</td>
                           <td className="py-2.5 px-3 text-slate-600">{ua.Assignee_Email || '—'}</td>
                           <td className="py-2.5 px-3 text-slate-700">{ua.Role_Name || '—'}</td>
-                          <td className="py-2.5 px-3 font-mono text-[#6366f1]">{(ua as any).license_key || ua.License_Key || ua.License_Id}</td>
+                          <td className="py-2.5 px-3 font-mono text-[#6222cc]">{(ua as any).license_key || ua.License_Key || ua.License_Id}</td>
                           <td className="py-2.5 px-3 text-center font-semibold">{ua.Seats_Allocated ?? 1}</td>
                           <td className="py-2.5 px-3 text-center">
                             <Button
@@ -3819,12 +3805,13 @@ export function LicenseEntitlementsScreen() {
             </div>
           </div>
 
-          {/* RIGHT: SIDE PANEL FOR ASSIGN USER SEAT / ADJUST TENANT SEATS (COMMENTED OUT — LIST-ONLY VIEW)
+          {/* RIGHT: SIDE PANEL FOR ASSIGN USER SEAT / ADJUST TENANT SEATS */}
+          {isSeatPanelOpen && (
           <div className="lg:col-span-5 sticky top-4">
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <div className="p-2 bg-indigo-50 text-[#6366f1] rounded-xl border border-indigo-100">
+                  <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl border border-purple-100">
                     <Users className="h-4 w-4" />
                   </div>
                   <div>
@@ -3838,17 +3825,29 @@ export function LicenseEntitlementsScreen() {
                     </p>
                   </div>
                 </div>
-                {seatPanelMode === 'adjust' && (
+                <div className="flex items-center gap-1.5">
+                  {seatPanelMode === 'adjust' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setSeatPanelMode('assign')}
+                      className="bg-purple-50 hover:bg-purple-100 text-[#6222cc] text-xs h-7 px-2 font-semibold rounded-lg"
+                    >
+                      <Plus className="h-3 w-3 mr-1" />
+                      <span>Assign Seat</span>
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    size="sm"
-                    onClick={() => setSeatPanelMode('assign')}
-                    className="bg-indigo-50 hover:bg-indigo-100 text-[#4f46e5] text-xs h-7 px-2 font-semibold rounded-lg"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Close seat panel"
+                    onClick={() => setIsSeatPanelOpen(false)}
+                    className="h-7 w-7 text-slate-400 hover:text-slate-700"
                   >
-                    <Plus className="h-3 w-3 mr-1" />
-                    <span>Assign Seat</span>
+                    <X className="h-4 w-4" />
                   </Button>
-                )}
+                </div>
               </div>
 
               {seatPanelMode === 'adjust' && editingAssignment ? (
@@ -3884,7 +3883,7 @@ export function LicenseEntitlementsScreen() {
                       type="button"
                       disabled={isUpdatingLicense}
                       onClick={handleManageSeatsSubmit}
-                      className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold"
+                      className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold"
                     >
                       {isUpdatingLicense ? 'Saving...' : 'Save Seats'}
                     </Button>
@@ -3958,7 +3957,7 @@ export function LicenseEntitlementsScreen() {
                     <Button
                       type="submit"
                       disabled={isCreatingAssignment || assignmentsList.length === 0}
-                      className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold cursor-pointer"
+                      className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold cursor-pointer"
                     >
                       {isCreatingAssignment && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
                       <span>{isCreatingAssignment ? 'Assigning...' : 'Assign Seat'}</span>
@@ -3968,7 +3967,7 @@ export function LicenseEntitlementsScreen() {
               )}
             </div>
           </div>
-          */}
+          )}
         </div>
       )}
 
@@ -3989,7 +3988,7 @@ export function LicenseEntitlementsScreen() {
                   size="sm"
                   variant={complianceFilter === 'alerts' ? 'default' : 'outline'}
                   onClick={() => setComplianceFilter('alerts')}
-                  className={cn('text-xs h-8', complianceFilter === 'alerts' && 'bg-[#6366f1] text-white hover:bg-[#4f46e5]')}
+                  className={cn('text-xs h-8', complianceFilter === 'alerts' && 'bg-[#6222cc] text-white hover:bg-[#521cb0]')}
                 >
                   Alerts Only
                 </Button>
@@ -3998,7 +3997,7 @@ export function LicenseEntitlementsScreen() {
                   size="sm"
                   variant={complianceFilter === 'all' ? 'default' : 'outline'}
                   onClick={() => setComplianceFilter('all')}
-                  className={cn('text-xs h-8', complianceFilter === 'all' && 'bg-[#6366f1] text-white hover:bg-[#4f46e5]')}
+                  className={cn('text-xs h-8', complianceFilter === 'all' && 'bg-[#6222cc] text-white hover:bg-[#521cb0]')}
                 >
                   All Licenses ({complianceRowsAll.length})
                 </Button>
@@ -4043,7 +4042,7 @@ export function LicenseEntitlementsScreen() {
                           </span>
                         </td>
                         <td className="py-3 px-3 font-semibold text-slate-900">{alert.tenantName}</td>
-                        <td className="py-3 px-3 font-mono text-[#6366f1]">{alert.licenseKey}</td>
+                        <td className="py-3 px-3 font-mono text-[#6222cc]">{alert.licenseKey}</td>
                         <td className="py-3 px-3 font-semibold text-slate-800">{alert.issue}</td>
                         <td className="py-3 px-3 text-slate-600 max-w-xs">{alert.details}</td>
                         <td className="py-3 px-3 text-center">
@@ -4130,7 +4129,7 @@ export function LicenseEntitlementsScreen() {
                     size="sm"
                     variant={renewalQueueFilter === pill.id ? 'default' : 'outline'}
                     onClick={() => setRenewalQueueFilter(pill.id)}
-                    className={cn('text-xs h-7 px-2.5', renewalQueueFilter === pill.id && 'bg-[#6366f1] text-white hover:bg-[#4f46e5]')}
+                    className={cn('text-xs h-7 px-2.5', renewalQueueFilter === pill.id && 'bg-[#6222cc] text-white hover:bg-[#521cb0]')}
                   >
                     {pill.label}
                   </Button>
@@ -4160,7 +4159,7 @@ export function LicenseEntitlementsScreen() {
                   ) : (
                     renewalsList.map((ren) => (
                       <tr key={ren.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-3 font-mono text-[#6366f1] font-semibold">{ren.licenseKey}</td>
+                        <td className="py-3 px-3 font-mono text-[#6222cc] font-semibold">{ren.licenseKey}</td>
                         <td className="py-3 px-3 font-semibold text-slate-900">{ren.customerTenant}</td>
                         <td className="py-3 px-3 text-slate-700">{ren.product}</td>
                         <td className="py-3 px-3 text-slate-800">{ren.expiryDate}</td>
@@ -4240,7 +4239,7 @@ export function LicenseEntitlementsScreen() {
                     renewalHistoryList.map((rh) => (
                       <tr key={rh.id} className="hover:bg-slate-50/70">
                         <td className="py-2.5 px-3 font-mono text-slate-600">{rh.Renewal_Id || `#${rh.id}`}</td>
-                        <td className="py-2.5 px-3 font-mono text-[#6366f1]">{rh.License_Key || rh.License_Id}</td>
+                        <td className="py-2.5 px-3 font-mono text-[#6222cc]">{rh.License_Key || rh.License_Id}</td>
                         <td className="py-2.5 px-3 text-slate-600">{rh.Previous_Valid_To || '—'}</td>
                         <td className="py-2.5 px-3 font-semibold text-slate-900">{rh.New_Valid_To || '—'}</td>
                         <td className="py-2.5 px-3 text-slate-700">+{rh.Extended_Days ?? 0} days</td>
@@ -4284,7 +4283,7 @@ export function LicenseEntitlementsScreen() {
                     size="sm"
                     variant={extendDays === days ? 'default' : 'outline'}
                     onClick={() => setExtendDays(days)}
-                    className={cn('text-xs h-7 px-2.5', extendDays === days && 'bg-[#6366f1] text-white hover:bg-[#4f46e5]')}
+                    className={cn('text-xs h-7 px-2.5', extendDays === days && 'bg-[#6222cc] text-white hover:bg-[#521cb0]')}
                   >
                     +{days}d
                   </Button>
@@ -4317,7 +4316,7 @@ export function LicenseEntitlementsScreen() {
               type="button"
               disabled={isRunningLicenseAction}
               onClick={handleExtendLicenseSubmit}
-              className="bg-[#6366f1] hover:bg-[#4f46e5] text-white text-xs h-9 px-4 font-semibold"
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold"
             >
               {isRunningLicenseAction ? 'Extending...' : 'Confirm Extension'}
             </Button>

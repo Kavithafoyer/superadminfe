@@ -385,7 +385,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
         };
       case 'integrations':
         return {
-          icon: <Link2 className="h-6 w-6 text-[#6366f1]" />,
+          icon: <Link2 className="h-6 w-6 text-[#6222cc]" />,
           title: 'Integrations',
           desc: 'Connect Pegatto with external systems, apps and services for a seamless experience',
           showReset: false,
@@ -430,7 +430,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
             className={cn(
               'p-2.5 rounded-xl border shadow-xs',
               activeTab === 'integrations'
-                ? 'bg-purple-50 border-purple-100 text-[#6366f1]'
+                ? 'bg-purple-50 border-purple-100 text-[#6222cc]'
                 : 'bg-blue-50 border-blue-100'
             )}
           >
@@ -451,7 +451,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
           <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-xs">
             <span className="text-slate-400 font-medium">Product</span>
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <GraduationCap className={cn('h-4 w-4', activeTab === 'integrations' ? 'text-[#6366f1]' : 'text-[#6222cc]')} />
+              <GraduationCap className={cn('h-4 w-4', activeTab === 'integrations' ? 'text-[#6222cc]' : 'text-[#6222cc]')} />
               <select
                 aria-label="Product"
                 value={product?.Product_Code ?? ''}
@@ -490,7 +490,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
             className={cn(
               'text-white font-semibold text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer',
               activeTab === 'integrations'
-                ? 'bg-[#6366f1] hover:bg-[#5046e5]'
+                ? 'bg-[#6222cc] hover:bg-[#5046e5]'
                 : 'bg-[#6222cc] hover:bg-[#521cb0]'
             )}
           >
@@ -536,7 +536,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
               className={cn(
                 'px-4 py-2 text-xs sm:text-sm font-semibold rounded-2xl flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer shadow-xs',
                 isActive
-                  ? 'bg-[#6366f1] text-white hover:bg-[#5046e5] shadow-purple-500/20'
+                  ? 'bg-[#6222cc] text-white hover:bg-[#5046e5] shadow-purple-500/20'
                   : 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90'
               )}
             >
@@ -1862,7 +1862,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
                   <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+                    <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                       <LayoutGrid className="h-5 w-5" />
                     </div>
                     <div>
@@ -1886,7 +1886,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                           className={cn(
                             'px-3 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap',
                             isSelected
-                              ? 'bg-[#6366f1] text-white shadow-xs'
+                              ? 'bg-[#6222cc] text-white shadow-xs'
                               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                           )}
                         >
@@ -1955,7 +1955,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                       connected: true,
                       category: 'Productivity',
                       iconEl: (
-                        <div className="w-8 h-8 rounded-full bg-[#6366f1] text-white flex items-center justify-center shadow-xs">
+                        <div className="w-8 h-8 rounded-full bg-[#6222cc] text-white flex items-center justify-center shadow-xs">
                           <Fingerprint className="h-4.5 w-4.5" />
                         </div>
                       ),
@@ -2068,7 +2068,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                   <div className="p-3 border border-slate-200/90 rounded-2xl bg-slate-50/40 flex items-center justify-between shadow-2xs">
                     <div className="flex items-center gap-2.5">
-                      <div className="p-2 rounded-xl bg-purple-50 text-[#6366f1] font-mono text-xs font-bold">
+                      <div className="p-2 rounded-xl bg-purple-50 text-[#6222cc] font-mono text-xs font-bold">
                         &lt;/&gt;
                       </div>
                       <div>
@@ -2086,7 +2086,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
 
                   <div className="p-3 border border-slate-200/90 rounded-2xl bg-slate-50/40 flex items-center justify-between shadow-2xs">
                     <div className="flex items-center gap-2.5">
-                      <div className="p-2 rounded-xl bg-purple-50 text-[#6366f1]">
+                      <div className="p-2 rounded-xl bg-purple-50 text-[#6222cc]">
                         <GitFork className="h-4 w-4" />
                       </div>
                       <div>
@@ -2107,7 +2107,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
               {/* Card 2: Integration Flow (Example) */}
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
                 <div className="flex items-center gap-2.5 pb-2 border-b border-slate-100">
-                  <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+                  <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                     <GitFork className="h-5 w-5" />
                   </div>
                   <div>
@@ -2120,7 +2120,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                 <div className="py-4 px-2 flex flex-col md:flex-row items-center justify-center gap-4 lg:gap-6">
                   {/* Step 1: Lead Capture */}
                   <div className="p-3.5 bg-purple-50/60 border border-purple-200 rounded-2xl flex items-center gap-3 shadow-2xs min-w-[200px]">
-                    <div className="p-2 rounded-xl bg-purple-100 text-[#6366f1]">
+                    <div className="p-2 rounded-xl bg-purple-100 text-[#6222cc]">
                       <ClipboardList className="h-5 w-5" />
                     </div>
                     <div>
@@ -2130,12 +2130,12 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                   </div>
 
                   {/* Arrow 1 */}
-                  <div className="text-[#6366f1] font-bold text-lg hidden md:block">
+                  <div className="text-[#6222cc] font-bold text-lg hidden md:block">
                     <ArrowRight className="h-5 w-5" />
                   </div>
 
                   {/* Center Node: Pegatto */}
-                  <div className="px-6 py-4 bg-[#6366f1] text-white rounded-2xl shadow-md flex items-center gap-2.5 shrink-0">
+                  <div className="px-6 py-4 bg-[#6222cc] text-white rounded-2xl shadow-md flex items-center gap-2.5 shrink-0">
                     <img
                       src="/pegatto_logo.png"
                       alt="Pegatto"
@@ -2145,7 +2145,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                   </div>
 
                   {/* Arrow 2 */}
-                  <div className="text-[#6366f1] font-bold text-lg hidden md:block">
+                  <div className="text-[#6222cc] font-bold text-lg hidden md:block">
                     <ArrowRight className="h-5 w-5" />
                   </div>
 
@@ -2170,7 +2170,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                     </div>
 
                     <div className="px-3.5 py-2 bg-white border border-slate-200/90 rounded-xl flex items-center gap-2.5 shadow-2xs">
-                      <div className="w-5 h-5 rounded-full bg-[#6366f1] text-white flex items-center justify-center shrink-0">
+                      <div className="w-5 h-5 rounded-full bg-[#6222cc] text-white flex items-center justify-center shrink-0">
                         <Fingerprint className="h-3 w-3" />
                       </div>
                       <span className="text-xs font-semibold text-slate-800">
@@ -2187,7 +2187,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
               {/* Configured Integrations Table */}
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <div className="p-1.5 bg-purple-50 text-[#6366f1] rounded-lg">
+                  <div className="p-1.5 bg-purple-50 text-[#6222cc] rounded-lg">
                     <Link2 className="h-4 w-4" />
                   </div>
                   <div>
@@ -2235,7 +2235,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                           status: 'Active',
                           time: '18 Nov 2026, 08:15 AM',
                           icon: (
-                            <div className="w-4 h-4 rounded-full bg-[#6366f1] text-white flex items-center justify-center shrink-0">
+                            <div className="w-4 h-4 rounded-full bg-[#6222cc] text-white flex items-center justify-center shrink-0">
                               <Fingerprint className="h-2.5 w-2.5" />
                             </div>
                           ),
@@ -2305,7 +2305,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
               {/* API & Webhooks Card */}
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
                 <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-                  <div className="p-1.5 bg-purple-50 text-[#6366f1] rounded-lg">
+                  <div className="p-1.5 bg-purple-50 text-[#6222cc] rounded-lg">
                     <Code className="h-4 w-4" />
                   </div>
                   <div>
@@ -2319,7 +2319,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                     type="button"
                     variant="outline"
                     onClick={() => toast.info('API Keys management')}
-                    className="h-9 text-xs bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 font-semibold gap-1.5 rounded-xl cursor-pointer"
+                    className="h-9 text-xs bg-white border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold gap-1.5 rounded-xl cursor-pointer"
                   >
                     <Key className="h-3.5 w-3.5" />
                     <span>API Keys</span>
@@ -2328,7 +2328,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                     type="button"
                     variant="outline"
                     onClick={() => toast.info('Webhook events management')}
-                    className="h-9 text-xs bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 font-semibold gap-1.5 rounded-xl cursor-pointer"
+                    className="h-9 text-xs bg-white border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold gap-1.5 rounded-xl cursor-pointer"
                   >
                     <Webhook className="h-3.5 w-3.5" />
                     <span>Webhook Events</span>

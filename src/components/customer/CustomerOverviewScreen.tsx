@@ -466,7 +466,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   if (isLoading && !customer) {
     return (
       <div className="w-full flex flex-col items-center justify-center min-h-[450px] gap-3 text-slate-500">
-        <Loader2 className="h-9 w-9 animate-spin text-[#6366f1]" />
+        <Loader2 className="h-9 w-9 animate-spin text-[#6222cc]" />
         <p className="text-sm font-semibold">Loading live customer details from database...</p>
       </div>
     );
@@ -475,7 +475,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   if (!customer) {
     return (
       <div className="w-full bg-white rounded-2xl border border-slate-200/90 p-10 text-center space-y-4">
-        <div className="h-14 w-14 rounded-2xl bg-purple-50 text-[#6366f1] mx-auto flex items-center justify-center">
+        <div className="h-14 w-14 rounded-2xl bg-purple-50 text-[#6222cc] mx-auto flex items-center justify-center">
           <Users className="h-7 w-7" />
         </div>
         <h3 className="text-lg font-bold text-slate-900">No Customer Found</h3>
@@ -485,7 +485,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         <button
           type="button"
           onClick={() => router.push('/customer/master')}
-          className="inline-flex items-center gap-2 bg-[#6366f1] hover:bg-[#5046e5] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors"
+          className="inline-flex items-center gap-2 bg-[#6222cc] hover:bg-[#5046e5] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Back to Customer List</span>
@@ -716,7 +716,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-[#6366f1] border border-purple-100 shadow-xs">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-[#6222cc] border border-purple-100 shadow-xs">
             <Users className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
@@ -741,7 +741,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           {/* Customer Switcher Selector */}
           <div className="relative">
             <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
-              <Users className="h-3.5 w-3.5 text-[#6366f1]" />
+              <Users className="h-3.5 w-3.5 text-[#6222cc]" />
               <select
                 value={customer.id}
                 onChange={(e) => {
@@ -762,7 +762,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           {/* Product Filter Selector */}
           <div className="relative">
             <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
-              <Layers className="h-3.5 w-3.5 text-[#6366f1]" />
+              <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
               <select
                 value={selectedProductId}
                 onChange={(e) => {
@@ -784,7 +784,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           {/* Date Range Selector */}
           <div className="relative">
             <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
-              <Calendar className="h-3.5 w-3.5 text-[#6366f1]" />
+              <Calendar className="h-3.5 w-3.5 text-[#6222cc]" />
               <select
                 value={dateRange}
                 onChange={(e) => {
@@ -822,7 +822,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
             title="Refresh from Database"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5 text-[#6366f1]', (isFetching || isUsageHealthFetching) && 'animate-spin')} />
+            <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isFetching || isUsageHealthFetching) && 'animate-spin')} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
 
@@ -831,7 +831,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             <button
               type="button"
               onClick={() => setShowActionsMenu(!showActionsMenu)}
-              className="flex items-center gap-2 bg-[#6366f1] hover:bg-[#5046e5] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer"
+              className="flex items-center gap-2 bg-[#6222cc] hover:bg-[#5046e5] text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-xs transition-colors cursor-pointer"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
               <span>Actions</span>
@@ -843,7 +843,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <button
                   type="button"
                   onClick={() => router.push(`/customer/master/edit/${customer.id}`)}
-                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6366f1] flex items-center gap-2"
+                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6222cc] flex items-center gap-2"
                 >
                   <User className="h-3.5 w-3.5 text-slate-400" />
                   Edit Customer Profile
@@ -851,7 +851,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <button
                   type="button"
                   onClick={() => handleAction('Change Plan')}
-                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6366f1] flex items-center gap-2"
+                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6222cc] flex items-center gap-2"
                 >
                   <Layers className="h-3.5 w-3.5 text-slate-400" />
                   Upgrade / Change Plan
@@ -859,7 +859,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <button
                   type="button"
                   onClick={() => handleAction('Download Statement')}
-                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6366f1] flex items-center gap-2"
+                  className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6222cc] flex items-center gap-2"
                 >
                   <FileText className="h-3.5 w-3.5 text-slate-400" />
                   Download Statement
@@ -881,7 +881,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
       {isUsageHealthFetching && (
         <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2 text-xs text-indigo-800">
-          <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#6366f1] shrink-0" />
+          <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#6222cc] shrink-0" />
           <span className="font-medium">
             Loading live usage, health, and trend telemetry from CustomerUsageHealthAnalytics...
           </span>
@@ -1011,7 +1011,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   </linearGradient>
                   <linearGradient id="corpGlass" x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stopColor="#4338ca" />
-                    <stop offset="100%" stopColor="#6366f1" />
+                    <stop offset="100%" stopColor="#6222cc" />
                   </linearGradient>
                 </defs>
                 <rect width="200" height="160" fill="url(#corpSky)" />
@@ -1063,27 +1063,27 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
             <div className="space-y-1 text-xs text-slate-700">
               <div className="flex items-center gap-2">
-                <Building2 className="h-3.5 w-3.5 text-[#6366f1] shrink-0" />
+                <Building2 className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
                 <span className="font-semibold text-slate-800">{customer.industry}</span>
               </div>
               <div className="flex items-center gap-2">
-                <MapPin className="h-3.5 w-3.5 text-[#6366f1] shrink-0" />
+                <MapPin className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
                 <span className="text-slate-600">{customer.location}</span>
               </div>
               <div className="flex items-center gap-2">
-                <User className="h-3.5 w-3.5 text-[#6366f1] shrink-0" />
+                <User className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
                 <span className="text-slate-700">{customer.contactPerson}</span>
               </div>
               <div className="flex items-center gap-2">
-                <Phone className="h-3.5 w-3.5 text-[#6366f1] shrink-0" />
+                <Phone className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
                 <span className="text-slate-700">{customer.phone || '—'}</span>
               </div>
               <div className="flex items-center gap-2">
-                <Mail className="h-3.5 w-3.5 text-[#6366f1] shrink-0" />
+                <Mail className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
                 {customer.email ? (
                   <a
                     href={`mailto:${customer.email}`}
-                    className="text-slate-700 hover:text-[#6366f1] transition-colors"
+                    className="text-slate-700 hover:text-[#6222cc] transition-colors"
                   >
                     {customer.email}
                   </a>
@@ -1121,7 +1121,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         <div className="xl:col-span-4 grid grid-cols-3 gap-2.5">
           {/* Card 1: Annual Contract Value (ARR) */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col items-center justify-between text-center">
-            <div className="h-10 w-10 rounded-xl bg-purple-50 text-[#6366f1] flex items-center justify-center">
+            <div className="h-10 w-10 rounded-xl bg-purple-50 text-[#6222cc] flex items-center justify-center">
               <IndianRupee className="h-5 w-5" />
             </div>
             <div className="mt-2 text-xs font-semibold text-slate-500">Annual ARR</div>
@@ -1198,11 +1198,11 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               onClick={() => handleTabClick(tab.id as typeof activeTab)}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs md:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-[#6366f1] text-white shadow-xs'
+                  ? 'bg-[#6222cc] text-white shadow-xs'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/80 shadow-2xs'
               }`}
             >
-              <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-[#6366f1]'}`} />
+              <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-[#6222cc]'}`} />
               <span>{tab.label}</span>
               {isTabFetching ? (
                 <RefreshCw className="h-3 w-3 animate-spin opacity-80" />
@@ -1234,7 +1234,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm mb-3">
-                  <Layers className="h-4 w-4 text-[#6366f1]" />
+                  <Layers className="h-4 w-4 text-[#6222cc]" />
                   <span>Subscribed Products &amp; Add-ons</span>
                 </div>
 
@@ -1247,9 +1247,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       >
                         <div className="flex items-center gap-2.5 font-semibold text-slate-900">
                           {customer.industryIcon === 'education' ? (
-                            <GraduationCap className="h-4 w-4 text-[#6366f1]" />
+                            <GraduationCap className="h-4 w-4 text-[#6222cc]" />
                           ) : (
-                            <Laptop className="h-4 w-4 text-[#6366f1]" />
+                            <Laptop className="h-4 w-4 text-[#6222cc]" />
                           )}
                           <span>{p.name}</span>
                         </div>
@@ -1266,7 +1266,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   ) : (
                     <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-b-0">
                       <div className="flex items-center gap-2.5 font-semibold text-slate-900">
-                        <Layers className="h-4 w-4 text-[#6366f1]" />
+                        <Layers className="h-4 w-4 text-[#6222cc]" />
                         <span>{customer.product || 'Standard Plan'}</span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1283,7 +1283,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   {/* Add-ons */}
                   <div className="flex items-start justify-between text-xs py-1.5">
                     <div className="flex items-start gap-2.5">
-                      <BarChart3 className="h-4 w-4 text-[#6366f1] shrink-0 mt-0.5" />
+                      <BarChart3 className="h-4 w-4 text-[#6222cc] shrink-0 mt-0.5" />
                       <div>
                         <div className="font-bold text-slate-900">
                           Add-ons ({liveAddonsList.length})
@@ -1305,7 +1305,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                  <BarChart3 className="h-4 w-4 text-[#6366f1]" />
+                  <BarChart3 className="h-4 w-4 text-[#6222cc]" />
                   <span>
                     Usage &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
                   </span>
@@ -1317,7 +1317,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <div className="flex items-center gap-2 text-slate-700 font-medium">
-                      <Users className="h-4 w-4 text-[#6366f1]" />
+                      <Users className="h-4 w-4 text-[#6222cc]" />
                       <span>{activeUsersMetric?.label || 'Active Users'}</span>
                     </div>
                     <span className="font-bold text-slate-900">
@@ -1328,7 +1328,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#6366f1] transition-all duration-500"
+                      className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
                       style={{
                         width: `${Math.min(100, Math.max(0, activeUsersPct))}%`,
                       }}
@@ -1341,9 +1341,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <div className="flex items-center gap-2 text-slate-700 font-medium">
                       {loginsLabel.toLowerCase().includes('student') ? (
-                        <GraduationCap className="h-4 w-4 text-[#6366f1]" />
+                        <GraduationCap className="h-4 w-4 text-[#6222cc]" />
                       ) : (
-                        <Zap className="h-4 w-4 text-[#6366f1]" />
+                        <Zap className="h-4 w-4 text-[#6222cc]" />
                       )}
                       <span>{loginsLabel}</span>
                     </div>
@@ -1355,7 +1355,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#6366f1] transition-all duration-500"
+                      className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
                       style={{
                         width: `${Math.min(100, Math.max(0, loginsPct))}%`,
                       }}
@@ -1367,7 +1367,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
                     <div className="flex items-center gap-2 text-slate-700 font-medium">
-                      <Layers className="h-4 w-4 text-[#6366f1]" />
+                      <Layers className="h-4 w-4 text-[#6222cc]" />
                       <span>{keyModulesMetric?.label || 'Key Modules Used'}</span>
                     </div>
                     <span className="font-bold text-slate-900">
@@ -1378,7 +1378,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#6366f1] transition-all duration-500"
+                      className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
                       style={{
                         width: `${Math.min(100, Math.max(0, modulesUsedPct))}%`,
                       }}
@@ -1392,7 +1392,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
               <div className="flex items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                  <HeartPulse className="h-4 w-4 text-[#6366f1]" />
+                  <HeartPulse className="h-4 w-4 text-[#6222cc]" />
                   <span>Customer Health</span>
                 </div>
                 {openCriticalTickets > 0 && (
@@ -1480,7 +1480,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                  <Layers className="h-4 w-4 text-[#6366f1]" />
+                  <Layers className="h-4 w-4 text-[#6222cc]" />
                   <span>{usageHealth?.usage_trend?.title || 'Usage Trend – Active Users'}</span>
                 </div>
                 <div className="flex items-center gap-3">
@@ -1516,8 +1516,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     <AreaChart data={usageTrendData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
                       <defs>
                         <linearGradient id="usageGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#6366f1" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#6366f1" stopOpacity={0.02} />
+                          <stop offset="5%" stopColor="#6222cc" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#6222cc" stopOpacity={0.02} />
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -1551,10 +1551,10 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <Area
                         type="monotone"
                         dataKey="active_users"
-                        stroke="#6366f1"
+                        stroke="#6222cc"
                         strokeWidth={2.5}
                         fill="url(#usageGradient)"
-                        dot={{ r: 3, fill: '#6366f1', stroke: '#ffffff', strokeWidth: 1.5 }}
+                        dot={{ r: 3, fill: '#6222cc', stroke: '#ffffff', strokeWidth: 1.5 }}
                         activeDot={{ r: 5 }}
                       />
                     </AreaChart>
@@ -1567,7 +1567,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm mb-3">
-                  <Calendar className="h-4 w-4 text-[#6366f1]" />
+                  <Calendar className="h-4 w-4 text-[#6222cc]" />
                   <span>Subscription &amp; Renewal</span>
                 </div>
 
@@ -1637,7 +1637,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             {/* Left: Recent Activity (8 Cols) */}
             <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900 text-sm mb-3">
-                <Clock className="h-4 w-4 text-[#6366f1]" />
+                <Clock className="h-4 w-4 text-[#6222cc]" />
                 <span>Recent Activity</span>
               </div>
 
@@ -1671,7 +1671,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                             <td className="py-2.5 text-slate-700 whitespace-nowrap">{timeStr}</td>
                             <td className="py-2.5 text-slate-900">
                               <div className="flex items-center gap-2">
-                                <Clock className="h-3.5 w-3.5 text-[#6366f1]" />
+                                <Clock className="h-3.5 w-3.5 text-[#6222cc]" />
                                 <span>{audit.Description || `${audit.Action} event on customer account`}</span>
                               </div>
                             </td>
@@ -1688,7 +1688,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             {/* Right: Quick Actions (4 Cols) */}
             <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
               <div className="flex items-center gap-2 font-bold text-slate-900 text-sm mb-3">
-                <Zap className="h-4 w-4 text-[#6366f1]" />
+                <Zap className="h-4 w-4 text-[#6222cc]" />
                 <span>Quick Actions</span>
               </div>
 
@@ -1696,36 +1696,36 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <button
                   type="button"
                   onClick={() => router.push('/customer/usage')}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6366f1] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
-                  <Users className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Users className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span className="truncate">Manage Users</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => router.push('/customer/subscription-management')}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6366f1] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
-                  <Layers className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Layers className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span className="truncate">Change Plan</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => router.push('/customer/addon-subscriptions')}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6366f1] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
-                  <ShoppingCart className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <ShoppingCart className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span className="truncate">Add/Manage Add-ons</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => toast.info('Support ticket creation modal opened')}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6366f1] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
-                  <Ticket className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Ticket className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span className="truncate">Raise Support Ticket</span>
                 </button>
 
@@ -1733,12 +1733,12 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   type="button"
                   disabled={isExporting}
                   onClick={handleDownloadReport}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6366f1] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left disabled:opacity-50"
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left disabled:opacity-50"
                 >
                   {isExporting ? (
-                    <Loader2 className="h-4 w-4 text-[#6366f1] shrink-0 animate-spin" />
+                    <Loader2 className="h-4 w-4 text-[#6222cc] shrink-0 animate-spin" />
                   ) : (
-                    <FileText className="h-4 w-4 text-[#6366f1] shrink-0" />
+                    <FileText className="h-4 w-4 text-[#6222cc] shrink-0" />
                   )}
                   <span className="truncate">{isExporting ? 'Downloading...' : 'Download Reports'}</span>
                 </button>
@@ -1746,9 +1746,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <button
                   type="button"
                   onClick={() => (window.location.href = `mailto:${customer.email}`)}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6366f1] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
+                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
-                  <Mail className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Mail className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span className="truncate">Contact Customer</span>
                 </button>
               </div>
@@ -1764,13 +1764,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Layers className="h-5 w-5 text-[#6366f1]" />
+              <Layers className="h-5 w-5 text-[#6222cc]" />
               Active Subscriptions &amp; Module Entitlements
             </h3>
             <button
               type="button"
               onClick={() => router.push('/customer/subscription-management')}
-              className="text-xs font-semibold text-[#6366f1] hover:underline"
+              className="text-xs font-semibold text-[#6222cc] hover:underline"
             >
               Manage in Subscription Portal &rarr;
             </button>
@@ -1836,7 +1836,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               {customer.addonsList.map((addon, idx) => (
                 <span
                   key={idx}
-                  className="px-3 py-1 rounded-lg bg-purple-50 text-[#6366f1] border border-purple-100 text-xs font-semibold"
+                  className="px-3 py-1 rounded-lg bg-purple-50 text-[#6222cc] border border-purple-100 text-xs font-semibold"
                 >
                   + {addon}
                 </span>
@@ -1850,7 +1850,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BarChart2 className="h-5 w-5 text-[#6366f1]" />
+              <BarChart2 className="h-5 w-5 text-[#6222cc]" />
               Detailed System Telemetry &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
             </h3>
             <span className="text-xs font-semibold text-slate-500">
@@ -1863,7 +1863,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <div className="text-2xl font-bold text-slate-900 mt-1">
                 {activeUsersVal.toLocaleString()} / {activeUsersTotal.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6366f1] font-semibold mt-0.5">
+              <div className="text-xs text-[#6222cc] font-semibold mt-0.5">
                 {activeUsersPct}% seat utilization
               </div>
             </div>
@@ -1872,7 +1872,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <div className="text-2xl font-bold text-slate-900 mt-1">
                 {loginsVal.toLocaleString()} / {loginsTotal.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6366f1] font-semibold mt-0.5">
+              <div className="text-xs text-[#6222cc] font-semibold mt-0.5">
                 {loginsPct}% of period target
               </div>
             </div>
@@ -1881,7 +1881,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <div className="text-2xl font-bold text-slate-900 mt-1">
                 {modulesUsedVal.toLocaleString()} / {modulesUsedTotal.toLocaleString()}
               </div>
-              <div className="text-xs text-[#6366f1] font-semibold mt-0.5">
+              <div className="text-xs text-[#6222cc] font-semibold mt-0.5">
                 {modulesUsedPct}% module adoption
               </div>
             </div>
@@ -1902,7 +1902,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Headphones className="h-5 w-5 text-[#6366f1]" />
+              <Headphones className="h-5 w-5 text-[#6222cc]" />
               Support Tickets &amp; SLA Performance
             </h3>
             <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
@@ -1953,9 +1953,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Calendar className="h-5 w-5 text-[#6366f1]" />
+                <Calendar className="h-5 w-5 text-[#6222cc]" />
                 Customer Renewals &amp; Billing Invoices
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-[#6366f1] border border-purple-100">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-50 text-[#6222cc] border border-purple-100">
                   {renewalsData.length} Contract{renewalsData.length === 1 ? '' : 's'}
                 </span>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
@@ -1974,7 +1974,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   className={cn(
                     'px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5',
                     billingSubView === 'schedule'
-                      ? 'bg-white text-[#6366f1] shadow-2xs font-bold'
+                      ? 'bg-white text-[#6222cc] shadow-2xs font-bold'
                       : 'text-slate-600 hover:text-slate-900'
                   )}
                 >
@@ -1987,7 +1987,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   className={cn(
                     'px-3 py-1.5 rounded-md transition-all cursor-pointer flex items-center gap-1.5',
                     billingSubView === 'invoices'
-                      ? 'bg-white text-[#6366f1] shadow-2xs font-bold'
+                      ? 'bg-white text-[#6222cc] shadow-2xs font-bold'
                       : 'text-slate-600 hover:text-slate-900'
                   )}
                 >
@@ -2007,7 +2007,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
                 title="Refresh Renewal &amp; Billing API"
               >
-                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6366f1]', (isRenewalsFetching || isInvoicesFetching) && 'animate-spin')} />
+                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isRenewalsFetching || isInvoicesFetching) && 'animate-spin')} />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
@@ -2034,8 +2034,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               </div>
             </div>
             <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/70">
-              <div className="text-[11px] font-semibold text-[#6366f1] uppercase tracking-wider">Renewal Pipeline (ARR)</div>
-              <div className="text-xl font-bold text-[#6366f1] mt-1">
+              <div className="text-[11px] font-semibold text-[#6222cc] uppercase tracking-wider">Renewal Pipeline (ARR)</div>
+              <div className="text-xl font-bold text-[#6222cc] mt-1">
                 ₹{customer.arr}
               </div>
             </div>
@@ -2068,7 +2068,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <tr>
                         <td colSpan={8} className="py-8 text-center text-slate-400 text-xs font-medium">
                           <div className="flex items-center justify-center gap-2">
-                            <Loader2 className="h-4 w-4 animate-spin text-[#6366f1]" />
+                            <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
                             <span>Loading live renewal schedule from API...</span>
                           </div>
                         </td>
@@ -2150,7 +2150,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <tr>
                         <td colSpan={7} className="py-8 text-center text-slate-400 text-xs font-medium">
                           <div className="flex items-center justify-center gap-2">
-                            <Loader2 className="h-4 w-4 animate-spin text-[#6366f1]" />
+                            <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
                             <span>Loading live invoices from API...</span>
                           </div>
                         </td>
@@ -2209,7 +2209,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <FileText className="h-5 w-5 text-[#6366f1]" />
+                <FileText className="h-5 w-5 text-[#6222cc]" />
                 Customer Documents &amp; Contracts ({documentsData.length})
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -2227,13 +2227,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
                 title="Refresh Documents API"
               >
-                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6366f1]', isDocumentsFetching && 'animate-spin')} />
+                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', isDocumentsFetching && 'animate-spin')} />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
               <button
                 type="button"
                 onClick={() => router.push('/customer/documents-contracts')}
-                className="text-xs font-semibold text-white bg-[#6366f1] hover:bg-[#5046e5] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                className="text-xs font-semibold text-white bg-[#6222cc] hover:bg-[#5046e5] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
               >
                 Upload / Documents Portal &rarr;
               </button>
@@ -2268,7 +2268,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="space-y-2 pt-1">
             {isDocumentsLoading || isDocumentsFetching ? (
               <div className="p-8 text-center text-slate-400 text-xs font-medium flex items-center justify-center gap-2">
-                <Loader2 className="h-5 w-5 animate-spin text-[#6366f1]" />
+                <Loader2 className="h-5 w-5 animate-spin text-[#6222cc]" />
                 <span>Loading live documents from database...</span>
               </div>
             ) : documentsData.length === 0 ? (
@@ -2288,7 +2288,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200/70 hover:bg-slate-50 text-xs transition-colors"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-8 w-8 rounded-lg bg-purple-50 text-[#6366f1] flex items-center justify-center shrink-0">
+                      <div className="h-8 w-8 rounded-lg bg-purple-50 text-[#6222cc] flex items-center justify-center shrink-0">
                         <FileText className="h-4 w-4" />
                       </div>
                       <div>
@@ -2308,7 +2308,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                         href={fileUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-xs text-[#6366f1] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
+                        className="text-xs text-[#6222cc] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5" />
                         Download
@@ -2329,7 +2329,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div>
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <History className="h-5 w-5 text-[#6366f1]" />
+                <History className="h-5 w-5 text-[#6222cc]" />
                 Customer Activity History &amp; Audit Log ({auditData.length})
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -2347,7 +2347,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
                 title="Refresh Activity API"
               >
-                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6366f1]', isAuditFetching && 'animate-spin')} />
+                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', isAuditFetching && 'animate-spin')} />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
@@ -2356,7 +2356,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="space-y-3 text-xs">
             {isAuditLoading || isAuditFetching ? (
               <div className="p-8 text-center text-slate-400 text-xs font-medium flex items-center justify-center gap-2">
-                <Loader2 className="h-5 w-5 animate-spin text-[#6366f1]" />
+                <Loader2 className="h-5 w-5 animate-spin text-[#6222cc]" />
                 <span>Loading live activity history from database...</span>
               </div>
             ) : auditData.length === 0 ? (
@@ -2378,7 +2378,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     key={item.id || idx}
                     className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100 hover:bg-slate-100/60 transition-colors"
                   >
-                    <Clock className="h-4 w-4 text-[#6366f1] mt-0.5 shrink-0" />
+                    <Clock className="h-4 w-4 text-[#6222cc] mt-0.5 shrink-0" />
                     <div className="flex-1">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-slate-900">
@@ -2389,7 +2389,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                           action.includes('CREATE') && 'bg-emerald-100 text-emerald-800',
                           action.includes('UPDATE') && 'bg-blue-100 text-blue-800',
                           action.includes('DELETE') && 'bg-rose-100 text-rose-800',
-                          !action.includes('CREATE') && !action.includes('UPDATE') && !action.includes('DELETE') && 'bg-purple-100 text-[#6366f1]'
+                          !action.includes('CREATE') && !action.includes('UPDATE') && !action.includes('DELETE') && 'bg-purple-100 text-[#6222cc]'
                         )}>
                           {action}
                         </span>

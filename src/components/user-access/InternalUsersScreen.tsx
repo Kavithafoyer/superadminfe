@@ -233,7 +233,7 @@ export function InternalUsersScreen() {
               type="button"
               size="sm"
               onClick={openCreate}
-              className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5"
+              className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5"
             >
               <Plus className="h-3.5 w-3.5" />
               Add User
@@ -252,7 +252,7 @@ export function InternalUsersScreen() {
                     onChange={(e) =>
                       setSelectedIds(e.target.checked ? filtered.map((u) => u.id) : [])
                     }
-                    className="rounded border-slate-300 accent-[#6366f1]"
+                    className="rounded border-slate-300 accent-[#6222cc]"
                   />
                 </th>
                 <th className="py-3 px-3">User</th>
@@ -279,7 +279,7 @@ export function InternalUsersScreen() {
                             e.target.checked ? [...prev, u.id] : prev.filter((x) => x !== u.id)
                           )
                         }
-                        className="rounded border-slate-300 accent-[#6366f1]"
+                        className="rounded border-slate-300 accent-[#6222cc]"
                       />
                     </td>
                     <td className="py-3 px-3">
@@ -327,7 +327,7 @@ export function InternalUsersScreen() {
                         <button
                           type="button"
                           onClick={() => openEdit(u)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-[#6366f1] hover:bg-indigo-50 cursor-pointer"
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-[#6222cc] hover:bg-indigo-50 cursor-pointer"
                           title="Edit User"
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -417,7 +417,7 @@ export function InternalUsersScreen() {
             </div>
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] hover:bg-[#4f46e5] text-white">
+              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
                 {editingId ? 'Save Changes' : 'Add User'}
               </Button>
             </DialogFooter>

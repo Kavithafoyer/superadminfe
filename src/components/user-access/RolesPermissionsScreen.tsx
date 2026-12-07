@@ -164,7 +164,7 @@ export function RolesPermissionsScreen() {
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900">Roles ({roles.length + 4})</h2>
-            <Button type="button" size="sm" onClick={() => setAddOpen(true)} className="h-8 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1">
+            <Button type="button" size="sm" onClick={() => setAddOpen(true)} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1">
               <Plus className="h-3.5 w-3.5" /> Add Role
             </Button>
           </div>
@@ -193,7 +193,7 @@ export function RolesPermissionsScreen() {
                   )}
                 >
                   <span className="col-span-6 flex items-center gap-2 font-semibold truncate">
-                    <Icon className="h-4 w-4 text-[#6366f1] shrink-0" />
+                    <Icon className="h-4 w-4 text-[#6222cc] shrink-0" />
                     <span className="truncate">{role.name}</span>
                   </span>
                   <span className="col-span-2 text-center font-semibold text-slate-700">{role.usersCount}</span>
@@ -213,7 +213,7 @@ export function RolesPermissionsScreen() {
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-indigo-50 text-[#6366f1] flex items-center justify-center">
+              <div className="h-10 w-10 rounded-xl bg-indigo-50 text-[#6222cc] flex items-center justify-center">
                 <activeRole.icon className="h-5 w-5" />
               </div>
               <div>
@@ -257,7 +257,7 @@ export function RolesPermissionsScreen() {
                 onClick={() => setRightTab(t.id as any)}
                 className={cn(
                   'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer',
-                  rightTab === t.id ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  rightTab === t.id ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 )}
               >
                 {t.label}
@@ -285,7 +285,7 @@ export function RolesPermissionsScreen() {
                       <td className="py-3 px-3 font-medium text-slate-800">
                         <div className="flex items-center gap-2">
                           {idx === 0 ? <ChevronDown className="h-3.5 w-3.5 text-slate-400" /> : <ChevronRight className="h-3.5 w-3.5 text-slate-400" />}
-                          <Folder className="h-4 w-4 text-[#6366f1]" />
+                          <Folder className="h-4 w-4 text-[#6222cc]" />
                           <span>{mod.name}</span>
                         </div>
                       </td>
@@ -295,7 +295,7 @@ export function RolesPermissionsScreen() {
                             type="checkbox"
                             checked={mod.perms[k]}
                             onChange={() => togglePerm(mod.id, k)}
-                            className="h-4 w-4 rounded border-slate-300 accent-[#6366f1] cursor-pointer"
+                            className="h-4 w-4 rounded border-slate-300 accent-[#6222cc] cursor-pointer"
                           />
                         </td>
                       ))}
@@ -336,7 +336,7 @@ export function RolesPermissionsScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Create Role</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Role</Button>
             </DialogFooter>
           </form>
         </DialogContent>

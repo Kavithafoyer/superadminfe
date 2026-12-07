@@ -4,12 +4,14 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { skipToken } from '@reduxjs/toolkit/query';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, GraduationCap, HelpCircle, Plus, Upload } from 'lucide-react';
+import { ArrowLeft, ChevronDown, GraduationCap, HelpCircle, Plus, Upload, X } from 'lucide-react';
+import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { useCreateEditionProductMutation, useGetEditionProductCategoriesQuery, useGetEditionProductQuery, useGetEditionProductsQuery, useGetProductEditionsQuery, type EditionProduct, type EditionProductCategory } from '@/service/api/productEditionApi';
+import { useGetEditionProductCategoriesQuery, useGetEditionProductQuery, useGetEditionProductsQuery, useGetProductEditionsQuery, type EditionProduct, type EditionProductCategory } from '@/service/api/productEditionApi';
+import { useCreateProductMasterMutation, useGetStatusLookupQuery } from '@/service/api/superAdminService';
 import { Field, apiError } from '../addons/PricingWorkspace';
 import { INITIAL_PRODUCTS } from './productData';
 import { IsometricBoxIcon } from './ProductIcons';
@@ -42,7 +44,7 @@ function inCategory(product: EditionProduct, category: EditionProductCategory) {
   return !!legacy && [normalize(category.Category_Name), normalize(category.Category_Code)].includes(legacy);
 }
 
-export const productPrimary = 'bg-[#5024e8] text-white hover:bg-[#4218ce]';
+export const productPrimary = 'bg-[#6222cc] text-white hover:bg-[#521cb0]';
 export const productField = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm';
 
 const defaultHeading = {
@@ -50,9 +52,10 @@ const defaultHeading = {
   description: 'Create and manage all Pegatto products, editions, versions and lifecycle',
 };
 
-export function ProductHeader({ addProduct, heading = defaultHeading, children }: {
-  addProduct: () => void;
+export function ProductHeader({ addProduct, heading = defaultHeading, showAddProduct = true, children }: {
+  addProduct?: () => void;
   heading?: typeof defaultHeading;
+  showAddProduct?: boolean;
   children?: ReactNode;
 }) {
   return <header className="flex flex-wrap items-center justify-between gap-3 border-b border-indigo-100 pb-3">
@@ -61,7 +64,7 @@ export function ProductHeader({ addProduct, heading = defaultHeading, children }
       <div><h1 className="text-2xl font-bold tracking-tight">{heading.title}</h1><p className="text-sm text-muted-foreground">{heading.description}</p></div>
     </div>
     <div className="flex flex-wrap gap-2">
-      <Button className={productPrimary} onClick={addProduct}><Plus />Add Product</Button>
+      {showAddProduct && addProduct && <Button className={productPrimary} onClick={addProduct}><Plus />Add Product</Button>}
       {children}
     </div>
   </header>;
@@ -105,6 +108,9 @@ export function ProductTabs({ product, active }: { product?: EditionProduct; act
 export interface ProductWorkspaceSelection {
   product: EditionProduct;
   addProduct: () => void;
+  closeAddProduct: () => void;
+  isAddingProduct: boolean;
+  addProductCard: ReactNode;
   picker: ReactNode;
   createPicker?: ReactNode;
 }
@@ -131,8 +137,20 @@ export function ProductWorkspace({ heading = defaultHeading, productScopedParams
   const options = product && !listedProduct ? [product, ...products] : products;
   const loading = catalog.isLoading || catalog.isFetching || detail.isFetching;
   const [dialog, setDialog] = useState<'create' | 'help' | null>(null);
-  const [create, creatingProduct] = useCreateEditionProductMutation();
+  const [createProductApi, creatingProduct] = useCreateProductMasterMutation();
+  const { data: statusLookupData } = useGetStatusLookupQuery();
   const [error, setError] = useState('');
+  const [newProductForm, setNewProductForm] = useState({
+    product_name: '',
+    product_code: '',
+    category: 'Education',
+    status: 'Active',
+    short_description: '',
+    description: '',
+    current_version: 'v1.0.0',
+    release_date: '',
+    lifecycle_stage: 'General Availability',
+  });
 
   function destination(id?: string | number, createMode = false) {
     const params = new URLSearchParams(search.toString());
@@ -167,26 +185,50 @@ export function ProductWorkspace({ heading = defaultHeading, productScopedParams
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (creatingProduct.isLoading) return;
-    const form = new FormData(event.currentTarget);
-    const name = String(form.get('name')).trim();
-    const code = String(form.get('code')).trim();
+    const name = newProductForm.product_name.trim();
+    const code = newProductForm.product_code.trim().toUpperCase();
     if (!name || !code) {
-      setError('Enter a product name and code.');
+      setError('Please enter product name and code.');
       return;
     }
+    if (!newProductForm.short_description.trim()) {
+      setError('Please enter a short description.');
+      return;
+    }
+    const matchedCat = categories.currentData?.find(
+      c => (c.Category_Name || c.Category_Code) === newProductForm.category
+    );
+    const payload = {
+      Product_Name: name,
+      Product_Code: code,
+      Category: newProductForm.category || 'Education',
+      ...(matchedCat?.id ? { Category_id: matchedCat.id } : category?.id ? { Category_id: category.id } : {}),
+      Status: newProductForm.status || 'Active',
+      Is_Active: newProductForm.status !== 'Inactive',
+      Description: newProductForm.short_description.trim(),
+      Detailed_Description: newProductForm.description.trim(),
+      Current_version: newProductForm.current_version.trim() || 'v1.0.0',
+      Release_Date: newProductForm.release_date || null,
+      Lifecycle_stage: newProductForm.lifecycle_stage || 'General Availability',
+      Product_Logo: '',
+      Product_Icon: '',
+    };
     setError('');
     try {
-      const saved = await create({ Product_Name: name, Product_Code: code, Description: String(form.get('description')).trim(), Category_id: category?.id }).unwrap();
+      const saved = await createProductApi(payload).unwrap();
+      toast.success(`Product "${name}" created successfully!`);
       setDialog(null);
-      router.push(destination(saved.id), { scroll: false });
+      await catalog.refetch();
+      if (saved?.id) {
+        router.push(destination(saved.id), { scroll: false });
+      }
     } catch (failure) {
       setError(apiError(failure));
     }
   }
 
   function addProduct() {
-    setError('');
-    setDialog('create');
+    router.push('/products/master?mode=add');
   }
 
   function renderPicker(createMode = false) {
@@ -214,45 +256,199 @@ export function ProductWorkspace({ heading = defaultHeading, productScopedParams
   }
 
   const picker = renderPicker();
+  const isAddingProduct = dialog === 'create';
+  const closeAddProduct = () => {
+    if (!creatingProduct.isLoading) setDialog(null);
+  };
+
+  const statusOptions = Array.isArray(statusLookupData) && statusLookupData.length > 0
+    ? statusLookupData.map((s: { Status_Name?: string; name?: string; label?: string }) => {
+        const val = s.Status_Name || s.name || s.label || 'Active';
+        return { label: val, value: val };
+      })
+    : [
+        { label: 'Active', value: 'Active' },
+        { label: 'Inactive', value: 'Inactive' },
+        { label: 'Beta', value: 'Beta' },
+      ];
+
+  const categoryOptions = categories.currentData && categories.currentData.length > 0
+    ? categories.currentData.map(c => c.Category_Name || c.Category_Code || `Category ${c.id}`)
+    : ['Education', 'IT / Services', 'HRMS', 'Retail', 'Real Estate', 'CRM (Generic)', 'Platform'];
+
+  const addProductCard = (
+    <section className="min-w-0 rounded-xl border border-indigo-100 bg-card p-4 space-y-4">
+      <header className="flex items-center justify-between gap-2 border-b border-indigo-100 pb-3">
+        <div className="flex items-center gap-2.5">
+          <GraduationCap className="size-7 text-violet-700" />
+          <h2 className="text-lg font-bold">New Product</h2>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">Draft</span>
+        </div>
+        <Button type="button" variant="ghost" size="icon-sm" disabled={creatingProduct.isLoading} aria-label="Close add product" onClick={closeAddProduct}>
+          <X />
+        </Button>
+      </header>
+      <form onSubmit={submit} className="space-y-3 text-xs">
+        <fieldset disabled={creatingProduct.isLoading} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Product Name <span className="text-red-500">*</span></label>
+              <Input
+                value={newProductForm.product_name}
+                onChange={(e) => setNewProductForm({ ...newProductForm, product_name: e.target.value })}
+                placeholder="e.g. Pegatto Education"
+                className="h-8.5 text-xs bg-white border-slate-200 rounded-lg font-medium"
+                required
+                maxLength={250}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Product Code <span className="text-red-500">*</span></label>
+              <Input
+                value={newProductForm.product_code}
+                onChange={(e) => setNewProductForm({ ...newProductForm, product_code: e.target.value.toUpperCase() })}
+                placeholder="e.g. PEG-EDU"
+                className="h-8.5 font-mono text-xs bg-white border-slate-200 rounded-lg uppercase font-semibold"
+                required
+                maxLength={100}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-slate-700">Category <span className="text-red-500">*</span></label>
+                <button type="button" onClick={() => router.push('/products/category')} className="text-[10px] text-[#6222cc] hover:underline font-medium cursor-pointer">
+                  Manage Categories
+                </button>
+              </div>
+              <div className="relative">
+                <select
+                  value={newProductForm.category}
+                  onChange={(e) => setNewProductForm({ ...newProductForm, category: e.target.value })}
+                  className="w-full h-8.5 appearance-none px-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                >
+                  {categoryOptions.map(name => <option key={name} value={name}>{name}</option>)}
+                </select>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Status</label>
+              <div className="relative">
+                <select
+                  value={newProductForm.status}
+                  onChange={(e) => setNewProductForm({ ...newProductForm, status: e.target.value })}
+                  className="w-full h-8.5 appearance-none pl-7 pr-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                >
+                  {statusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                </select>
+                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-emerald-500" />
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700">Short Description <span className="text-red-500">*</span></label>
+            <Input
+              value={newProductForm.short_description}
+              onChange={(e) => setNewProductForm({ ...newProductForm, short_description: e.target.value })}
+              placeholder="Short summary of product purpose..."
+              className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
+              required
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700">Detailed Description</label>
+            <Textarea
+              rows={2}
+              value={newProductForm.description}
+              onChange={(e) => setNewProductForm({ ...newProductForm, description: e.target.value })}
+              placeholder="Comprehensive description of product features and workflows..."
+              className="text-xs bg-white border-slate-200 rounded-lg resize-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Current Version</label>
+              <Input
+                value={newProductForm.current_version}
+                onChange={(e) => setNewProductForm({ ...newProductForm, current_version: e.target.value })}
+                className="h-8.5 font-mono text-xs bg-white border-slate-200 rounded-lg font-semibold"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Release Date</label>
+              <Input
+                type="date"
+                value={newProductForm.release_date}
+                onChange={(e) => setNewProductForm({ ...newProductForm, release_date: e.target.value })}
+                className="h-8.5 px-2.5 text-xs bg-white border-slate-200 rounded-lg cursor-pointer"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700">Lifecycle Stage</label>
+              <div className="relative">
+                <select
+                  value={newProductForm.lifecycle_stage}
+                  onChange={(e) => setNewProductForm({ ...newProductForm, lifecycle_stage: e.target.value })}
+                  className="w-full h-8.5 appearance-none px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                >
+                  <option value="General Availability">General Availability</option>
+                  <option value="Early Access">Early Access</option>
+                  <option value="Beta">Beta</option>
+                  <option value="Deprecated">Deprecated</option>
+                </select>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          </div>
+
+          {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+          <div className="flex items-center gap-2 pt-2">
+            <Button type="submit" className={productPrimary}>{creatingProduct.isLoading ? 'Creating…' : 'Save Product'}</Button>
+            <Button type="button" variant="outline" onClick={closeAddProduct} disabled={creatingProduct.isLoading}>Cancel</Button>
+          </div>
+        </fieldset>
+      </form>
+    </section>
+  );
 
   return <section className="space-y-3 text-foreground" aria-busy={!product && loading}>
-    {product ? children({ product, addProduct, picker, createPicker: showCategory ? renderPicker(true) : undefined }) : <>
+    {product ? children({ product, addProduct, closeAddProduct, isAddingProduct, addProductCard, picker, createPicker: showCategory ? renderPicker(true) : undefined }) : <>
       <ProductHeader addProduct={addProduct} heading={heading}>
         <Button variant="outline" className="border-indigo-200 bg-indigo-50 text-indigo-950" disabled><Upload />Import / Export</Button>
         <Button variant="outline" className="border-indigo-200 bg-indigo-50 text-indigo-950" onClick={() => setDialog('help')}><HelpCircle />Help</Button>
       </ProductHeader>
-      {(showCategory || loading || catalog.isError || detail.isError || catalog.currentData) && (
-        <div className="rounded-xl border border-indigo-100 bg-card p-4 text-sm">
-          {loading ? <p role="status">Loading products...</p> :
-            catalog.isError ? <p role="alert" className="text-destructive">Could not load products. <button className="underline" onClick={() => {
-              void catalog.refetch();
-              if (detail.isError) void detail.refetch();
-            }}>Retry</button></p> :
-            <p role="status">{category ? (options.length ? 'Select a product to manage its modules and features.' : 'No products are available in this category.') : products.length ? 'The requested product was not found.' : 'No products are available.'}</p>}
-          {picker}
-          {category && !options.length && !loading && !catalog.isError && (
-            <Button type="button" variant="outline" className="mt-3" onClick={() => changeCategory('')}>Show all categories</Button>
-          )}
-        </div>
-      )}
+      <div className={'grid gap-3 ' + (isAddingProduct ? 'lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]' : '')}>
+        {(showCategory || loading || catalog.isError || detail.isError || catalog.currentData) && (
+          <div className="rounded-xl border border-indigo-100 bg-card p-4 text-sm">
+            {loading ? <p role="status">Loading products...</p> :
+              catalog.isError ? <p role="alert" className="text-destructive">Could not load products. <button className="underline" onClick={() => {
+                void catalog.refetch();
+                if (detail.isError) void detail.refetch();
+              }}>Retry</button></p> :
+              <p role="status">{category ? (options.length ? 'Select a product to manage its modules and features.' : 'No products are available in this category.') : products.length ? 'The requested product was not found.' : 'No products are available.'}</p>}
+            {picker}
+            {category && !options.length && !loading && !catalog.isError && (
+              <Button type="button" variant="outline" className="mt-3" onClick={() => changeCategory('')}>Show all categories</Button>
+            )}
+          </div>
+        )}
+        {isAddingProduct && addProductCard}
+      </div>
     </>}
-    <Dialog open={!!dialog} onOpenChange={open => { if (!open && !creatingProduct.isLoading) setDialog(null); }}>
+    <Dialog open={dialog === 'help'} onOpenChange={open => { if (!open) setDialog(null); }}>
       <DialogContent>
-        {dialog === 'help' ? <DialogHeader>
+        <DialogHeader>
           <DialogTitle>{heading.title}</DialogTitle>
           <DialogDescription>Select an existing product or use Add Product to create one before managing editions, modules, or features.</DialogDescription>
-        </DialogHeader> : <>
-        <DialogHeader><DialogTitle>Add Product</DialogTitle><DialogDescription>Create a product in the catalog.</DialogDescription></DialogHeader>
-        <form onSubmit={submit} className="space-y-3">
-          <fieldset disabled={creatingProduct.isLoading} className="space-y-3">
-            <Field label="Product Name"><Input name="name" required maxLength={250} /></Field>
-            <Field label="Product Code"><Input name="code" required maxLength={100} /></Field>
-            <Field label="Description"><Textarea name="description" /></Field>
-            {error && <p role="alert" className="text-destructive">{error}</p>}
-            <Button type="submit">{creatingProduct.isLoading ? 'Creating…' : 'Create Product'}</Button>
-          </fieldset>
-        </form>
-        </>}
+        </DialogHeader>
       </DialogContent>
     </Dialog>
   </section>;

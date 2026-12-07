@@ -2043,7 +2043,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-0.5">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-purple-50 border border-purple-100 rounded-xl shadow-xs">
-                <Users className="h-7 w-7 text-[#6366f1]" />
+                <Users className="h-7 w-7 text-[#6222cc]" />
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
@@ -2057,7 +2057,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
 
             <Button
               onClick={openCreateAppModal}
-              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+              className="bg-[#521cb0] hover:bg-[#4338CA] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
             >
               <Plus className="h-4 w-4" />
               <span>Add Tenant Manually</span>
@@ -2067,7 +2067,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
           {/* 4 Metric Cards matching Image 2 */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
             <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-4 flex items-center gap-3">
-              <div className="p-2.5 bg-purple-50 text-[#6366f1] rounded-xl shrink-0">
+              <div className="p-2.5 bg-purple-50 text-[#6222cc] rounded-xl shrink-0">
                 <FileText className="h-5 w-5" />
               </div>
               <div>
@@ -2125,7 +2125,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
             {/* Left 8 cols: Registration Flow */}
             <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-3">
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <Layers className="h-4.5 w-4.5 text-[#6366f1]" />
+                <Layers className="h-4.5 w-4.5 text-[#6222cc]" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Registration Flow</h3>
                   <p className="text-xs text-slate-500">How a tenant gets onboarded</p>
@@ -2135,9 +2135,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div className="p-3 bg-slate-50/50 rounded-xl border border-slate-200/60 overflow-x-auto">
                 <div className="flex items-center justify-between min-w-[650px] gap-2">
                   {[
-                    { step: '1. Register', sub: '(Online Form)', icon: FileText, color: 'text-[#6366f1]' },
+                    { step: '1. Register', sub: '(Online Form)', icon: FileText, color: 'text-[#6222cc]' },
                     { step: '2. Verify', sub: 'Email / Mobile', icon: Mail, color: 'text-blue-500' },
-                    { step: '3. Admin', sub: 'Review', icon: Search, color: 'text-[#6366f1]' },
+                    { step: '3. Admin', sub: 'Review', icon: Search, color: 'text-[#6222cc]' },
                     { step: '4. Approve', sub: 'or Reject', icon: CheckCircle2, color: 'text-emerald-700', isHighlighted: true },
                     { step: '5. Tenant', sub: 'Activated (Access & Setup)', icon: Building2, color: 'text-[#6222cc]' },
                   ].map((s, idx, arr) => {
@@ -2157,7 +2157,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           <p className="text-[10px] text-slate-500">{s.sub}</p>
                         </div>
                         {idx < arr.length - 1 && (
-                          <ArrowRight className="h-4 w-4 text-[#6366f1]/60 shrink-0" />
+                          <ArrowRight className="h-4 w-4 text-[#6222cc]/60 shrink-0" />
                         )}
                       </React.Fragment>
                     );
@@ -2169,7 +2169,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
             {/* Right 4 cols: Registration Sources */}
             <div className="lg:col-span-4 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-3">
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <Zap className="h-4.5 w-4.5 text-[#6366f1]" />
+                <Zap className="h-4.5 w-4.5 text-[#6222cc]" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Registration Sources</h3>
                 </div>
@@ -2186,7 +2186,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     <input
                       type="checkbox"
                       defaultChecked={src.checked}
-                      className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-4 w-4 accent-[#6366f1]"
+                      className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-4 w-4 accent-[#6222cc]"
                     />
                     <span>{src.label}</span>
                   </label>
@@ -2201,7 +2201,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
             <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-3.5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <Clock className="h-4.5 w-4.5 text-[#6366f1]" />
+                  <Clock className="h-4.5 w-4.5 text-[#6222cc]" />
                   <h3 className="text-sm font-bold text-slate-900">Pending Tenant Approvals (12)</h3>
                 </div>
 
@@ -2212,16 +2212,16 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                       value={searchPending}
                       onChange={(e) => setSearchPending(e.target.value)}
                       placeholder="Search tenant..."
-                      className="pl-8 pr-3 py-1 text-xs h-8 bg-white border-slate-200 rounded-lg placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-[#6366f1]"
+                      className="pl-8 pr-3 py-1 text-xs h-8 bg-white border-slate-200 rounded-lg placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-[#6222cc]"
                     />
                   </div>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 px-2.5 text-xs bg-white border-slate-200 hover:bg-purple-50 text-[#6366f1] hover:border-purple-200 gap-1 rounded-lg font-semibold"
+                    className="h-8 px-2.5 text-xs bg-white border-slate-200 hover:bg-purple-50 text-[#6222cc] hover:border-purple-200 gap-1 rounded-lg font-semibold"
                   >
-                    <Filter className="h-3 w-3 text-[#6366f1]" />
+                    <Filter className="h-3 w-3 text-[#6222cc]" />
                     <span>Filters</span>
                   </Button>
                 </div>
@@ -2232,7 +2232,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   <thead>
                     <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200 text-[11px]">
                       <th className="py-2.5 px-3 w-8 text-center">
-                        <input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" />
+                        <input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" />
                       </th>
                       <th className="py-2.5 px-2 w-8 text-center">#</th>
                       <th className="py-2.5 px-3">Organization / Tenant Name</th>
@@ -2253,7 +2253,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         )}
                       >
                         <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" />
+                          <input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" />
                         </td>
                         <td className="py-2.5 px-2 text-center text-slate-500 font-semibold text-[11px]">
                           {idx + 1}
@@ -2276,7 +2276,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             <button
                               type="button"
                               onClick={() => setSelectedPendingTenantId(pt.id)}
-                              className="p-1 text-[#6366f1] hover:bg-purple-50 rounded"
+                              className="p-1 text-[#6222cc] hover:bg-purple-50 rounded"
                               title="View"
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -2324,7 +2324,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
             {/* Right 5 cols: Tenant Details (Selected) */}
             <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-4">
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                <Building2 className="h-4.5 w-4.5 text-[#6366f1]" />
+                <Building2 className="h-4.5 w-4.5 text-[#6222cc]" />
                 <h3 className="text-sm font-bold text-slate-900">Tenant Details (Selected)</h3>
               </div>
 
@@ -2797,7 +2797,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-0.5">
             <div className="flex items-center gap-3">
               <div className="p-2.5 bg-purple-50 border border-purple-100 rounded-xl shadow-xs">
-                <Database className="h-7 w-7 text-[#6366f1]" />
+                <Database className="h-7 w-7 text-[#6222cc]" />
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
@@ -2813,7 +2813,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
           {/* 4 Metric Cards matching Images 3 & 4 */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 flex items-center gap-3">
-              <div className="p-2.5 bg-purple-50 text-[#6366f1] rounded-xl shrink-0">
+              <div className="p-2.5 bg-purple-50 text-[#6222cc] rounded-xl shrink-0">
                 <Building2 className="h-5 w-5" />
               </div>
               <div>
@@ -2880,7 +2880,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   className={cn(
                     'px-4 py-2 text-xs md:text-sm font-semibold rounded-xl flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer',
                     isSelected
-                      ? 'bg-[#6366f1] text-white shadow-xs font-bold'
+                      ? 'bg-[#6222cc] text-white shadow-xs font-bold'
                       : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 shadow-2xs'
                   )}
                 >
@@ -2898,7 +2898,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 {/* Top-Left 8 cols: Export Tenant Data Form */}
                 <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
                   <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                    <Download className="h-4.5 w-4.5 text-[#6366f1]" />
+                    <Download className="h-4.5 w-4.5 text-[#6222cc]" />
                     <h3 className="text-sm font-bold text-slate-900">Export Tenant Data</h3>
                   </div>
 
@@ -2965,7 +2965,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   </div>
 
                   <div className="p-2.5 bg-purple-50/70 border border-purple-200 rounded-lg text-xs text-purple-900 flex items-center gap-2">
-                    <Database className="h-4 w-4 text-[#6366f1] shrink-0" />
+                    <Database className="h-4 w-4 text-[#6222cc] shrink-0" />
                     <span>The export will include master data, transactions, documents and configuration settings.</span>
                   </div>
 
@@ -3061,13 +3061,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             : 'bg-[#6366f1]'
                         )}
                         style={{
-                          width: `${
-                            exportStreamProgress !== null
+                          width: `${exportStreamProgress !== null
                               ? exportStreamProgress
                               : latestExportJobForTenant?.status === 'Completed'
                                 ? 100
                                 : 0
-                          }%`,
+                            }%`,
                         }}
                       />
                     </div>
@@ -3119,7 +3118,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               {/* Left Column: Delete Tenant Data Form (6 cols) */}
               <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
                 <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                  <Trash2 className="h-5 w-5 text-[#6366f1]" />
+                  <Trash2 className="h-5 w-5 text-[#6222cc]" />
                   <h3 className="text-sm font-bold text-slate-900">Delete Tenant Data</h3>
                 </div>
 
@@ -3130,7 +3129,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                       Select Tenant <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
-                      <Building2 className="h-4 w-4 text-[#6366f1] absolute left-3 top-2.5" />
+                      <Building2 className="h-4 w-4 text-[#6222cc] absolute left-3 top-2.5" />
                       <select
                         value={deleteTenant}
                         onChange={(e) => setDeleteTenant(e.target.value)}
@@ -3165,12 +3164,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             className={cn(
                               'w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all',
                               deletionType === 'soft'
-                                ? 'border-[#6366f1]'
+                                ? 'border-[#6222cc]'
                                 : 'border-slate-300'
                             )}
                           >
                             {deletionType === 'soft' && (
-                              <div className="w-2 h-2 rounded-full bg-[#6366f1]" />
+                              <div className="w-2 h-2 rounded-full bg-[#6222cc]" />
                             )}
                           </div>
                         </div>
@@ -3193,12 +3192,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             className={cn(
                               'w-4 h-4 rounded-full border-2 flex items-center justify-center transition-all',
                               deletionType === 'permanent'
-                                ? 'border-[#6366f1]'
+                                ? 'border-[#6222cc]'
                                 : 'border-slate-300'
                             )}
                           >
                             {deletionType === 'permanent' && (
-                              <div className="w-2 h-2 rounded-full bg-[#6366f1]" />
+                              <div className="w-2 h-2 rounded-full bg-[#6222cc]" />
                             )}
                           </div>
                         </div>
@@ -3236,7 +3235,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                               });
                             }
                           }}
-                          className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-4 w-4"
+                          className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-4 w-4"
                         />
                         <span>All Tenant Data</span>
                       </label>
@@ -3249,7 +3248,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           onChange={(e) =>
                             setDeleteScopeItems({ ...deleteScopeItems, users: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-3.5 w-3.5"
+                          className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
                         <span>Users &amp; Roles (42)</span>
                       </label>
@@ -3262,7 +3261,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           onChange={(e) =>
                             setDeleteScopeItems({ ...deleteScopeItems, business: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-3.5 w-3.5"
+                          className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
                         <span>Business Data (Leads, Deals, Projects etc.) (1,248,360)</span>
                       </label>
@@ -3275,7 +3274,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           onChange={(e) =>
                             setDeleteScopeItems({ ...deleteScopeItems, docs: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-3.5 w-3.5"
+                          className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
                         <span>Documents &amp; Attachments (2.4 GB)</span>
                       </label>
@@ -3288,7 +3287,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           onChange={(e) =>
                             setDeleteScopeItems({ ...deleteScopeItems, config: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-3.5 w-3.5"
+                          className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
                         <span>Configurations &amp; Settings</span>
                       </label>
@@ -3301,7 +3300,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           onChange={(e) =>
                             setDeleteScopeItems({ ...deleteScopeItems, audit: e.target.checked })
                           }
-                          className="rounded border-slate-300 text-[#6366f1] focus:ring-[#6366f1] h-3.5 w-3.5"
+                          className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
                         <span>Audit Logs</span>
                       </label>
@@ -3317,7 +3316,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                       rows={2}
                       value={deleteReason}
                       onChange={(e) => setDeleteReason(e.target.value)}
-                      className="w-full p-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 outline-none focus:border-[#6366f1] resize-none"
+                      className="w-full p-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 outline-none focus:border-[#6222cc] resize-none"
                     />
                   </div>
 
@@ -3327,7 +3326,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                       type="button"
                       variant="outline"
                       onClick={() => toast.info('Deletion action cancelled')}
-                      className="h-9 px-5 text-xs font-semibold text-[#6366f1] border-purple-200 hover:bg-purple-50 rounded-lg cursor-pointer"
+                      className="h-9 px-5 text-xs font-semibold text-[#6222cc] border-purple-200 hover:bg-purple-50 rounded-lg cursor-pointer"
                     >
                       Cancel
                     </Button>
@@ -3338,9 +3337,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                         const selectedScopes = deleteScopeAll
                           ? 'All Tenant Data'
                           : Object.entries(deleteScopeItems)
-                              .filter(([, checked]) => checked)
-                              .map(([key]) => key)
-                              .join(', ') || 'All Tenant Data';
+                            .filter(([, checked]) => checked)
+                            .map(([key]) => key)
+                            .join(', ') || 'All Tenant Data';
                         try {
                           await createExportJobApi({
                             tenant_name: deleteTenant,
@@ -3370,7 +3369,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 {/* Top Card: Deletion Preview */}
                 <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-3">
                   <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
-                    <Search className="h-4.5 w-4.5 text-[#6366f1]" />
+                    <Search className="h-4.5 w-4.5 text-[#6222cc]" />
                     <h3 className="text-sm font-bold text-slate-900">Deletion Preview</h3>
                   </div>
 
@@ -3449,7 +3448,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   {/* Card 1: Deletion Policy */}
                   <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4.5 space-y-3">
                     <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-                      <Shield className="h-4 w-4 text-[#6366f1]" />
+                      <Shield className="h-4 w-4 text-[#6222cc]" />
                       <h4 className="text-xs font-bold text-slate-900">Deletion Policy</h4>
                     </div>
                     <div className="space-y-2 text-xs">
@@ -3471,7 +3470,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   {/* Card 2: Deletion Lifecycle */}
                   <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4.5 space-y-3">
                     <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-                      <Clock className="h-4 w-4 text-[#6366f1]" />
+                      <Clock className="h-4 w-4 text-[#6222cc]" />
                       <h4 className="text-xs font-bold text-slate-900">Deletion Lifecycle</h4>
                     </div>
                     <div className="space-y-2 text-xs">
@@ -3625,121 +3624,121 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   <tbody className="divide-y divide-slate-100 font-medium">
                     {paginatedExportHistory.length > 0 ? (
                       paginatedExportHistory.map((row: any, idx) => (
-                      <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-[11px]">
-                          {idx + 1}
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-700 font-mono text-[11px]">{row.dateTime}</td>
-                        <td className="py-2.5 px-3 font-bold text-slate-900">{row.tenant}</td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold',
-                              row.action === 'Export'
-                                ? 'bg-[#ede9fe] text-[#6d28d9]'
-                                : 'bg-[#fee2e2] text-[#b91c1c]'
-                            )}
-                          >
-                            {row.action === 'Export' ? (
-                              <Upload className="h-3 w-3" />
-                            ) : (
-                              <Trash2 className="h-3 w-3" />
-                            )}
-                            <span>{row.action}</span>
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-slate-700">{row.dataScope}</td>
-                        <td className="py-2.5 px-3 text-slate-600">{row.initiatedBy}</td>
-                        <td className="py-2.5 px-3">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold',
-                              row.status === 'Completed'
-                                ? 'bg-[#dcfce7] text-[#15803d]'
-                                : 'bg-[#fee2e2] text-[#b91c1c]'
-                            )}
-                          >
-                            {row.status === 'Completed' ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            ) : (
-                              <XCircle className="h-3.5 w-3.5 text-rose-600" />
-                            )}
-                            <span>{row.status}</span>
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {row.status === 'Completed' && row.action === 'Export' && row.dbId && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={async () => {
-                                  try {
-                                    await downloadExportZip(row.dbId, row.tenant, row.id);
-                                    toast.success(`Downloaded Excel ZIP archive for ${row.tenant}`);
-                                  } catch (err: any) {
-                                    toast.error(err?.message || `Failed to download archive for ${row.tenant}`);
-                                  }
-                                }}
-                                className="h-6.5 text-[11px] px-2 bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 gap-1 rounded font-semibold cursor-pointer"
-                              >
-                                <Download className="h-3 w-3 text-[#6366f1]" />
-                                <span>Download</span>
-                              </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => setSelectedJobLog(row)}
-                              className="h-6.5 text-[11px] px-2 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1 rounded font-medium cursor-pointer"
+                        <tr key={row.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-[11px]">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700 font-mono text-[11px]">{row.dateTime}</td>
+                          <td className="py-2.5 px-3 font-bold text-slate-900">{row.tenant}</td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold',
+                                row.action === 'Export'
+                                  ? 'bg-[#ede9fe] text-[#6d28d9]'
+                                  : 'bg-[#fee2e2] text-[#b91c1c]'
+                              )}
                             >
-                              <FileText className="h-3 w-3 text-slate-500" />
-                              <span>Log</span>
-                            </Button>
-                            {row.status === 'Failed' && row.dbId && (
+                              {row.action === 'Export' ? (
+                                <Upload className="h-3 w-3" />
+                              ) : (
+                                <Trash2 className="h-3 w-3" />
+                              )}
+                              <span>{row.action}</span>
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700">{row.dataScope}</td>
+                          <td className="py-2.5 px-3 text-slate-600">{row.initiatedBy}</td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={cn(
+                                'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold',
+                                row.status === 'Completed'
+                                  ? 'bg-[#dcfce7] text-[#15803d]'
+                                  : 'bg-[#fee2e2] text-[#b91c1c]'
+                              )}
+                            >
+                              {row.status === 'Completed' ? (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                              )}
+                              <span>{row.status}</span>
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <div className="flex items-center justify-center gap-1.5">
+                              {row.status === 'Completed' && row.action === 'Export' && row.dbId && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={async () => {
+                                    try {
+                                      await downloadExportZip(row.dbId, row.tenant, row.id);
+                                      toast.success(`Downloaded Excel ZIP archive for ${row.tenant}`);
+                                    } catch (err: any) {
+                                      toast.error(err?.message || `Failed to download archive for ${row.tenant}`);
+                                    }
+                                  }}
+                                  className="h-6.5 text-[11px] px-2 bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 gap-1 rounded font-semibold cursor-pointer"
+                                >
+                                  <Download className="h-3 w-3 text-[#6222cc]" />
+                                  <span>Download</span>
+                                </Button>
+                              )}
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={async () => {
-                                  try {
-                                    await updateExportJobApi({
-                                      id: row.dbId,
-                                      data: { status: 'Completed' },
-                                    }).unwrap();
-                                    toast.success(`Retried and completed job ${row.id}`);
-                                    refetchExports();
-                                  } catch {
-                                    toast.error(`Failed to retry job ${row.id}`);
-                                  }
-                                }}
-                                className="h-6.5 text-[11px] px-2 bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 gap-1 rounded font-semibold cursor-pointer"
+                                onClick={() => setSelectedJobLog(row)}
+                                className="h-6.5 text-[11px] px-2 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1 rounded font-medium cursor-pointer"
                               >
-                                <RefreshCw className="h-3 w-3 text-[#6366f1]" />
-                                <span>Retry</span>
+                                <FileText className="h-3 w-3 text-slate-500" />
+                                <span>Log</span>
                               </Button>
-                            )}
-                            {row.dbId && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={async () => {
-                                  try {
-                                    await deleteExportJobApi(row.dbId).unwrap();
-                                    toast.success(`Deleted job ${row.id}`);
-                                    refetchExports();
-                                  } catch {
-                                    toast.error(`Failed to delete job ${row.id}`);
-                                  }
-                                }}
-                                className="h-6.5 text-[11px] px-2 bg-white border-rose-200 text-rose-600 hover:bg-rose-50 gap-1 rounded font-medium cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3 text-rose-600" />
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                              {row.status === 'Failed' && row.dbId && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={async () => {
+                                    try {
+                                      await updateExportJobApi({
+                                        id: row.dbId,
+                                        data: { status: 'Completed' },
+                                      }).unwrap();
+                                      toast.success(`Retried and completed job ${row.id}`);
+                                      refetchExports();
+                                    } catch {
+                                      toast.error(`Failed to retry job ${row.id}`);
+                                    }
+                                  }}
+                                  className="h-6.5 text-[11px] px-2 bg-white border-purple-200 text-[#6366f1] hover:bg-purple-50 gap-1 rounded font-semibold cursor-pointer"
+                                >
+                                  <RefreshCw className="h-3 w-3 text-[#6222cc]" />
+                                  <span>Retry</span>
+                                </Button>
+                              )}
+                              {row.dbId && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={async () => {
+                                    try {
+                                      await deleteExportJobApi(row.dbId).unwrap();
+                                      toast.success(`Deleted job ${row.id}`);
+                                      refetchExports();
+                                    } catch {
+                                      toast.error(`Failed to delete job ${row.id}`);
+                                    }
+                                  }}
+                                  className="h-6.5 text-[11px] px-2 bg-white border-rose-200 text-rose-600 hover:bg-rose-50 gap-1 rounded font-medium cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3 text-rose-600" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))
                     ) : (
                       <tr>
                         <td colSpan={8} className="py-8 text-center text-slate-400 text-xs">
@@ -3942,7 +3941,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   <Button
                     type="submit"
                     disabled={isUploadingProductSql || !sqlBackupFile}
-                    className="h-8.5 px-4 text-xs font-semibold bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg gap-1.5"
+                    className="h-8.5 px-4 text-xs font-semibold bg-[#521cb0] hover:bg-[#4338CA] text-white rounded-lg gap-1.5"
                   >
                     <Upload className="h-3.5 w-3.5" />
                     <span>{isUploadingProductSql ? 'Uploading...' : 'Save SQL Backup for Product'}</span>
@@ -4302,7 +4301,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 <Button
                   type="submit"
                   disabled={isCreatingApp || isUpdatingApp}
-                  className="h-9 px-5 text-xs font-semibold bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-lg shadow-xs"
+                  className="h-9 px-5 text-xs font-semibold bg-[#521cb0] hover:bg-[#4338CA] text-white rounded-lg shadow-xs"
                 >
                   {isCreatingApp || isUpdatingApp
                     ? 'Saving...'

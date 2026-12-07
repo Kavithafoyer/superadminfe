@@ -176,17 +176,17 @@ export function ProductAdminAccessScreen() {
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-bold text-slate-900">{selectedProduct.name}</h3>
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#6366f1] text-[10px] font-semibold">Product Admin Access</span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-[#6222cc] text-[10px] font-semibold">Product Admin Access</span>
                 </div>
                 <p className="text-xs text-slate-500">Manage product administrators, module access and administrative permissions for {selectedProduct.name}.</p>
               </div>
             </div>
             <div className="flex items-center gap-3">
               <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} className="accent-[#6366f1] h-4 w-4 rounded" />
+                <input type="checkbox" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} className="accent-[#6222cc] h-4 w-4 rounded" />
                 Active Only
               </label>
-              <Button type="button" size="sm" onClick={() => setAssignOpen(true)} className="h-8 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1">
+              <Button type="button" size="sm" onClick={() => setAssignOpen(true)} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1">
                 <Plus className="h-3.5 w-3.5" /> Assign Admin
               </Button>
             </div>
@@ -205,7 +205,7 @@ export function ProductAdminAccessScreen() {
                 onClick={() => setSubTab(t.id as any)}
                 className={cn(
                   'px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer',
-                  subTab === t.id ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  subTab === t.id ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 )}
               >
                 {t.label}
@@ -218,7 +218,7 @@ export function ProductAdminAccessScreen() {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                    <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></th>
+                    <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /></th>
                     <th className="py-2.5 px-3">User</th>
                     <th className="py-2.5 px-3">Role (in Product)</th>
                     <th className="py-2.5 px-3">Access Scope</th>
@@ -230,7 +230,7 @@ export function ProductAdminAccessScreen() {
                 <tbody className="divide-y divide-slate-100">
                   {visibleAssignments.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></td>
+                      <td className="py-3 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /></td>
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-2">
                           <span className={cn('h-8 w-8 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0', a.avatarTone)}>
@@ -264,7 +264,7 @@ export function ProductAdminAccessScreen() {
                       </td>
                       <td className="py-3 px-3 text-right">
                         <div className="inline-flex items-center gap-1">
-                          <button type="button" onClick={() => toast.info(`Editing ${a.name}`)} className="p-1 text-slate-400 hover:text-[#6366f1] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                          <button type="button" onClick={() => toast.info(`Editing ${a.name}`)} className="p-1 text-slate-400 hover:text-[#6222cc] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
                           <button type="button" onClick={() => toast.info(`Permissions for ${a.name}`)} className="p-1 text-slate-400 hover:text-amber-600 cursor-pointer"><Key className="h-3.5 w-3.5" /></button>
                           <button type="button" onClick={() => toast.info(`Actions for ${a.name}`)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
                         </div>
@@ -310,7 +310,7 @@ export function ProductAdminAccessScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setAssignOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Assign Admin</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Assign Admin</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -63,13 +63,13 @@ export function MfaSsoPoliciesScreen() {
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#6366f1]" /> Multi-Factor Authentication (MFA)
+                <ShieldCheck className="h-4 w-4 text-[#6222cc]" /> Multi-Factor Authentication (MFA)
               </h2>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setMfaEnabled((v) => !v)}
-                  className={cn('w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer', mfaEnabled ? 'bg-[#6366f1]' : 'bg-slate-300')}
+                  className={cn('w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer', mfaEnabled ? 'bg-[#6222cc]' : 'bg-slate-300')}
                 >
                   <div className={cn('h-4 w-4 rounded-full bg-white transition-transform', mfaEnabled ? 'translate-x-5' : 'translate-x-0')} />
                 </button>
@@ -90,9 +90,9 @@ export function MfaSsoPoliciesScreen() {
                         onChange={() =>
                           setMethods((prev) => prev.map((x) => (x.id === m.id ? { ...x, active: !x.active } : x)))
                         }
-                        className="h-4 w-4 rounded accent-[#6366f1]"
+                        className="h-4 w-4 rounded accent-[#6222cc]"
                       />
-                      <Icon className="h-4 w-4 text-[#6366f1] shrink-0" />
+                      <Icon className="h-4 w-4 text-[#6222cc] shrink-0" />
                       <div>
                         <div className="text-xs font-semibold text-slate-900">{m.name}</div>
                         {m.desc && <div className="text-[11px] text-slate-500">{m.desc}</div>}
@@ -115,13 +115,13 @@ export function MfaSsoPoliciesScreen() {
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Cloud className="h-4 w-4 text-[#6366f1]" /> Single Sign-On (SSO)
+                <Cloud className="h-4 w-4 text-[#6222cc]" /> Single Sign-On (SSO)
               </h2>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSsoEnabled((v) => !v)}
-                  className={cn('w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer', ssoEnabled ? 'bg-[#6366f1]' : 'bg-slate-300')}
+                  className={cn('w-10 h-5 rounded-full p-0.5 transition-colors cursor-pointer', ssoEnabled ? 'bg-[#6222cc]' : 'bg-slate-300')}
                 >
                   <div className={cn('h-4 w-4 rounded-full bg-white transition-transform', ssoEnabled ? 'translate-x-5' : 'translate-x-0')} />
                 </button>
@@ -159,7 +159,7 @@ export function MfaSsoPoliciesScreen() {
                     <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-semibold', p.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600')}>
                       {p.status}
                     </span>
-                    <button type="button" onClick={() => toast.info(`Editing ${p.name}`)} className="p-1 text-slate-400 hover:text-[#6366f1] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                    <button type="button" onClick={() => toast.info(`Editing ${p.name}`)} className="p-1 text-slate-400 hover:text-[#6222cc] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
                     <button
                       type="button"
                       onClick={() => setProviders((prev) => prev.filter((x) => x.id !== p.id))}
@@ -179,7 +179,7 @@ export function MfaSsoPoliciesScreen() {
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-[#6366f1]" /> Access &amp; Security Policies
+                <ShieldCheck className="h-4 w-4 text-[#6222cc]" /> Access &amp; Security Policies
               </h2>
               <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Policy editor opened')} className="h-8 text-xs gap-1">
                 <Pencil className="h-3.5 w-3.5" /> Edit Policies
@@ -212,7 +212,7 @@ export function MfaSsoPoliciesScreen() {
 
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-[#6366f1]" /> Policy Summary
+              <BarChart3 className="h-4 w-4 text-[#6222cc]" /> Policy Summary
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-100">

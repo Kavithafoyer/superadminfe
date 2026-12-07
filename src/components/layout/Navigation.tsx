@@ -54,6 +54,7 @@ import {
   ShoppingCart,
   Bell,
   ShieldCheck,
+  Megaphone,
   Plug,
   Puzzle,
   Mail,
@@ -358,6 +359,59 @@ export const getMenuGroups = (): MenuSection[] => [
         subItems: [...USAGE_TABS],
       },
       {
+        icon: BarChart3,
+        label: 'Reports & Analytics',
+        path: '/usage/executive-dashboard',
+        subItems: [
+          { label: 'Executive Dashboard', path: '/usage/executive-dashboard' },
+          { label: 'Product-wise Reports', path: '/usage/product-wise-reports' },
+          { label: 'Subscription & Revenue', path: '/usage/subscription-revenue' },
+          { label: 'Partner Performance', path: '/usage/partner-performance' },
+          { label: 'Customer Growth & Retention', path: '/usage/customer-growth-retention' },
+          { label: 'Add-on Sales', path: '/usage/addon-sales' },
+        ],
+      },
+      {
+        icon: ShoppingCart,
+        label: 'Orders & Payments',
+        path: '/finance/orders-payments',
+      },
+      {
+        icon: FileText,
+        label: 'Invoices & Credit Notes',
+        path: '/finance/invoices-credit-notes',
+      },
+      {
+        icon: Receipt,
+        label: 'Tax & GST Configuration',
+        path: '/finance/tax-gst-configuration',
+      },
+      {
+        icon: TrendingUp,
+        label: 'Refunds',
+        path: '/finance/refunds',
+      },
+      {
+        icon: Settings,
+        label: 'Refund Settings',
+        path: '/finance/refund-settings',
+      },
+      {
+        icon: Users,
+        label: 'Partner Commissions',
+        path: '/finance/partner-commissions',
+      },
+      {
+        icon: CreditCard,
+        label: 'Commission Settlements',
+        path: '/finance/commission-settlements',
+      },
+      {
+        icon: BarChart3,
+        label: 'Revenue Reports',
+        path: '/finance/revenue-reports',
+      },
+      {
         icon: Plug,
         label: 'Integration Registry',
         path: '/integrations/registry',
@@ -613,6 +667,46 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/user-access/admin-activity-logs',
           },
         ],
+      },
+    ],
+  },
+  {
+    title: 'Growth & Marketing',
+    items: [
+      {
+        icon: Users,
+        label: 'Lead & Enquiry Management',
+        path: '/growth/lead-enquiry-management',
+      },
+      {
+        icon: Calendar,
+        label: 'Demo Requests',
+        path: '/growth/demo-requests',
+      },
+      {
+        icon: Megaphone,
+        label: 'Campaign Management',
+        path: '/growth/campaign-management',
+      },
+      {
+        icon: UserPlus,
+        label: 'Partner Recruitment',
+        path: '/growth/partner-recruitment',
+      },
+      {
+        icon: ArrowRight,
+        label: 'Referral Tracking',
+        path: '/growth/referral-tracking',
+      },
+      {
+        icon: TrendingUp,
+        label: 'Sales Pipeline',
+        path: '/growth/sales-pipeline',
+      },
+      {
+        icon: BarChart3,
+        label: 'Conversion Analytics',
+        path: '/growth/conversion-analytics',
       },
     ],
   },
