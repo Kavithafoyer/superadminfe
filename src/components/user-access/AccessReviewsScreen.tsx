@@ -119,9 +119,9 @@ export function AccessReviewsScreen() {
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-[#6366f1]" /> Access Reviews
+              <Calendar className="h-4 w-4 text-[#6222cc]" /> Access Reviews
             </h2>
-            <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-8 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1">
+            <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1">
               <Plus className="h-3.5 w-3.5" /> Create Review
             </Button>
           </div>
@@ -146,9 +146,9 @@ export function AccessReviewsScreen() {
                       onClick={() => setSelectedCampaignId(c.id)}
                       className={cn('cursor-pointer transition-colors', isSelected ? 'bg-indigo-50/70' : 'hover:bg-slate-50')}
                     >
-                      <td className="py-2.5 px-2 font-semibold text-[#4f46e5]">
+                      <td className="py-2.5 px-2 font-semibold text-[#521cb0]">
                         <div className="flex items-center gap-2">
-                          <input type="checkbox" checked={isSelected} readOnly className="accent-[#6366f1] rounded" />
+                          <input type="checkbox" checked={isSelected} readOnly className="accent-[#6222cc] rounded" />
                           <span>{c.name}</span>
                         </div>
                       </td>
@@ -182,7 +182,7 @@ export function AccessReviewsScreen() {
         {/* Review Progress Donut */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-[#6366f1]" /> Review Progress
+            <BarChart3 className="h-4 w-4 text-[#6222cc]" /> Review Progress
           </h2>
           <div className="flex items-center gap-4">
             <div className="relative h-32 w-32 shrink-0">
@@ -224,7 +224,7 @@ export function AccessReviewsScreen() {
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#6366f1]" /> Users in Current Review (426)
+              <Users className="h-4 w-4 text-[#6222cc]" /> Users in Current Review (426)
             </h2>
             <div className="flex items-center gap-2">
               <div className="relative w-52">
@@ -263,7 +263,7 @@ export function AccessReviewsScreen() {
                             e.target.checked ? [...prev, u.id] : prev.filter((x) => x !== u.id)
                           )
                         }
-                        className="accent-[#6366f1] rounded"
+                        className="accent-[#6222cc] rounded"
                       />
                     </td>
                     <td className="py-2.5 px-2">
@@ -293,7 +293,7 @@ export function AccessReviewsScreen() {
                       </span>
                     </td>
                     <td className="py-2.5 px-2 text-right">
-                      <button type="button" onClick={() => toast.info(`Reviewing ${u.name}`)} className="text-slate-400 hover:text-[#6366f1] cursor-pointer">
+                      <button type="button" onClick={() => toast.info(`Reviewing ${u.name}`)} className="text-slate-400 hover:text-[#6222cc] cursor-pointer">
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                     </td>
@@ -307,7 +307,7 @@ export function AccessReviewsScreen() {
         {/* Review Actions 2x2 Grid */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <Shield className="h-4 w-4 text-[#6366f1]" /> Review Actions
+            <Shield className="h-4 w-4 text-[#6222cc]" /> Review Actions
           </h2>
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -365,7 +365,7 @@ export function AccessReviewsScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Create Review</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Review</Button>
             </DialogFooter>
           </form>
         </DialogContent>

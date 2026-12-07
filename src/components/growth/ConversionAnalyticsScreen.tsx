@@ -54,7 +54,7 @@ export function ConversionAnalyticsScreen() {
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <BarChart3 className="h-5 w-5" />
           </div>
           <div>
@@ -63,7 +63,7 @@ export function ConversionAnalyticsScreen() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button type="button" size="sm" onClick={handleExport} className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={handleExport} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Download className="h-3.5 w-3.5" /> Export
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Analytics settings opened')} className="h-9 text-xs gap-1.5 bg-white">
@@ -80,7 +80,7 @@ export function ConversionAnalyticsScreen() {
           { label: 'Proposals', value: 356, icon: Handshake, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
           { label: 'Converted Customers', value: 142, icon: Layers, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
           { label: 'Overall Conversion Rate', value: '11.4%', icon: Target, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-          { label: 'Converted Deal Value', value: '₹ 5.42 Cr', icon: IndianRupee, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6366f1]' },
+          { label: 'Converted Deal Value', value: '₹ 5.42 Cr', icon: IndianRupee, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6222cc]' },
         ].map((k) => (
           <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-3.5 flex items-center gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
             <div className={cn('h-10 w-10 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
@@ -119,7 +119,7 @@ export function ConversionAnalyticsScreen() {
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-sm font-bold text-slate-900">Conversion Rate Trend</div>
-            <span className="px-2 py-0.5 rounded-md bg-[#6366f1] text-white text-[11px] font-bold">11.4%</span>
+            <span className="px-2 py-0.5 rounded-md bg-[#6222cc] text-white text-[11px] font-bold">11.4%</span>
           </div>
           <svg viewBox="0 0 300 120" className="w-full h-32">
             <defs>
@@ -249,7 +249,7 @@ export function ConversionAnalyticsScreen() {
                 key={t.id}
                 type="button"
                 onClick={() => setDimension(t.id as any)}
-                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', dimension === t.id ? 'border-[#6366f1] text-[#6366f1]' : 'border-transparent text-slate-500')}
+                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', dimension === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}
               >
                 {t.label}
               </button>

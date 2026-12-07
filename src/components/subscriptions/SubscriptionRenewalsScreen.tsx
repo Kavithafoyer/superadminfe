@@ -607,7 +607,7 @@ export function SubscriptionRenewalsScreen() {
 
       {/* 6. SEARCH AND MAIN TWO-COLUMN SPLIT */}
       <div className="flex flex-col lg:flex-row items-start gap-5">
-        <div className="w-full lg:flex-1 space-y-3">
+        <div className="w-full min-w-0 lg:flex-1 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="relative flex-1 max-w-sm">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-2.5" />
@@ -824,7 +824,7 @@ export function SubscriptionRenewalsScreen() {
         </div>
 
         {/* RIGHT COLUMN: RENEWAL, USAGE & TRIAL DETAILS PANEL */}
-        <div className="w-full lg:w-[390px] bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-4 shrink-0">
+        <div className="w-full lg:w-[360px] xl:w-[390px] bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-4 shrink-0">
           {!selectedRenewal ? (
             <div className="py-12 text-center text-xs text-slate-400">
               {isBusy ? 'Loading renewal details...' : 'Select a subscription to inspect renewal, usage, and trial controls.'}

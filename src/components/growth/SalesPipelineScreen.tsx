@@ -110,7 +110,7 @@ export function SalesPipelineScreen() {
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <Filter className="h-5 w-5" />
           </div>
           <div>
@@ -119,7 +119,7 @@ export function SalesPipelineScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setNewOpen(true)} className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => setNewOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> New Deal
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Import deals ready')} className="h-9 text-xs gap-1.5 bg-white">
@@ -215,11 +215,11 @@ export function SalesPipelineScreen() {
 
         <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2.5">
           <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <TrendingUp className="h-4 w-4 text-[#6366f1]" /> Key Insights
+            <TrendingUp className="h-4 w-4 text-[#6222cc]" /> Key Insights
           </div>
           <ul className="space-y-2 text-xs text-slate-700">
             <li className="flex items-center gap-2"><TrendingUp className="h-3.5 w-3.5 text-emerald-600" /> Win Rate: <strong>17.6%</strong></li>
-            <li className="flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-[#6366f1]" /> Avg. Sales Cycle: <strong>32 days</strong></li>
+            <li className="flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-[#6222cc]" /> Avg. Sales Cycle: <strong>32 days</strong></li>
             <li className="flex items-center gap-2"><IndianRupee className="h-3.5 w-3.5 text-indigo-600" /> Avg. Deal Size: <strong>₹ 45.2 L</strong></li>
             <li className="flex items-center gap-2"><Target className="h-3.5 w-3.5 text-purple-600" /> Forecast (Next Qtr): <strong>₹ 2.28 Cr</strong></li>
           </ul>
@@ -233,20 +233,20 @@ export function SalesPipelineScreen() {
             {['All Deals (68)', 'My Deals (24)', 'Open (56)', 'Won (12)', 'Lost (8)'].map((t) => {
               const key = t.split(' (')[0];
               return (
-                <button key={t} type="button" onClick={() => setTab(key)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === key ? 'border-[#6366f1] text-[#6366f1]' : 'border-transparent text-slate-500')}>
+                <button key={t} type="button" onClick={() => setTab(key)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === key ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
                   {t}
                 </button>
               );
             })}
           </div>
           <div className="flex items-center gap-1.5 text-xs">
-            <Button type="button" variant={viewMode === 'pipeline' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('pipeline')} className={cn('h-8 text-xs gap-1', viewMode === 'pipeline' && 'bg-indigo-50 text-[#6366f1] border border-indigo-200 hover:bg-indigo-100')}>
+            <Button type="button" variant={viewMode === 'pipeline' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('pipeline')} className={cn('h-8 text-xs gap-1', viewMode === 'pipeline' && 'bg-indigo-50 text-[#6222cc] border border-indigo-200 hover:bg-indigo-100')}>
               <LayoutGrid className="h-3.5 w-3.5" /> Pipeline View
             </Button>
-            <Button type="button" variant={viewMode === 'list' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('list')} className={cn('h-8 text-xs gap-1', viewMode === 'list' && 'bg-indigo-50 text-[#6366f1] border border-indigo-200 hover:bg-indigo-100')}>
+            <Button type="button" variant={viewMode === 'list' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('list')} className={cn('h-8 text-xs gap-1', viewMode === 'list' && 'bg-indigo-50 text-[#6222cc] border border-indigo-200 hover:bg-indigo-100')}>
               <List className="h-3.5 w-3.5" /> List View
             </Button>
-            <Button type="button" variant={viewMode === 'forecast' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('forecast')} className={cn('h-8 text-xs gap-1', viewMode === 'forecast' && 'bg-indigo-50 text-[#6366f1] border border-indigo-200 hover:bg-indigo-100')}>
+            <Button type="button" variant={viewMode === 'forecast' ? 'default' : 'outline'} size="sm" onClick={() => setViewMode('forecast')} className={cn('h-8 text-xs gap-1', viewMode === 'forecast' && 'bg-indigo-50 text-[#6222cc] border border-indigo-200 hover:bg-indigo-100')}>
               <TrendingUp className="h-3.5 w-3.5" /> Forecast
             </Button>
           </div>
@@ -296,7 +296,7 @@ export function SalesPipelineScreen() {
                         </div>
                       );
                     })}
-                    <div className="text-[11px] font-semibold text-[#6366f1] px-1 pt-1">{st.more}</div>
+                    <div className="text-[11px] font-semibold text-[#6222cc] px-1 pt-1">{st.more}</div>
                   </div>
                 </div>
               );
@@ -352,7 +352,7 @@ export function SalesPipelineScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setNewOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Create Deal</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Deal</Button>
             </DialogFooter>
           </form>
         </DialogContent>

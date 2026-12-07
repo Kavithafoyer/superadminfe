@@ -70,7 +70,7 @@ export function UserAccessShell({ activeTab, title, description, children }: Use
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <Users className="h-5 w-5" />
           </div>
           <div>
@@ -83,7 +83,7 @@ export function UserAccessShell({ activeTab, title, description, children }: Use
 
         {/* Tenant Selector Pill */}
         <div className="relative inline-flex items-center">
-          <Building2 className="h-3.5 w-3.5 text-[#6366f1] absolute left-3 pointer-events-none" />
+          <Building2 className="h-3.5 w-3.5 text-[#6222cc] absolute left-3 pointer-events-none" />
           <select
             value={selectedTenant}
             onChange={(e) => setSelectedTenant(e.target.value)}
@@ -112,7 +112,7 @@ export function UserAccessShell({ activeTab, title, description, children }: Use
               className={cn(
                 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all border',
                 isActive
-                  ? 'bg-gradient-to-r from-[#6366f1] to-[#7c3aed] text-white border-transparent shadow-md shadow-indigo-500/20'
+                  ? 'bg-gradient-to-r from-[#6222cc] to-[#7c3aed] text-white border-transparent shadow-md shadow-indigo-500/20'
                   : 'bg-white text-slate-600 border-slate-100 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:bg-slate-50 hover:text-slate-900'
               )}
             >
@@ -142,7 +142,7 @@ export const KPI_TONES: Record<'purple' | 'green' | 'amber' | 'rose' | 'blue' | 
   amber: { bg: 'bg-gradient-to-br from-[#fffbeb] to-[#fef3c7]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-amber-600' },
   rose: { bg: 'bg-gradient-to-br from-[#fff1f2] to-[#ffe4e6]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-rose-600' },
   blue: { bg: 'bg-gradient-to-br from-[#eff6ff] to-[#dbeafe]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-blue-600' },
-  indigo: { bg: 'bg-gradient-to-br from-[#eef2ff] to-[#e0e7ff]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-[#6366f1]' },
+  indigo: { bg: 'bg-gradient-to-br from-[#eef2ff] to-[#e0e7ff]/60', border: 'border-white/90', iconBg: 'bg-white/80 shadow-2xs', iconText: 'text-[#6222cc]' },
 };
 
 export function KpiTile({

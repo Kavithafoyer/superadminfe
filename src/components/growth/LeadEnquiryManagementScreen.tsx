@@ -116,7 +116,7 @@ export function LeadEnquiryManagementScreen() {
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <Users className="h-5 w-5" />
           </div>
           <div>
@@ -125,7 +125,7 @@ export function LeadEnquiryManagementScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setCaptureOpen(true)} className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => setCaptureOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Capture Lead
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => toast.info('CSV import ready')} className="h-9 text-xs gap-1.5 bg-white">
@@ -219,7 +219,7 @@ export function LeadEnquiryManagementScreen() {
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2.5">
           <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <Zap className="h-4 w-4 text-[#6366f1]" /> Quick Actions
+            <Zap className="h-4 w-4 text-[#6222cc]" /> Quick Actions
           </div>
           <div className="grid grid-cols-2 gap-2.5">
             <button type="button" onClick={() => setCaptureOpen(true)} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-indigo-50/60 flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
@@ -248,7 +248,7 @@ export function LeadEnquiryManagementScreen() {
                 key={t}
                 type="button"
                 onClick={() => setActiveTab(key)}
-                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', activeTab === key ? 'border-[#6366f1] text-[#6366f1]' : 'border-transparent text-slate-500 hover:text-slate-800')}
+                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', activeTab === key ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800')}
               >
                 {t}
               </button>
@@ -289,7 +289,7 @@ export function LeadEnquiryManagementScreen() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                <th className="py-2.5 px-2 w-8"><input type="checkbox" className="accent-[#6366f1] rounded" /></th>
+                <th className="py-2.5 px-2 w-8"><input type="checkbox" className="accent-[#6222cc] rounded" /></th>
                 <th className="py-2.5 px-2">Enquiry / Lead ID</th>
                 <th className="py-2.5 px-2">Lead / Company</th>
                 <th className="py-2.5 px-2">Industry</th>
@@ -308,8 +308,8 @@ export function LeadEnquiryManagementScreen() {
                 const SrcIcon = l.sourceIcon;
                 return (
                   <tr key={l.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-2"><input type="checkbox" className="accent-[#6366f1] rounded" /></td>
-                    <td className="py-3 px-2 font-semibold text-[#4f46e5] whitespace-nowrap">{l.leadId}</td>
+                    <td className="py-3 px-2"><input type="checkbox" className="accent-[#6222cc] rounded" /></td>
+                    <td className="py-3 px-2 font-semibold text-[#521cb0] whitespace-nowrap">{l.leadId}</td>
                     <td className="py-3 px-2">
                       <div className="flex items-center gap-2">
                         <span className="h-7 w-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center shrink-0"><OrgIcon className="h-4 w-4" /></span>
@@ -321,7 +321,7 @@ export function LeadEnquiryManagementScreen() {
                     </td>
                     <td className="py-3 px-2 text-slate-700">{l.industry}</td>
                     <td className="py-3 px-2"><span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', l.productTone)}>{l.product}</span></td>
-                    <td className="py-3 px-2"><span className="inline-flex items-center gap-1.5 text-slate-700"><SrcIcon className="h-3.5 w-3.5 text-[#6366f1]" /> {l.source}</span></td>
+                    <td className="py-3 px-2"><span className="inline-flex items-center gap-1.5 text-slate-700"><SrcIcon className="h-3.5 w-3.5 text-[#6222cc]" /> {l.source}</span></td>
                     <td className="py-3 px-2">
                       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                         <span className="h-6 w-6 rounded-full bg-indigo-100 text-indigo-700 font-bold text-[10px] flex items-center justify-center">{l.ownerInitials}</span>
@@ -346,7 +346,7 @@ export function LeadEnquiryManagementScreen() {
                     </td>
                     <td className="py-3 px-2 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => toast.info(`Viewing ${l.leadId}`)} className="p-1 text-slate-500 hover:text-[#6366f1] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                        <button type="button" onClick={() => toast.info(`Viewing ${l.leadId}`)} className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
                         <button type="button" onClick={() => toast.info(`Actions for ${l.leadId}`)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
                       </div>
                     </td>
@@ -361,7 +361,7 @@ export function LeadEnquiryManagementScreen() {
           <span>Showing 1 – {filtered.length} of 1,248 leads</span>
           <div className="flex items-center gap-1">
             {['‹', '1', '2', '3', '4', '5', '...', '250', '›'].map((p, i) => (
-              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600')}>
+              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600')}>
                 {p}
               </span>
             ))}
@@ -381,7 +381,7 @@ export function LeadEnquiryManagementScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setCaptureOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Capture Lead</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Capture Lead</Button>
             </DialogFooter>
           </form>
         </DialogContent>

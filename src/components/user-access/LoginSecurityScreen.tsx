@@ -76,7 +76,7 @@ export function LoginSecurityScreen() {
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Lock className="h-4 w-4 text-[#6366f1]" /> Login Policies
+              <Lock className="h-4 w-4 text-[#6222cc]" /> Login Policies
             </h2>
             <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Policy editor opened')} className="h-8 text-xs gap-1">
               <Pencil className="h-3.5 w-3.5" /> Edit Policies
@@ -90,7 +90,7 @@ export function LoginSecurityScreen() {
                   <span className="font-semibold text-slate-900 w-44 shrink-0">{p.label}</span>
                   <span className="text-slate-600 truncate">{p.value}</span>
                 </div>
-                <button type="button" onClick={() => toast.info(`Edit ${p.label}`)} className="text-slate-400 hover:text-[#6366f1] cursor-pointer">
+                <button type="button" onClick={() => toast.info(`Edit ${p.label}`)} className="text-slate-400 hover:text-[#6222cc] cursor-pointer">
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -101,7 +101,7 @@ export function LoginSecurityScreen() {
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Shield className="h-4 w-4 text-[#6366f1]" /> Security Settings
+              <Shield className="h-4 w-4 text-[#6222cc]" /> Security Settings
             </h2>
             <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Security settings synced')} className="h-8 text-xs gap-1">
               <Pencil className="h-3.5 w-3.5" /> Edit Settings
@@ -113,7 +113,7 @@ export function LoginSecurityScreen() {
               return (
                 <div key={s.key} className="flex items-center justify-between py-3 gap-3">
                   <div className="flex items-start gap-2.5">
-                    <div className="h-8 w-8 rounded-lg bg-indigo-50 text-[#6366f1] flex items-center justify-center shrink-0">
+                    <div className="h-8 w-8 rounded-lg bg-indigo-50 text-[#6222cc] flex items-center justify-center shrink-0">
                       <Icon className="h-4 w-4" />
                     </div>
                     <div>
@@ -127,7 +127,7 @@ export function LoginSecurityScreen() {
                       onClick={() => toggleSetting(s.key)}
                       className={cn(
                         'w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer',
-                        s.enabled ? 'bg-[#6366f1]' : 'bg-slate-300'
+                        s.enabled ? 'bg-[#6222cc]' : 'bg-slate-300'
                       )}
                     >
                       <div className={cn('h-4 w-4 rounded-full bg-white transition-transform', s.enabled ? 'translate-x-5' : 'translate-x-0')} />
@@ -146,9 +146,9 @@ export function LoginSecurityScreen() {
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Clock className="h-4 w-4 text-[#6366f1]" /> Recent Login Activity
+              <Clock className="h-4 w-4 text-[#6222cc]" /> Recent Login Activity
             </h2>
-            <span className="text-xs font-semibold text-[#6366f1]">View All &rarr;</span>
+            <span className="text-xs font-semibold text-[#6222cc]">View All &rarr;</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -195,7 +195,7 @@ export function LoginSecurityScreen() {
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-3">
           <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-            <BarChart3 className="h-4 w-4 text-[#6366f1]" /> Login Security Summary
+            <BarChart3 className="h-4 w-4 text-[#6222cc]" /> Login Security Summary
           </h2>
           <div className="grid grid-cols-2 gap-3">
             <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100">

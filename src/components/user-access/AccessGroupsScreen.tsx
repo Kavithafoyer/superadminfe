@@ -119,7 +119,7 @@ export function AccessGroupsScreen() {
       productsCount: 2,
       createdOn: '04 Dec 2026',
       status: 'Active',
-      iconTone: 'bg-indigo-50 text-[#6366f1]',
+      iconTone: 'bg-indigo-50 text-[#6222cc]',
       modules: BASE_MODULES.map((m) => ({ ...m, perms: { ...m.perms } })),
     };
     setGroups((prev) => [created, ...prev]);
@@ -147,9 +147,9 @@ export function AccessGroupsScreen() {
         <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#6366f1]" /> Access Groups
+              <Users className="h-4 w-4 text-[#6222cc]" /> Access Groups
             </h2>
-            <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-8 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1">
+            <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1">
               <Plus className="h-3.5 w-3.5" /> Create Group
             </Button>
           </div>
@@ -160,7 +160,7 @@ export function AccessGroupsScreen() {
 
           <div className="divide-y divide-slate-100">
             <div className="grid grid-cols-12 py-2 px-2 text-[11px] font-semibold text-slate-500 items-center">
-              <span className="col-span-6 flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /> Group Name</span>
+              <span className="col-span-6 flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /> Group Name</span>
               <span className="col-span-2 text-center">Users</span>
               <span className="col-span-4 text-right">Status</span>
             </div>
@@ -177,7 +177,7 @@ export function AccessGroupsScreen() {
                   )}
                 >
                   <div className="col-span-6 flex items-center gap-2 min-w-0 pr-2">
-                    <input type="checkbox" checked={isSelected} readOnly className="rounded border-slate-300 accent-[#6366f1] shrink-0" />
+                    <input type="checkbox" checked={isSelected} readOnly className="rounded border-slate-300 accent-[#6222cc] shrink-0" />
                     <span className={cn('h-8 w-8 rounded-full flex items-center justify-center shrink-0', g.iconTone)}>
                       <Users className="h-4 w-4" />
                     </span>
@@ -206,7 +206,7 @@ export function AccessGroupsScreen() {
                   key={idx}
                   className={cn(
                     'h-6 min-w-6 px-1.5 rounded-md flex items-center justify-center font-semibold',
-                    p === '1' ? 'bg-[#6366f1] text-white' : 'hover:bg-slate-100 text-slate-600'
+                    p === '1' ? 'bg-[#6222cc] text-white' : 'hover:bg-slate-100 text-slate-600'
                   )}
                 >
                   {p}
@@ -223,7 +223,7 @@ export function AccessGroupsScreen() {
         <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#6366f1]" /> Group Details
+              <Users className="h-4 w-4 text-[#6222cc]" /> Group Details
             </h2>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={() => toast.info(`Editing ${selectedGroup.name}`)} className="h-8 text-xs gap-1">
@@ -289,7 +289,7 @@ export function AccessGroupsScreen() {
                 onClick={() => setSubTab(t.id as any)}
                 className={cn(
                   'px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer',
-                  subTab === t.id ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  subTab === t.id ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 )}
               >
                 {t.label}
@@ -317,7 +317,7 @@ export function AccessGroupsScreen() {
                         <td className="py-2.5 px-3 font-medium text-slate-800">
                           <div className="flex items-center gap-2">
                             <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                            <Icon className="h-4 w-4 text-[#6366f1]" />
+                            <Icon className="h-4 w-4 text-[#6222cc]" />
                             <span>{mod.name}</span>
                           </div>
                         </td>
@@ -327,7 +327,7 @@ export function AccessGroupsScreen() {
                               type="checkbox"
                               checked={mod.perms[k]}
                               onChange={() => toggleGroupPerm(mod.id, k)}
-                              className="h-4 w-4 rounded border-slate-300 accent-[#6366f1] cursor-pointer"
+                              className="h-4 w-4 rounded border-slate-300 accent-[#6222cc] cursor-pointer"
                             />
                           </td>
                         ))}
@@ -359,7 +359,7 @@ export function AccessGroupsScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Create Group</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Group</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -142,7 +142,7 @@ export function PartnerAdminAccessScreen() {
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900">Partners (3,420)</h2>
-            <Button type="button" size="sm" onClick={() => toast.info('Partner onboarding form ready')} className="h-8 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1">
+            <Button type="button" size="sm" onClick={() => toast.info('Partner onboarding form ready')} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1">
               <Plus className="h-3.5 w-3.5" /> Add Partner
             </Button>
           </div>
@@ -164,7 +164,7 @@ export function PartnerAdminAccessScreen() {
                   )}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="h-8 w-8 rounded-lg bg-indigo-50 text-[#6366f1] flex items-center justify-center shrink-0">
+                    <span className="h-8 w-8 rounded-lg bg-indigo-50 text-[#6222cc] flex items-center justify-center shrink-0">
                       <Building2 className="h-4 w-4" />
                     </span>
                     <div className="min-w-0">
@@ -193,7 +193,7 @@ export function PartnerAdminAccessScreen() {
                 key={idx}
                 className={cn(
                   'h-6 min-w-6 px-1.5 rounded-md flex items-center justify-center font-semibold',
-                  p === '1' ? 'bg-[#6366f1] text-white' : 'hover:bg-slate-100 text-slate-600'
+                  p === '1' ? 'bg-[#6222cc] text-white' : 'hover:bg-slate-100 text-slate-600'
                 )}
               >
                 {p}
@@ -205,7 +205,7 @@ export function PartnerAdminAccessScreen() {
         <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-indigo-50 text-[#6366f1] flex items-center justify-center">
+              <div className="h-10 w-10 rounded-xl bg-indigo-50 text-[#6222cc] flex items-center justify-center">
                 <Building2 className="h-5 w-5" />
               </div>
               <div>
@@ -242,7 +242,7 @@ export function PartnerAdminAccessScreen() {
                 onClick={() => setSubTab(t.id as any)}
                 className={cn(
                   'px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer',
-                  subTab === t.id ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  subTab === t.id ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 )}
               >
                 {t.label}
@@ -259,7 +259,7 @@ export function PartnerAdminAccessScreen() {
                     <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <Input value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search by name, email or role..." className="pl-8 h-8 text-xs bg-slate-50/70" />
                   </div>
-                  <Button type="button" size="sm" onClick={() => setAddUserOpen(true)} className="h-8 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1">
+                  <Button type="button" size="sm" onClick={() => setAddUserOpen(true)} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1">
                     <Plus className="h-3.5 w-3.5" /> Add User
                   </Button>
                 </div>
@@ -269,7 +269,7 @@ export function PartnerAdminAccessScreen() {
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                      <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></th>
+                      <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /></th>
                       <th className="py-2.5 px-2">User</th>
                       <th className="py-2.5 px-2">Email</th>
                       <th className="py-2.5 px-2">Role (Partner)</th>
@@ -282,7 +282,7 @@ export function PartnerAdminAccessScreen() {
                   <tbody className="divide-y divide-slate-100">
                     {filteredUsers.map((u) => (
                       <tr key={u.id} className="hover:bg-slate-50/70">
-                        <td className="py-2.5 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></td>
+                        <td className="py-2.5 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /></td>
                         <td className="py-2.5 px-2">
                           <div className="flex items-center gap-2">
                             <span className={cn('h-7 w-7 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0', u.avatarTone)}>{u.initials}</span>
@@ -308,7 +308,7 @@ export function PartnerAdminAccessScreen() {
                         <td className="py-2.5 px-2 text-slate-500 whitespace-nowrap">{u.lastLogin}</td>
                         <td className="py-2.5 px-2 text-right">
                           <div className="inline-flex items-center gap-1">
-                            <button type="button" onClick={() => toast.info(`Edit ${u.name}`)} className="p-1 text-slate-400 hover:text-[#6366f1] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
+                            <button type="button" onClick={() => toast.info(`Edit ${u.name}`)} className="p-1 text-slate-400 hover:text-[#6222cc] cursor-pointer"><Pencil className="h-3.5 w-3.5" /></button>
                             <button type="button" onClick={() => toast.info(`Reset key for ${u.name}`)} className="p-1 text-slate-400 hover:text-amber-600 cursor-pointer"><Key className="h-3.5 w-3.5" /></button>
                             <button type="button" onClick={() => toast.info(`More for ${u.name}`)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
                           </div>
@@ -351,7 +351,7 @@ export function PartnerAdminAccessScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setAddUserOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Add User</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Add User</Button>
             </DialogFooter>
           </form>
         </DialogContent>

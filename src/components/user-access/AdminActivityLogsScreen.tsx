@@ -100,16 +100,16 @@ export function AdminActivityLogsScreen() {
           <svg viewBox="0 0 300 72" className="w-full h-16">
             <defs>
               <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#6366f1" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#6222cc" stopOpacity="0.25" />
+                <stop offset="100%" stopColor="#6222cc" stopOpacity="0.02" />
               </linearGradient>
             </defs>
             <path d="M 10 56 L 45 48 L 80 35 L 115 38 L 150 32 L 185 24 L 220 14 L 255 30 L 290 16 L 290 68 L 10 68 Z" fill="url(#trendGrad)" />
-            <path d="M 10 56 L 45 48 L 80 35 L 115 38 L 150 32 L 185 24 L 220 14 L 255 30 L 290 16" fill="none" stroke="#6366f1" strokeWidth="2" />
+            <path d="M 10 56 L 45 48 L 80 35 L 115 38 L 150 32 L 185 24 L 220 14 L 255 30 L 290 16" fill="none" stroke="#6222cc" strokeWidth="2" />
             {[
               [10, 56], [45, 48], [80, 35], [115, 38], [150, 32], [185, 24], [220, 14], [255, 30], [290, 16],
             ].map(([cx, cy], i) => (
-              <circle key={i} cx={cx} cy={cy} r="2.5" fill="#ffffff" stroke="#6366f1" strokeWidth="1.5" />
+              <circle key={i} cx={cx} cy={cy} r="2.5" fill="#ffffff" stroke="#6222cc" strokeWidth="1.5" />
             ))}
           </svg>
         </div>
@@ -139,7 +139,7 @@ export function AdminActivityLogsScreen() {
           <option value="Success">Success</option>
           <option value="Failed">Failed</option>
         </select>
-        <Button type="button" size="sm" onClick={() => toast.success(`Showing ${filtered.length} matching logs`)} className="h-9 bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+        <Button type="button" size="sm" onClick={() => toast.success(`Showing ${filtered.length} matching logs`)} className="h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
           <Filter className="h-3.5 w-3.5" /> Apply Filters
         </Button>
         <Button
@@ -163,7 +163,7 @@ export function AdminActivityLogsScreen() {
         <div className="lg:col-span-9 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <ClipboardList className="h-4 w-4 text-[#6366f1]" /> Activity Logs (24,580)
+              <ClipboardList className="h-4 w-4 text-[#6222cc]" /> Activity Logs (24,580)
             </h2>
             <div className="flex items-center gap-2">
               <Button type="button" variant="outline" size="sm" onClick={handleExport} className="h-8 text-xs gap-1.5">
@@ -179,7 +179,7 @@ export function AdminActivityLogsScreen() {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                  <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></th>
+                  <th className="py-2.5 px-2 w-8"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /></th>
                   <th className="py-2.5 px-2">Timestamp</th>
                   <th className="py-2.5 px-2">User</th>
                   <th className="py-2.5 px-2">Activity</th>
@@ -194,7 +194,7 @@ export function AdminActivityLogsScreen() {
                   const Icon = l.activityIcon;
                   return (
                     <tr key={l.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6366f1]" /></td>
+                      <td className="py-2.5 px-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /></td>
                       <td className="py-2.5 px-2 text-slate-600 whitespace-nowrap">{l.timestamp}</td>
                       <td className="py-2.5 px-2">
                         <div className="flex items-center gap-2">
@@ -204,7 +204,7 @@ export function AdminActivityLogsScreen() {
                       </td>
                       <td className="py-2.5 px-2 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
-                          <Icon className="h-3.5 w-3.5 text-[#6366f1]" /> {l.activity}
+                          <Icon className="h-3.5 w-3.5 text-[#6222cc]" /> {l.activity}
                         </span>
                       </td>
                       <td className="py-2.5 px-2">
@@ -237,7 +237,7 @@ export function AdminActivityLogsScreen() {
                   key={idx}
                   className={cn(
                     'h-6 min-w-6 px-1.5 rounded-md flex items-center justify-center font-semibold',
-                    p === '1' ? 'bg-[#6366f1] text-white' : 'hover:bg-slate-100 text-slate-600'
+                    p === '1' ? 'bg-[#6222cc] text-white' : 'hover:bg-slate-100 text-slate-600'
                   )}
                 >
                   {p}
@@ -255,7 +255,7 @@ export function AdminActivityLogsScreen() {
           {/* Activity by Module Donut */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-              <ClipboardList className="h-4 w-4 text-[#6366f1]" /> Activity by Module
+              <ClipboardList className="h-4 w-4 text-[#6222cc]" /> Activity by Module
             </h3>
             <div className="flex items-center gap-3">
               <div className="relative h-24 w-24 shrink-0">
@@ -295,7 +295,7 @@ export function AdminActivityLogsScreen() {
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-rose-600" /> Recent Critical Actions
               </h3>
-              <span className="text-[11px] font-semibold text-[#6366f1]">View All &rarr;</span>
+              <span className="text-[11px] font-semibold text-[#6222cc]">View All &rarr;</span>
             </div>
             <div className="space-y-2 text-xs">
               <div className="p-2 rounded-lg bg-rose-50/60 border border-rose-100">

@@ -114,7 +114,7 @@ export function CampaignManagementScreen() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <Megaphone className="h-5 w-5" />
           </div>
           <div>
@@ -123,7 +123,7 @@ export function CampaignManagementScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Create Campaign
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Campaign templates opened')} className="h-9 text-xs gap-1.5 bg-white">
@@ -263,7 +263,7 @@ export function CampaignManagementScreen() {
                 onClick={() => setTab(t.id as any)}
                 className={cn(
                   'pb-2 -mb-2.5 border-b-2 transition-colors cursor-pointer',
-                  tab === t.id ? 'border-[#6366f1] text-[#6366f1]' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800'
                 )}
               >
                 {t.label}
@@ -361,7 +361,7 @@ export function CampaignManagementScreen() {
                   </td>
                   <td className="py-3 px-2 text-right">
                     <div className="inline-flex items-center gap-1">
-                      <button type="button" onClick={() => toast.info(`Viewing ${c.name}`)} className="p-1 text-slate-500 hover:text-[#6366f1] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => toast.info(`Viewing ${c.name}`)} className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
                       <button type="button" onClick={() => toast.info(`Options for ${c.name}`)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
                     </div>
                   </td>
@@ -375,7 +375,7 @@ export function CampaignManagementScreen() {
           <span>Showing 1 – {filtered.length} of 56 campaigns</span>
           <div className="flex items-center gap-1">
             {['‹', '1', '2', '3', '4', '5', '...', '12', '›'].map((p, i) => (
-              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600')}>
+              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600')}>
                 {p}
               </span>
             ))}
@@ -394,7 +394,7 @@ export function CampaignManagementScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Create Campaign</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Campaign</Button>
             </DialogFooter>
           </form>
         </DialogContent>

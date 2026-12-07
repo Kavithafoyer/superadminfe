@@ -1367,8 +1367,8 @@ Commercial Payment Terms: ${selectedAccount.Payment_Terms || 'Net 30'}
           />
 
           {/* Slide-Over Panel Container */}
-          <div className="fixed inset-y-0 right-0 max-w-full flex pl-6 sm:pl-10 pointer-events-none">
-            <div className="w-screen max-w-2xl bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col transform transition-all duration-300 animate-in slide-in-from-right pointer-events-auto">
+          <div className="fixed inset-y-0 right-0 max-w-full flex pl-4 sm:pl-10 pointer-events-none">
+            <div className="w-full max-w-2xl bg-white dark:bg-slate-900 shadow-2xl border-l border-slate-200 dark:border-slate-800 flex flex-col transform transition-all duration-300 animate-in slide-in-from-right pointer-events-auto">
               
               {/* 1. MEANINGFUL HEADER */}
               <div className="px-6 py-5 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90 backdrop-blur-sm shrink-0">

@@ -132,7 +132,7 @@ export function ReferralTrackingScreen() {
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <Share2 className="h-5 w-5" />
           </div>
           <div>
@@ -141,7 +141,7 @@ export function ReferralTrackingScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setAddOpen(true)} className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => setAddOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Add Referral
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Referral settings opened')} className="h-9 text-xs gap-1.5 bg-white">
@@ -161,7 +161,7 @@ export function ReferralTrackingScreen() {
           { label: 'Demos Scheduled', value: 68, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
           { label: 'Converted (Won)', value: 38, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
           { label: 'Referral Revenue', value: '₹ 7.60 L', icon: Gift, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-          { label: 'Rewards Paid', value: '₹ 1.52 L', icon: Award, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6366f1]' },
+          { label: 'Rewards Paid', value: '₹ 1.52 L', icon: Award, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6222cc]' },
         ].map((k) => (
           <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-3.5 flex items-center gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
             <div className={cn('h-10 w-10 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
@@ -235,7 +235,7 @@ export function ReferralTrackingScreen() {
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <Trophy className="h-4 w-4 text-[#6366f1]" /> Top Referrers (This Quarter)
+            <Trophy className="h-4 w-4 text-[#6222cc]" /> Top Referrers (This Quarter)
           </div>
           <table className="w-full text-left border-collapse text-[11px]">
             <thead>
@@ -272,7 +272,7 @@ export function ReferralTrackingScreen() {
             { id: 'Proposal', label: 'Proposal (44)' },
             { id: 'Converted', label: 'Converted (38)' },
           ].map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id as any)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t.id ? 'border-[#6366f1] text-[#6366f1]' : 'border-transparent text-slate-500')}>
+            <button key={t.id} type="button" onClick={() => setTab(t.id as any)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
               {t.label}
             </button>
           ))}
@@ -325,7 +325,7 @@ export function ReferralTrackingScreen() {
                 return (
                   <tr key={r.id} className="hover:bg-slate-50/70">
                     <td className="py-3 px-2 text-slate-500">{idx + 1}</td>
-                    <td className="py-3 px-2 font-semibold text-[#4f46e5] whitespace-nowrap">{r.referralId}</td>
+                    <td className="py-3 px-2 font-semibold text-[#521cb0] whitespace-nowrap">{r.referralId}</td>
                     <td className="py-3 px-2 font-semibold text-slate-900">
                       <span className="inline-flex items-center gap-2"><OrgIcon className="h-4 w-4 text-slate-600" /> {r.company}</span>
                     </td>
@@ -349,7 +349,7 @@ export function ReferralTrackingScreen() {
                     <td className="py-3 px-2 text-right font-semibold text-slate-800 whitespace-nowrap">{r.reward}</td>
                     <td className="py-3 px-2 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => toast.info(`Viewing ${r.referralId}`)} className="p-1 text-slate-500 hover:text-[#6366f1] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                        <button type="button" onClick={() => toast.info(`Viewing ${r.referralId}`)} className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
                         <button type="button" onClick={() => toast.info(`Actions for ${r.referralId}`)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
                       </div>
                     </td>
@@ -364,7 +364,7 @@ export function ReferralTrackingScreen() {
           <span>Showing 1 – {filtered.length} of 286 referrals</span>
           <div className="flex items-center gap-1">
             {['‹', '1', '2', '3', '4', '5', '...', '58', '›'].map((p, i) => (
-              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600')}>
+              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600')}>
                 {p}
               </span>
             ))}
@@ -387,7 +387,7 @@ export function ReferralTrackingScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Add Referral</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Add Referral</Button>
             </DialogFooter>
           </form>
         </DialogContent>

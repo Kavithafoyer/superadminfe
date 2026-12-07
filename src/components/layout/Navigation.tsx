@@ -383,6 +383,59 @@ export const getMenuGroups = (): MenuSection[] => [
         subItems: [...USAGE_TABS],
       },
       {
+        icon: BarChart3,
+        label: 'Reports & Analytics',
+        path: '/usage/executive-dashboard',
+        subItems: [
+          { label: 'Executive Dashboard', path: '/usage/executive-dashboard' },
+          { label: 'Product-wise Reports', path: '/usage/product-wise-reports' },
+          { label: 'Subscription & Revenue', path: '/usage/subscription-revenue' },
+          { label: 'Partner Performance', path: '/usage/partner-performance' },
+          { label: 'Customer Growth & Retention', path: '/usage/customer-growth-retention' },
+          { label: 'Add-on Sales', path: '/usage/addon-sales' },
+        ],
+      },
+      {
+        icon: ShoppingCart,
+        label: 'Orders & Payments',
+        path: '/finance/orders-payments',
+      },
+      {
+        icon: FileText,
+        label: 'Invoices & Credit Notes',
+        path: '/finance/invoices-credit-notes',
+      },
+      {
+        icon: Receipt,
+        label: 'Tax & GST Configuration',
+        path: '/finance/tax-gst-configuration',
+      },
+      {
+        icon: TrendingUp,
+        label: 'Refunds',
+        path: '/finance/refunds',
+      },
+      {
+        icon: Settings,
+        label: 'Refund Settings',
+        path: '/finance/refund-settings',
+      },
+      {
+        icon: Users,
+        label: 'Partner Commissions',
+        path: '/finance/partner-commissions',
+      },
+      {
+        icon: CreditCard,
+        label: 'Commission Settlements',
+        path: '/finance/commission-settlements',
+      },
+      {
+        icon: BarChart3,
+        label: 'Revenue Reports',
+        path: '/finance/revenue-reports',
+      },
+      {
         icon: Layers,
         label: 'Plans Management',
         path: '/sales/plans',

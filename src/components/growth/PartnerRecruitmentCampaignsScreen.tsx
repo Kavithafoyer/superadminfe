@@ -111,7 +111,7 @@ export function PartnerRecruitmentCampaignsScreen() {
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6366f1] shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
             <Users className="h-5 w-5" />
           </div>
           <div>
@@ -120,7 +120,7 @@ export function PartnerRecruitmentCampaignsScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-9 text-xs bg-[#6366f1] hover:bg-[#4f46e5] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Create Campaign
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Recruitment templates opened')} className="h-9 text-xs gap-1.5 bg-white">
@@ -246,7 +246,7 @@ export function PartnerRecruitmentCampaignsScreen() {
             { id: 'Planned', label: 'Planned (2)' },
             { id: 'Completed', label: 'Completed (6)' },
           ].map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id as any)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t.id ? 'border-[#6366f1] text-[#6366f1]' : 'border-transparent text-slate-500')}>
+            <button key={t.id} type="button" onClick={() => setTab(t.id as any)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
               {t.label}
             </button>
           ))}
@@ -297,7 +297,7 @@ export function PartnerRecruitmentCampaignsScreen() {
                 <tr key={c.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-2 text-slate-500">{idx + 1}</td>
                   <td className="py-3 px-2 font-semibold text-slate-900">{c.name}</td>
-                  <td className="py-3 px-2"><span className="inline-flex items-center gap-1.5 text-slate-700"><Globe className="h-3.5 w-3.5 text-[#6366f1]" /> {c.region}</span></td>
+                  <td className="py-3 px-2"><span className="inline-flex items-center gap-1.5 text-slate-700"><Globe className="h-3.5 w-3.5 text-[#6222cc]" /> {c.region}</span></td>
                   <td className="py-3 px-2">
                     <div className="flex items-center gap-1">
                       {c.channels.map((ch) => {
@@ -321,7 +321,7 @@ export function PartnerRecruitmentCampaignsScreen() {
                   </td>
                   <td className="py-3 px-2 text-right">
                     <div className="inline-flex items-center gap-1">
-                      <button type="button" onClick={() => toast.info(`Viewing ${c.name}`)} className="p-1 text-slate-500 hover:text-[#6366f1] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                      <button type="button" onClick={() => toast.info(`Viewing ${c.name}`)} className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
                       <button type="button" onClick={() => toast.info(`Options for ${c.name}`)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
                     </div>
                   </td>
@@ -335,7 +335,7 @@ export function PartnerRecruitmentCampaignsScreen() {
           <span>Showing 1 – {filtered.length} of 12 campaigns</span>
           <div className="flex items-center gap-1">
             {['‹', '1', '2', '3', '›'].map((p, i) => (
-              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6366f1] text-white' : 'bg-slate-50 text-slate-600')}>
+              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600')}>
                 {p}
               </span>
             ))}
@@ -354,7 +354,7 @@ export function PartnerRecruitmentCampaignsScreen() {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6366f1] text-white">Create Campaign</Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Campaign</Button>
             </DialogFooter>
           </form>
         </DialogContent>
