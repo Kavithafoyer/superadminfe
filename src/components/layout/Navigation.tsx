@@ -6,6 +6,15 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { NavLink } from './NavLink';
 import { USAGE_TABS } from '@/components/usage/usageNavigation';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import {
   LayoutDashboard,
   Table,
   FileText,
@@ -45,6 +54,11 @@ import {
   ShoppingCart,
   Bell,
   ShieldCheck,
+  Plug,
+  Puzzle,
+  Mail,
+  MessageSquare,
+  KeyRound,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -380,6 +394,36 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Usage',
         path: '/usage',
         subItems: [...USAGE_TABS],
+      },
+      {
+        icon: Plug,
+        label: 'Integration Registry',
+        path: '/integrations/registry',
+      },
+      {
+        icon: Mail,
+        label: 'WhatsApp & Email',
+        path: '/integrations/whatsapp-email',
+      },
+      {
+        icon: CreditCard,
+        label: 'Payment Gateways',
+        path: '/integrations/payment-gateways',
+      },
+      {
+        icon: MessageSquare,
+        label: 'SMS Providers',
+        path: '/integrations/sms-providers',
+      },
+      {
+        icon: Puzzle,
+        label: 'Third-party Connectors',
+        path: '/integrations/third-party-connectors',
+      },
+      {
+        icon: KeyRound,
+        label: 'API Keys & Webhooks',
+        path: '/integrations/api-keys-webhooks',
       },
       {
         icon: Layers,
@@ -765,6 +809,9 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
               {section.title}
             </span>
           )}
+          {collapsed && idx > 0 && (
+            <div className="mx-3 my-1 border-t border-white/10" />
+          )}
 
           <div className="flex flex-col gap-1">
             {section.items.map((item) => {
@@ -776,6 +823,85 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
                 hasSubItems && item.subItems?.some((sub) => isRouteActive(sub.path, pathname))
               );
               const isLinkActive = isItemActive || (item.path === '/usage' && isChildActive);
+
+              if (hasSubItems && collapsed) {
+                const isGroupActive = isChildActive || isItemActive;
+                return (
+                  <DropdownMenu key={item.label}>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <DropdownMenuTrigger
+                            type="button"
+                            aria-label={item.label}
+                            className={cn(
+                              "flex items-center justify-center w-10 h-10 mx-auto rounded-xl transition-all duration-150 cursor-pointer",
+                              isGroupActive
+                                ? "bg-[#6222cc] text-white font-semibold shadow-xs"
+                                : "text-slate-300 hover:text-white hover:bg-white/5"
+                            )}
+                          >
+                            <Icon
+                              className={cn(
+                                "h-4 w-4 shrink-0 transition-colors",
+                                isGroupActive ? "text-white" : "text-slate-300"
+                              )}
+                            />
+                          </DropdownMenuTrigger>
+                        }
+                      />
+                      <TooltipContent
+                        side="right"
+                        className="font-semibold text-xs bg-slate-900 text-white border-slate-800"
+                      >
+                        {item.label}
+                      </TooltipContent>
+                    </Tooltip>
+                    <DropdownMenuContent
+                      side="right"
+                      align="start"
+                      sideOffset={10}
+                      className="w-56 bg-[#0b1228] border border-[#1d2747] text-slate-200 shadow-xl rounded-xl p-1.5"
+                    >
+                      <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        {item.label}
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator className="bg-white/10 my-1" />
+                      <div className="max-h-72 overflow-y-auto space-y-0.5 sidebar-scroll">
+                        {item.subItems?.map((sub, subIdx) => {
+                          const isSubActive = isRouteActive(sub.path, pathname);
+                          return (
+                            <DropdownMenuItem
+                              key={`${item.label}-mini-${sub.label}-${subIdx}`}
+                              className="p-0 focus:bg-transparent"
+                            >
+                              <SidebarLink
+                                href={sub.path}
+                                onClick={onNavigate}
+                                active={isSubActive}
+                                className={cn(
+                                  "w-full text-xs py-2 px-2.5 rounded-lg transition-all duration-150 cursor-pointer font-medium flex items-center gap-2",
+                                  isSubActive
+                                    ? "bg-[#6222cc] text-white font-semibold"
+                                    : "text-slate-300 hover:text-white hover:bg-white/10"
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "w-1.5 h-1.5 rounded-full shrink-0",
+                                    isSubActive ? "bg-white" : "bg-slate-500"
+                                  )}
+                                />
+                                <span className="truncate">{sub.label}</span>
+                              </SidebarLink>
+                            </DropdownMenuItem>
+                          );
+                        })}
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                );
+              }
 
               if (hasSubItems && !collapsed) {
                 const isGroupActive = isChildActive || isItemActive;

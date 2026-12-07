@@ -26,7 +26,12 @@ export function Sidebar() {
     >
       <div className="flex h-full flex-col">
         {/* Top Pegatto Logo */}
-        <div className="flex items-center gap-3 px-4 h-16 border-b border-[#12192d] shrink-0">
+        <div
+          className={cn(
+            "flex items-center gap-3 h-16 border-b border-[#12192d] shrink-0 transition-all",
+            isSidebarOpen ? "px-4" : "justify-center px-2"
+          )}
+        >
           <Link href="/dashboard" className="flex items-center gap-2.5">
             <img
               src="/pegatto_logo.png"
@@ -56,7 +61,12 @@ export function Sidebar() {
           <Button
             variant="ghost"
             size="sm"
-            className="w-full justify-start gap-3 text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors"
+            aria-label={isSidebarOpen ? "Collapse sidebar to mini mode" : "Expand sidebar"}
+            title={isSidebarOpen ? "Collapse View" : "Expand Sidebar"}
+            className={cn(
+              "w-full text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors cursor-pointer",
+              isSidebarOpen ? "justify-start gap-3" : "justify-center px-0"
+            )}
             onClick={toggleSidebar}
           >
             {isSidebarOpen ? (
@@ -65,7 +75,7 @@ export function Sidebar() {
                 <span className="text-xs font-semibold uppercase tracking-wider">Collapse View</span>
               </>
             ) : (
-              <ChevronRight className="h-5 w-5 mx-auto" />
+              <ChevronRight className="h-5 w-5" />
             )}
           </Button>
         </div>

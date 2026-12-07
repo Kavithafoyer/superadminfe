@@ -603,7 +603,6 @@ export function DiscountsCouponsScreen() {
     setIsNewCoupon(true);
     setSelectedCouponId(newCoupon.id);
     setFormData(newCoupon);
-    toast.info('Fill details on the right and click Save');
   };
 
   const handleExport = async () => {

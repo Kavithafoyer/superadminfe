@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, Bell, ClipboardCheck, RefreshCw, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search } from 'lucide-react';
+import { Menu, Bell, ClipboardCheck, RefreshCw, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -182,6 +182,23 @@ export function Header() {
               </div>
             </SheetContent>
           </Sheet>
+
+          {/* Desktop Mini Sidebar Toggle */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={toggleSidebar}
+            aria-label={isSidebarOpen ? "Collapse sidebar to mini mode" : "Expand sidebar"}
+            title={isSidebarOpen ? "Collapse Sidebar (Mini Mode)" : "Expand Sidebar"}
+            className="hidden md:inline-flex h-9 w-9 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+          >
+            {isSidebarOpen ? (
+              <PanelLeftClose className="h-4 w-4" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" />
+            )}
+          </Button>
 
           {/* Desktop Breadcrumbs */}
           {breadcrumbs ? (
