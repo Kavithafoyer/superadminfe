@@ -44,6 +44,7 @@ import {
   ShoppingCart,
   Bell,
   ShieldCheck,
+  Megaphone,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -605,6 +606,46 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/user-access/admin-activity-logs',
           },
         ],
+      },
+    ],
+  },
+  {
+    title: 'Growth & Marketing',
+    items: [
+      {
+        icon: Users,
+        label: 'Lead & Enquiry Management',
+        path: '/growth/lead-enquiry-management',
+      },
+      {
+        icon: Calendar,
+        label: 'Demo Requests',
+        path: '/growth/demo-requests',
+      },
+      {
+        icon: Megaphone,
+        label: 'Campaign Management',
+        path: '/growth/campaign-management',
+      },
+      {
+        icon: UserPlus,
+        label: 'Partner Recruitment',
+        path: '/growth/partner-recruitment',
+      },
+      {
+        icon: ArrowRight,
+        label: 'Referral Tracking',
+        path: '/growth/referral-tracking',
+      },
+      {
+        icon: TrendingUp,
+        label: 'Sales Pipeline',
+        path: '/growth/sales-pipeline',
+      },
+      {
+        icon: BarChart3,
+        label: 'Conversion Analytics',
+        path: '/growth/conversion-analytics',
       },
     ],
   },
