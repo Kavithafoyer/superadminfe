@@ -107,7 +107,7 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
 export function PaymentTransactionsScreen() {
   const [selectedTxn, setSelectedTxn] = useState<LivePaymentTxnRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(true);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
   const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -694,14 +694,17 @@ export function PaymentTransactionsScreen() {
                   </tr>
                 ) : (
                   transactions.map((txn) => {
-                    const isSelected = selectedTxn?.id === txn.id;
+                    const isSelected = !isCreateOpen && selectedTxn?.id === txn.id;
                     const isChecked = selectedIds.includes(txn.id);
                     const prodName = txn.productName || txn.productPlan.split('–')[0]?.trim() || txn.productPlan;
 
                     return (
                       <tr
                         key={txn.id}
-                        onClick={() => setSelectedTxn(txn)}
+                        onClick={() => {
+                          setSelectedTxn(txn);
+                          setIsCreateOpen(false);
+                        }}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -782,7 +785,10 @@ export function PaymentTransactionsScreen() {
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedTxn(txn)}
+                              onClick={() => {
+                                setSelectedTxn(txn);
+                                setIsCreateOpen(false);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >

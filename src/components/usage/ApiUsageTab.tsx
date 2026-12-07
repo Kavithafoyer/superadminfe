@@ -37,8 +37,6 @@ import {
 } from './UsageShared';
 import {
   exportRowsToCsv,
-  formatApiWindowLabel,
-  formatCompactNumber,
   formatMs,
   formatNumber,
   formatPercent,
@@ -53,8 +51,8 @@ interface ApiUsageTabProps {
 }
 
 type ApiSection = 'overview' | 'breakdown';
-const ROUTE_PAGE_SIZE = 6;
-const BREAKDOWN_PAGE_SIZE = 7;
+const ROUTE_PAGE_SIZE = 10;
+const BREAKDOWN_PAGE_SIZE = 10;
 
 /**
  * API Usage tab powered by `GET superadmin/APIUsageOverview/`.
@@ -66,6 +64,7 @@ export function ApiUsageTab({
   refreshSignal,
 }: ApiUsageTabProps) {
   const [duration, setDuration] = useState<ApiDuration>('1h');
+  const [appliedDuration, setAppliedDuration] = useState<ApiDuration>('1h');
   const [startDateInput, setStartDateInput] = useState<string>(() => getDaysAgoIsoDate(7));
   const [endDateInput, setEndDateInput] = useState<string>(() => getTodayIsoDate());
   const [appliedStartDate, setAppliedStartDate] = useState<string>(() => getDaysAgoIsoDate(7));
@@ -80,13 +79,7 @@ export function ApiUsageTab({
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  const activeWindowLabel = useMemo(
-    () =>
-      duration === 'custom'
-        ? formatApiWindowLabel('custom', appliedStartDate, appliedEndDate)
-        : duration,
-    [duration, appliedStartDate, appliedEndDate]
-  );
+  const activeWindowLabel = data?.Duration ?? '';
 
   const loadData = useCallback(
     async (force = false, isCancelled?: () => boolean) => {
@@ -95,13 +88,16 @@ export function ApiUsageTab({
       try {
         const res = await getApiUsageOverview(
           {
-            duration,
+            duration: appliedDuration,
             Product_Id: selectedProduct !== 'all' ? selectedProduct : undefined,
-            start_date: duration === 'custom' ? appliedStartDate : undefined,
-            end_date: duration === 'custom' ? appliedEndDate : undefined,
+            start_date: appliedDuration === 'custom' ? appliedStartDate : undefined,
+            end_date: appliedDuration === 'custom' ? appliedEndDate : undefined,
           },
           { force }
         );
+        if (res.Status !== 'Success' || !Array.isArray(res.Product_Breakdown) || !Array.isArray(res.Top_API_Routes)) {
+          throw new Error('The API returned an invalid API Usage response.');
+        }
         if (!isCancelled?.()) {
           setData(res);
           setRoutePage(1);
@@ -119,7 +115,7 @@ export function ApiUsageTab({
         }
       }
     },
-    [duration, appliedStartDate, appliedEndDate, selectedProduct]
+    [appliedDuration, appliedStartDate, appliedEndDate, selectedProduct]
   );
 
   useEffect(() => {
@@ -172,16 +168,19 @@ export function ApiUsageTab({
         Product: b.Product_Id,
         Successful: b.Successful_API_Requests,
         Failed: b.Failed_API_Requests,
+        Other: b.Other_API_Requests,
       })),
     [breakdown]
   );
 
   useEffect(() => {
+    if (loading || error || !data || (breakdown.length === 0 && filteredRoutes.length === 0)) return;
     onRegisterExport(() => {
-      const scope = selectedProduct === 'all' ? 'all-products' : selectedProduct;
+      const scope = data.Product_Id || 'all-products';
+      const window = data.Duration.replaceAll(' ', '-');
       if (breakdown.length > 0) {
         exportRowsToCsv(
-          `superadmin-api-usage-${scope}-${duration}-${new Date()
+          `superadmin-api-usage-${scope}-${window}-${new Date()
             .toISOString()
             .slice(0, 10)}.csv`,
           [
@@ -190,6 +189,7 @@ export function ApiUsageTab({
             'Total Requests',
             'Successful Requests',
             'Failed Requests',
+            'Other HTTP Responses',
             'Success Rate (%)',
             'Failure Rate (%)',
             'Avg Response Time (ms)',
@@ -201,6 +201,7 @@ export function ApiUsageTab({
             b.Total_API_Requests,
             b.Successful_API_Requests,
             b.Failed_API_Requests,
+            b.Other_API_Requests ?? 'N/A',
             b.Success_Rate ?? 'N/A',
             b.Failure_Rate ?? 'N/A',
             b.Average_Response_Time_ms ?? 'N/A',
@@ -210,7 +211,7 @@ export function ApiUsageTab({
         return;
       }
       exportRowsToCsv(
-        `superadmin-api-routes-${scope}-${duration}-${new Date()
+        `superadmin-api-routes-${scope}-${window}-${new Date()
           .toISOString()
           .slice(0, 10)}.csv`,
         ['Route', 'Total Requests'],
@@ -218,7 +219,7 @@ export function ApiUsageTab({
       );
     });
     return () => onRegisterExport(null);
-  }, [onRegisterExport, breakdown, filteredRoutes, duration, selectedProduct]);
+  }, [onRegisterExport, breakdown, filteredRoutes, data, loading, error]);
 
   const handleApplyCustom = () => {
     if (duration === 'custom') {
@@ -230,8 +231,12 @@ export function ApiUsageTab({
         toast.error('From Date cannot be after To Date.');
         return;
       }
-      setAppliedStartDate(startDateInput);
-      setAppliedEndDate(endDateInput);
+      if (appliedDuration !== 'custom' || appliedStartDate !== startDateInput || appliedEndDate !== endDateInput) {
+        setAppliedStartDate(startDateInput);
+        setAppliedEndDate(endDateInput);
+        setAppliedDuration('custom');
+        return;
+      }
     }
     loadData(true);
   };
@@ -240,6 +245,7 @@ export function ApiUsageTab({
     const defaultStart = getDaysAgoIsoDate(7);
     const defaultEnd = getTodayIsoDate();
     setDuration('1h');
+    setAppliedDuration('1h');
     setStartDateInput(defaultStart);
     setEndDateInput(defaultEnd);
     setAppliedStartDate(defaultStart);
@@ -280,6 +286,7 @@ export function ApiUsageTab({
               Product
             </label>
             <select
+              aria-label="Product"
               value={selectedProduct}
               onChange={(e) => setSelectedProduct(e.target.value)}
               className="w-full h-9 rounded-lg border border-gray-200 bg-white px-3 pr-7 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 focus:border-[#6222cc]"
@@ -298,8 +305,13 @@ export function ApiUsageTab({
               API Metrics Duration
             </label>
             <select
+              aria-label="API Metrics Duration"
               value={duration}
-              onChange={(e) => setDuration(e.target.value as ApiDuration)}
+              onChange={(e) => {
+                const next = e.target.value as ApiDuration;
+                setDuration(next);
+                if (next !== 'custom') setAppliedDuration(next);
+              }}
               className="w-full h-9 rounded-lg border border-gray-200 bg-white px-3 pr-7 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 focus:border-[#6222cc]"
             >
               <option value="1h">Last 1 Hour</option>
@@ -318,6 +330,7 @@ export function ApiUsageTab({
                 </label>
                 <input
                   type="date"
+                  aria-label="From Date"
                   value={startDateInput}
                   max={endDateInput || todayIso}
                   onChange={(e) => setStartDateInput(e.target.value)}
@@ -330,6 +343,7 @@ export function ApiUsageTab({
                 </label>
                 <input
                   type="date"
+                  aria-label="To Date"
                   value={endDateInput}
                   min={startDateInput}
                   max={todayIso}
@@ -377,12 +391,13 @@ export function ApiUsageTab({
                 <Activity className="w-4 h-4 text-[#6222cc]" />
                 Requests ({activeWindowLabel}):{' '}
                 <strong className="text-gray-900">
-                  {formatCompactNumber(data.Total_API_Requests, '0')}
+                  {formatNumber(data.Total_API_Requests)}
                 </strong>
                 {data.Successful_API_Requests != null && data.Failed_API_Requests != null && (
                   <span className="text-gray-500">
                     ({formatNumber(data.Successful_API_Requests)} ok /{' '}
-                    {formatNumber(data.Failed_API_Requests)} fail)
+                    {formatNumber(data.Failed_API_Requests)} fail
+                    {(data.Other_API_Requests ?? 0) > 0 && ` / ${formatNumber(data.Other_API_Requests)} other`})
                   </span>
                 )}
               </span>
@@ -430,7 +445,7 @@ export function ApiUsageTab({
                     Successful vs Failed Requests by Product
                   </h3>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Multi-product HTTP status split ({activeWindowLabel})
+                    HTTP 2xx, 4xx/5xx, and other responses ({activeWindowLabel})
                   </p>
                 </div>
                 {chartData.length === 0 ? (
@@ -450,7 +465,7 @@ export function ApiUsageTab({
                         />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
                         <Tooltip
-                          formatter={(val) => [formatNumber(Number(val ?? 0)), 'Requests']}
+                          formatter={(val) => [formatNumber(typeof val === 'number' ? val : null), 'Requests']}
                         />
                         <Legend wrapperStyle={{ fontSize: '12px' }} />
                         <Bar
@@ -465,8 +480,8 @@ export function ApiUsageTab({
                           stackId="req"
                           fill="#e11d48"
                           maxBarSize={42}
-                          radius={[4, 4, 0, 0]}
                         />
+                        <Bar dataKey="Other" stackId="req" fill="#64748b" maxBarSize={42} />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -551,7 +566,7 @@ export function ApiUsageTab({
                     Product API Performance Breakdown
                   </h3>
                   <p className="text-xs text-gray-500 mt-0.5">
-                    Exact request totals, error ratios, latency quantiles, and metric source per product
+                    Prometheus request counts and response times by product
                   </p>
                 </div>
                 <span className="text-xs text-gray-500">
@@ -575,6 +590,7 @@ export function ApiUsageTab({
                           <th className="py-2.5 px-4 text-right">Total Req</th>
                           <th className="py-2.5 px-4 text-right">Success Req</th>
                           <th className="py-2.5 px-4 text-right">Failed Req</th>
+                          <th className="py-2.5 px-4 text-right">Other Responses</th>
                           <th className="py-2.5 px-4 text-right">Success Rate</th>
                           <th className="py-2.5 px-4 text-right">Failure Rate</th>
                           <th className="py-2.5 px-4 text-right">Avg Response</th>
@@ -612,6 +628,9 @@ export function ApiUsageTab({
                             </td>
                             <td className="py-2.5 px-4 text-right text-rose-600 font-medium">
                               {formatNumber(row.Failed_API_Requests)}
+                            </td>
+                            <td className="py-2.5 px-4 text-right text-gray-700">
+                              {formatNumber(row.Other_API_Requests)}
                             </td>
                             <td className="py-2.5 px-4 text-right text-emerald-700 font-semibold">
                               {formatPercent(row.Success_Rate, '—')}

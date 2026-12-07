@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { NavLink } from './NavLink';
+import { USAGE_TABS } from '@/components/usage/usageNavigation';
 import {
   LayoutDashboard,
   Table,
@@ -379,6 +380,7 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: Activity,
         label: 'Usage',
         path: '/usage',
+        subItems: [...USAGE_TABS],
       },
       {
         icon: Layers,
@@ -814,6 +816,7 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
               const isChildActive = Boolean(
                 hasSubItems && item.subItems?.some((sub) => isRouteActive(sub.path, pathname))
               );
+              const isLinkActive = isItemActive || (item.path === '/usage' && isChildActive);
 
               if (hasSubItems && !collapsed) {
                 const isGroupActive = isChildActive || isItemActive;
@@ -822,6 +825,7 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
                   <div key={item.label} className="flex flex-col">
                     <button
                       type="button"
+                      aria-expanded={isExpanded}
                       onClick={() => toggleSubmenu(item.label)}
                       className={cn(
                         "flex items-center justify-between w-full px-3 py-2.5 text-xs font-medium rounded-xl transition-all duration-150 cursor-pointer",
@@ -895,11 +899,11 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
                   icon={Icon}
                   collapsed={collapsed}
                   onClick={onNavigate}
-                  active={isItemActive}
+                  active={isLinkActive}
                   className={cn(
                     "flex items-center gap-3 px-3 py-2.5 text-xs font-medium rounded-xl transition-all duration-150 cursor-pointer",
                     collapsed ? "justify-center px-2" : "justify-start",
-                    isItemActive
+                    isLinkActive
                       ? "bg-[#6222cc] text-white font-semibold shadow-xs"
                       : "text-slate-300 hover:text-white hover:bg-white/5"
                   )}
