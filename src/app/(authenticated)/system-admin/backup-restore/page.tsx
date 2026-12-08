@@ -69,6 +69,8 @@ export default function BackupRestorePage() {
 
       <FeedbackBanner message={message} onClose={() => setMessage('')} />
 
+      {activeTab === 'overview' && (
+        <>
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="border-purple-100 bg-gradient-to-br from-purple-50/60 to-white shadow-sm">
@@ -136,9 +138,7 @@ export default function BackupRestorePage() {
         </Card>
       </div>
 
-      {/* Main Content */}
-      {(activeTab === 'overview' || activeTab === 'backup-jobs' || activeTab === 'restore-jobs') && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           <div className="lg:col-span-8 space-y-4">
             <Card className="border-slate-200 shadow-sm">
               <SectionTitle title="Backup Operations" icon={Database} />
@@ -297,12 +297,116 @@ export default function BackupRestorePage() {
             </Card>
           </div>
         </div>
+        </>
+      )}
+
+      {activeTab === 'backup-jobs' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle
+            title="Backup Jobs"
+            icon={HardDrive}
+            action={
+              <Button size="sm" onClick={runBackupNow} className="h-8 bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs gap-1.5">
+                <Play className="h-3.5 w-3.5" /> Run Backup Now
+              </Button>
+            }
+          />
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 text-left">
+                  <th className="py-2 font-semibold">Backup Name</th>
+                  <th className="py-2 font-semibold">Type</th>
+                  <th className="py-2 font-semibold">Scope</th>
+                  <th className="py-2 font-semibold">Size</th>
+                  <th className="py-2 font-semibold">Start Time</th>
+                  <th className="py-2 font-semibold">Duration</th>
+                  <th className="py-2 font-semibold">Status</th>
+                  <th className="py-2 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {backups.map((job, idx) => (
+                  <tr key={idx} className="border-b last:border-0 border-slate-100 hover:bg-slate-50">
+                    <td className="py-2.5 font-semibold text-slate-900">{job.name}</td>
+                    <td className="py-2.5 text-slate-600">{job.type}</td>
+                    <td className="py-2.5 text-slate-600">{job.scope}</td>
+                    <td className="py-2.5 text-slate-700">{job.size}</td>
+                    <td className="py-2.5 text-slate-600">{job.start}</td>
+                    <td className="py-2.5 text-slate-600">{job.duration}</td>
+                    <td className="py-2.5"><StatusPill status={job.status} /></td>
+                    <td className="py-2.5 text-right text-[#6d19e8]">
+                      <div className="inline-flex items-center gap-2">
+                        <Eye onClick={() => setMessage(`Viewing logs for ${job.name}.`)} className="h-3.5 w-3.5 cursor-pointer" />
+                        <Download onClick={() => setMessage(`Downloading ${job.name}...`)} className="h-3.5 w-3.5 cursor-pointer" />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 'restore-jobs' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle
+            title="Restore Jobs"
+            icon={RotateCcw}
+            action={
+              <Button size="sm" variant="outline" onClick={() => setMessage('Select a snapshot to start a new restore job.')} className="h-8 border-purple-200 text-[#6d19e8] text-xs gap-1.5">
+                <RotateCcw className="h-3.5 w-3.5" /> Restore from Backup
+              </Button>
+            }
+          />
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 text-left">
+                  <th className="py-2 font-semibold">Restore From</th>
+                  <th className="py-2 font-semibold">Restore To</th>
+                  <th className="py-2 font-semibold">Scope</th>
+                  <th className="py-2 font-semibold">Requested By</th>
+                  <th className="py-2 font-semibold">Start Time</th>
+                  <th className="py-2 font-semibold">Duration</th>
+                  <th className="py-2 font-semibold">Status</th>
+                  <th className="py-2 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {RESTORE_JOBS.map((job, idx) => (
+                  <tr key={idx} className="border-b last:border-0 border-slate-100 hover:bg-slate-50">
+                    <td className="py-2.5 font-semibold text-slate-900">{job.from}</td>
+                    <td className="py-2.5 text-slate-700">{job.to}</td>
+                    <td className="py-2.5 text-slate-600">{job.scope}</td>
+                    <td className="py-2.5 text-slate-700">{job.by}</td>
+                    <td className="py-2.5 text-slate-600">{job.start}</td>
+                    <td className="py-2.5 text-slate-600">{job.duration}</td>
+                    <td className="py-2.5"><StatusPill status={job.status} /></td>
+                    <td className="py-2.5 text-right text-[#6d19e8]">
+                      <Eye onClick={() => setMessage(`Viewing restore summary for ${job.from}.`)} className="h-3.5 w-3.5 inline cursor-pointer" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
       )}
 
       {/* TAB 4: SCHEDULES */}
       {activeTab === 'schedules' && (
         <Card className="border-slate-200 shadow-sm">
-          <SectionTitle title="Automated Backup Schedules" icon={Calendar} />
+          <SectionTitle
+            title="Automated Backup Schedules"
+            icon={Calendar}
+            action={
+              <Button size="sm" onClick={() => setMessage('Created new automated backup schedule.')} className="h-8 bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">
+                + Create Schedule
+              </Button>
+            }
+          />
           <CardContent className="space-y-3 text-xs">
             {[
               { name: 'Daily Full Backup', cron: 'Every day at 02:00 AM IST', target: 'AWS S3 (Primary)', status: 'Active' },

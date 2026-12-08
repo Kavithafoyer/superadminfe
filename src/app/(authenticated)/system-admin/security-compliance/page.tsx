@@ -44,8 +44,55 @@ export default function SecurityCompliancePage() {
 
       <FeedbackBanner message={message} onClose={() => setMessage('')} />
 
+      {(activeTab === 'identity' || activeTab === 'data' || activeTab === 'policies' || activeTab === 'settings') && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle
+            title={TABS.find((t) => t.id === activeTab)?.label || ''}
+            icon={TABS.find((t) => t.id === activeTab)?.icon || Shield}
+            action={
+              <Button size="sm" onClick={() => setMessage(`Saved changes in ${TABS.find((t) => t.id === activeTab)?.label}.`)} className="h-8 bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">
+                + Create Rule
+              </Button>
+            }
+          />
+          <CardContent className="space-y-2.5 text-xs">
+            {activeTab === 'identity' && [
+              ['Super Admin Role', '3 users • MFA Enforced • Full Platform Access', 'Active'],
+              ['Manager Role', '18 users • MFA Enforced • Tenant & Billing Scope', 'Active'],
+              ['Standard Users', '219 users • SSO / Password • Read/Write Scope', 'Active'],
+            ].map(([r, d, s]) => (
+              <div key={r} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <div><div className="font-semibold text-slate-900">{r}</div><div className="text-slate-500">{d}</div></div>
+                <StatusPill status={s} />
+              </div>
+            ))}
+            {activeTab === 'data' && [
+              ['Database Encryption at Rest', 'AES-256 KMS Managed Keys', 'Compliant'],
+              ['TLS 1.3 In-Transit Encryption', 'Enforced across all APIs and portals', 'Compliant'],
+              ['PII Field Masking', 'Masked in audit logs and exports', 'Compliant'],
+            ].map(([r, d, s]) => (
+              <div key={r} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <div><div className="font-semibold text-slate-900">{r}</div><div className="text-slate-500">{d}</div></div>
+                <StatusPill status={s} />
+              </div>
+            ))}
+            {(activeTab === 'policies' || activeTab === 'settings') && [
+              ['Password Rotation Policy', 'Minimum 12 chars, rotated every 90 days', 'Active'],
+              ['MFA Enforcement Policy', 'Mandatory TOTP / WebAuthn for all admins', 'Active'],
+              ['Session Idle Timeout', 'Auto sign-out after 30 minutes of inactivity', 'Active'],
+            ].map(([r, d, s]) => (
+              <div key={r} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <div><div className="font-semibold text-slate-900">{r}</div><div className="text-slate-500">{d}</div></div>
+                <StatusPill status={s} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {/* 6 KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
         <Card className="border-emerald-100 bg-gradient-to-br from-emerald-50/80 to-white shadow-sm">
           <CardContent className="p-4 flex items-center gap-3">
             <div className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
@@ -124,6 +171,7 @@ export default function SecurityCompliancePage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Charts & Compliance Overview */}
       {(activeTab === 'overview' || activeTab === 'audit' || activeTab === 'compliance') && (
@@ -260,7 +308,8 @@ export default function SecurityCompliancePage() {
       )}
 
       {/* Bottom Row: Security Policies & Quick Actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-7 border-slate-200 shadow-sm">
           <SectionTitle title="Security Policies (Key)" icon={FileText} />
           <CardContent className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center text-[11px]">
@@ -304,6 +353,7 @@ export default function SecurityCompliancePage() {
           </CardContent>
         </Card>
       </div>
+      )}
     </div>
   );
 }
