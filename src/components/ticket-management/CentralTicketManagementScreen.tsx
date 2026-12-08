@@ -654,7 +654,7 @@ export function CentralTicketManagementScreen() {
         {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-semibold">
+            <thead className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 font-bold">
               <tr>
                 <th className="p-3.5 w-10 text-center">
                   <input
@@ -665,19 +665,19 @@ export function CentralTicketManagementScreen() {
                     className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                   />
                 </th>
-                <th className="p-3.5 font-semibold w-10">#</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Ticket ID</th>
-                <th className="p-3.5 font-semibold min-w-[180px]">Subject</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Product</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Category</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Priority</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Assigned To</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Customer / Tenant</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Status</th>
-                <th className="p-3.5 font-semibold text-center whitespace-nowrap">SLA</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Created On</th>
-                <th className="p-3.5 font-semibold whitespace-nowrap">Updated On</th>
-                <th className="p-3.5 font-semibold text-center whitespace-nowrap">Actions</th>
+                <th className="p-3.5 font-bold w-10">#</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Ticket ID</th>
+                <th className="p-3.5 font-bold min-w-[180px]">Subject</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Product</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Category</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Priority</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Assigned To</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Customer / Tenant</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Status</th>
+                <th className="p-3.5 font-bold text-center whitespace-nowrap">SLA</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Created On</th>
+                <th className="p-3.5 font-bold whitespace-nowrap">Updated On</th>
+                <th className="px-2.5 py-3 font-bold text-center whitespace-nowrap min-w-[108px]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -709,25 +709,25 @@ export function CentralTicketManagementScreen() {
                           className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                         />
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300 font-medium">
+                      <td className="p-3.5 text-slate-800 dark:text-slate-200 font-semibold">
                         {rowNo}
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => setViewingTicket(ticket)}
-                          className="font-semibold text-[#6222cc] hover:underline cursor-pointer"
+                          className="font-bold text-[#6222cc] hover:underline underline-offset-2 cursor-pointer"
                         >
                           {ticket.ticketId}
                         </button>
                       </td>
-                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-100 max-w-[200px]">
+                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100 max-w-[200px]">
                         {ticket.subject}
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {ticket.product}
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {ticket.category}
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
@@ -740,10 +740,10 @@ export function CentralTicketManagementScreen() {
                           {ticket.priority}
                         </span>
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {ticket.assignedTo}
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300">
+                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100">
                         {ticket.customerTenant}
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
@@ -782,34 +782,34 @@ export function CentralTicketManagementScreen() {
                           )}
                         </div>
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div>{ticket.createdDate}</div>
-                        <div className="text-[11px] text-slate-500">{ticket.createdTime}</div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400">{ticket.createdTime}</div>
                       </td>
-                      <td className="p-3.5 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div>{ticket.updatedDate}</div>
-                        <div className="text-[11px] text-slate-500">{ticket.updatedTime}</div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-400">{ticket.updatedTime}</div>
                       </td>
-                      <td className="p-3.5 text-center relative">
+                      <td className="px-2.5 py-3 text-center relative whitespace-nowrap min-w-[108px]">
                         <div
-                          className="flex items-center justify-center gap-1"
+                          className="inline-flex items-center justify-center gap-1.5"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <button
                             type="button"
                             onClick={() => setViewingTicket(ticket)}
                             title="View Ticket"
-                            className="p-1.5 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                           >
-                            <Eye className="h-4 w-4" />
+                            <Eye className="h-4 w-4 stroke-[2.2] shrink-0" />
                           </button>
                           <button
                             type="button"
                             onClick={() => openEditModal(ticket)}
                             title="Edit Ticket"
-                            className="p-1.5 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                           >
-                            <SquarePen className="h-4 w-4" />
+                            <SquarePen className="h-4 w-4 stroke-[2.2] shrink-0" />
                           </button>
                           <button
                             type="button"
@@ -817,9 +817,9 @@ export function CentralTicketManagementScreen() {
                               setOpenMenuId((prev) => (prev === ticket.id ? null : ticket.id))
                             }
                             title="More Actions"
-                            className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                           >
-                            <MoreVertical className="h-4 w-4" />
+                            <MoreVertical className="h-4 w-4 stroke-[2.2] shrink-0" />
                           </button>
                         </div>
 

@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Table,
   FileText,
+  BookOpen,
   User,
   Settings,
   Shield,
@@ -116,6 +117,26 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: TrendingUp,
         label: 'Financial & Operations Analytics',
         path: '/dashboard/financial-operations-analytics',
+      },
+      {
+        icon: Headphones,
+        label: 'Customer Support Dashboard',
+        path: '/dashboard/customer-support',
+      },
+      {
+        icon: Users,
+        label: 'Partner Support Dashboard',
+        path: '/dashboard/partner-support',
+      },
+      {
+        icon: BarChart3,
+        label: 'Revenue Reports',
+        path: '/dashboard/revenue-reports',
+      },
+      {
+        icon: Activity,
+        label: 'Support Performance',
+        path: '/dashboard/support-performance',
       },
     ],
   },
@@ -592,6 +613,51 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: BarChart3,
         label: 'Conversion Analytics',
         path: '/growth/conversion-analytics',
+      },
+    ],
+  },
+  {
+    title: 'SLA Configuration',
+    items: [
+      {
+        icon: Settings,
+        label: 'SLA Configuration',
+        path: '/sla-configuration',
+      },
+    ],
+  },
+  {
+    title: 'Knowledge Base',
+    items: [
+      {
+        icon: BookOpen,
+        label: 'Knowledge Base',
+        path: '/knowledge-base',
+      },
+    ],
+  },
+  {
+    title: 'Ticket Management',
+    items: [
+      {
+        icon: Headphones,
+        label: 'Central Ticket Management',
+        path: '/ticket-management/central',
+      },
+      {
+        icon: UserCheck,
+        label: 'Customer Support',
+        path: '/ticket-management/customer-support',
+      },
+      {
+        icon: Users,
+        label: 'Partner Support',
+        path: '/ticket-management/partner-support',
+      },
+      {
+        icon: Sliders,
+        label: 'Ticket Assignment & Escalation',
+        path: '/ticket-management/assignment-escalation',
       },
     ],
   },

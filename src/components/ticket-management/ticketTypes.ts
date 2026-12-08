@@ -14,6 +14,7 @@ export interface CentralTicket {
   priority: TicketPriority;
   assignedTo: string;
   isMyAssignment?: boolean;
+  isMyTicket?: boolean;
   customerTenant: string;
   status: TicketStatus;
   slaStatus: TicketSlaStatus;
