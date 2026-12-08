@@ -59,10 +59,6 @@ import {
   useGetSubscriptionInsightsQuery,
   useGetUsageAnalyticsQuery,
   useGetInstanceAnalyticsQuery,
-  MOCK_SUBSCRIPTION_ANALYTICS,
-  MOCK_SUBSCRIPTION_INSIGHTS,
-  MOCK_USAGE_ANALYTICS,
-  MOCK_INSTANCE_ANALYTICS,
 } from '@/service/api/superAdminService';
 
 interface FilterState {
@@ -125,40 +121,16 @@ export default function TenantFleetTelemetryPage() {
   const [tenantSearch, setTenantSearch] = useState('');
   const [tenantStatusFilter, setTenantStatusFilter] = useState<string>('All');
 
-  // RTK Query API Hooks
+  // Live RTK Query API Hooks (no mock fallbacks)
   const { data: subAnalyticsData, refetch: refetchSub } = useGetSubscriptionAnalyticsQuery();
   const { data: insightsData, refetch: refetchInsights } = useGetSubscriptionInsightsQuery();
   const { data: usageData, refetch: refetchUsage } = useGetUsageAnalyticsQuery();
-  const { data: instanceData, refetch: refetchInstance } = useGetInstanceAnalyticsQuery();
+  const { data: instanceData, isLoading: isInstanceLoading, refetch: refetchInstance } = useGetInstanceAnalyticsQuery();
 
-  // Bulletproof fallback: If API is empty or 0, fallback to complete mock data so design always displays
-  const subAnalytics = useMemo(() => {
-    if (subAnalyticsData && (subAnalyticsData.active > 0 || subAnalyticsData.trial > 0)) {
-      return subAnalyticsData;
-    }
-    return MOCK_SUBSCRIPTION_ANALYTICS;
-  }, [subAnalyticsData]);
-
-  const insights = useMemo(() => {
-    if (insightsData && Array.isArray(insightsData.churn_by_product) && insightsData.churn_by_product.length > 0) {
-      return insightsData;
-    }
-    return MOCK_SUBSCRIPTION_INSIGHTS;
-  }, [insightsData]);
-
-  const usage = useMemo(() => {
-    if (usageData && (usageData.total_storage_gb || 0) > 0) {
-      return usageData;
-    }
-    return MOCK_USAGE_ANALYTICS;
-  }, [usageData]);
-
-  const instance = useMemo(() => {
-    if (instanceData && instanceData.total_instances > 0) {
-      return instanceData;
-    }
-    return MOCK_INSTANCE_ANALYTICS;
-  }, [instanceData]);
+  const subAnalytics = subAnalyticsData;
+  const insights = insightsData;
+  const usage = usageData;
+  const instance = instanceData as any;
 
   const handleRefetchAll = async () => {
     setIsSyncing(true);
@@ -187,27 +159,20 @@ export default function TenantFleetTelemetryPage() {
     toast.info('Filters reset to default');
   };
 
-  // Safe donut data (prefer active tenant deployments from tenant_management)
+  // Live donut data (from InstanceAnalyticsAPI / SubscriptionInsightsAPI)
   const donutData = useMemo(() => {
     const instProducts = instance?.instances_by_product;
     if (Array.isArray(instProducts) && instProducts.length > 0) {
-      return instProducts.map((item) => ({
-        name: item.product_type || 'Unassigned',
-        value: item.total,
+      return instProducts.map((item: any) => ({
+        name: item.product_name || item.product_type || 'Unassigned',
+        value: Number(item.total ?? 0),
       }));
     }
     const list = insights?.churn_by_product;
     if (Array.isArray(list) && list.length > 0) {
-      return list.map((item) => ({ name: item.product, value: item.total }));
+      return list.map((item: any) => ({ name: item.product, value: Number(item.total ?? 0) }));
     }
-    return [
-      { name: 'Education', value: 38 },
-      { name: 'CRM (Generic)', value: 26 },
-      { name: 'IT Infrastructure', value: 18 },
-      { name: 'People (HRMS)', value: 14 },
-      { name: 'Retail', value: 12 },
-      { name: 'Real Estate', value: 10 },
-    ];
+    return [];
   }, [instance, insights]);
 
   const totalDonutValue = donutData.reduce((acc, curr) => acc + curr.value, 0);
@@ -215,21 +180,21 @@ export default function TenantFleetTelemetryPage() {
   const growthChartData = useMemo(() => {
     const series = instance?.tenant_growth;
     if (Array.isArray(series) && series.length > 0) {
-      return series.map((item) => ({
+      return series.map((item: any) => ({
         month: item.period || item.month || '',
         active: item.active ?? 0,
         trial: item.trial ?? 0,
         churned: 0,
       }));
     }
-    return MONTHLY_GROWTH_DATA;
+    return [];
   }, [instance]);
 
   // Tenant records sourced from tenant_management via InstanceAnalyticsAPI
   const tenantRows = useMemo<TenantRecord[]>(() => {
     const details = instance?.tenant_details;
     if (Array.isArray(details) && details.length > 0) {
-      return details.map((t, idx) => {
+      return details.map((t: any, idx: number) => {
         const rawStatus = String(t.status || 'Active').toLowerCase();
         const mappedStatus: TenantRecord['status'] =
           rawStatus.includes('trial')
@@ -251,7 +216,7 @@ export default function TenantFleetTelemetryPage() {
         };
       });
     }
-    return FALLBACK_TENANTS;
+    return [];
   }, [instance]);
 
   // Filtered tenants
@@ -267,95 +232,107 @@ export default function TenantFleetTelemetryPage() {
     });
   }, [tenantRows, tenantSearch, tenantStatusFilter]);
 
-  // Tinted 8 KPI Cards Data
-  const activeFleetTenantsValue =
-    instanceData && (instanceData.active_tenants ?? instanceData.total_tenants ?? instanceData.active_instances) !== undefined
-      ? (instanceData.active_tenants ?? instanceData.total_tenants ?? instanceData.active_instances ?? 0).toLocaleString('en-IN')
-      : '9,420';
-  const provisionedSeatsValue =
-    instanceData && typeof instanceData.provisioned_seats === 'number'
-      ? `${instanceData.provisioned_seats.toLocaleString('en-IN')} Seats`
-      : '18,500 Seats';
+  const totalTenantsCount = Number(instance?.total_tenants ?? 0);
+  const activeTenantsCount = Number(instance?.active_tenants ?? 0);
+  const trialTenantsCount = Number(instance?.trial_tenants ?? subAnalytics?.trial ?? 0);
+  const suspendedTenantsCount = Number(instance?.suspended_tenants ?? 0);
+  const totalInstancesCount = Number(instance?.total_instances ?? 0);
+  const provisionedSeatsCount = Number(instance?.provisioned_seats ?? 0);
+  const newLast7DaysCount = Number(instance?.new_last_7_days ?? 0);
+  const fleetHealthPct = typeof instance?.fleet_health_pct === 'number'
+    ? instance.fleet_health_pct
+    : (totalTenantsCount > 0 ? Math.round((activeTenantsCount / totalTenantsCount) * 1000) / 10 : 0);
+  const infra = instance?.infrastructure || {};
 
   const KPI_CARDS = [
     {
       title: 'Active Subscriptions',
-      value: subAnalytics.active.toLocaleString(),
-      change: '+14.8%',
+      value: subAnalytics ? subAnalytics.active.toLocaleString('en-IN') : isInstanceLoading ? '...' : '0',
+      change: `${subAnalytics?.expired ?? 0} expired`,
       isPositive: true,
-      subtext: 'vs last quarter',
+      subtext: 'Live paying & active plans',
       icon: Layers,
       iconColor: 'text-sky-600 dark:text-sky-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-sky-200/80 dark:border-sky-800/80 shadow-2xs',
       cardBg: 'bg-sky-50/80 dark:bg-sky-950/30 border-sky-200/90 dark:border-sky-800/60',
     },
     {
-      title: 'Trial Subscriptions',
-      value: subAnalytics.trial.toLocaleString(),
-      change: '+12%',
+      title: 'Trial Tenants',
+      value: trialTenantsCount.toLocaleString('en-IN'),
+      change: `${newLast7DaysCount} new (7d)`,
       isPositive: true,
-      subtext: '14-day trials • 62% conv.',
+      subtext: 'Active trial deployments',
       icon: Activity,
       iconColor: 'text-emerald-600 dark:text-emerald-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs',
       cardBg: 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-800/60',
     },
     {
       title: 'Active Fleet Tenants',
-      value: activeFleetTenantsValue,
-      change: '+16%',
+      value: activeTenantsCount.toLocaleString('en-IN'),
+      change: `${fleetHealthPct}%`,
       isPositive: true,
-      subtext: 'From tenant_management',
+      subtext: `Of ${totalTenantsCount.toLocaleString('en-IN')} total tenants`,
       icon: Building2,
       iconColor: 'text-amber-600 dark:text-amber-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-amber-200/80 dark:border-amber-800/80 shadow-2xs',
       cardBg: 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/90 dark:border-amber-800/60',
     },
     {
-      title: 'Live Cloud Instances',
-      value: `${instance.total_instances || 48} Nodes`,
-      change: '100%',
-      isPositive: true,
-      subtext: 'Operational cloud fleet',
+      title: 'Live Cloud Nodes',
+      value: `${totalInstancesCount.toLocaleString('en-IN')} Nodes`,
+      change: `${suspendedTenantsCount} inactive`,
+      isPositive: suspendedTenantsCount === 0,
+      subtext: 'Operational tenant profiles',
       icon: Server,
       iconColor: 'text-purple-600 dark:text-purple-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-purple-200/80 dark:border-purple-800/80 shadow-2xs',
       cardBg: 'bg-purple-50/80 dark:bg-purple-950/30 border-purple-200/90 dark:border-purple-800/60',
     },
     {
-      title: 'Provisioned Quota',
-      value: provisionedSeatsValue,
-      change: '78%',
+      title: 'Provisioned Seats',
+      value: `${provisionedSeatsCount.toLocaleString('en-IN')} Seats`,
+      change: `${totalTenantsCount} tenants`,
       isPositive: true,
-      subtext: 'Active tenant allocations',
+      subtext: 'Allocated user capacity',
       icon: Users,
       iconColor: 'text-[#1574fe] dark:text-indigo-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-indigo-200/80 dark:border-indigo-800/80 shadow-2xs',
       cardBg: 'bg-blue-50/80 dark:bg-blue-950/30 border-indigo-200/90 dark:border-indigo-800/60',
     },
     {
-      title: 'Database Fleet Storage',
-      value: `${usage.total_storage_gb ? (usage.total_storage_gb / 1024).toFixed(1) : '4.2'} TB`,
-      change: '58%',
+      title: 'Fleet Monthly MRR',
+      value: instance?.total_mrr_formatted || '₹ 0',
+      change: `${subAnalytics?.active ?? 0} active`,
       isPositive: true,
-      subtext: 'Across PostgreSQL clusters',
-      icon: Database,
+      subtext: 'Recurring fleet revenue',
+      icon: DollarSign,
       iconColor: 'text-rose-600 dark:text-rose-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-rose-200/80 dark:border-rose-800/80 shadow-2xs',
       cardBg: 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200/90 dark:border-rose-800/60',
     },
     {
-      title: 'Fleet System Uptime',
-      value: '99.98%',
-      change: '+0.06%',
+      title: 'Storage Consumed',
+      value: usage?.total_storage_gb
+        ? `${Number(usage.total_storage_gb).toLocaleString('en-IN')} GB`
+        : `${infra.disk_used_gb ?? 0} GB`,
+      change: `${infra.disk_utilization_pct ?? 0}% disk`,
       isPositive: true,
-      subtext: 'Last 30 days availability',
-      icon: ShieldCheck,
+      subtext: infra.disk_total_gb ? `Of ${infra.disk_total_gb} GB host capacity` : 'Across tenant storage',
+      icon: Database,
       iconColor: 'text-emerald-600 dark:text-emerald-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-emerald-200/80 dark:border-emerald-800/80 shadow-2xs',
       cardBg: 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-800/60',
     },
     {
       title: 'Renewal Retention Rate',
-      value: `${subAnalytics.renewal_rate || 94.8}%`,
-      change: '+1.5 pp',
+      value: `${subAnalytics?.renewal_rate ?? 0}%`,
+      change: `${infra.db_latency_ms != null ? `${infra.db_latency_ms} ms DB` : infra.db_status || 'Live'}`,
       isPositive: true,
-      subtext: 'High annual retention',
+      subtext: 'Subscription renewal rate',
       icon: CheckCircle2,
       iconColor: 'text-sky-600 dark:text-sky-400',
+      iconBg: 'bg-white dark:bg-slate-900 border-sky-200/80 dark:border-sky-800/80 shadow-2xs',
       cardBg: 'bg-sky-50/80 dark:bg-sky-950/30 border-sky-200/90 dark:border-sky-800/60',
     },
   ];
@@ -695,23 +672,23 @@ export default function TenantFleetTelemetryPage() {
             </CardDescription>
           </div>
           <Badge variant="outline" className="text-xs font-semibold text-emerald-600 border-emerald-300 bg-emerald-50">
-            Fleet Optimal
+            {infra.db_status || 'Live'}
           </Badge>
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* CPU & Pod Load */}
+            {/* Fleet Health */}
             <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Cpu className="h-4 w-4 text-blue-500" /> Web Cluster CPU
+                  <Cpu className="h-4 w-4 text-blue-500" /> Active Fleet Health
                 </span>
-                <span className="font-mono font-bold text-blue-600">34%</span>
+                <span className="font-mono font-bold text-blue-600">{fleetHealthPct}%</span>
               </div>
               <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div className="h-full bg-blue-500 rounded-full" style={{ width: '34%' }} />
+                <div className="h-full bg-blue-500 rounded-full" style={{ width: `${Math.min(100, fleetHealthPct)}%` }} />
               </div>
-              <p className="text-[10px] text-slate-400">12 Kubernetes pods operational</p>
+              <p className="text-[10px] text-slate-400">{activeTenantsCount} active / {totalTenantsCount} total tenants</p>
             </div>
 
             {/* DB Connections */}
@@ -720,40 +697,50 @@ export default function TenantFleetTelemetryPage() {
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <Database className="h-4 w-4 text-emerald-500" /> DB Connection Pool
                 </span>
-                <span className="font-mono font-bold text-emerald-600">136 / 500</span>
+                <span className="font-mono font-bold text-emerald-600">
+                  {infra.db_connections_active ?? 0} / {infra.db_connections_max ?? 0}
+                </span>
               </div>
               <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div className="h-full bg-emerald-500 rounded-full" style={{ width: '27%' }} />
+                <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, infra.db_connections_pct ?? 0)}%` }} />
               </div>
-              <p className="text-[10px] text-slate-400">PostgreSQL Primary + 2 Read Replicas</p>
+              <p className="text-[10px] text-slate-400">
+                PostgreSQL {infra.db_status || 'Healthy'}{infra.db_latency_ms != null ? ` (${infra.db_latency_ms} ms)` : ''}
+              </p>
             </div>
 
-            {/* Redis Cache */}
+            {/* Redis Queue */}
             <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <Zap className="h-4 w-4 text-amber-500" /> Cache Hit Ratio
+                  <Zap className="h-4 w-4 text-amber-500" /> Redis / Queue
                 </span>
-                <span className="font-mono font-bold text-amber-600">99.4%</span>
+                <span className="font-mono font-bold text-amber-600">{infra.redis_status || 'Unconfigured'}</span>
               </div>
               <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div className="h-full bg-amber-500 rounded-full" style={{ width: '99.4%' }} />
+                <div className="h-full bg-amber-500 rounded-full" style={{ width: infra.redis_status === 'Connected' ? '100%' : '0%' }} />
               </div>
-              <p className="text-[10px] text-slate-400">Redis cluster 8 ms avg latency</p>
+              <p className="text-[10px] text-slate-400">
+                {infra.redis_queue_backlog != null ? `Celery queue backlog: ${infra.redis_queue_backlog}` : 'Celery broker telemetry'}
+              </p>
             </div>
 
             {/* Fleet Storage */}
             <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                  <HardDrive className="h-4 w-4 text-purple-500" /> Object Storage
+                  <HardDrive className="h-4 w-4 text-purple-500" /> Host Disk Storage
                 </span>
-                <span className="font-mono font-bold text-purple-600">58% (4.2 TB)</span>
+                <span className="font-mono font-bold text-purple-600">
+                  {infra.disk_utilization_pct ?? 0}% ({infra.disk_used_gb ?? 0} GB)
+                </span>
               </div>
               <div className="h-2 w-full bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-                <div className="h-full bg-purple-500 rounded-full" style={{ width: '58%' }} />
+                <div className="h-full bg-purple-500 rounded-full" style={{ width: `${Math.min(100, infra.disk_utilization_pct ?? 0)}%` }} />
               </div>
-              <p className="text-[10px] text-slate-400">S3 / persistent volume capacity</p>
+              <p className="text-[10px] text-slate-400">
+                {infra.disk_total_gb ? `${infra.disk_used_gb} GB / ${infra.disk_total_gb} GB total` : 'Server disk utilization'}
+              </p>
             </div>
           </div>
         </CardContent>
@@ -813,8 +800,8 @@ export default function TenantFleetTelemetryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredTenants.map((row) => (
-                  <tr key={row.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                {filteredTenants.map((row, idx) => (
+                  <tr key={`${row.id}-${idx}`} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
                         <div className="h-7 w-7 rounded-lg bg-blue-100 dark:bg-blue-950 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center text-[10px] shrink-0">

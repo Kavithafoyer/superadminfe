@@ -3093,6 +3093,25 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["Subscriptions"],
     }),
+    getCustomerSubscriptionPage: builder.query<
+      {
+        next?: string | null;
+        results: {
+          id: number;
+          Customer_Id: { id: number } | number;
+          Subscription_Id?: string;
+          Subscription_Name?: string;
+          Plan_Name?: string;
+        }[];
+      },
+      { customerId: string; page: number }
+    >({
+      query: ({ customerId, page }) => ({
+        url: "superadmin/subscriptionlist/",
+        params: { customer_id: customerId, page, page_size: 25 },
+      }),
+      providesTags: ["Subscriptions"],
+    }),
     getSubscriptionsFullList: builder.query<SubscriptionRecord[], void>({
       query: () => "superadmin/SubscriptionsFullList/",
       transformResponse: (res: any) => {
@@ -4540,12 +4559,35 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantOnboardings', 'TenantLifecycles', 'TenantSummary', 'TenantApplications'],
     }),
-    getTenantLifecycleList: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+    getTenantLifecycleList: builder.query<{ status: boolean; count: number; kpis?: any; data: any[] }, any>({
       query: (params) => ({
         url: 'tenant-management/tenants/',
         params,
       }),
       providesTags: ['TenantLifecycles'],
+    }),
+    createTenantLifecycle: builder.mutation<any, any>({
+      query: (body) => ({
+        url: 'tenant-management/tenants/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
+    }),
+    updateTenantLifecycle: builder.mutation<any, { id: string | number; data: any }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/tenants/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
+    }),
+    deleteTenantLifecycle: builder.mutation<any, string | number>({
+      query: (id) => ({
+        url: `tenant-management/tenants/${id}/`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
     }),
     syncTenantInstances: builder.mutation<any, void>({
       query: () => ({
@@ -4554,12 +4596,35 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantLifecycles', 'TenantSummary'],
     }),
-    getTenantResourceQuotas: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+    getTenantResourceQuotas: builder.query<{ status: boolean; count: number; kpis?: any; data: any[] }, any>({
       query: (params) => ({
         url: 'tenant-management/usage-quotas/',
         params,
       }),
       providesTags: ['TenantQuotas'],
+    }),
+    createTenantResourceQuota: builder.mutation<any, Partial<any>>({
+      query: (payload) => ({
+        url: 'tenant-management/usage-quotas/',
+        method: 'POST',
+        body: payload,
+      }),
+      invalidatesTags: ['TenantQuotas', 'TenantLifecycles', 'TenantSummary'],
+    }),
+    updateTenantResourceQuota: builder.mutation<any, { id: number; data: Partial<any> }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/usage-quotas/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantQuotas', 'TenantLifecycles', 'TenantSummary'],
+    }),
+    deleteTenantResourceQuota: builder.mutation<any, number>({
+      query: (id) => ({
+        url: `tenant-management/usage-quotas/${id}/`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['TenantQuotas', 'TenantLifecycles', 'TenantSummary'],
     }),
     getTenantSuspensions: builder.query<{ status: boolean; count: number; data: any[] }, any>({
       query: (params) => ({
@@ -4576,7 +4641,7 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ['TenantSuspensions', 'TenantLifecycles', 'TenantSummary'],
     }),
-    getTenantExportDeletionJobs: builder.query<{ status: boolean; count: number; data: any[] }, any>({
+    getTenantExportDeletionJobs: builder.query<{ status: boolean; count: number; kpis?: any; data: any[] }, any>({
       query: (params) => ({
         url: 'tenant-management/export-deletion-jobs/',
         params,
@@ -4588,6 +4653,21 @@ export const superAdminApi = baseApi.injectEndpoints({
         url: 'tenant-management/export-deletion-jobs/',
         method: 'POST',
         body: payload,
+      }),
+      invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
+    }),
+    updateTenantExportDeletionJob: builder.mutation<any, { id: number; data: Partial<any> }>({
+      query: ({ id, data }) => ({
+        url: `tenant-management/export-deletion-jobs/${id}/`,
+        method: 'PATCH',
+        body: data,
+      }),
+      invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
+    }),
+    deleteTenantExportDeletionJob: builder.mutation<any, number>({
+      query: (id) => ({
+        url: `tenant-management/export-deletion-jobs/${id}/`,
+        method: 'DELETE',
       }),
       invalidatesTags: ['TenantExportDeletion', 'TenantSummary'],
     }),
@@ -4705,7 +4785,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updatePurchaseActivation: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/PurchaseActivationCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["PurchaseActivations"],
@@ -4865,7 +4945,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updatePurchaseInvoice: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/PurchaseInvoiceCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["PurchaseInvoices"],
@@ -5009,7 +5089,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
     updatePurchasePaymentTransaction: builder.mutation<
       any,
@@ -5017,10 +5097,10 @@ export const superAdminApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: "superadmin/PurchasePaymentTransactionCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
     deletePurchasePaymentTransaction: builder.mutation<
       any,
@@ -5030,7 +5110,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         url: `superadmin/PurchasePaymentTransactionCRUD/?id=${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["PurchasePaymentTransactions"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
     getPurchasePaymentTransactionPaginated: builder.query<
       any,
@@ -5136,7 +5216,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseActivations"],
+      invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
     }),
 
     // =========================================================================
@@ -5174,7 +5254,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updateActivationQueue: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/ActivationQueueRequestCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["ActivationQueueRequests"],
@@ -5319,7 +5399,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updateActivationRecord: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/ActivationRecordCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["ActivationRecords"],
@@ -5614,6 +5694,162 @@ export const superAdminApi = baseApi.injectEndpoints({
         `superadmin/SubscriptionLifecycleDetail/?Subscription_Id=${Subscription_Id}`,
       providesTags: ["Subscriptions"],
     }),
+
+    // =========================================================================
+    // Subscription Renewal Workflow Endpoints
+    // =========================================================================
+    getRenewalDetail: builder.query<any, { id: number | string }>({
+      query: ({ id }) => `superadmin/RenewalDetail/${id}/`,
+      transformResponse: (res: any) => res?.Data ?? res?.data ?? res,
+      providesTags: ["Subscriptions", "RenewalDues"],
+    }),
+    processRenewal: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        id?: number | string;
+        Payment_Mode?: string;
+        Transaction_No?: string;
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalProcess/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [
+        "Subscriptions",
+        "RenewalDues",
+        "SuperAdmin",
+        "Invoices",
+        "Payments",
+      ],
+    }),
+    scheduleSubscriptionRenewal: builder.mutation<
+      any,
+      { id: number | string }
+    >({
+      query: (body) => ({
+        url: "superadmin/ScheduleSubscriptionRenewal/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "SuperAdmin"],
+    }),
+    batchProcessRenewals: builder.mutation<
+      any,
+      {
+        Subscription_Ids: Array<number | string>;
+        Payment_Mode: string;
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalBatchProcess/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [
+        "Subscriptions",
+        "RenewalDues",
+        "SuperAdmin",
+        "Invoices",
+        "Payments",
+      ],
+    }),
+    modifyRenewalTerms: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        id?: number | string;
+        Plan_Id?: number | string;
+        Billing_Cycle?: string;
+        SubscriptionPeriod?: string;
+        No_Of_Users?: number;
+        Base_Users?: number;
+        Storage_Limit_GB?: number;
+        Basestorage_Size?: number;
+        Renewal_Amount?: number;
+        SuscriptionAmount?: number;
+        Auto_Renewal_Flag?: boolean;
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalModifyTerms/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "SuperAdmin"],
+    }),
+    generateRenewalQuote: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        id?: number | string;
+        Discount_Amount?: number;
+        Tax_Amount?: number;
+        Valid_Days?: number;
+        Remarks?: string;
+        Send_Email?: boolean;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalQuoteGenerate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "Invoices"],
+    }),
+    recordRenewalPayment: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        id?: number | string;
+        Amount: number;
+        Payment_Mode: string;
+        Transaction_No?: string;
+        Payment_Date?: string;
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalPaymentRecord/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: [
+        "Subscriptions",
+        "RenewalDues",
+        "SuperAdmin",
+        "Invoices",
+        "Payments",
+      ],
+    }),
+    sendRenewalReminder: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        id?: number | string;
+        Channel?: string;
+        Subject?: string;
+        Message?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalReminderSend/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "Notifications"],
+    }),
   }),
 });
 
@@ -5676,6 +5912,7 @@ export const {
   useUpdateSubscriptionMutation,
   useDeleteSubscriptionMutation,
   useGetSubscriptionByIdQuery,
+  useGetCustomerSubscriptionPageQuery,
   useArchiveSubscriptionMutation,
   useSearchSubscriptionsQuery,
   useFilterSubscriptionsQuery,
@@ -5876,6 +6113,14 @@ export const {
   useFilterSubscriptionLifecycleQuery,
   useGetSubscriptionLifecycleKPIQuery,
   useGetSubscriptionLifecycleDetailQuery,
+  useGetRenewalDetailQuery,
+  useProcessRenewalMutation,
+  useScheduleSubscriptionRenewalMutation,
+  useBatchProcessRenewalsMutation,
+  useModifyRenewalTermsMutation,
+  useGenerateRenewalQuoteMutation,
+  useRecordRenewalPaymentMutation,
+  useSendRenewalReminderMutation,
   // Tenant Management 5-Stage Lifecycle Hooks
   useGetTenantApplicationsQuery,
   useCreateTenantApplicationMutation,
@@ -5884,12 +6129,20 @@ export const {
   useGetTenantOnboardingListQuery,
   useAdvanceTenantOnboardingMutation,
   useGetTenantLifecycleListQuery,
+  useCreateTenantLifecycleMutation,
+  useUpdateTenantLifecycleMutation,
+  useDeleteTenantLifecycleMutation,
   useSyncTenantInstancesMutation,
   useGetTenantResourceQuotasQuery,
+  useCreateTenantResourceQuotaMutation,
+  useUpdateTenantResourceQuotaMutation,
+  useDeleteTenantResourceQuotaMutation,
   useGetTenantSuspensionsQuery,
   useToggleTenantSuspensionMutation,
   useGetTenantExportDeletionJobsQuery,
   useCreateTenantExportDeletionJobMutation,
+  useUpdateTenantExportDeletionJobMutation,
+  useDeleteTenantExportDeletionJobMutation,
   useGetTenantRetentionSettingsQuery,
   useUpdateTenantRetentionSettingMutation,
   useGetTenantPolicyVersionsQuery,

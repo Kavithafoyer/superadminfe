@@ -591,10 +591,10 @@ export function ProductMasterPlansScreen() {
             isModalOpen ? 'lg:col-span-7' : 'lg:col-span-12'
           )}
         >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-start gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-start gap-2.5 min-w-0">
             <Tag className="h-5 w-5 text-[#6222cc] shrink-0 mt-0.5" />
-            <div>
+            <div className="min-w-0">
               <h3 className="text-base font-bold text-slate-900">Plans &amp; Pricing</h3>
               <p className="text-xs text-slate-500">
                 Define subscription plans, pricing, billing cycle and add-on options for this product.
@@ -602,8 +602,8 @@ export function ProductMasterPlansScreen() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+            <div className="h-9 flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 text-xs shadow-2xs whitespace-nowrap shrink-0">
               <span className="text-slate-500 font-medium">Currency</span>
               <select
                 value={currency}
@@ -619,7 +619,7 @@ export function ProductMasterPlansScreen() {
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-2xs">
+            <div className="h-9 flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 text-xs shadow-2xs whitespace-nowrap shrink-0">
               <span className="text-slate-500 font-medium">Billing Cycle</span>
               <select
                 value={billingCycle}
@@ -638,7 +638,7 @@ export function ProductMasterPlansScreen() {
             <Button
               type="button"
               onClick={() => openCreateModal()}
-              className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs px-3.5 py-1.5 h-8.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs px-3.5 h-9 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Plan</span>

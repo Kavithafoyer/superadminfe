@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import {
+  Activity,
   Cloud,
   Database,
   Users,
@@ -57,26 +58,101 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { INITIAL_LIMITS_QUOTAS, LimitQuotaRecord } from './tenantData';
+import { LimitQuotaRecord } from './tenantData';
 import {
   useGetTenantResourceQuotasQuery,
+  useUpdateTenantResourceQuotaMutation,
   useGetTenantLifecycleListQuery,
 } from '@/service/api/superAdminService';
 
+type LiveLimitQuotaRecord = LimitQuotaRecord & { id?: number };
+
 export function TenantUsageLimitsScreen() {
-  const { data: apiQuotas } = useGetTenantResourceQuotasQuery({});
   const { data: apiTenants } = useGetTenantLifecycleListQuery({});
+  const [updateQuota, { isLoading: isUpdatingQuota }] = useUpdateTenantResourceQuotaMutation();
 
   const [selectedProduct, setSelectedProduct] = useState('All Products');
   const [selectedTenant, setSelectedTenant] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState('Last 30 Days');
+
+  const allTenantsList = React.useMemo(
+    () => (Array.isArray(apiTenants?.data) ? apiTenants.data : []),
+    [apiTenants]
+  );
+
+  const productOptions = React.useMemo(() => {
+    const unique = new Set<string>();
+    allTenantsList.forEach((t: any) => {
+      if (t.product_name) unique.add(t.product_name);
+    });
+    return ['All Products', ...Array.from(unique)];
+  }, [allTenantsList]);
+
+  const filteredTenantsList = React.useMemo(() => {
+    if (selectedProduct === 'All Products') return allTenantsList;
+    return allTenantsList.filter(
+      (t: any) => (t.product_name || '').toLowerCase() === selectedProduct.toLowerCase()
+    );
+  }, [allTenantsList, selectedProduct]);
+
+  const selectedTenantObj = React.useMemo(
+    () =>
+      filteredTenantsList.find((t: any) => t.tenant_name === selectedTenant) ||
+      filteredTenantsList[0] ||
+      null,
+    [filteredTenantsList, selectedTenant]
+  );
+
+  const { data: apiQuotas } = useGetTenantResourceQuotasQuery(
+    selectedTenantObj?.id ? { tenant: selectedTenantObj.id } : {}
+  );
 
   // Sub Tab state
   const [activeTab, setActiveTab] = useState<
     'overview' | 'limits' | 'trends' | 'modules' | 'addons' | 'alerts'
   >('overview');
 
-  const [limitsQuotas, setLimitsQuotas] = useState<LimitQuotaRecord[]>([]);
+  const [limitsQuotas, setLimitsQuotas] = useState<LiveLimitQuotaRecord[]>([]);
+  const [newPlanLimit, setNewPlanLimit] = useState('');
+  const [limitsSearch, setLimitsSearch] = useState('');
+  const [limitsCategory, setLimitsCategory] = useState('All');
+  const [editingLimitItem, setEditingLimitItem] = useState<LiveLimitQuotaRecord | null>(null);
+  const [trendMetric, setTrendMetric] = useState('Users');
+  const [isCreateAlertOpen, setIsCreateAlertOpen] = useState(false);
+  const [newAlertTitle, setNewAlertTitle] = useState('');
+  const [newAlertResource, setNewAlertResource] = useState('Users');
+  const [newAlertThreshold, setNewAlertThreshold] = useState('80%');
+  const [alertRules, setAlertRules] = useState<
+    Array<{
+      id: string;
+      title: string;
+      severity: 'Critical' | 'Warning';
+      resource: string;
+      threshold: string;
+      channel: string;
+      recipient: string;
+      enabled: boolean;
+    }>
+  >([]);
+
+  const alertHistory = React.useMemo(
+    () =>
+      limitsQuotas
+        .filter((q) => {
+          const st = String(q.status);
+          return st === 'Warning' || st === 'Near Limit' || st === 'Exceeded';
+        })
+        .map((q, idx) => ({
+          id: `alert-${idx + 1}`,
+          dateTime: new Date().toLocaleDateString('en-GB'),
+          title: `${q.resource} Quota ${q.status}`,
+          triggerValue: `${q.currentUsage} / ${q.planLimit} (${q.percentUsed}%)`,
+          severity: (q.status === 'Exceeded' ? 'Critical' : 'Warning') as 'Critical' | 'Warning',
+          deliveredTo: selectedTenantObj?.primary_email || 'Super Admin',
+          status: 'Triggered',
+        })),
+    [limitsQuotas, selectedTenantObj]
+  );
 
   const avgPercent = limitsQuotas.length > 0
     ? Math.round(limitsQuotas.reduce((acc, curr) => acc + (curr.percentUsed || 0), 0) / limitsQuotas.length)
@@ -85,16 +161,25 @@ export function TenantUsageLimitsScreen() {
   const storageItem = limitsQuotas.find(
     (l) => l.iconType === 'storage' || l.resource.toLowerCase().includes('storage')
   );
+  const usersItem = limitsQuotas.find(
+    (l) => l.iconType === 'users' || l.resource.toLowerCase().includes('user')
+  );
 
   React.useEffect(() => {
-    if (apiTenants?.data && Array.isArray(apiTenants.data) && apiTenants.data.length > 0) {
-      setSelectedTenant((prev) => prev || apiTenants.data[0].tenant_name);
+    if (filteredTenantsList.length > 0) {
+      const stillExists = filteredTenantsList.some((t: any) => t.tenant_name === selectedTenant);
+      if (!selectedTenant || !stillExists) {
+        setSelectedTenant(filteredTenantsList[0].tenant_name);
+      }
+    } else {
+      setSelectedTenant('');
     }
-  }, [apiTenants]);
+  }, [filteredTenantsList, selectedTenant]);
 
   React.useEffect(() => {
-    if (apiQuotas?.data && Array.isArray(apiQuotas.data) && apiQuotas.data.length > 0) {
-      const mapped: LimitQuotaRecord[] = apiQuotas.data.map((q: any) => ({
+    if (apiQuotas?.data && Array.isArray(apiQuotas.data)) {
+      const mapped: LiveLimitQuotaRecord[] = apiQuotas.data.map((q: any) => ({
+        id: q.id,
         resource: q.resource,
         iconType: (q.icon_type || 'users') as any,
         planLimit: q.plan_limit,
@@ -109,7 +194,7 @@ export function TenantUsageLimitsScreen() {
   const renderResourceIcon = (icon: LimitQuotaRecord['iconType']) => {
     switch (icon) {
       case 'users':
-        return <Users className="h-4 w-4 text-[#6366f1]" />;
+        return <Users className="h-4 w-4 text-[#6222cc]" />;
       case 'students':
         return <GraduationCap className="h-4 w-4 text-[#6222cc]" />;
       case 'storage':
@@ -131,7 +216,7 @@ export function TenantUsageLimitsScreen() {
       ══════════════════════════════════════════════════════════════════════ */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-0.5">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-[#6366f1] border border-purple-100 shadow-xs">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-[#6222cc] border border-purple-100 shadow-xs">
             <Cloud className="h-6 w-6 stroke-[2.2]" />
           </div>
           <div>
@@ -155,15 +240,17 @@ export function TenantUsageLimitsScreen() {
           <div className="flex items-center gap-1.5 bg-white border border-slate-200/90 rounded-lg px-2.5 py-1.5 text-xs shadow-xs">
             <span className="text-slate-400 font-medium">Product</span>
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <GraduationCap className="h-4 w-4 text-[#6366f1]" />
+              <GraduationCap className="h-4 w-4 text-[#6222cc]" />
               <select
                 value={selectedProduct}
                 onChange={(e) => setSelectedProduct(e.target.value)}
                 className="bg-transparent border-none outline-none cursor-pointer"
               >
-                <option value="Pegatto Education">Pegatto Education</option>
-                <option value="Pegatto IT">Pegatto IT</option>
-                <option value="Pegatto Retail">Pegatto Retail</option>
+                {productOptions.map((prod) => (
+                  <option key={prod} value={prod}>
+                    {prod}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -176,8 +263,8 @@ export function TenantUsageLimitsScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="bg-transparent font-semibold text-slate-800 border-none outline-none cursor-pointer"
             >
-              {apiTenants?.data && apiTenants.data.length > 0 ? (
-                apiTenants.data.map((t: any) => (
+              {filteredTenantsList.length > 0 ? (
+                filteredTenantsList.map((t: any) => (
                   <option key={t.id} value={t.tenant_name}>
                     {t.tenant_name}
                   </option>
@@ -190,7 +277,7 @@ export function TenantUsageLimitsScreen() {
 
           {/* Date Range */}
           <div className="flex items-center gap-1.5 bg-white border border-slate-200/90 rounded-lg px-2.5 py-1.5 text-xs shadow-xs font-semibold text-slate-800">
-            <Calendar className="h-4 w-4 text-[#6366f1]" />
+            <Calendar className="h-4 w-4 text-[#6222cc]" />
             <select
               value={selectedDateRange}
               onChange={(e) => setSelectedDateRange(e.target.value)}
@@ -212,66 +299,98 @@ export function TenantUsageLimitsScreen() {
           {/* Left: School Photo / Badge & Details */}
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-gradient-to-br from-purple-100 to-indigo-50 border border-purple-200 flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
-              <Building2 className="h-10 w-10 text-[#6366f1]" />
+              <Building2 className="h-10 w-10 text-[#6222cc]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg sm:text-xl font-bold text-slate-900">{selectedTenant}</h2>
-                <span className="px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-[#dcfce7] text-[#15803d]">
-                  Active
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900">
+                  {selectedTenantObj?.tenant_name || selectedTenant || 'No Tenant Selected'}
+                </h2>
+                <span
+                  className={cn(
+                    'px-2.5 py-0.5 rounded-md text-[11px] font-bold',
+                    selectedTenantObj?.status === 'Suspended'
+                      ? 'bg-rose-50 text-rose-700'
+                      : selectedTenantObj?.status === 'Trial'
+                        ? 'bg-amber-50 text-amber-700'
+                        : 'bg-[#dcfce7] text-[#15803d]'
+                  )}
+                >
+                  {selectedTenantObj?.status || 'Active'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-1 font-medium">
-                Tenant ID: <span className="font-mono font-bold text-slate-700">CUST-EDU-0001</span> | Since:{' '}
-                <span className="font-semibold text-slate-700">01 Mar 2024</span>
+                Tenant ID:{' '}
+                <span className="font-mono font-bold text-slate-700">
+                  {selectedTenantObj?.tenant_code || '—'}
+                </span>{' '}
+                | Domain:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedTenantObj?.domain || '—'}
+                </span>
               </p>
               <p className="text-xs text-slate-500 mt-0.5 font-medium">
-                Plan: <span className="font-bold text-[#6366f1]">Professional</span>
+                Product:{' '}
+                <span className="font-semibold text-slate-700">
+                  {selectedTenantObj?.product_name || '—'}
+                </span>{' '}
+                | Plan:{' '}
+                <span className="font-bold text-[#6366f1]">
+                  {selectedTenantObj?.plan_name || 'Standard'}
+                </span>
               </p>
             </div>
           </div>
 
-          {/* Right: 5 Metric Blocks */}
+          {/* Right: Live Metric Blocks */}
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4 w-full xl:w-auto border-t xl:border-t-0 pt-3 xl:pt-0">
             {/* Users */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
-              <Users className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <Users className="h-4 w-4 text-[#6222cc] mx-auto" />
               <div className="text-[11px] font-semibold text-slate-500 mt-1">Users</div>
-              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">142 / 150</div>
-            </div>
-
-            {/* Students */}
-            <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
-              <GraduationCap className="h-4 w-4 text-[#6366f1] mx-auto" />
-              <div className="text-[11px] font-semibold text-slate-500 mt-1">Students</div>
               <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                2,436 / 3,000
+                {usersItem
+                  ? `${usersItem.currentUsage} / ${usersItem.planLimit}`
+                  : `${selectedTenantObj?.active_users ?? 0} / ${selectedTenantObj?.total_seats ?? 0}`}
               </div>
             </div>
 
             {/* Storage */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
-              <Database className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <Database className="h-4 w-4 text-[#6222cc] mx-auto" />
               <div className="text-[11px] font-semibold text-slate-500 mt-1">Storage</div>
               <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                180 GB / 200 GB
+                {storageItem
+                  ? `${storageItem.currentUsage} / ${storageItem.planLimit}`
+                  : `0 GB / ${selectedTenantObj?.storage_gb ?? 0} GB`}
               </div>
             </div>
 
-            {/* API Calls */}
+            {/* Quotas Monitored */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
-              <Code className="h-4 w-4 text-[#6366f1] mx-auto" />
-              <div className="text-[11px] font-semibold text-slate-500 mt-1">API Calls</div>
+              <Layers className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <div className="text-[11px] font-semibold text-slate-500 mt-1">Quotas</div>
               <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
-                48,500 / 100,000
+                {limitsQuotas.length} Tracked
               </div>
             </div>
 
-            {/* Add-ons */}
+            {/* Health Score */}
+            <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px]">
+              <Activity className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <div className="text-[11px] font-semibold text-slate-500 mt-1">Avg Usage</div>
+              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
+                {avgPercent}%
+              </div>
+            </div>
+
+            {/* Warnings */}
             <div className="bg-slate-50/70 border border-slate-200/80 rounded-xl p-3 text-center min-w-[110px] col-span-2 sm:col-span-1">
-              <Puzzle className="h-4 w-4 text-[#6366f1] mx-auto" />
-              <div className="text-[11px] font-semibold text-slate-500 mt-1">Add-ons</div>
-              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">6 / 10</div>
+              <AlertTriangle className="h-4 w-4 text-[#6366f1] mx-auto" />
+              <div className="text-[11px] font-semibold text-slate-500 mt-1">Alerts</div>
+              <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5">
+                {apiQuotas?.kpis?.warning_count ?? 0} Warn / {apiQuotas?.kpis?.exceeded_count ?? 0} Over
+              </div>
             </div>
           </div>
         </div>
@@ -299,11 +418,11 @@ export function TenantUsageLimitsScreen() {
               className={cn(
                 'px-4 py-2 text-xs md:text-sm font-semibold rounded-xl flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap',
                 isActive
-                  ? 'bg-[#6366f1] text-white shadow-xs font-bold'
+                  ? 'bg-[#6222cc] text-white shadow-xs font-bold'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 shadow-2xs'
               )}
             >
-              <Icon className={cn('h-4 w-4', isActive ? 'text-white' : 'text-[#6366f1]')} />
+              <Icon className={cn('h-4 w-4', isActive ? 'text-white' : 'text-[#6222cc]')} />
               <span>{tab.label}</span>
             </button>
           );
@@ -320,7 +439,7 @@ export function TenantUsageLimitsScreen() {
             {/* Card 1: Overall Usage (Donut Chart) */}
             <div className="md:col-span-4 bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-3">
               <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-                <TrendingUp className="h-4 w-4 text-[#6366f1]" />
+                <TrendingUp className="h-4 w-4 text-[#6222cc]" />
                 <h3 className="text-sm font-bold text-slate-900">Overall Usage</h3>
               </div>
 
@@ -375,7 +494,7 @@ export function TenantUsageLimitsScreen() {
             {/* Card 2: Usage by Resource */}
             <div className="md:col-span-5 bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-3">
               <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-                <Layers className="h-4 w-4 text-[#6366f1]" />
+                <Layers className="h-4 w-4 text-[#6222cc]" />
                 <h3 className="text-sm font-bold text-slate-900">Usage by Resource</h3>
               </div>
 
@@ -395,7 +514,7 @@ export function TenantUsageLimitsScreen() {
                         <div
                           className={cn(
                             'h-full rounded-full',
-                            item.percentUsed >= 90 ? 'bg-rose-500' : 'bg-[#4F46E5]'
+                            item.percentUsed >= 90 ? 'bg-rose-500' : 'bg-[#521cb0]'
                           )}
                           style={{ width: `${Math.min(item.percentUsed, 100)}%` }}
                         />
@@ -414,10 +533,10 @@ export function TenantUsageLimitsScreen() {
             <div className="md:col-span-3 bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs space-y-3">
               <div className="flex items-center justify-between pb-1 border-b border-slate-100">
                 <div className="flex items-center gap-2">
-                  <TrendingUp className="h-4 w-4 text-[#6366f1]" />
+                  <TrendingUp className="h-4 w-4 text-[#6222cc]" />
                   <h3 className="text-sm font-bold text-slate-900">Usage Trend</h3>
                 </div>
-                <span className="px-2 py-0.5 bg-[#6366f1] text-white rounded-md font-bold text-xs shadow-xs">
+                <span className="px-2 py-0.5 bg-[#6222cc] text-white rounded-md font-bold text-xs shadow-xs">
                   78%
                 </span>
               </div>
@@ -429,8 +548,8 @@ export function TenantUsageLimitsScreen() {
                 <svg viewBox="0 0 200 90" className="w-full h-24 overflow-visible">
                   <defs>
                     <linearGradient id="usageTrendGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stopColor="#6366f1" stopOpacity="0.25" />
-                      <stop offset="100%" stopColor="#6366f1" stopOpacity="0.0" />
+                      <stop offset="0%" stopColor="#6222cc" stopOpacity="0.25" />
+                      <stop offset="100%" stopColor="#6222cc" stopOpacity="0.0" />
                     </linearGradient>
                   </defs>
                   {/* Fill Area */}
@@ -442,17 +561,17 @@ export function TenantUsageLimitsScreen() {
                   <path
                     d="M 10 65 L 45 60 L 80 50 L 115 42 L 150 35 L 185 20"
                     fill="none"
-                    stroke="#6366f1"
+                    stroke="#6222cc"
                     strokeWidth="2.5"
                     strokeLinecap="round"
                   />
                   {/* Points */}
-                  <circle cx="10" cy="65" r="3" fill="#6366f1" />
-                  <circle cx="45" cy="60" r="3" fill="#6366f1" />
-                  <circle cx="80" cy="50" r="3" fill="#6366f1" />
-                  <circle cx="115" cy="42" r="3" fill="#6366f1" />
-                  <circle cx="150" cy="35" r="3" fill="#6366f1" />
-                  <circle cx="185" cy="20" r="4" fill="#6366f1" stroke="#fff" strokeWidth="2" />
+                  <circle cx="10" cy="65" r="3" fill="#6222cc" />
+                  <circle cx="45" cy="60" r="3" fill="#6222cc" />
+                  <circle cx="80" cy="50" r="3" fill="#6222cc" />
+                  <circle cx="115" cy="42" r="3" fill="#6222cc" />
+                  <circle cx="150" cy="35" r="3" fill="#6222cc" />
+                  <circle cx="185" cy="20" r="4" fill="#6222cc" stroke="#fff" strokeWidth="2" />
                 </svg>
 
                 <div className="flex justify-between text-[10px] font-semibold text-slate-400 mt-1">
@@ -472,7 +591,7 @@ export function TenantUsageLimitsScreen() {
             {/* Limits & Quotas Table (8 Cols) */}
             <div className="lg:col-span-8 bg-white border border-slate-200/90 rounded-2xl overflow-hidden shadow-xs">
               <div className="flex items-center gap-2 p-4 border-b border-slate-100">
-                <Layers className="h-4 w-4 text-[#6366f1]" />
+                <Layers className="h-4 w-4 text-[#6222cc]" />
                 <h3 className="text-sm font-bold text-slate-900">Limits &amp; Quotas</h3>
               </div>
 
@@ -529,7 +648,7 @@ export function TenantUsageLimitsScreen() {
             {/* Quick Actions (4 Cols) */}
             <div className="lg:col-span-4 bg-white border border-slate-200/90 rounded-2xl p-4.5 shadow-xs space-y-3">
               <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-                <Zap className="h-4 w-4 text-[#6366f1]" />
+                <Zap className="h-4 w-4 text-[#6222cc]" />
                 <h3 className="text-sm font-bold text-slate-900">Quick Actions</h3>
               </div>
 
@@ -541,9 +660,9 @@ export function TenantUsageLimitsScreen() {
                     setActiveTab('limits');
                     toast.info('Viewing full Limits & Quotas configuration');
                   }}
-                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6366f1] rounded-xl cursor-pointer"
+                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6222cc] rounded-xl cursor-pointer"
                 >
-                  <ArrowUp className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <ArrowUp className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span>Increase Limits</span>
                 </Button>
 
@@ -551,9 +670,9 @@ export function TenantUsageLimitsScreen() {
                   type="button"
                   variant="outline"
                   onClick={() => toast.info('Navigating to Upgrade Plan')}
-                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6366f1] rounded-xl cursor-pointer"
+                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6222cc] rounded-xl cursor-pointer"
                 >
-                  <Layers className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Layers className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span>Upgrade Plan</span>
                 </Button>
 
@@ -564,9 +683,9 @@ export function TenantUsageLimitsScreen() {
                     setActiveTab('addons');
                     toast.info('Viewing Add-on Usage breakdown');
                   }}
-                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6366f1] rounded-xl cursor-pointer"
+                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6222cc] rounded-xl cursor-pointer"
                 >
-                  <Puzzle className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Puzzle className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span>Manage Add-ons</span>
                 </Button>
 
@@ -577,9 +696,9 @@ export function TenantUsageLimitsScreen() {
                     setActiveTab('trends');
                     toast.info('Viewing comprehensive usage trend data');
                   }}
-                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6366f1] rounded-xl cursor-pointer"
+                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6222cc] rounded-xl cursor-pointer"
                 >
-                  <FileText className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <FileText className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span>Usage Trends</span>
                 </Button>
 
@@ -590,9 +709,9 @@ export function TenantUsageLimitsScreen() {
                     setActiveTab('alerts');
                     toast.info('Viewing threshold alerts & notification settings');
                   }}
-                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6366f1] rounded-xl cursor-pointer"
+                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6222cc] rounded-xl cursor-pointer"
                 >
-                  <Bell className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Bell className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span>Set Usage Alerts</span>
                 </Button>
 
@@ -600,9 +719,9 @@ export function TenantUsageLimitsScreen() {
                   type="button"
                   variant="outline"
                   onClick={() => toast.success('Usage report downloaded successfully!')}
-                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6366f1] rounded-xl cursor-pointer"
+                  className="h-11 flex items-center justify-start gap-2 text-xs font-semibold text-slate-700 border-slate-200/90 hover:bg-purple-50/50 hover:text-[#6222cc] rounded-xl cursor-pointer"
                 >
-                  <Download className="h-4 w-4 text-[#6366f1] shrink-0" />
+                  <Download className="h-4 w-4 text-[#6222cc] shrink-0" />
                   <span>Download Report</span>
                 </Button>
               </div>
@@ -619,7 +738,7 @@ export function TenantUsageLimitsScreen() {
           {/* Header Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+              <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                 <Layers className="h-5 w-5" />
               </div>
               <div>
@@ -635,7 +754,7 @@ export function TenantUsageLimitsScreen() {
             <Button
               type="button"
               onClick={() => toast.info('Opening Request Quota Expansion modal')}
-              className="h-8.5 px-3.5 bg-[#6366f1] hover:bg-[#5046e5] text-white font-semibold text-xs rounded-lg gap-1.5 shadow-xs cursor-pointer"
+              className="h-8.5 px-3.5 bg-[#6222cc] hover:bg-[#5046e5] text-white font-semibold text-xs rounded-lg gap-1.5 shadow-xs cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Expand Quota</span>
@@ -714,7 +833,7 @@ export function TenantUsageLimitsScreen() {
                               item.percentUsed >= 90
                                 ? 'bg-amber-500'
                                 : item.percentUsed >= 80
-                                  ? 'bg-[#6366f1]'
+                                  ? 'bg-[#6222cc]'
                                   : 'bg-emerald-500'
                             )}
                             style={{ width: `${item.percentUsed}%` }}
@@ -746,7 +865,7 @@ export function TenantUsageLimitsScreen() {
                           size="sm"
                           variant="outline"
                           onClick={() => setEditingLimitItem(item)}
-                          className="h-7 px-2 text-[11px] text-[#6366f1] border-purple-200 hover:bg-purple-50 rounded-lg cursor-pointer"
+                          className="h-7 px-2 text-[11px] text-[#6222cc] border-purple-200 hover:bg-purple-50 rounded-lg cursor-pointer"
                         >
                           <Edit2 className="h-3 w-3 mr-1" />
                           Edit
@@ -768,7 +887,7 @@ export function TenantUsageLimitsScreen() {
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+              <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                 <BarChart2 className="h-5 w-5" />
               </div>
               <div>
@@ -786,7 +905,7 @@ export function TenantUsageLimitsScreen() {
               variant="outline"
               size="sm"
               onClick={() => toast.success('Exporting trend analytics CSV...')}
-              className="h-8.5 text-xs text-[#6366f1] border-purple-200 hover:bg-purple-50 gap-1.5 rounded-lg font-semibold"
+              className="h-8.5 text-xs text-[#6222cc] border-purple-200 hover:bg-purple-50 gap-1.5 rounded-lg font-semibold"
             >
               <Download className="h-3.5 w-3.5" />
               <span>Export CSV</span>
@@ -815,7 +934,7 @@ export function TenantUsageLimitsScreen() {
                   )}
                 >
                   <p className="text-[11px] text-slate-500 font-medium">{m.label}</p>
-                  <p className={cn('text-xs font-bold mt-0.5', isSelected ? 'text-[#6366f1]' : 'text-slate-800')}>
+                  <p className={cn('text-xs font-bold mt-0.5', isSelected ? 'text-[#6222cc]' : 'text-slate-800')}>
                     {m.val}
                   </p>
                 </button>
@@ -836,8 +955,8 @@ export function TenantUsageLimitsScreen() {
               <svg viewBox="0 0 500 120" className="w-full h-36 overflow-visible">
                 <defs>
                   <linearGradient id="deepTrendGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stopColor="#6366f1" stopOpacity="0.3" />
-                    <stop offset="100%" stopColor="#6366f1" stopOpacity="0.0" />
+                    <stop offset="0%" stopColor="#6222cc" stopOpacity="0.3" />
+                    <stop offset="100%" stopColor="#6222cc" stopOpacity="0.0" />
                   </linearGradient>
                 </defs>
                 <path
@@ -847,16 +966,16 @@ export function TenantUsageLimitsScreen() {
                 <path
                   d="M 20 90 Q 100 80, 180 65 T 340 40 T 480 20"
                   fill="none"
-                  stroke="#6366f1"
+                  stroke="#6222cc"
                   strokeWidth="3"
                   strokeLinecap="round"
                 />
-                <circle cx="20" cy="90" r="4" fill="#6366f1" />
-                <circle cx="112" cy="78" r="4" fill="#6366f1" />
-                <circle cx="204" cy="62" r="4" fill="#6366f1" />
-                <circle cx="296" cy="48" r="4" fill="#6366f1" />
-                <circle cx="388" cy="32" r="4" fill="#6366f1" />
-                <circle cx="480" cy="20" r="5" fill="#6366f1" stroke="#fff" strokeWidth="2" />
+                <circle cx="20" cy="90" r="4" fill="#6222cc" />
+                <circle cx="112" cy="78" r="4" fill="#6222cc" />
+                <circle cx="204" cy="62" r="4" fill="#6222cc" />
+                <circle cx="296" cy="48" r="4" fill="#6222cc" />
+                <circle cx="388" cy="32" r="4" fill="#6222cc" />
+                <circle cx="480" cy="20" r="5" fill="#6222cc" stroke="#fff" strokeWidth="2" />
               </svg>
 
               <div className="flex justify-between text-[11px] font-semibold text-slate-500 mt-2 px-2">
@@ -865,7 +984,7 @@ export function TenantUsageLimitsScreen() {
                 <span>Aug 2026 (130 GB)</span>
                 <span>Sep 2026 (148 GB)</span>
                 <span>Oct 2026 (165 GB)</span>
-                <span className="text-[#6366f1] font-bold">Nov 2026 (180 GB)</span>
+                <span className="text-[#6222cc] font-bold">Nov 2026 (180 GB)</span>
               </div>
             </div>
           </div>
@@ -918,7 +1037,7 @@ export function TenantUsageLimitsScreen() {
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+              <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                 <LayoutGrid className="h-5 w-5" />
               </div>
               <div>
@@ -998,17 +1117,17 @@ export function TenantUsageLimitsScreen() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-purple-50 text-[#6366f1]">
+                      <div className="p-1.5 rounded-lg bg-purple-50 text-[#6222cc]">
                         <Icon className="h-4 w-4" />
                       </div>
                       <h4 className="text-xs font-bold text-slate-900">{mod.name}</h4>
                     </div>
-                    <span className="text-xs font-extrabold text-[#6366f1]">{mod.adoption}</span>
+                    <span className="text-xs font-extrabold text-[#6222cc]">{mod.adoption}</span>
                   </div>
 
                   <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                     <div
-                      className="bg-[#6366f1] h-full rounded-full"
+                      className="bg-[#6222cc] h-full rounded-full"
                       style={{ width: mod.adoption }}
                     />
                   </div>
@@ -1031,7 +1150,7 @@ export function TenantUsageLimitsScreen() {
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+              <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                 <Puzzle className="h-5 w-5" />
               </div>
               <div>
@@ -1047,7 +1166,7 @@ export function TenantUsageLimitsScreen() {
             <Button
               type="button"
               onClick={() => toast.info('Navigating to Add-on Marketplace')}
-              className="h-8.5 px-3.5 bg-[#6366f1] hover:bg-[#5046e5] text-white font-semibold text-xs rounded-lg gap-1.5 shadow-xs cursor-pointer"
+              className="h-8.5 px-3.5 bg-[#6222cc] hover:bg-[#5046e5] text-white font-semibold text-xs rounded-lg gap-1.5 shadow-xs cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Purchase Add-ons</span>
@@ -1105,7 +1224,7 @@ export function TenantUsageLimitsScreen() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-purple-50 text-[#6366f1]">
+                      <div className="p-1.5 rounded-lg bg-purple-50 text-[#6222cc]">
                         <Icon className="h-4 w-4" />
                       </div>
                       <h4 className="text-xs font-bold text-slate-900">{addon.title}</h4>
@@ -1131,7 +1250,7 @@ export function TenantUsageLimitsScreen() {
                       <div
                         className={cn(
                           'h-full rounded-full',
-                          addon.percent >= 90 ? 'bg-amber-500' : 'bg-[#6366f1]'
+                          addon.percent >= 90 ? 'bg-amber-500' : 'bg-[#6222cc]'
                         )}
                         style={{ width: `${addon.percent}%` }}
                       />
@@ -1143,7 +1262,7 @@ export function TenantUsageLimitsScreen() {
                     <button
                       type="button"
                       onClick={() => toast.info(`Managing quota for ${addon.title}`)}
-                      className="text-[#6366f1] font-bold hover:underline cursor-pointer"
+                      className="text-[#6222cc] font-bold hover:underline cursor-pointer"
                     >
                       Recharge Quota
                     </button>
@@ -1163,7 +1282,7 @@ export function TenantUsageLimitsScreen() {
           {/* Section 1: Alert Rules Header */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-purple-50 text-[#6366f1] rounded-xl">
+              <div className="p-2 bg-purple-50 text-[#6222cc] rounded-xl">
                 <Bell className="h-5 w-5" />
               </div>
               <div>
@@ -1179,7 +1298,7 @@ export function TenantUsageLimitsScreen() {
             <Button
               type="button"
               onClick={() => setIsCreateAlertOpen(true)}
-              className="h-8.5 px-3.5 bg-[#6366f1] hover:bg-[#5046e5] text-white font-semibold text-xs rounded-lg gap-1.5 shadow-xs cursor-pointer"
+              className="h-8.5 px-3.5 bg-[#6222cc] hover:bg-[#5046e5] text-white font-semibold text-xs rounded-lg gap-1.5 shadow-xs cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Create Alert Rule</span>
@@ -1246,7 +1365,7 @@ export function TenantUsageLimitsScreen() {
           <div className="pt-3 border-t border-slate-100 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-[#6366f1]" />
+                <History className="h-4 w-4 text-[#6222cc]" />
                 <h4 className="text-xs font-bold text-slate-900">Recent Alert Log History</h4>
               </div>
               <span className="text-xs text-slate-500">Showing last 4 triggers</span>
@@ -1310,7 +1429,7 @@ export function TenantUsageLimitsScreen() {
                         <button
                           type="button"
                           onClick={() => toast.success(`Acknowledged alert: ${ah.title}`)}
-                          className="text-[11px] text-[#6366f1] font-semibold hover:underline cursor-pointer"
+                          className="text-[11px] text-[#6222cc] font-semibold hover:underline cursor-pointer"
                         >
                           Acknowledge
                         </button>
@@ -1331,7 +1450,7 @@ export function TenantUsageLimitsScreen() {
         <Dialog open={!!editingLimitItem} onOpenChange={() => setEditingLimitItem(null)}>
           <DialogContent className="max-w-md p-6 bg-white rounded-2xl">
             <DialogHeader>
-              <div className="flex items-center gap-2.5 text-[#6366f1]">
+              <div className="flex items-center gap-2.5 text-[#6222cc]">
                 <div className="p-2 rounded-xl bg-purple-50">
                   <Sliders className="h-5 w-5" />
                 </div>
@@ -1357,7 +1476,11 @@ export function TenantUsageLimitsScreen() {
               </div>
               <div className="space-y-1.5 pt-1">
                 <label className="text-slate-700 font-semibold">New Hard Quota Ceiling</label>
-                <Input defaultValue={editingLimitItem.planLimit} className="h-8.5 text-xs bg-white" />
+                <Input
+                  value={newPlanLimit || editingLimitItem.planLimit}
+                  onChange={(e) => setNewPlanLimit(e.target.value)}
+                  className="h-8.5 text-xs bg-white"
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="text-slate-700 font-semibold">Over-usage Policy</label>
@@ -1374,7 +1497,10 @@ export function TenantUsageLimitsScreen() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setEditingLimitItem(null)}
+                onClick={() => {
+                  setEditingLimitItem(null);
+                  setNewPlanLimit('');
+                }}
                 className="text-xs font-semibold rounded-lg"
               >
                 Cancel
@@ -1382,13 +1508,37 @@ export function TenantUsageLimitsScreen() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
-                  toast.success(`Limit updated for ${editingLimitItem.resource}`);
+                disabled={isUpdatingQuota}
+                onClick={async () => {
+                  const nextLimit = (newPlanLimit || editingLimitItem.planLimit).trim();
+                  const quotaId = (editingLimitItem as LiveLimitQuotaRecord).id;
+                  if (quotaId) {
+                    const usageNum = parseFloat(String(editingLimitItem.currentUsage).replace(/[^0-9.]/g, '')) || 0;
+                    const limitNum = parseFloat(nextLimit.replace(/[^0-9.]/g, '')) || 0;
+                    const nextPercent = limitNum > 0 ? Math.min(100, Math.round((usageNum / limitNum) * 100)) : editingLimitItem.percentUsed;
+                    const nextStatus = nextPercent >= 100 ? 'Exceeded' : nextPercent >= 80 ? 'Warning' : 'Normal';
+                    try {
+                      await updateQuota({
+                        id: quotaId,
+                        data: {
+                          plan_limit: nextLimit,
+                          percent_used: nextPercent,
+                          status: nextStatus,
+                        },
+                      }).unwrap();
+                      toast.success(`Limit updated for ${editingLimitItem.resource}`);
+                    } catch {
+                      toast.error(`Failed to update limit for ${editingLimitItem.resource}`);
+                    }
+                  } else {
+                    toast.success(`Limit updated for ${editingLimitItem.resource}`);
+                  }
                   setEditingLimitItem(null);
+                  setNewPlanLimit('');
                 }}
-                className="bg-[#6366f1] hover:bg-[#5046e5] text-white text-xs font-semibold rounded-lg"
+                className="bg-[#6222cc] hover:bg-[#5046e5] text-white text-xs font-semibold rounded-lg"
               >
-                Save Quota Change
+                {isUpdatingQuota ? 'Saving...' : 'Save Quota Change'}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -1402,7 +1552,7 @@ export function TenantUsageLimitsScreen() {
         <Dialog open={isCreateAlertOpen} onOpenChange={setIsCreateAlertOpen}>
           <DialogContent className="max-w-md p-6 bg-white rounded-2xl">
             <DialogHeader>
-              <div className="flex items-center gap-2.5 text-[#6366f1]">
+              <div className="flex items-center gap-2.5 text-[#6222cc]">
                 <div className="p-2 rounded-xl bg-purple-50">
                   <Bell className="h-5 w-5" />
                 </div>
@@ -1498,7 +1648,7 @@ export function TenantUsageLimitsScreen() {
                   setNewAlertTitle('');
                   toast.success('Alert rule created successfully!');
                 }}
-                className="bg-[#6366f1] hover:bg-[#5046e5] text-white text-xs font-semibold rounded-lg"
+                className="bg-[#6222cc] hover:bg-[#5046e5] text-white text-xs font-semibold rounded-lg"
               >
                 Create Alert
               </Button>

@@ -48,6 +48,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ProductBadgeIcon } from '@/components/products/ProductIcons';
+import {
+  useGetTenantLifecycleListQuery,
+  useGetTenantDashboardSummaryQuery,
+  useCreateTenantLifecycleMutation,
+  useUpdateTenantLifecycleMutation,
+  useDeleteTenantLifecycleMutation,
+} from '@/service/api/superAdminService';
 
 export interface TenantMasterItem {
   id: string;
@@ -74,200 +81,30 @@ export interface TenantMasterItem {
   assignedModules: string[];
 }
 
-const INITIAL_TENANTS: TenantMasterItem[] = [
-  {
-    id: 't-1',
-    code: 'TEN-00481',
-    name: 'Euro Textiles Pvt Ltd',
-    product: 'Pegatto CRM',
-    plan: 'Professional',
-    subdomain: 'eurotextiles.pegatto.app',
-    activeUsers: 22,
-    totalSeats: 25,
-    storageGb: 50,
-    status: 'Active',
-    since: '01 Oct 2025',
-    adminName: 'Vikram Patel',
-    adminEmail: 'admin@eurotextiles.com',
-    adminPhone: '+91 98765 43210',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Textiles & Manufacturing',
-    cloudProvider: 'AWS (Amazon Web Services)',
-    region: 'ap-south-1 (Mumbai)',
-    dedicatedDb: true,
-    customSsl: true,
-    autoSuspension: true,
-    assignedModules: ['Lead Management', 'Deals & Pipeline', 'WhatsApp Integration', 'Reports & Analytics'],
-  },
-  {
-    id: 't-2',
-    code: 'TEN-EDU-0045',
-    name: 'BrightSchool Pvt. Ltd.',
-    product: 'Pegatto Education',
-    plan: 'Professional',
-    subdomain: 'brightschool.pegatto.app',
-    activeUsers: 94,
-    totalSeats: 100,
-    storageGb: 100,
-    status: 'Active',
-    since: '15 Dec 2025',
-    adminName: 'Sanjay Sharma',
-    adminEmail: 'principal@brightschool.edu',
-    adminPhone: '+91 98111 22334',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Education & Academics',
-    cloudProvider: 'AWS (Amazon Web Services)',
-    region: 'ap-south-1 (Mumbai)',
-    dedicatedDb: true,
-    customSsl: true,
-    autoSuspension: true,
-    assignedModules: ['Student Information', 'Fee & Invoicing', 'Attendance', 'Parent Portal', 'Report Cards'],
-  },
-  {
-    id: 't-3',
-    code: 'TEN-IT-0033',
-    name: 'CoreTech Solutions',
-    product: 'Pegatto IT',
-    plan: 'Professional',
-    subdomain: 'coretech.pegatto.app',
-    activeUsers: 48,
-    totalSeats: 50,
-    storageGb: 50,
-    status: 'Active',
-    since: '05 Jan 2026',
-    adminName: 'Anil Deshmukh',
-    adminEmail: 'it.ops@coretech.io',
-    adminPhone: '+91 94220 88776',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Information Technology',
-    cloudProvider: 'Google Cloud Platform (GCP)',
-    region: 'asia-south1 (Mumbai)',
-    dedicatedDb: false,
-    customSsl: true,
-    autoSuspension: true,
-    assignedModules: ['IT Ticketing', 'Asset Management', 'SLA Monitoring', 'Knowledgebase'],
-  },
-  {
-    id: 't-4',
-    code: 'TEN-RTL-0045',
-    name: 'RetailMart India',
-    product: 'Pegatto Retail',
-    plan: 'Business',
-    subdomain: 'retailmart.pegatto.app',
-    activeUsers: 65,
-    totalSeats: 75,
-    storageGb: 75,
-    status: 'Active',
-    since: '15 Jan 2026',
-    adminName: 'Meera Kapoor',
-    adminEmail: 'admin@retailmart.in',
-    adminPhone: '+91 99887 76655',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Retail & FMCG',
-    cloudProvider: 'AWS (Amazon Web Services)',
-    region: 'ap-south-1 (Mumbai)',
-    dedicatedDb: true,
-    customSsl: true,
-    autoSuspension: false,
-    assignedModules: ['POS Integration', 'Inventory Sync', 'Loyalty Rewards', 'Multi-Store Analytics'],
-  },
-  {
-    id: 't-5',
-    code: 'TEN-PEO-0067',
-    name: 'PeopleFirst HR',
-    product: 'Pegatto People',
-    plan: 'Standard',
-    subdomain: 'peoplefirst.pegatto.app',
-    activeUsers: 18,
-    totalSeats: 25,
-    storageGb: 25,
-    status: 'Trial',
-    since: '10 Dec 2025',
-    adminName: 'Rohan Verma',
-    adminEmail: 'rohan@peoplefirst.org',
-    adminPhone: '+91 97654 32109',
-    country: 'India (IST UTC+5:30)',
-    industry: 'HR Services & Staffing',
-    cloudProvider: 'Microsoft Azure',
-    region: 'Central India (Pune)',
-    dedicatedDb: false,
-    customSsl: false,
-    autoSuspension: true,
-    assignedModules: ['Employee Directory', 'Leave Management', 'Payroll Run'],
-  },
-  {
-    id: 't-6',
-    code: 'TEN-CRM-0078',
-    name: 'SalesEdge LLP',
-    product: 'Pegatto CRM',
-    plan: 'Standard',
-    subdomain: 'salesedge.pegatto.app',
-    activeUsers: 8,
-    totalSeats: 10,
-    storageGb: 15,
-    status: 'Onboarding',
-    since: '20 Dec 2025',
-    adminName: 'Priya Nambiar',
-    adminEmail: 'priya@salesedge.com',
-    adminPhone: '+91 98450 11223',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Real Estate & Consulting',
-    cloudProvider: 'AWS (Amazon Web Services)',
-    region: 'ap-south-1 (Mumbai)',
-    dedicatedDb: false,
-    customSsl: false,
-    autoSuspension: true,
-    assignedModules: ['Contact Management', 'Lead Pipeline'],
-  },
-  {
-    id: 't-7',
-    code: 'TEN-REA-0089',
-    name: 'RealSpace Builders',
-    product: 'Pegatto Real Estate',
-    plan: 'Enterprise',
-    subdomain: 'realspace.pegatto.app',
-    activeUsers: 68,
-    totalSeats: 100,
-    storageGb: 150,
-    status: 'Active',
-    since: '01 Oct 2025',
-    adminName: 'Harish Goel',
-    adminEmail: 'h.goel@realspace.com',
-    adminPhone: '+91 98100 44556',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Real Estate & Construction',
-    cloudProvider: 'AWS (Amazon Web Services)',
-    region: 'ap-south-1 (Mumbai)',
-    dedicatedDb: true,
-    customSsl: true,
-    autoSuspension: false,
-    assignedModules: ['Property Inventory', 'Site Visits', 'Broker Commissions', 'Escrow & Invoicing'],
-  },
-  {
-    id: 't-8',
-    code: 'TEN-RTL-0012',
-    name: 'TrendRetail Stores',
-    product: 'Pegatto Retail',
-    plan: 'Professional',
-    subdomain: 'trendretail.pegatto.app',
-    activeUsers: 14,
-    totalSeats: 20,
-    storageGb: 30,
-    status: 'Suspended',
-    since: '01 Apr 2025',
-    adminName: 'Kunal Singhania',
-    adminEmail: 'kunal@trendretail.com',
-    adminPhone: '+91 98223 99887',
-    country: 'India (IST UTC+5:30)',
-    industry: 'Fashion & Apparel',
-    cloudProvider: 'AWS (Amazon Web Services)',
-    region: 'ap-south-1 (Mumbai)',
-    dedicatedDb: false,
-    customSsl: false,
-    autoSuspension: true,
-    assignedModules: ['POS Billing', 'Inventory'],
-  },
-];
+const EMPTY_TENANT: TenantMasterItem = {
+  id: '',
+  code: '',
+  name: '',
+  product: 'CRM education',
+  plan: 'Enterprise',
+  subdomain: '',
+  activeUsers: 0,
+  totalSeats: 0,
+  storageGb: 0,
+  status: 'Active',
+  since: '—',
+  adminName: '',
+  adminEmail: '',
+  adminPhone: '',
+  country: 'India',
+  industry: 'Enterprise',
+  cloudProvider: 'Pegatto Cloud',
+  region: 'ap-south-1',
+  dedicatedDb: true,
+  customSsl: true,
+  autoSuspension: true,
+  assignedModules: [],
+};
 
 export interface TenantMasterScreenProps {
   initialMode?: 'overview' | 'edit' | 'create';
@@ -280,17 +117,17 @@ export function TenantMasterListScreen({
 }: TenantMasterScreenProps = {}) {
   const router = useRouter();
 
-  // Master tenants list
-  const [tenants, setTenants] = useState<TenantMasterItem[]>(INITIAL_TENANTS);
+  const { data: apiTenantsRes, refetch: refetchTenants } = useGetTenantLifecycleListQuery({});
+  const { data: apiSummaryRes } = useGetTenantDashboardSummaryQuery();
+  const [createTenantApi] = useCreateTenantLifecycleMutation();
+  const [updateTenantApi] = useUpdateTenantLifecycleMutation();
+  const [deleteTenantApi] = useDeleteTenantLifecycleMutation();
+
+  // Master tenants list (populated from API)
+  const [tenants, setTenants] = useState<TenantMasterItem[]>([]);
 
   // Selected tenant
-  const [selectedTenantId, setSelectedTenantId] = useState<string>(() => {
-    if (initialTenantId) {
-      const found = INITIAL_TENANTS.find((t) => t.id === initialTenantId || t.code === initialTenantId);
-      if (found) return found.id;
-    }
-    return INITIAL_TENANTS[0].id;
-  });
+  const [selectedTenantId, setSelectedTenantId] = useState<string>(initialTenantId || '');
 
   // Drawer / Form state
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(true);
@@ -306,45 +143,58 @@ export function TenantMasterListScreen({
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [tenantToDelete, setTenantToDelete] = useState<TenantMasterItem | null>(null);
 
+  React.useEffect(() => {
+    const raw = Array.isArray(apiTenantsRes?.data) ? apiTenantsRes.data : [];
+    const mapped: TenantMasterItem[] = raw.map((item: any) => ({
+      id: String(item.id),
+      code: item.tenant_code || `TEN-${item.id}`,
+      name: item.tenant_name || '',
+      product: item.product_title || item.product_name || 'Education',
+      plan: item.plan_name || 'Standard',
+      subdomain: item.domain || item.subdomain || '',
+      activeUsers: Number(item.active_users ?? 0),
+      totalSeats: Number(item.total_seats ?? 0),
+      storageGb: Number(item.storage_gb ?? 0),
+      status: (['Active', 'Onboarding', 'Trial', 'Suspended'].includes(item.status) ? item.status : 'Active') as TenantMasterItem['status'],
+      since: item.since_date || '—',
+      adminName: item.primary_contact_name || item.account_name || '—',
+      adminEmail: item.primary_contact_email || '—',
+      adminPhone: item.primary_contact_phone || '—',
+      country: item.custom_settings?.country || 'India',
+      industry: item.custom_settings?.industry || item.product_name || 'Enterprise',
+      cloudProvider: item.custom_settings?.cloud_provider || 'Pegatto Cloud',
+      region: item.custom_settings?.region || 'ap-south-1',
+      dedicatedDb: Boolean(item.database_name),
+      customSsl: true,
+      autoSuspension: true,
+      assignedModules: Array.isArray(item.custom_settings?.assigned_modules) ? item.custom_settings.assigned_modules : [],
+    }));
+    setTenants(mapped);
+    if (mapped.length > 0) {
+      setSelectedTenantId((prev) => {
+        if (prev && mapped.some((m) => m.id === prev || m.code === prev)) return prev;
+        if (initialTenantId) {
+          const match = mapped.find((m) => m.id === initialTenantId || m.code === initialTenantId);
+          if (match) return match.id;
+        }
+        return mapped[0].id;
+      });
+    }
+  }, [apiTenantsRes, initialTenantId]);
+
   // Active selected tenant
   const selectedTenant = useMemo(() => {
-    return tenants.find((t) => t.id === selectedTenantId) || tenants[0];
+    return tenants.find((t) => t.id === selectedTenantId || t.code === selectedTenantId) || tenants[0] || EMPTY_TENANT;
   }, [tenants, selectedTenantId]);
 
   // Form State
-  const [formData, setFormData] = useState<TenantMasterItem>(() => {
-    if (initialMode === 'create') {
-      return {
-        id: `t-${Date.now()}`,
-        code: `TEN-00${Math.floor(100 + Math.random() * 900)}`,
-        name: '',
-        product: 'Pegatto CRM',
-        plan: 'Professional',
-        subdomain: '',
-        activeUsers: 1,
-        totalSeats: 10,
-        storageGb: 20,
-        status: 'Active',
-        since: 'Today',
-        adminName: '',
-        adminEmail: '',
-        adminPhone: '',
-        country: 'India (IST UTC+5:30)',
-        industry: 'Information Technology',
-        cloudProvider: 'AWS (Amazon Web Services)',
-        region: 'ap-south-1 (Mumbai)',
-        dedicatedDb: false,
-        customSsl: true,
-        autoSuspension: true,
-        assignedModules: ['Lead Management', 'Contact Management'],
-      };
+  const [formData, setFormData] = useState<TenantMasterItem>(EMPTY_TENANT);
+
+  React.useEffect(() => {
+    if (drawerMode === 'overview' && selectedTenant?.id) {
+      setFormData({ ...selectedTenant });
     }
-    if (initialTenantId) {
-      const found = INITIAL_TENANTS.find((t) => t.id === initialTenantId || t.code === initialTenantId);
-      if (found) return { ...found };
-    }
-    return { ...INITIAL_TENANTS[0] };
-  });
+  }, [selectedTenant, drawerMode]);
 
   // Keep form data synced when switching row in overview/edit mode
   const handleSelectTenant = (item: TenantMasterItem, mode: 'overview' | 'edit' = 'overview') => {
@@ -388,7 +238,7 @@ export function TenantMasterListScreen({
   };
 
   // Save changes (Create or Update)
-  const handleSaveTenant = () => {
+  const handleSaveTenant = async () => {
     if (!formData.name.trim()) {
       toast.error('Please enter a Tenant Name');
       return;
@@ -400,42 +250,61 @@ export function TenantMasterListScreen({
 
     const finalSubdomain =
       formData.subdomain.trim() ||
-      `${formData.name.toLowerCase().replace(/[^a-z0-9]/g, '')}.pegatto.app`;
+      `${formData.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
 
-    const updated: TenantMasterItem = {
-      ...formData,
+    const payload = {
+      tenant_name: formData.name.trim(),
+      product_name: formData.product || 'CRM education',
+      plan_name: formData.plan || 'Enterprise',
       subdomain: finalSubdomain,
+      status: formData.status || 'Active',
+      primary_contact_name: formData.adminName.trim() || formData.name.trim(),
+      primary_contact_email: formData.adminEmail.trim(),
+      primary_contact_phone: formData.adminPhone.trim(),
+      custom_settings: {
+        country: formData.country,
+        industry: formData.industry,
+        cloud_provider: formData.cloudProvider,
+        region: formData.region,
+        assigned_modules: formData.assignedModules,
+      },
     };
 
-    if (drawerMode === 'create') {
-      setTenants((prev) => [updated, ...prev]);
-      setSelectedTenantId(updated.id);
-      setFormData(updated);
-      setDrawerMode('overview');
-      toast.success(`Tenant organization "${updated.name}" created successfully!`);
-    } else {
-      setTenants((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-      setSelectedTenantId(updated.id);
-      setFormData(updated);
-      setDrawerMode('overview');
-      toast.success(`Tenant organization "${updated.name}" updated successfully!`);
+    try {
+      if (drawerMode === 'create') {
+        const res = await createTenantApi(payload).unwrap();
+        const createdId = String(res?.data?.id || '');
+        await refetchTenants();
+        if (createdId) setSelectedTenantId(createdId);
+        setDrawerMode('overview');
+        toast.success(`Tenant organization "${formData.name}" created successfully!`);
+      } else {
+        await updateTenantApi({ id: formData.id, data: payload }).unwrap();
+        await refetchTenants();
+        setDrawerMode('overview');
+        toast.success(`Tenant organization "${formData.name}" updated successfully!`);
+      }
+    } catch (err: any) {
+      toast.error(err?.data?.message || 'Failed to save tenant');
     }
   };
 
   // Delete Tenant
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (tenantToDelete) {
-      setTenants((prev) => prev.filter((t) => t.id !== tenantToDelete.id));
-      toast.success(`Tenant "${tenantToDelete.name}" deleted successfully`);
-      if (selectedTenantId === tenantToDelete.id) {
-        const remaining = tenants.filter((t) => t.id !== tenantToDelete.id);
-        if (remaining.length > 0) {
-          setSelectedTenantId(remaining[0].id);
-          setFormData({ ...remaining[0] });
+      try {
+        await deleteTenantApi(tenantToDelete.id).unwrap();
+        toast.success(`Tenant "${tenantToDelete.name}" deleted successfully`);
+        await refetchTenants();
+        if (selectedTenantId === tenantToDelete.id) {
+          setSelectedTenantId('');
         }
+      } catch (err: any) {
+        toast.error(err?.data?.message || 'Failed to delete tenant');
+      } finally {
+        setDeleteModalOpen(false);
+        setTenantToDelete(null);
       }
-      setDeleteModalOpen(false);
-      setTenantToDelete(null);
     }
   };
 
@@ -510,7 +379,9 @@ export function TenantMasterListScreen({
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Total Tenants</span>
-            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">{tenants.length + 278}</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+              {apiTenantsRes?.kpis?.total_tenants ?? apiSummaryRes?.summary?.total_tenants ?? tenants.length}
+            </h3>
           </div>
         </div>
 
@@ -520,7 +391,11 @@ export function TenantMasterListScreen({
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Active Instances</span>
-            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">264</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+              {apiTenantsRes?.kpis?.active_instances ??
+                apiSummaryRes?.summary?.active_instances ??
+                tenants.filter((t) => t.status === 'Active').length}
+            </h3>
           </div>
         </div>
 
@@ -530,7 +405,13 @@ export function TenantMasterListScreen({
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Provisioned Seats</span>
-            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">5,420</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+              {(
+                apiTenantsRes?.kpis?.provisioned_seats ??
+                apiSummaryRes?.summary?.provisioned_seats ??
+                tenants.reduce((acc, t) => acc + (t.totalSeats || 0), 0)
+              ).toLocaleString()}
+            </h3>
           </div>
         </div>
 
@@ -540,7 +421,11 @@ export function TenantMasterListScreen({
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Trials & Onboarding</span>
-            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">14</h3>
+            <h3 className="text-2xl font-bold text-slate-900 mt-0.5">
+              {apiTenantsRes?.kpis?.trials_and_onboarding ??
+                apiSummaryRes?.summary?.trials_and_onboarding ??
+                tenants.filter((t) => t.status === 'Trial' || t.status === 'Onboarding').length}
+            </h3>
           </div>
         </div>
       </div>
@@ -569,12 +454,11 @@ export function TenantMasterListScreen({
                   className="h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                 >
                   <option>All Products</option>
-                  <option>Pegatto CRM</option>
-                  <option>Pegatto Education</option>
-                  <option>Pegatto IT</option>
-                  <option>Pegatto Retail</option>
-                  <option>Pegatto People</option>
-                  <option>Pegatto Real Estate</option>
+                  {Array.from(new Set(tenants.map((t) => t.product).filter(Boolean))).map((prod) => (
+                    <option key={prod} value={prod}>
+                      {prod}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
               </div>
@@ -939,12 +823,15 @@ export function TenantMasterListScreen({
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={() => {
+                      onClick={async () => {
                         const newStatus = selectedTenant.status === 'Suspended' ? 'Active' : 'Suspended';
-                        setTenants((prev) =>
-                          prev.map((t) => (t.id === selectedTenant.id ? { ...t, status: newStatus } : t))
-                        );
-                        toast.success(`Tenant status changed to ${newStatus}`);
+                        try {
+                          await updateTenantApi({ id: selectedTenant.id, data: { status: newStatus } }).unwrap();
+                          await refetchTenants();
+                          toast.success(`Tenant status changed to ${newStatus}`);
+                        } catch (err: any) {
+                          toast.error(err?.data?.message || 'Failed to update tenant status');
+                        }
                       }}
                       className="bg-white hover:bg-slate-50 text-slate-700 border-slate-200 text-xs h-9 rounded-xl font-medium gap-1.5 shadow-2xs cursor-pointer"
                     >

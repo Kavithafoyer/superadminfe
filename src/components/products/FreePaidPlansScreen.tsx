@@ -768,96 +768,105 @@ export function FreePaidPlansScreen() {
       </div>
 
       {/* 2. PAGE HEADER WITH FILTERS & CREATE BUTTON */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Free &amp; Paid Plans</h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Configure Free Core and Paid subscription plans, features, and usage limits for each product ({plans.length} plans loaded).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Search Input */}
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search plan or code..."
-              className="pl-8 h-9 text-xs bg-white border-slate-200 rounded-lg w-[180px]"
-            />
-          </div>
-
-          {/* Product Dropdown */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-600">Product</span>
-            <div className="relative">
-              <select
-                value={selectedProduct}
-                onChange={(e) => setSelectedProduct(e.target.value)}
-                className="appearance-none bg-white border border-slate-200/90 hover:border-slate-300 text-slate-800 text-xs font-medium rounded-lg pl-3 pr-8 py-2 shadow-2xs focus:outline-none focus:ring-1 focus:ring-[#6222cc] transition-all cursor-pointer min-w-[165px]"
-              >
-                <option value="ALL">All Products</option>
-                {productLookups.map((prod) => (
-                  <option key={prod.id} value={String(prod.id)}>
-                    {formatProductOptionLabel(prod)}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <div className="space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#6222cc] border border-purple-200/70 shadow-2xs">
+              <Zap className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900">Free &amp; Paid Plans</h1>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                Configure Free Core and Paid subscription plans, features, and usage limits for each product ({plans.length} plans loaded).
+              </p>
             </div>
           </div>
-
-          {/* Type Filter */}
-          <div className="relative">
-            <select
-              value={planTypeFilter}
-              onChange={(e) => setPlanTypeFilter(e.target.value)}
-              className="appearance-none bg-white border border-slate-200/90 hover:border-slate-300 text-slate-800 text-xs font-medium rounded-lg pl-3 pr-7 py-2 shadow-2xs focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
-            >
-              <option value="All">All Types</option>
-              <option value="Free">Free Plans</option>
-              <option value="Paid">Paid Plans</option>
-              <option value="Trial Plan">Trial Plans</option>
-            </select>
-            <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          {/* Status Filter */}
-          <div className="relative">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="appearance-none bg-white border border-slate-200/90 hover:border-slate-300 text-slate-800 text-xs font-medium rounded-lg pl-3 pr-7 py-2 shadow-2xs focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
-            >
-              <option value="All">All Status</option>
-              <option value="Active">Active</option>
-              <option value="Draft">Draft</option>
-            </select>
-            <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              refetchPlans();
-              refetchMatrix();
-            }}
-            className="h-9 px-2.5 border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg cursor-pointer"
-            title="Refresh plans"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', isPlansFetching && 'animate-spin')} />
-          </Button>
 
           <Button
             type="button"
             onClick={handleStartCreatePlan}
-            className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-medium text-xs sm:text-sm h-9 px-4 rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+            className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs sm:text-sm h-9 px-4 rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer shrink-0 whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             <span>Create Plan</span>
           </Button>
+        </div>
+
+        <div className="bg-white rounded-xl border border-slate-200/80 px-3.5 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-[200px] sm:max-w-[300px]">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search plan name or code..."
+              className="pl-8.5 h-9 text-xs bg-slate-50/70 border-slate-200 rounded-lg w-full focus:bg-white"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Product Dropdown */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-xs font-semibold text-slate-500">Product</span>
+              <div className="relative">
+                <select
+                  value={selectedProduct}
+                  onChange={(e) => setSelectedProduct(e.target.value)}
+                  className="h-9 appearance-none bg-slate-50/70 border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-medium rounded-lg pl-3 pr-8 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc] transition-all cursor-pointer min-w-[165px]"
+                >
+                  <option value="ALL">All Products</option>
+                  {productLookups.map((prod) => (
+                    <option key={prod.id} value={String(prod.id)}>
+                      {formatProductOptionLabel(prod)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Type Filter */}
+            <div className="relative shrink-0">
+              <select
+                value={planTypeFilter}
+                onChange={(e) => setPlanTypeFilter(e.target.value)}
+                className="h-9 appearance-none bg-slate-50/70 border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-medium rounded-lg pl-3 pr-7 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+              >
+                <option value="All">All Types</option>
+                <option value="Free">Free Plans</option>
+                <option value="Paid">Paid Plans</option>
+                <option value="Trial Plan">Trial Plans</option>
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            {/* Status Filter */}
+            <div className="relative shrink-0">
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="h-9 appearance-none bg-slate-50/70 border border-slate-200 hover:border-slate-300 text-slate-800 text-xs font-medium rounded-lg pl-3 pr-7 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+              >
+                <option value="All">All Status</option>
+                <option value="Active">Active</option>
+                <option value="Draft">Draft</option>
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                refetchPlans();
+                refetchMatrix();
+              }}
+              className="h-9 w-9 p-0 border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg cursor-pointer shrink-0"
+              title="Refresh plans"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isPlansFetching && 'animate-spin')} />
+            </Button>
+          </div>
         </div>
       </div>
 

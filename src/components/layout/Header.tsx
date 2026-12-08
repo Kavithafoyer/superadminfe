@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, Bell, ClipboardCheck, RefreshCw, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search } from 'lucide-react';
+import { Menu, Bell, ClipboardCheck, RefreshCw, Sun, Moon, Monitor, Sparkles, LayoutGrid, HelpCircle, Mail, Table, FileText, Check, Search, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -148,9 +148,9 @@ export function Header() {
         isSidebarOpen ? "md:left-[260px] md:w-[calc(100%-260px)]" : "md:left-[80px] md:w-[calc(100%-80px)]"
       )}
     >
-      <div className="flex h-16 items-center justify-between px-4 md:px-6">
+      <div className="flex h-16 items-center justify-between gap-2 px-3 sm:px-4 md:px-6">
         {/* Left side: Hamburger button (mobile) / Breadcrumb */}
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <Sheet open={isSheetOpen} onOpenChange={setIsSheetOpen}>
             <SheetTrigger
               render={
@@ -183,16 +183,33 @@ export function Header() {
             </SheetContent>
           </Sheet>
 
+          {/* Desktop Mini Sidebar Toggle */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={toggleSidebar}
+            aria-label={isSidebarOpen ? "Collapse sidebar to mini mode" : "Expand sidebar"}
+            title={isSidebarOpen ? "Collapse Sidebar (Mini Mode)" : "Expand Sidebar"}
+            className="hidden md:inline-flex h-9 w-9 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+          >
+            {isSidebarOpen ? (
+              <PanelLeftClose className="h-4 w-4" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" />
+            )}
+          </Button>
+
           {/* Desktop Breadcrumbs */}
           {breadcrumbs ? (
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-medium text-slate-500 dark:text-slate-400">{breadcrumbs.parent}</span>
-              <span className="text-slate-300 dark:text-slate-600 font-semibold">&gt;</span>
-              <span className="font-semibold text-slate-900 dark:text-slate-100">{breadcrumbs.current}</span>
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 text-xs">
+              <span className="hidden sm:inline truncate font-medium text-slate-500 dark:text-slate-400">{breadcrumbs.parent}</span>
+              <span className="hidden sm:inline text-slate-300 dark:text-slate-600 font-semibold">&gt;</span>
+              <span className="truncate font-semibold text-slate-900 dark:text-slate-100">{breadcrumbs.current}</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold text-slate-800 dark:text-slate-200 capitalize">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200 capitalize">
                 {pathname.split('/')[1] || 'Dashboard'}
               </span>
             </div>
@@ -200,7 +217,7 @@ export function Header() {
         </div>
 
         {/* Right side: Search, Notifications, Help, Theme, & User profile */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
           {/* Search Button */}
           <Button
             variant="ghost"

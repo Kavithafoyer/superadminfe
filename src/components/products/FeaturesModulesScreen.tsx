@@ -491,21 +491,21 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
   </section>;
 
   const list = <>
-    <header className="flex items-center justify-between gap-2">
+    <header className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-3">
-        <Layers className="size-8 shrink-0 text-[#5024e8]" />
+        <Layers className="size-8 shrink-0 text-[#6222cc]" />
         <div><h2 className="text-lg font-bold">{isModule ? 'Modules & Features' : 'Features (' + count + ')'}</h2>
           {isModule && <p className="text-xs">Manage modules, features, and edition availability.</p>}
         </div>
       </div>
-      <div className="flex flex-wrap justify-end gap-2">
-        {embedded && <Button variant="outline" size="sm" className={outline} disabled={!rows || busy} onClick={() => { setError(''); setDialog('transfer'); }}><Upload />Import / Export</Button>}
-        {isModule && <select aria-label="Filter by product" className={control + ' w-auto max-w-48'} value={filterProduct ?? ''}
+      <div className="flex items-center gap-2 shrink-0">
+        {embedded && <Button variant="outline" size="sm" className={outline + ' shrink-0 whitespace-nowrap'} disabled={!rows || busy} onClick={() => { setError(''); setDialog('transfer'); }}><Upload />Import / Export</Button>}
+        {isModule && <select aria-label="Filter by product" className="h-9 w-36 sm:w-44 shrink-0 rounded-md border border-input bg-background px-2 text-sm" value={filterProduct ?? ''}
           onChange={event => { setFilterProduct?.(Number(event.target.value) || undefined); setPage(0); }}>
           <option value="">All Products</option>
           {products.currentData?.map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
         </select>}
-        <Button className={productPrimary} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
+        <Button className={productPrimary + ' shrink-0 whitespace-nowrap'} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
       </div>
     </header>
     {embedded && form}
@@ -531,8 +531,8 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
               </> : <><td className="p-2">{row.code}</td><td className="p-2">{row.description}</td></>}
               <td className="p-2"><span className={'rounded-full px-2.5 py-1 text-xs font-bold ' + (row.active ? 'bg-[#b7eeb7] text-[#093d12]' : 'bg-slate-100 text-slate-700')}>{row.active ? 'Active' : 'Inactive'}</span></td>
               <td className="p-2"><div className="flex gap-1">
-                <Button size="icon-sm" variant="ghost" className="text-violet-700" aria-label={'Edit ' + row.name} disabled={busy} onClick={() => open(row)}><Pencil /></Button>
-                {label === 'Module' && <Button size="icon-sm" variant="ghost" className="text-violet-700" aria-label={'Duplicate ' + row.name} disabled={busy} onClick={() => open({ ...row, id: undefined, productId: undefined, name: row.name + ' (Copy)' })}><Copy /></Button>}
+                <Button size="icon-sm" variant="ghost" className="text-[#6222cc] hover:bg-purple-50" aria-label={'Edit ' + row.name} disabled={busy} onClick={() => open(row)}><Pencil /></Button>
+                {label === 'Module' && <Button size="icon-sm" variant="ghost" className="text-[#6222cc] hover:bg-purple-50" aria-label={'Duplicate ' + row.name} disabled={busy} onClick={() => open({ ...row, id: undefined, productId: undefined, name: row.name + ' (Copy)' })}><Copy /></Button>}
                 <Button size="icon-sm" variant="ghost" className="text-destructive" aria-label={'Delete ' + row.name} disabled={busy} onClick={() => void deleteRecord(row)}><Trash2 /></Button>
               </div></td>
             </tr>)}
@@ -540,13 +540,13 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
         </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 py-2 text-xs font-medium">
-        <span>Showing {count ? currentPage * pageSize + 1 : 0} - {Math.min(count, (currentPage + 1) * pageSize)} of {count} {plural.toLowerCase()}</span>
-        <div className="flex items-center gap-1">
+        <span className="whitespace-nowrap">Showing {count ? currentPage * pageSize + 1 : 0} - {Math.min(count, (currentPage + 1) * pageSize)} of {count} {plural.toLowerCase()}</span>
+        <div className="flex items-center gap-1 shrink-0">
           <Button size="icon-sm" variant="outline" aria-label="Previous page" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}><ChevronLeft /></Button>
-          <span className="rounded bg-[#5024e8] px-2 py-1 text-white">{currentPage + 1}</span>
+          <span className="rounded bg-[#6222cc] px-2 py-1 text-white font-semibold">{currentPage + 1}</span>
           <Button size="icon-sm" variant="outline" aria-label="Next page" disabled={(currentPage + 1) * pageSize >= count} onClick={() => setPage(currentPage + 1)}><ChevronRight /></Button>
         </div>
-        <label className="flex items-center gap-2">Items per page <select className="rounded-md border bg-background px-2 py-1" value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(0); }}><option>10</option><option>20</option></select></label>
+        <label className="flex items-center gap-2 whitespace-nowrap shrink-0"><span>Items per page</span><select className="h-8 w-[68px] shrink-0 rounded-md border bg-background px-2 text-xs" value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(0); }}><option>10</option><option>20</option></select></label>
       </div>
     </>}
   </>;

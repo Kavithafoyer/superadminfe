@@ -47,22 +47,13 @@ import {
   Legend,
 } from 'recharts';
 import {
-  useGetRevenueForecastDashboardQuery,
+  useGetRevenueSubscriptionAnalyticsDashboardQuery,
+  useGetProductDropdownQuery,
   useGetPaymentDashboardAnalyticsQuery,
-  useGetRenewalDashboardAnalyticsQuery,
-  useGetRenewalFunnelAnalyticsQuery,
-  useGetCancellationOverviewAnalyticsQuery,
-  useGetPlanAdoptionDashboardAnalyticsQuery,
   useGetTopPlansDistributionAnalyticsQuery,
   useGetRequestOperationsDashboardQuery,
-  MOCK_REVENUE_FORECAST,
-  MOCK_PAYMENT_HIGHLIGHTS,
-  MOCK_TOP_PLANS,
-  MOCK_RENEWAL_FUNNEL,
-  MOCK_REQUEST_DISTRIBUTION,
-  MOCK_PLAN_ADOPTION,
-  MOCK_RENEWAL_ANALYTICS,
-  MOCK_CANCELLATION_ANALYTICS,
+  mapUiFiltersToApiParams,
+  buildUniqueProductLabels,
 } from '@/service/api/superAdminService';
 
 const Rupee = '₹';
@@ -91,69 +82,32 @@ export default function FinancialOperationsAnalyticsPage() {
   const [viewType, setViewType] = useState<'mrr' | 'arr'>('mrr');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState<FilterState>(DEFAULT_FILTERS);
 
-  // RTK Query API Hooks
-  const { data: revenueData, refetch: refetchRevenue } = useGetRevenueForecastDashboardQuery();
+  const { data: productOptions = [] } = useGetProductDropdownQuery();
+  const apiParams = useMemo(
+    () => mapUiFiltersToApiParams(appliedFilters, productOptions),
+    [appliedFilters, productOptions]
+  );
+
+  // Live RTK Query API Hooks (zero mock fallbacks)
+  const { data: revData, isLoading: isRevLoading, refetch: refetchRev } = useGetRevenueSubscriptionAnalyticsDashboardQuery(apiParams);
   const { data: paymentData, refetch: refetchPayment } = useGetPaymentDashboardAnalyticsQuery();
-  const { data: renewalData, refetch: refetchRenewal } = useGetRenewalDashboardAnalyticsQuery();
-  const { data: funnelData, refetch: refetchFunnel } = useGetRenewalFunnelAnalyticsQuery();
-  const { data: cancellationData, refetch: refetchCancellation } = useGetCancellationOverviewAnalyticsQuery();
-  const { data: adoptionData, refetch: refetchAdoption } = useGetPlanAdoptionDashboardAnalyticsQuery();
   const { data: plansData, refetch: refetchPlans } = useGetTopPlansDistributionAnalyticsQuery();
   const { data: requestData, refetch: refetchRequest } = useGetRequestOperationsDashboardQuery();
-
-  // Bulletproof fallback so design ALWAYS renders even if API returns empty
-  const revenue = useMemo(() => {
-    if (revenueData && (revenueData.current_mrr > 0 || revenueData.current_arr > 0)) {
-      return revenueData;
-    }
-    return MOCK_REVENUE_FORECAST;
-  }, [revenueData]);
-
-  const payment = useMemo(() => {
-    if (paymentData && paymentData.total_invoiced > 0) {
-      return paymentData;
-    }
-    return MOCK_PAYMENT_HIGHLIGHTS;
-  }, [paymentData]);
-
-  const plans = useMemo(() => {
-    if (plansData && Array.isArray(plansData.labels) && plansData.labels.length > 0) {
-      return plansData;
-    }
-    return MOCK_TOP_PLANS;
-  }, [plansData]);
-
-  const funnel = useMemo(() => {
-    if (funnelData && funnelData.due_this_month > 0) {
-      return funnelData;
-    }
-    return MOCK_RENEWAL_FUNNEL;
-  }, [funnelData]);
-
-  const request = useMemo(() => {
-    if (requestData && Array.isArray(requestData.request_distribution) && requestData.request_distribution.length > 0) {
-      return requestData;
-    }
-    return MOCK_REQUEST_DISTRIBUTION;
-  }, [requestData]);
 
   const handleRefetchAll = async () => {
     setIsRefreshing(true);
     await Promise.allSettled([
-      refetchRevenue(),
+      refetchRev(),
       refetchPayment(),
-      refetchRenewal(),
-      refetchFunnel(),
-      refetchCancellation(),
-      refetchAdoption(),
       refetchPlans(),
       refetchRequest(),
     ]);
     setTimeout(() => {
       setIsRefreshing(false);
       toast.success('Financial & operations metrics updated');
-    }, 500);
+    }, 400);
   };
 
   const handleFilterChange = (key: keyof FilterState, val: string) => {
@@ -161,169 +115,183 @@ export default function FinancialOperationsAnalyticsPage() {
   };
 
   const handleApplyFilters = () => {
+    setAppliedFilters(filters);
     toast.success('Filters applied to financial analytics');
   };
 
   const handleResetFilters = () => {
     setFilters(DEFAULT_FILTERS);
+    setAppliedFilters(DEFAULT_FILTERS);
     toast.info('Filters reset to default view');
   };
 
-  // Forecast trend data
+  // Live MRR / ARR trend data
   const chartPoints = useMemo(() => {
-    const list = viewType === 'mrr' ? revenue.mrr_trend : revenue.arr_trend;
+    const list = (revData as any)?.charts?.subscription_revenue_trend?.monthly_data;
     if (Array.isArray(list) && list.length > 0) {
       return list.map((item: any) => ({
         month: item.month,
-        amount: viewType === 'mrr' ? (item.mrr || item.amount) : (item.arr || item.amount),
+        amount: viewType === 'mrr' ? Number(item.mrr_lakhs ?? 0) : Number(item.arr_crores ?? 0),
       }));
     }
-    return [
-      { month: 'Jan', amount: viewType === 'mrr' ? 52.4 : 6.2 },
-      { month: 'Feb', amount: viewType === 'mrr' ? 54.8 : 6.5 },
-      { month: 'Mar', amount: viewType === 'mrr' ? 57.2 : 6.8 },
-      { month: 'Apr', amount: viewType === 'mrr' ? 59.5 : 7.1 },
-      { month: 'May', amount: viewType === 'mrr' ? 61.0 : 7.3 },
-      { month: 'Jun', amount: viewType === 'mrr' ? 62.8 : 7.5 },
-      { month: 'Jul', amount: viewType === 'mrr' ? 64.1 : 7.7 },
-      { month: 'Aug', amount: viewType === 'mrr' ? 65.0 : 7.8 },
-      { month: 'Sep', amount: viewType === 'mrr' ? 65.8 : 7.9 },
-      { month: 'Oct', amount: viewType === 'mrr' ? 66.2 : 8.0 },
-      { month: 'Nov', amount: viewType === 'mrr' ? 66.8 : 8.02 },
-    ];
-  }, [revenue, viewType]);
+    return [];
+  }, [revData, viewType]);
 
-  // Top plans chart data
+  // Live Top Plans distribution
   const topPlansItems = useMemo(() => {
-    if (plans && Array.isArray(plans.labels) && plans.labels.length > 0) {
-      return plans.labels.map((label: string, idx: number) => ({
+    const segs = (revData as any)?.charts?.revenue_by_subscription_plan?.segments;
+    if (Array.isArray(segs) && segs.length > 0) {
+      return segs.map((s: any) => {
+        const rev = Math.round(Number(s.revenue ?? 0));
+        return {
+          name: s.plan_name || 'Unassigned',
+          count: rev,
+          formatted: s.revenue_formatted || formatCurrency(rev),
+        };
+      });
+    }
+    if (plansData && Array.isArray(plansData.labels) && plansData.labels.length > 0) {
+      return plansData.labels.map((label: string, idx: number) => ({
         name: label,
-        count: plans.counts[idx] || 0,
+        count: plansData.counts[idx] || 0,
+        formatted: String(plansData.counts[idx] || 0),
       }));
     }
-    return [
-      { name: 'Enterprise Platinum', count: 420 },
-      { name: 'Business Pro', count: 340 },
-      { name: 'Growth Starter', count: 280 },
-      { name: 'Professional Tier', count: 180 },
-      { name: 'Custom Dedicated', count: 90 },
-    ];
-  }, [plans]);
+    return [];
+  }, [revData, plansData]);
 
   const totalPlanSubscriptions = topPlansItems.reduce((acc, curr) => acc + curr.count, 0);
 
-  // Request distribution items
+  // Live Operations & Automated Requests distribution
   const requestItems = useMemo(() => {
-    if (request && Array.isArray(request.request_distribution) && request.request_distribution.length > 0) {
-      return request.request_distribution.map((item) => ({
+    const opsDist = (revData as any)?.operations_distribution;
+    if (Array.isArray(opsDist) && opsDist.length > 0) {
+      return opsDist.map((item: any) => ({
+        name: item.module,
+        value: Number(item.count ?? 0),
+      }));
+    }
+    if (requestData && Array.isArray(requestData.request_distribution) && requestData.request_distribution.length > 0) {
+      return requestData.request_distribution.map((item) => ({
         name: item.module,
         value: item.count,
       }));
     }
-    return [
-      { name: 'Instance Provisioning', value: 48 },
-      { name: 'Sales Invoices', value: 124 },
-      { name: 'Storage Add-ons', value: 36 },
-      { name: 'License Upgrades', value: 62 },
-    ];
-  }, [request]);
+    return [];
+  }, [revData, requestData]);
 
   const totalRequestsCount = requestItems.reduce((acc, curr) => acc + curr.value, 0);
 
-  // Currency formatting helper: ensures exactly ONE single ₹ symbol and sensible formatting
-  const formatCurrency = (amount: number | undefined, fallbackStr: string = '₹ 0.00') => {
-    if (typeof amount !== 'number' || isNaN(amount) || amount === 0) {
-      return fallbackStr;
-    }
-    if (amount >= 10000000) {
-      return `₹ ${(amount / 10000000).toFixed(2)} Cr`;
-    }
-    return `₹ ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const formatCurrency = (amount: number | undefined) => {
+    if (typeof amount !== 'number' || isNaN(amount)) return isRevLoading ? '...' : '₹ 0';
+    if (amount >= 10000000) return `₹ ${(amount / 10000000).toFixed(2)} Cr`;
+    if (amount >= 100000) return `₹ ${(amount / 100000).toFixed(1)} L`;
+    return `₹ ${amount.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
   };
 
-  // 8 Tinted KPI Cards Data (Business Overview Standard)
+  const fin = (revData as any)?.financial_summary || {};
+  const kpis = (revData as any)?.kpis || {};
+  const renewalFunnel = (revData as any)?.renewal_funnel || {};
+
+  const totalInvoicedVal = fin.total_invoiced ?? paymentData?.total_invoiced ?? 0;
+  const collectionsVal = fin.collections_received ?? 0;
+  const pendingVal = fin.pending_collections ?? paymentData?.outstanding_amount ?? 0;
+  const collectionRateVal = fin.collection_rate_pct ?? paymentData?.payment_success_rate ?? 0;
+
+  // 8 Meaningful Live KPI Cards
   const KPI_CARDS = [
     {
       title: 'Total Invoiced',
-      value: formatCurrency(payment.total_invoiced, '₹ 8.02 Cr'),
-      change: '+26%',
+      value: fin.total_invoiced_formatted || formatCurrency(totalInvoicedVal),
+      change: `${kpis.active_subscriptions?.value ?? 0} active subs`,
       isPositive: true,
-      subtext: 'Billed across fleet',
+      subtext: 'Billed across selected period',
       icon: DollarSign,
       iconColor: 'text-sky-600 dark:text-sky-400',
       cardBg: 'bg-sky-50/80 dark:bg-sky-950/30 border-sky-200/90 dark:border-sky-800/60',
     },
     {
       title: 'Collections Received',
-      value: `${Rupee} 6.78 Cr`,
-      change: '+28%',
+      value: fin.collections_received_formatted || formatCurrency(collectionsVal),
+      change: `${collectionRateVal}% realized`,
       isPositive: true,
-      subtext: 'Direct gateway receipts',
+      subtext: 'Paid invoices & gateway receipts',
       icon: Receipt,
       iconColor: 'text-emerald-600 dark:text-emerald-400',
       cardBg: 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-800/60',
     },
     {
       title: 'Pending Collections',
-      value: formatCurrency(payment.outstanding_amount, '₹ 1.24 Cr'),
-      change: '15.5%',
-      isPositive: false,
-      subtext: 'Net 30/60 commercial terms',
+      value: fin.pending_collections_formatted || formatCurrency(pendingVal),
+      change: totalInvoicedVal > 0 ? `${Math.round((pendingVal / totalInvoicedVal) * 100)}% due` : '0% due',
+      isPositive: pendingVal === 0,
+      subtext: 'Unpaid / open invoices',
       icon: Clock,
       iconColor: 'text-amber-600 dark:text-amber-400',
       cardBg: 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/90 dark:border-amber-800/60',
     },
     {
       title: 'Collection Rate',
-      value: `${payment.payment_success_rate || 98.4}%`,
-      change: '+1.8 pp',
+      value: `${collectionRateVal}%`,
+      change: `${kpis.new_subscriptions?.value ?? 0} new subs`,
       isPositive: true,
-      subtext: 'Healthy cash realization',
+      subtext: 'Cash realization ratio',
       icon: Landmark,
       iconColor: 'text-purple-600 dark:text-purple-400',
       cardBg: 'bg-purple-50/80 dark:bg-purple-950/30 border-purple-200/90 dark:border-purple-800/60',
     },
     {
-      title: 'Projected ARR Run-Rate',
-      value: `${Rupee} 9.85 Cr`,
-      change: '+32%',
-      isPositive: true,
-      subtext: 'Forecasted run-rate run',
+      title: 'Monthly Recurring (MRR)',
+      value: kpis.mrr?.formatted || formatCurrency(kpis.mrr?.value),
+      change: kpis.mrr?.growth_label || '0%',
+      isPositive: (kpis.mrr?.growth_pct ?? 0) >= 0,
+      subtext: 'Active recurring monthly value',
       icon: TrendingUp,
       iconColor: 'text-[#1574fe] dark:text-indigo-400',
       cardBg: 'bg-blue-50/80 dark:bg-blue-950/30 border-indigo-200/90 dark:border-indigo-800/60',
     },
     {
-      title: 'Renewal Retention Rate',
-      value: '94.8%',
-      change: '+1.5 pp',
-      isPositive: true,
-      subtext: 'Annual contract renewals',
-      icon: CheckCircle2,
+      title: 'Annual Run-Rate (ARR)',
+      value: kpis.arr?.formatted || formatCurrency(kpis.arr?.value),
+      change: kpis.arr?.growth_label || '0%',
+      isPositive: (kpis.arr?.growth_pct ?? 0) >= 0,
+      subtext: 'Annualized recurring revenue',
+      icon: Layers,
       iconColor: 'text-rose-600 dark:text-rose-400',
       cardBg: 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-200/90 dark:border-rose-800/60',
     },
     {
-      title: 'Invoicing Automation',
-      value: '92.5%',
-      change: '+4.2 pp',
+      title: 'Renewal Rate',
+      value: `${kpis.renewal_rate?.value ?? 0}%`,
+      change: `${kpis.subscription_renewals?.value ?? 0} renewals`,
       isPositive: true,
-      subtext: 'Automated invoice runs',
+      subtext: 'Subscription renewal performance',
       icon: ShieldCheck,
       iconColor: 'text-emerald-600 dark:text-emerald-400',
       cardBg: 'bg-emerald-50/80 dark:bg-emerald-950/30 border-emerald-200/90 dark:border-emerald-800/60',
     },
     {
-      title: 'Instant Provisioning SLA',
-      value: '99.2%',
-      change: '< 60s',
-      isPositive: true,
-      subtext: 'Instance creation speed',
-      icon: Zap,
+      title: 'Churn Rate',
+      value: `${kpis.churn_rate?.value ?? 0}%`,
+      change: `${kpis.churn_rate?.pp_change ?? 0} pp`,
+      isPositive: (kpis.churn_rate?.value ?? 0) <= 5,
+      subtext: 'Cancelled / expired share',
+      icon: AlertTriangle,
       iconColor: 'text-sky-600 dark:text-sky-400',
       cardBg: 'bg-sky-50/80 dark:bg-sky-950/30 border-sky-200/90 dark:border-sky-800/60',
     },
   ];
+
+  const uniqueProductOptions = useMemo(
+    () =>
+      buildUniqueProductLabels(
+        productOptions.map((p) => ({
+          product_id: p.id,
+          product_name: (p as { product_name?: string; name?: string }).product_name || p.name || `Product #${p.id}`,
+        }))
+      ),
+    [productOptions]
+  );
 
   return (
     <div className="space-y-5 pb-12 text-left">
@@ -412,12 +380,11 @@ export default function FinancialOperationsAnalyticsPage() {
                   className="w-full appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/60 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-colors cursor-pointer"
                 >
                   <option value="All Products">All Products</option>
-                  <option value="Education">Education</option>
-                  <option value="CRM (Generic)">CRM (Generic)</option>
-                  <option value="IT">IT</option>
-                  <option value="People (HRMS)">People (HRMS)</option>
-                  <option value="Retail">Retail</option>
-                  <option value="Real Estate">Real Estate</option>
+                  {uniqueProductOptions.map((p) => (
+                    <option key={p.uniqueKey} value={p.displayName}>
+                      {p.displayName}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
               </div>
@@ -635,11 +602,11 @@ export default function FinancialOperationsAnalyticsPage() {
                 </PieChart>
               </ResponsiveContainer>
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-xl font-black text-slate-900 dark:text-slate-100">
-                  {totalPlanSubscriptions.toLocaleString()}
+                <span className="text-lg font-black text-slate-900 dark:text-slate-100">
+                  {(revData as any)?.charts?.revenue_by_subscription_plan?.total_revenue_formatted || formatCurrency(totalPlanSubscriptions)}
                 </span>
                 <span className="text-[10px] uppercase font-bold text-slate-400">
-                  Total Plans
+                  {(revData as any)?.charts?.revenue_by_subscription_plan?.segments?.length ? 'Total Revenue' : 'Total Plans'}
                 </span>
               </div>
             </div>
@@ -652,7 +619,7 @@ export default function FinancialOperationsAnalyticsPage() {
                     style={{ backgroundColor: PLAN_COLORS[idx % PLAN_COLORS.length] }}
                   />
                   <span className="text-slate-600 dark:text-slate-400 text-[11px] truncate flex-1">{item.name}</span>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">{item.count}</span>
+                  <span className="font-bold text-slate-800 dark:text-slate-200 text-[11px]">{item.formatted}</span>
                 </div>
               ))}
             </div>
@@ -740,32 +707,42 @@ export default function FinancialOperationsAnalyticsPage() {
               <span className="text-[10px] uppercase font-bold text-blue-600 dark:text-blue-400 tracking-wider">
                 1. Eligible for Renewal
               </span>
-              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">1,860</p>
-              <p className="text-[11px] text-slate-500 mt-1">100% of upcoming cycles</p>
+              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
+                {Number(renewalFunnel.eligible_for_renewal ?? 0).toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Active &amp; renewal pool</p>
             </div>
 
             <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/40 border border-indigo-200/80 dark:border-indigo-800/60">
               <span className="text-[10px] uppercase font-bold text-[#1574fe] dark:text-indigo-400 tracking-wider">
-                2. Renewal Notice Sent
+                2. Pending Renewals
               </span>
-              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">1,795</p>
-              <p className="text-[11px] text-slate-500 mt-1">96.5% reached</p>
+              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
+                {Number(renewalFunnel.pending_renewals ?? 0).toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Awaiting customer action</p>
             </div>
 
             <div className="p-4 rounded-xl bg-purple-50/70 dark:bg-purple-950/40 border border-purple-200/80 dark:border-purple-800/60">
               <span className="text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400 tracking-wider">
-                3. Invoice Accepted
+                3. Approved Renewals
               </span>
-              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">1,720</p>
-              <p className="text-[11px] text-slate-500 mt-1">92.4% acceptance</p>
+              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
+                {Number(renewalFunnel.approved_renewals ?? 0).toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Confirmed / paid renewals</p>
             </div>
 
             <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60">
               <span className="text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 tracking-wider">
-                4. Renewed & Retained
+                4. Renewed &amp; Retained
               </span>
-              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">1,680</p>
-              <p className="text-[11px] text-emerald-600 font-bold mt-1">94.8% renewal rate</p>
+              <p className="text-2xl font-black text-slate-900 dark:text-slate-100 mt-1">
+                {Number(renewalFunnel.renewed_and_retained ?? 0).toLocaleString('en-IN')}
+              </p>
+              <p className="text-[11px] text-emerald-600 font-bold mt-1">
+                {renewalFunnel.renewal_rate_pct ?? kpis.renewal_rate?.value ?? 0}% renewal rate
+              </p>
             </div>
           </div>
         </CardContent>

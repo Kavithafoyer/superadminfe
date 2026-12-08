@@ -29,7 +29,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { PaymentTxnRecord } from './purchaseActivationTypes';
-import { getProductBadgeStyle, getStatusBadgeStyle, formatINR } from './purchaseActivationUtils';
+import { getProductBadgeStyle, getStatusBadgeStyle } from './purchaseActivationUtils';
+import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import { CreatePaymentTransactionModal } from './CreatePaymentTransactionModal';
 import {
   useGetPurchasePaymentTransactionPaginatedQuery,
@@ -42,6 +43,8 @@ import {
 } from '@/service/api/superAdminService';
 
 interface LivePaymentTxnRecord extends PaymentTxnRecord {
+  editData?: React.ComponentProps<typeof CreatePaymentTransactionModal>['editRow'];
+  currency?: string;
   backendId?: number;
   productName?: string;
   planEdition?: string;
@@ -75,6 +78,7 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
 
   return {
     backendId: Number(row.id),
+    editData: row,
     id: row.Transaction_Id || row.Transaction_Code || row.Transaction_No || `TXN-${row.id}`,
     orderId: row.Order_Id || row.purchase_code || `ORD-${row.id}`,
     customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
@@ -84,6 +88,7 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
     transactionType: row.Transaction_Type || 'Purchase',
     paymentMethod: row.Payment_Method || row.Payment_Mode || 'Online / UPI',
     amount: Number(row.Amount || 0),
+    currency: row.Currency || undefined,
     refundedAmount: Number(row.Refunded_Amount || 0),
     dateTime: formatDateTime(row.Transaction_Date || row.Payment_Date),
     status,
@@ -106,8 +111,17 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
 
 export function PaymentTransactionsScreen() {
   const [selectedTxn, setSelectedTxn] = useState<LivePaymentTxnRecord | null>(null);
+  const [editing, setEditing] = useState<LivePaymentTxnRecord | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const openEditor = (record: LivePaymentTxnRecord) => {
+    setSelectedTxn(record);
+    const canEdit = Boolean(record.backendId && record.editData);
+    setEditing(canEdit ? record : null);
+    setFormKey((key) => key + 1);
+    setIsCreateOpen(canEdit);
+  };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(true);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
   const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
@@ -343,7 +357,7 @@ export function PaymentTransactionsScreen() {
             <span>Export Transactions</span>
           </Button>
           <Button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => { setEditing(null); setFormKey((key) => key + 1); setIsCreateOpen(true); }}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -628,7 +642,7 @@ export function PaymentTransactionsScreen() {
                   { key: 'orderId', label: 'Order ID' },
                   { key: 'customer', label: 'Customer / Tenant' },
                   { key: 'productPlan', label: 'Product / Plan' },
-                  { key: 'amount', label: 'Amount (₹)' },
+                  { key: 'amount', label: 'Amount' },
                   { key: 'method', label: 'Payment Method' },
                   { key: 'status', label: 'Status' },
                   { key: 'dateTime', label: 'Date & Time' },
@@ -671,7 +685,7 @@ export function PaymentTransactionsScreen() {
                   {visibleCols.orderId && <th className="p-3.5 font-bold">Order ID</th>}
                   {visibleCols.customer && <th className="p-3.5 font-bold">Customer / Tenant</th>}
                   {visibleCols.productPlan && <th className="p-3.5 font-bold">Product / Plan</th>}
-                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
+                  {visibleCols.amount && <th className="p-3.5 font-bold">Amount</th>}
                   {visibleCols.method && <th className="p-3.5 font-bold">Payment Method</th>}
                   {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
                   {visibleCols.dateTime && <th className="p-3.5 font-bold">Date & Time</th>}
@@ -694,14 +708,14 @@ export function PaymentTransactionsScreen() {
                   </tr>
                 ) : (
                   transactions.map((txn) => {
-                    const isSelected = selectedTxn?.id === txn.id;
+                    const isSelected = (Boolean(editing) || !isCreateOpen) && selectedTxn?.id === txn.id;
                     const isChecked = selectedIds.includes(txn.id);
                     const prodName = txn.productName || txn.productPlan.split('–')[0]?.trim() || txn.productPlan;
 
                     return (
                       <tr
                         key={txn.id}
-                        onClick={() => setSelectedTxn(txn)}
+                        onClick={() => openEditor(txn)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -723,7 +737,10 @@ export function PaymentTransactionsScreen() {
                         </td>
                         {visibleCols.txnId && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2 whitespace-nowrap">
-                            {txn.id}
+                            <button type="button" aria-label={`Edit ${txn.id}`} className="cursor-pointer underline"
+                              onClick={(event) => { event.stopPropagation(); openEditor(txn); }}>
+                              {txn.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.orderId && (
@@ -750,7 +767,7 @@ export function PaymentTransactionsScreen() {
                         )}
                         {visibleCols.amount && (
                           <td className="p-3.5 font-bold text-slate-900 dark:text-slate-100 tabular-nums">
-                            {txn.amount.toLocaleString('en-IN')}
+                            {formatPurchaseAmount(txn.amount, txn.currency)}
                           </td>
                         )}
                         {visibleCols.method && (
@@ -782,7 +799,11 @@ export function PaymentTransactionsScreen() {
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedTxn(txn)}
+                              onClick={() => {
+                                setSelectedTxn(txn);
+                                setEditing(null);
+                                setIsCreateOpen(false);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -970,9 +991,11 @@ export function PaymentTransactionsScreen() {
         <div className="lg:col-span-4">
           {isCreateOpen ? (
             <CreatePaymentTransactionModal
+              key={formKey}
+              editRow={editing?.editData}
               inline
               isOpen={isCreateOpen}
-              onClose={() => setIsCreateOpen(false)}
+              onClose={() => { setEditing(null); setIsCreateOpen(false); }}
               onSuccess={(created) => {
                 if (created) setSelectedTxn(mapBackendToPaymentTxn(created));
                 refetchAll();
@@ -1038,7 +1061,7 @@ export function PaymentTransactionsScreen() {
                 <div className="grid grid-cols-12 gap-1 py-0.5">
                   <span className="col-span-5 text-slate-600 dark:text-slate-400 font-medium">Amount</span>
                   <span className="col-span-7 font-bold text-slate-900 dark:text-slate-100">
-                    : {formatINR(selectedTxn.amount)}
+                    : {formatPurchaseAmount(selectedTxn.amount, selectedTxn.currency)}
                   </span>
                 </div>
                 <div className="grid grid-cols-12 gap-1 py-0.5">

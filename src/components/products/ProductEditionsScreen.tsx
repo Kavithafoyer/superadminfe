@@ -15,8 +15,8 @@ import { useGetProductMasterLookupsQuery, useGetStatusLookupQuery } from '@/serv
 import { apiError, Field } from '../addons/PricingWorkspace';
 import { ProductHeader, ProductStatus as Status, ProductSummary, ProductTabs, ProductWorkspace, productHref, type ProductWorkspaceSelection } from './ProductWorkspace';
 
-const primary = 'bg-[#5024e8] text-white hover:bg-[#4218ce]';
-const panel = 'min-w-0 rounded-xl border border-indigo-100 bg-card';
+const primary = 'bg-[#6222cc] text-white hover:bg-[#521cb0]';
+const panel = 'min-w-0 rounded-xl border border-slate-200/80 bg-card shadow-xs';
 const field = 'h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm';
 type Draft = ({ id: number; productId: number; categoryId?: number | null; categoryName?: string | null; productName?: string | null } | { id?: undefined; productId?: undefined }) & { name: string; code: string; description: string; active: boolean };
 const blank: Draft = { name: '', code: '', description: '', active: true };
@@ -43,7 +43,7 @@ export function ProductEditionsScreen() {
 }
 
 function EditionEditor({
-  product, picker, addProduct, filterProduct, setFilterProduct, page, setPaging, pageSize, setPageSize,
+  product, picker, addProduct, closeAddProduct, isAddingProduct, addProductCard, filterProduct, setFilterProduct, page, setPaging, pageSize, setPageSize,
 }: ProductWorkspaceSelection & {
   filterProduct?: number;
   setFilterProduct: (id?: number) => void;
@@ -108,6 +108,7 @@ function EditionEditor({
   }
 
   function open(value: Draft | null) {
+    if (value) closeAddProduct();
     setEditing(value);
     setError('');
   }
@@ -215,7 +216,7 @@ function EditionEditor({
     </ProductHeader>
     {message && <p role="status" className="text-sm text-green-700">{message}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    <div className={'grid gap-3 ' + (draft ? 'xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]' : '')}>
+    <div className={'grid gap-3 ' + (draft || isAddingProduct ? 'lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]' : '')}>
       <section className={panel}>
         <div className="space-y-3 px-4 pt-3">
           {listProduct ? <ProductSummary product={listProduct} picker={null} /> : <div className="space-y-3">
@@ -229,10 +230,10 @@ function EditionEditor({
           <ProductTabs product={listProduct} active="editions" />
         </div>
         <div className="space-y-3 border-t border-indigo-100 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-bold"><Layers className="size-6 text-violet-700" />Edition Master</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Filter by product" className={field + ' w-auto max-w-48'} value={filterProduct ?? ''}
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-bold whitespace-nowrap"><Layers className="size-6 shrink-0 text-[#6222cc]" />Edition Master</h2>
+            <div className="flex items-center gap-2 shrink-0">
+              <select aria-label="Filter by product" className={field + ' w-36 sm:w-44 shrink-0'} value={filterProduct ?? ''}
                 onChange={event => {
                   setFilterProduct(event.target.value ? Number(event.target.value) : undefined);
                   setPaging(0);
@@ -242,24 +243,24 @@ function EditionEditor({
                   {item.Product_Name || item.Product_Code || `Product ${item.id}`}
                 </option>)}
               </select>
-              <Button className={primary} disabled={busy} onClick={() => startCreate()}><Plus />Add Edition</Button>
+              <Button className={primary + ' shrink-0 whitespace-nowrap'} disabled={busy} onClick={() => startCreate()}><Plus />Add Edition</Button>
             </div>
           </div>
           {list.isError ? <p role="alert" className="text-sm text-destructive">Could not load editions. <button type="button" className="underline" onClick={() => void list.refetch()}>Retry</button></p> : !list.currentData ? (
             <p role="status" className="text-sm text-muted-foreground">Loading editions...</p>
-          ) : <div className="overflow-x-auto rounded-md border border-indigo-50">
+          ) : <div className="overflow-x-auto rounded-md border border-slate-200/80">
             <table className="w-full text-left text-xs">
-              <thead className="bg-indigo-50 text-slate-900"><tr>{['#', 'Edition Code', 'Edition Name', 'Description', 'Status', 'Actions'].map(label => <th scope="col" key={label} className="p-2">{label}</th>)}</tr></thead>
-              <tbody className="divide-y divide-indigo-50">
+              <thead className="bg-slate-50 text-slate-700 border-b border-slate-200/80"><tr>{['#', 'Edition Code', 'Edition Name', 'Description', 'Status', 'Actions'].map(label => <th scope="col" key={label} className="p-2 font-semibold">{label}</th>)}</tr></thead>
+              <tbody className="divide-y divide-slate-100">
                 {!visible.length && <tr><td colSpan={6} className="p-4 text-muted-foreground">{filterProduct ? 'No editions for this product.' : 'No product editions yet.'}</td></tr>}
-                {visible.map((row, index) => <tr key={row.id} className={draft?.id === row.id ? 'bg-violet-100/70' : 'hover:bg-indigo-50/50'}>
+                {visible.map((row, index) => <tr key={row.id} className={draft?.id === row.id ? 'bg-purple-50/90' : 'hover:bg-slate-50/70'}>
                   <td className="p-2">{page * pageSize + index + 1}</td>
                   <td className="p-2 font-medium">{row.Edition_Code}</td>
-                  <td className="p-2"><button type="button" disabled={busy} onClick={() => void edit(row)} className="flex items-center gap-2 text-left font-semibold"><Layers className="size-4 shrink-0 text-violet-700" />{row.Edition_Name}</button></td>
+                  <td className="p-2"><button type="button" disabled={busy} onClick={() => void edit(row)} className="flex items-center gap-2 text-left font-semibold"><Layers className="size-4 shrink-0 text-[#6222cc]" />{row.Edition_Name}</button></td>
                   <td className="p-2">{row.Description}</td><td className="p-2"><Status active={row.Is_Active} /></td>
                   <td className="p-2"><div className="flex">
-                    <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Edit ' + row.Edition_Name} className="text-violet-700" onClick={() => void edit(row)}><Pencil /></Button>
-                    <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Duplicate ' + row.Edition_Name} className="text-violet-700" onClick={() => startCreate({ ...toDraft(row), id: undefined, productId: undefined, name: (row.Edition_Name ?? '') + ' (Copy)', code: '' })}><Copy /></Button>
+                    <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Edit ' + row.Edition_Name} className="text-[#6222cc] hover:bg-purple-50" onClick={() => void edit(row)}><Pencil /></Button>
+                    <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Duplicate ' + row.Edition_Name} className="text-[#6222cc] hover:bg-purple-50" onClick={() => startCreate({ ...toDraft(row), id: undefined, productId: undefined, name: (row.Edition_Name ?? '') + ' (Copy)', code: '' })}><Copy /></Button>
                     <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Delete ' + row.Edition_Name} className="text-destructive" onClick={() => void deleteEdition(row)}><Trash2 /></Button>
                   </div></td>
                 </tr>)}
@@ -267,13 +268,13 @@ function EditionEditor({
             </table>
           </div>}
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>Showing {visible.length ? page * pageSize + 1 : 0} - {visible.length ? page * pageSize + visible.length : 0} of {total} editions</span>
-            <div className="flex items-center gap-1"><Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={!page} onClick={() => setPaging(page - 1)}><ChevronLeft /></Button><span className="rounded bg-[#5024e8] px-2 py-1 text-white">{page + 1}</span><Button variant="outline" size="icon-sm" aria-label="Next page" disabled={(page + 1) * pageSize >= total} onClick={() => setPaging(page + 1)}><ChevronRight /></Button></div>
-            <label className="flex items-center gap-2">Items per page <select className={field + ' w-auto'} value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPaging(0); }}><option>10</option><option>20</option><option>50</option></select></label>
+            <span className="whitespace-nowrap">Showing {visible.length ? page * pageSize + 1 : 0} - {visible.length ? page * pageSize + visible.length : 0} of {total} editions</span>
+            <div className="flex items-center gap-1 shrink-0"><Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={!page} onClick={() => setPaging(page - 1)}><ChevronLeft /></Button><span className="rounded bg-[#6222cc] px-2 py-1 text-white font-semibold">{page + 1}</span><Button variant="outline" size="icon-sm" aria-label="Next page" disabled={(page + 1) * pageSize >= total} onClick={() => setPaging(page + 1)}><ChevronRight /></Button></div>
+            <label className="flex items-center gap-2 whitespace-nowrap shrink-0"><span>Items per page</span><select className="h-9 w-[68px] shrink-0 rounded-md border border-input bg-background px-2 text-sm" value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPaging(0); }}><option>10</option><option>20</option><option>50</option></select></label>
           </div>
         </div>
       </section>
-      {draft && <section className={panel}>
+      {isAddingProduct ? addProductCard : draft && <section className={panel}>
         <div className="space-y-3 px-4 pt-3">
           <header className="flex flex-wrap items-center gap-2"><GraduationCap className="size-7 text-violet-700" /><h2 className="text-xl font-bold">{editorProduct?.Product_Name || editorProduct?.Product_Code || (editorProductId ? `Product ${editorProductId}` : 'Create Edition')}</h2>{editorProduct && <Status active={editorProduct.Is_Active} />}<Button type="button" variant="ghost" size="icon-sm" className="ml-auto" disabled={busy} aria-label="Close edition editor" onClick={() => open(null)}><X /></Button></header>
           <ProductTabs product={editorProduct} active="editions" />

@@ -26,7 +26,7 @@ export function getStatusBadgeStyle(status: string) {
   if (['active', 'activated', 'paid', 'success', 'approved', 'healthy'].includes(s)) {
     return 'bg-[#dcfce7] text-[#15803d] dark:bg-emerald-950/50 dark:text-emerald-300';
   }
-  if (['pending', 'in review', 'near limit', 'refunded'].includes(s)) {
+  if (['pending', 'unpaid', 'in review', 'near limit', 'refunded'].includes(s)) {
     return 'bg-[#fef3c7] text-[#b45309] dark:bg-amber-950/50 dark:text-amber-300';
   }
   if (['failed', 'rejected', 'overdue', 'cancelled', 'exceeded'].includes(s)) {

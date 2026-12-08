@@ -9,6 +9,7 @@ import {
   Zap,
   Search,
   Download,
+  Plus,
   LayoutGrid,
   Eye,
   MoreVertical,
@@ -25,6 +26,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CreateActivationRequestForm } from './CreateActivationRequestForm';
 import { PurchaseActivationTabs } from './PurchaseActivationTabs';
 import { QueueRecord, PriorityLevel, ProductType, PlanEdition } from './purchaseActivationTypes';
 import { getProductBadgeStyle } from './purchaseActivationUtils';
@@ -33,6 +35,7 @@ import {
   useFilterActivationQueueQuery,
   useGetActivationQueueKPIQuery,
   useDeleteActivationQueueMutation,
+  useActivationQueueActionMutation,
   useGetPurchaseActivationLookupsQuery,
   downloadActivationQueueExportCsv,
 } from '@/service/api/superAdminService';
@@ -42,6 +45,7 @@ import {
 } from '@/service/api/notificationsApi';
 
 interface LiveQueueRecord extends QueueRecord {
+  editData?: React.ComponentProps<typeof CreateActivationRequestForm>['editRow'];
   backendId?: number;
   purchaseId?: string;
   purchaseCode?: string;
@@ -69,6 +73,7 @@ function mapBackendToQueue(row: any): LiveQueueRecord {
 
   return {
     backendId: Number(row.id),
+    editData: row,
     purchaseId: row.Purchase_Id ? String(row.Purchase_Id) : undefined,
     purchaseCode: row.purchase_code ? String(row.purchase_code) : undefined,
     id: row.Request_Id || row.Request_Code || `REQ-${row.id}`,
@@ -117,6 +122,16 @@ function mapBackendToQueue(row: any): LiveQueueRecord {
 export function ActivationQueueScreen() {
   const router = useRouter();
   const [selectedRequest, setSelectedRequest] = useState<LiveQueueRecord | null>(null);
+  const [isCreateOpen, setIsCreateOpen] = useState(true);
+  const [editing, setEditing] = useState<LiveQueueRecord | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const openEditor = (record: LiveQueueRecord) => {
+    setSelectedRequest(record);
+    const canEdit = Boolean(record.backendId && record.editData);
+    setEditing(canEdit ? record : null);
+    setFormKey((key) => key + 1);
+    setIsCreateOpen(canEdit);
+  };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
@@ -147,10 +162,11 @@ export function ActivationQueueScreen() {
   const [rowsPerPage, setRowsPerPage] = useState('10');
 
   const { data: lookups } = useGetPurchaseActivationLookupsQuery();
-  const { data: approvalInbox = [], refetch: refetchApprovals } = useGetApprovalInboxQuery(
+  const { data: approvalInbox = [], isSuccess: approvalsLoaded, isFetching: approvalsLoading, refetch: refetchApprovals } = useGetApprovalInboxQuery(
     { status: 'ALL', scope: 'all' },
     { refetchOnMountOrArgChange: true }
   );
+  const [runQueueAction, { isLoading: isDeciding }] = useActivationQueueActionMutation();
   const [deleteQueueRequest] = useDeleteActivationQueueMutation();
 
   const statusParam = statusSubTab === 'All Requests' ? undefined : statusSubTab;
@@ -308,14 +324,22 @@ export function ActivationQueueScreen() {
     refetchApprovals();
   };
 
-  const handleNavigateToApproval = (req: LiveQueueRecord) => {
+  const handleApprovalAction = async (req: LiveQueueRecord, action: 'approve_activate' | 'reject') => {
+    if (isDeciding || approvalsLoading) return;
     const linked = getLinkedApproval(req);
     setOpenActionRowId(null);
     setActionMenuPos(null);
-    if (linked) {
-      router.push(`/approvals/${linked.id}`);
-    } else {
-      router.push('/approvals');
+    if (linked || !approvalsLoaded || !req.backendId) {
+      router.push(linked ? `/approvals/${linked.id}` : '/approvals');
+      return;
+    }
+    try {
+      const result = await runQueueAction({ action, id: req.backendId }).unwrap();
+      if (result?.data) setSelectedRequest(mapBackendToQueue(result.data));
+      toast.success(action === 'approve_activate' ? 'Activation approved and provisioned.' : 'Activation request rejected.');
+      refetchAll();
+    } catch (error: any) {
+      toast.error(error?.data?.Error || 'Could not update the activation request.');
     }
   };
 
@@ -417,13 +441,22 @@ export function ActivationQueueScreen() {
           </p>
         </div>
 
-        <Button
-          onClick={handleExport}
-          className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
-        >
-          <Download className="h-4 w-4 stroke-[2.5]" />
-          <span>Export Queue</span>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={handleExport}
+            className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
+          >
+            <Download className="h-4 w-4 stroke-[2.5]" />
+            <span>Export Queue</span>
+          </Button>
+          <Button
+            onClick={() => { setEditing(null); setFormKey((key) => key + 1); setIsCreateOpen(true); }}
+            className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold rounded-lg cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Create Request
+          </Button>
+        </div>
       </div>
 
       {/* 2. Top Metric Cards (Live KPI API) */}
@@ -767,13 +800,13 @@ export function ActivationQueueScreen() {
                   </tr>
                 ) : (
                   requests.map((req) => {
-                    const isSelected = selectedRequest?.id === req.id;
+                    const isSelected = (Boolean(editing) || !isCreateOpen) && selectedRequest?.id === req.id;
                     const isChecked = selectedIds.includes(req.id);
 
                     return (
                       <tr
                         key={req.id}
-                        onClick={() => setSelectedRequest(req)}
+                        onClick={() => openEditor(req)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -795,7 +828,10 @@ export function ActivationQueueScreen() {
                         </td>
                         {visibleCols.reqId && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2 whitespace-nowrap">
-                            {req.id}
+                            <button type="button" aria-label={`Edit ${req.id}`} className="cursor-pointer underline"
+                              onClick={(event) => { event.stopPropagation(); openEditor(req); }}>
+                              {req.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.customer && (
@@ -852,7 +888,11 @@ export function ActivationQueueScreen() {
                           >
                             <button
                               type="button"
-                              onClick={() => setSelectedRequest(req)}
+                              onClick={() => {
+                                setSelectedRequest(req);
+                                setEditing(null);
+                                setIsCreateOpen(false);
+                              }}
                               title="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
@@ -906,7 +946,7 @@ export function ActivationQueueScreen() {
                   {activeRow.status !== 'Approved' && (
                     <button
                       type="button"
-                      onClick={() => handleNavigateToApproval(activeRow)}
+                      onClick={() => handleApprovalAction(activeRow, 'approve_activate')}
                       className="w-full px-3 py-1.5 text-left text-emerald-600 hover:bg-emerald-50 flex items-center gap-2 cursor-pointer font-medium"
                     >
                       <Check className="h-3.5 w-3.5" />
@@ -916,7 +956,7 @@ export function ActivationQueueScreen() {
                   {activeRow.status !== 'Rejected' && activeRow.status !== 'Approved' && (
                     <button
                       type="button"
-                      onClick={() => handleNavigateToApproval(activeRow)}
+                      onClick={() => handleApprovalAction(activeRow, 'reject')}
                       className="w-full px-3 py-1.5 text-left text-amber-600 hover:bg-amber-50 flex items-center gap-2 cursor-pointer font-medium"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -1012,7 +1052,21 @@ export function ActivationQueueScreen() {
           </div>
         </div>
 
-        {/* Right Side Details Panel */}
+        {isCreateOpen ? (
+          <div className="lg:col-span-4">
+            <CreateActivationRequestForm
+              key={formKey}
+              editRow={editing?.editData}
+              onClose={() => { setEditing(null); setIsCreateOpen(false); }}
+              onSuccess={(created) => {
+                setSelectedRequest(mapBackendToQueue(created));
+                setEditing(null);
+                setIsCreateOpen(false);
+                refetchAll();
+              }}
+            />
+          </div>
+        ) : (
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 flex flex-col gap-4">
           <div className="flex items-center justify-between pb-1">
             <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">
@@ -1134,8 +1188,8 @@ export function ActivationQueueScreen() {
               <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <Button
                   size="sm"
-                  disabled={selectedRequest.status === 'Approved'}
-                  onClick={() => handleNavigateToApproval(selectedRequest)}
+                  disabled={isDeciding || approvalsLoading || selectedRequest.status === 'Approved' || selectedRequest.status === 'Rejected'}
+                  onClick={() => handleApprovalAction(selectedRequest, 'approve_activate')}
                   className="text-xs bg-[#16a34a] hover:bg-[#15803d] text-white font-semibold flex items-center gap-1 justify-center shadow-xs cursor-pointer"
                 >
                   <Check className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -1144,8 +1198,8 @@ export function ActivationQueueScreen() {
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={selectedRequest.status === 'Rejected' || selectedRequest.status === 'Approved'}
-                  onClick={() => handleNavigateToApproval(selectedRequest)}
+                  disabled={isDeciding || approvalsLoading || selectedRequest.status === 'Rejected' || selectedRequest.status === 'Approved'}
+                  onClick={() => handleApprovalAction(selectedRequest, 'reject')}
                   className="text-xs border-rose-300 text-rose-600 hover:bg-rose-50 font-semibold flex items-center gap-1 justify-center cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -1155,6 +1209,7 @@ export function ActivationQueueScreen() {
             </>
           )}
         </div>
+        )}
       </div>
     </div>
   );

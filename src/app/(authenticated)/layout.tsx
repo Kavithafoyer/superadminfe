@@ -89,10 +89,10 @@ export default function AuthenticatedLayout({
         </div>
 
         <main className={cn(
-          "flex flex-col flex-1 min-h-0 pt-16 print:pt-0 print:pl-0 transition-all duration-300 ease-in-out",
+          "flex flex-col flex-1 min-w-0 min-h-0 pt-16 overflow-x-hidden print:pt-0 print:pl-0 transition-all duration-300 ease-in-out",
           isSidebarOpen ? "md:pl-[260px]" : "md:pl-[80px]"
         )}>
-          <div className="flex-1 print:overflow-visible print:p-0 overflow-y-auto p-6 md:p-8">
+          <div className="app-page-shell flex-1 min-w-0 print:overflow-visible print:p-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6">
             {children}
           </div>
           <div className="print:hidden">

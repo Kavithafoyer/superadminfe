@@ -8,7 +8,7 @@ export type ProductType =
 
 export type PlanEdition = "Standard" | "Professional" | "Enterprise";
 
-export type PaymentStatus = "Paid" | "Pending" | "Failed" | "Refunded";
+export type PaymentStatus = "Paid" | "UnPaid" | "Partially Paid" | "Pending" | "Failed" | "Refunded";
 
 export type ActivationStatus = "Activated" | "Pending" | "Failed" | "Active";
 
@@ -29,12 +29,17 @@ export type PaymentTxnRecord = PaymentTransactionRecord;
 
 // 1. Purchase Item
 export interface PurchaseRecord {
+  backendId?: number;
+  customerId?: number;
+  subscriptionId?: number;
+  subscriptionCode?: string;
   id: string; // e.g. PUR-100458
   customerTenant: string;
   product: ProductType;
   planEdition: PlanEdition;
   purchaseDate: string;
   amount: number;
+  currency?: string;
   paymentStatus: PaymentStatus;
   activationStatus: ActivationStatus;
   channel?: string;
@@ -111,13 +116,23 @@ export interface PaymentTransactionRecord {
 
 // 5. Invoice Item
 export interface InvoiceRecord {
+  backendId?: number;
+  purchaseId?: number;
+  customerId?: number;
+  notes?: string;
+  sentToEmail?: string;
+  sentAt?: string;
+  outstandingAmount?: number;
   id: string; // e.g. INV-100458
   customerTenant: string;
   productPlan: string;
   invoiceDate: string;
   dueDate: string;
   amount: number;
-  status: "Paid" | "Pending" | "Overdue" | "Draft" | "Cancelled";
+  currency?: string;
+  taxPercentage?: number;
+  purchaseCode?: string;
+  status: "Paid" | "Pending" | "Overdue" | "Partially Paid" | "Draft" | "Cancelled";
   amountExclTax: number;
   gst18: number;
   paymentInfo?: {
