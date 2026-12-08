@@ -1722,7 +1722,7 @@ export function SubscriptionRenewalsScreen() {
 
                   <Button
                     variant="outline"
-                    onClick={() => router.push('/purchase-activation/payments')}
+                    onClick={() => router.push('/purchase-activation/payment-transactions')}
                     className="w-full h-9 text-xs font-semibold cursor-pointer"
                   >
                     View Payment Transactions
@@ -1892,35 +1892,37 @@ export function SubscriptionRenewalsScreen() {
                 </div>
               )}
 
-              <div className="pt-3 border-t border-slate-200 flex flex-col gap-2.5">
-                <Button
-                  onClick={() => openRenewModal(selectedRenewal)}
-                  disabled={isProcessingRenewal}
-                  className="w-full h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold shadow-xs cursor-pointer"
-                >
-                  <RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isProcessingRenewal && 'animate-spin')} />
-                  {isProcessingRenewal ? 'Processing...' : `Renew Now (${selectedRenewal.amount})`}
-                </Button>
-                <div className="grid grid-cols-2 gap-2">
+              {detailTab === 'overview' && (
+                <div className="pt-3 border-t border-slate-200 flex flex-col gap-2.5">
                   <Button
-                    variant="outline"
-                    disabled={isSchedulingRenewal}
-                    onClick={() => handleScheduleRenewal(selectedRenewal)}
-                    className="h-9 text-xs font-semibold border-slate-200 hover:bg-slate-50 gap-1.5 cursor-pointer"
+                    onClick={() => openRenewModal(selectedRenewal)}
+                    disabled={isProcessingRenewal}
+                    className="w-full h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold shadow-xs cursor-pointer"
                   >
-                    <CalendarCheck className="h-3.5 w-3.5 text-[#6222cc]" />
-                    {isSchedulingRenewal ? 'Scheduling...' : 'Schedule Expiry'}
+                    <RefreshCw className={cn('h-3.5 w-3.5 mr-1.5', isProcessingRenewal && 'animate-spin')} />
+                    {isProcessingRenewal ? 'Processing...' : `Renew Now (${selectedRenewal.amount})`}
                   </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => openModifyTermsModal(selectedRenewal)}
-                    className="h-9 text-xs font-semibold border-slate-200 hover:bg-slate-50 gap-1.5 cursor-pointer"
-                  >
-                    <Sliders className="h-3.5 w-3.5 text-slate-600" />
-                    Modify Terms
-                  </Button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant="outline"
+                      disabled={isSchedulingRenewal}
+                      onClick={() => handleScheduleRenewal(selectedRenewal)}
+                      className="h-9 text-xs font-semibold border-slate-200 hover:bg-slate-50 gap-1.5 cursor-pointer"
+                    >
+                      <CalendarCheck className="h-3.5 w-3.5 text-[#6222cc]" />
+                      {isSchedulingRenewal ? 'Scheduling...' : 'Schedule Expiry'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      onClick={() => openModifyTermsModal(selectedRenewal)}
+                      className="h-9 text-xs font-semibold border-slate-200 hover:bg-slate-50 gap-1.5 cursor-pointer"
+                    >
+                      <Sliders className="h-3.5 w-3.5 text-slate-600" />
+                      Modify Terms
+                    </Button>
+                  </div>
                 </div>
-              </div>
+              )}
             </>
           )}
         </div>

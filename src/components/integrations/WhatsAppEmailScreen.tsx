@@ -76,8 +76,12 @@ const MAIN_TABS: HeaderTabItem<CommMainTab>[] = [
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
-export function WhatsAppEmailScreen() {
-  const [activeTab, setActiveTab] = useState<CommMainTab>('overview');
+export function WhatsAppEmailScreen({
+  defaultTab = 'overview',
+}: {
+  defaultTab?: CommMainTab;
+}) {
+  const [activeTab, setActiveTab] = useState<CommMainTab>(defaultTab);
   const [whatsappMessages, setWhatsappMessages] = useState<WhatsAppMessageItem[]>(
     INITIAL_WHATSAPP_MESSAGES
   );

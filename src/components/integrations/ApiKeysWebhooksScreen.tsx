@@ -80,7 +80,11 @@ function createEmptyScopes(): Record<string, string[]> {
   };
 }
 
-export function ApiKeysWebhooksScreen() {
+export function ApiKeysWebhooksScreen({
+  defaultCreateOpen = false,
+}: {
+  defaultCreateOpen?: boolean;
+}) {
   const [activeTab, setActiveTab] = useState<ApiMainTab>('api-keys');
   const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>(INITIAL_API_KEYS);
   const [selectedKeyId, setSelectedKeyId] = useState<string>(INITIAL_API_KEYS[0].id);
@@ -94,7 +98,7 @@ export function ApiKeysWebhooksScreen() {
   const [webhookSecretVisible, setWebhookSecretVisible] = useState(false);
   const [copiedValue, setCopiedValue] = useState<string | null>(null);
 
-  const [createKeyOpen, setCreateKeyOpen] = useState(false);
+  const [createKeyOpen, setCreateKeyOpen] = useState(defaultCreateOpen);
   const [keyName, setKeyName] = useState('');
   const [keyDescription, setKeyDescription] = useState('');
   const [environment, setEnvironment] =
