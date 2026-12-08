@@ -114,6 +114,12 @@ export const baseApi = createApi({
     "SubscriptionCoupons",
     "Notifications",
     "Approvals",
+    "FoyertechCmsSchemas",
+    "FoyertechCmsPages",
+    "FoyertechCmsServices",
+    "FoyertechCmsIndustries",
+    "FoyertechCmsMedia",
+    "FoyertechCmsEmailConfigs",
   ],
   endpoints: () => ({}),
 });
