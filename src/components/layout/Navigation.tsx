@@ -37,6 +37,7 @@ import {
   Menu,
   UserCheck,
   Sliders,
+  SlidersHorizontal,
   Activity,
   TrendingUp,
   Rocket,
@@ -45,6 +46,9 @@ import {
   ShoppingCart,
   Bell,
   ShieldCheck,
+  Lock,
+  Palette,
+  Settings2,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -123,27 +127,27 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Product Editions',
             path: '/products/editions',
           },
-          {
-            label: 'Module Master',
-            path: '/products/modules',
-          },
-          // {`
-
+          // Hidden from top-level Product Management (moved under Platform Configuration)
+          // {
+          //   label: 'Module Master',
+          //   path: '/products/modules',
+          // },
+          // {
           //   label: 'Feature Master',
           //   path: '/products/features',
           // },
-          {
-            label: 'Plans & Pricing',
-            path: '/products/plans-pricing',
-          },
+          // {
+          //   label: 'Plans & Pricing',
+          //   path: '/products/plans-pricing',
+          // },
           {
             label: 'Free Core Configuration',
             path: '/products/configuration',
           },
-          {
-            label: 'Trial Configuration',
-            path: '/products/trial-configuration',
-          },
+          // {
+          //   label: 'Trial Configuration',
+          //   path: '/products/trial-configuration',
+          // },
           // {
           //   label: 'Product Releases',
           //   path: '/products/releases',
@@ -152,18 +156,18 @@ export const getMenuGroups = (): MenuSection[] => [
           //   label: 'Feature Mapping',
           //   path: '/products/feature-mapping',
           // },
-          {
-            label: 'Product Pricing',
-            path: '/products/pricing',
-          },
-          {
-            label: 'Free & Paid Plans',
-            path: '/products/free-paid-plans',
-          },
-          {
-            label: 'License & Entitlements',
-            path: '/products/license-entitlements',
-          },
+          // {
+          //   label: 'Product Pricing',
+          //   path: '/products/pricing',
+          // },
+          // {
+          //   label: 'Free & Paid Plans',
+          //   path: '/products/free-paid-plans',
+          // },
+          // {
+          //   label: 'License & Entitlements',
+          //   path: '/products/license-entitlements',
+          // },
         ],
       },
     ],
@@ -176,10 +180,11 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Subscriptions',
         path: '/subscriptions/plans',
         subItems: [
-          {
-            label: 'Subscription Plans',
-            path: '/subscriptions/plans',
-          },
+          // Hidden from top-level Subscriptions (moved under Platform Configuration)
+          // {
+          //   label: 'Subscription Plans',
+          //   path: '/subscriptions/plans',
+          // },
           {
             label: 'Subscription Lifecycle',
             path: '/subscriptions/lifecycle',
@@ -208,22 +213,23 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Tenant Management',
         path: '/tenant-management/onboarding',
         subItems: [
-          {
-            label: 'Tenants (All)',
-            path: '/tenant-management/all',
-          },
-          {
-            label: 'Tenant Registration',
-            path: '/tenant-management/registration',
-          },
+          // Hidden from top-level Tenant Management (moved under Platform Configuration)
+          // {
+          //   label: 'Tenants (All)',
+          //   path: '/tenant-management/all',
+          // },
+          // {
+          //   label: 'Tenant Registration',
+          //   path: '/tenant-management/registration',
+          // },
           {
             label: 'Approval & Onboarding',
             path: '/tenant-management/onboarding',
           },
-          {
-            label: 'Tenant Provisioning',
-            path: '/tenant-management/provisioning',
-          },
+          // {
+          //   label: 'Tenant Provisioning',
+          //   path: '/tenant-management/provisioning',
+          // },
           {
             label: 'Tenant Status & Lifecycle',
             path: '/tenant-management/lifecycle',
@@ -232,10 +238,10 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Tenant Usage & Limits',
             path: '/tenant-management/usage',
           },
-          {
-            label: 'Tenant Settings',
-            path: '/tenant-management/settings',
-          },
+          // {
+          //   label: 'Tenant Settings',
+          //   path: '/tenant-management/settings',
+          // },
           {
             label: 'Tenant Suspension & Reactivation',
             path: '/tenant-management/suspension',
@@ -484,41 +490,6 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
-    title: 'Settings Module',
-    items: [
-      {
-        icon: Menu,
-        label: 'Product Menu Setup',
-        path: '/settings/product-menu',
-      },
-      {
-        icon: Building2,
-        label: 'Company Details',
-        path: '/settings/company-details',
-      },
-      {
-        icon: Users,
-        label: 'Roles & Users',
-        path: '/settings/roles-users',
-      },
-      {
-        icon: HardDrive,
-        label: 'Storage Master',
-        path: '/settings/storage',
-      },
-      {
-        icon: UserCheck,
-        label: 'User Master',
-        path: '/settings/user-master',
-      },
-      {
-        icon: Sliders,
-        label: 'System Preference',
-        path: '/settings/preferences',
-      },
-    ],
-  },
-  {
     title: 'Operations & Forms',
     items: [
       {
@@ -553,8 +524,124 @@ export const getMenuGroups = (): MenuSection[] => [
       },
       {
         icon: Settings,
-        label: 'Platform Settings',
+        label: 'Platform Configuration',
         path: '/settings',
+        subItems: [
+          {
+            icon: Settings,
+            label: 'General Settings',
+            path: '/settings',
+          },
+          {
+            icon: Menu,
+            label: 'Product Menu Setup',
+            path: '/settings/product-menu',
+          },
+          {
+            icon: Building2,
+            label: 'Company Details',
+            path: '/settings/company-details',
+          },
+          {
+            icon: Users,
+            label: 'Roles & Users',
+            path: '/settings/roles-users',
+          },
+          {
+            icon: HardDrive,
+            label: 'Storage Master',
+            path: '/settings/storage',
+          },
+          {
+            icon: UserCheck,
+            label: 'User Master',
+            path: '/settings/user-master',
+          },
+          {
+            icon: Sliders,
+            label: 'System Preference',
+            path: '/settings/preferences',
+          },
+          {
+            icon: Settings2,
+            label: 'System Parameters',
+            path: '/system-parameters',
+          },
+          {
+            icon: SlidersHorizontal,
+            label: 'System Parameters',
+            path: '/system-parameters',
+          },
+          {
+            icon: Lock,
+            label: 'Authentication',
+            path: '/authentication',
+          },
+          {
+            icon: Palette,
+            label: 'Branding & UI',
+            path: '/branding-ui',
+          },
+          {
+            icon: Building2,
+            label: 'Tenant Configuration',
+            path: '/tenant-management/all',
+            subItems: [
+              {
+                label: 'Tenants (All)',
+                path: '/tenant-management/all',
+              },
+              {
+                label: 'Tenant Registration',
+                path: '/tenant-management/registration',
+              },
+              {
+                label: 'Tenant Provisioning',
+                path: '/tenant-management/provisioning',
+              },
+              {
+                label: 'Tenant Settings',
+                path: '/tenant-management/settings',
+              },
+            ],
+          },
+          {
+            icon: Package,
+            label: 'Product Configuration',
+            path: '/products/modules',
+            subItems: [
+              {
+                label: 'Module Master',
+                path: '/products/modules',
+              },
+              {
+                label: 'Plans & Pricing',
+                path: '/products/plans-pricing',
+              },
+              {
+                label: 'Free & Paid Plans',
+                path: '/products/free-paid-plans',
+              },
+              {
+                label: 'Product Pricing',
+                path: '/products/pricing',
+              },
+              {
+                label: 'Trial Configuration',
+                path: '/products/trial-configuration',
+              },
+              {
+                label: 'License & Entitlements',
+                path: '/products/license-entitlements',
+              },
+            ],
+          },
+          {
+            icon: Layers,
+            label: 'Subscription & Plans',
+            path: '/subscriptions/plans',
+          },
+        ],
       },
     ],
   },
@@ -644,6 +731,11 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
     return currentPath === '/usage' || currentPath === '/subscriptions/usage';
   }
 
+  // Exact match for /settings so sub-routes don't also highlight General Settings
+  if (targetPath === '/settings') {
+    return currentPath === '/settings';
+  }
+
   // Nested paths (e.g., /products/configuration/branding matches /products/configuration)
   if (targetPath !== '/' && targetPath !== '/dashboard' && currentPath.startsWith(targetPath + '/')) {
     return true;
@@ -686,13 +778,25 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
 
   const menuSections = React.useMemo(() => getMenuGroups(), []);
 
-  // Universal auto-expand: expand any menu whose child is currently active
+  // Universal auto-expand: expand any menu whose child (or nested child) is currently active
   React.useEffect(() => {
     if (!pathname) return;
     menuSections.forEach((section) => {
       section.items.forEach((item) => {
-        if (item.subItems && item.subItems.some((sub) => isRouteActive(sub.path, pathname))) {
-          setExpandedMenus((prev) => (prev.includes(item.label) ? prev : [...prev, item.label]));
+        if (!item.subItems) return;
+        const hasDirectMatch = item.subItems.some((sub) => isRouteActive(sub.path, pathname));
+        const nestedMatch = item.subItems.find((sub) =>
+          sub.subItems?.some((nested) => isRouteActive(nested.path, pathname))
+        );
+        if (hasDirectMatch || nestedMatch) {
+          setExpandedMenus((prev) => {
+            const next = prev.includes(item.label) ? prev : [...prev, item.label];
+            if (nestedMatch) {
+              const nestedKey = `${item.label}::${nestedMatch.label}`;
+              return next.includes(nestedKey) ? next : [...next, nestedKey];
+            }
+            return next;
+          });
         }
       });
     });
@@ -721,7 +825,12 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
               const isExpanded = expandedMenus.includes(item.label);
               const isItemActive = isRouteActive(item.path, pathname);
               const isChildActive = Boolean(
-                hasSubItems && item.subItems?.some((sub) => isRouteActive(sub.path, pathname))
+                hasSubItems &&
+                  item.subItems?.some(
+                    (sub) =>
+                      isRouteActive(sub.path, pathname) ||
+                      Boolean(sub.subItems?.some((nested) => isRouteActive(nested.path, pathname)))
+                  )
               );
               const isLinkActive = isItemActive || (item.path === '/usage' && isChildActive);
 
@@ -769,6 +878,81 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
                           className="overflow-hidden pl-5 pt-1.5 flex flex-col gap-1"
                         >
                           {item.subItems?.map((sub, subIdx) => {
+                            const hasNested = Boolean(sub.subItems && sub.subItems.length > 0);
+                            if (hasNested) {
+                              const nestedKey = `${item.label}::${sub.label}`;
+                              const isNestedExpanded = expandedMenus.includes(nestedKey);
+                              const isNestedActive = Boolean(
+                                sub.subItems?.some((nested) => isRouteActive(nested.path, pathname))
+                              );
+                              return (
+                                <div key={`${item.label}-${sub.label}-${subIdx}`} className="flex flex-col">
+                                  <button
+                                    type="button"
+                                    aria-expanded={isNestedExpanded}
+                                    onClick={() => toggleSubmenu(nestedKey)}
+                                    className={cn(
+                                      "flex items-center justify-between w-full text-xs py-2 px-3 rounded-lg transition-all duration-150 cursor-pointer font-medium",
+                                      isNestedActive
+                                        ? "bg-[#24126a] text-white font-semibold"
+                                        : "text-slate-300 hover:text-white hover:bg-white/5"
+                                    )}
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      {isNestedActive && (
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[#a855f7] shrink-0" />
+                                      )}
+                                      <span>{sub.label}</span>
+                                    </span>
+                                    <ChevronDown
+                                      className={cn(
+                                        "h-3 w-3 transition-transform duration-200 shrink-0",
+                                        isNestedExpanded ? "rotate-180" : "",
+                                        isNestedActive ? "text-white" : "text-slate-400"
+                                      )}
+                                    />
+                                  </button>
+                                  <AnimatePresence initial={false}>
+                                    {isNestedExpanded && (
+                                      <motion.div
+                                        initial={{ height: 0, opacity: 0 }}
+                                        animate={{ height: 'auto', opacity: 1 }}
+                                        exit={{ height: 0, opacity: 0 }}
+                                        transition={{ duration: 0.2 }}
+                                        className="overflow-hidden pl-4 pt-1 flex flex-col gap-1"
+                                      >
+                                        {sub.subItems?.map((nested, nestedIdx) => {
+                                          const isLeafActive = isRouteActive(nested.path, pathname);
+                                          return (
+                                            <SidebarLink
+                                              key={`${nestedKey}-${nested.label}-${nestedIdx}`}
+                                              href={nested.path}
+                                              onClick={onNavigate}
+                                              active={isLeafActive}
+                                              className={cn(
+                                                "text-xs py-1.5 px-3 rounded-lg transition-all duration-150 cursor-pointer font-medium flex items-center gap-2",
+                                                isLeafActive
+                                                  ? "bg-[#24126a] text-white font-semibold"
+                                                  : "text-slate-300 hover:text-white hover:bg-white/5"
+                                              )}
+                                            >
+                                              <span
+                                                className={cn(
+                                                  "w-1.5 h-1.5 rounded-full shrink-0",
+                                                  isLeafActive ? "bg-[#a855f7]" : "bg-transparent"
+                                                )}
+                                              />
+                                              <span>{nested.label}</span>
+                                            </SidebarLink>
+                                          );
+                                        })}
+                                      </motion.div>
+                                    )}
+                                  </AnimatePresence>
+                                </div>
+                              );
+                            }
+
                             const isSubActive = isRouteActive(sub.path, pathname);
                             return (
                               <SidebarLink
