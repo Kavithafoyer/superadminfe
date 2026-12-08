@@ -45,6 +45,7 @@ import {
   ShoppingCart,
   Bell,
   ShieldCheck,
+  Globe,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -606,6 +607,24 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Admin Activity Logs',
             path: '/user-access/admin-activity-logs',
           },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Website CMS',
+    items: [
+      {
+        icon: Globe,
+        label: 'Foyertech Website',
+        path: '/website-cms/foyertech/pages',
+        subItems: [
+          { label: 'Pages', path: '/website-cms/foyertech/pages' },
+          { label: 'Services', path: '/website-cms/foyertech/services' },
+          { label: 'Industries', path: '/website-cms/foyertech/industries' },
+          { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+          { label: 'Media Library', path: '/website-cms/foyertech/media' },
+          { label: 'Email Configs', path: '/website-cms/foyertech/email-configs' },
         ],
       },
     ],
