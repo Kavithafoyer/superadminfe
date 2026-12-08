@@ -45,6 +45,7 @@ import {
 } from '@/service/api/notificationsApi';
 
 interface LiveQueueRecord extends QueueRecord {
+  editData?: React.ComponentProps<typeof CreateActivationRequestForm>['editRow'];
   backendId?: number;
   purchaseId?: string;
   purchaseCode?: string;
@@ -72,6 +73,7 @@ function mapBackendToQueue(row: any): LiveQueueRecord {
 
   return {
     backendId: Number(row.id),
+    editData: row,
     purchaseId: row.Purchase_Id ? String(row.Purchase_Id) : undefined,
     purchaseCode: row.purchase_code ? String(row.purchase_code) : undefined,
     id: row.Request_Id || row.Request_Code || `REQ-${row.id}`,
@@ -121,6 +123,15 @@ export function ActivationQueueScreen() {
   const router = useRouter();
   const [selectedRequest, setSelectedRequest] = useState<LiveQueueRecord | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(true);
+  const [editing, setEditing] = useState<LiveQueueRecord | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const openEditor = (record: LiveQueueRecord) => {
+    setSelectedRequest(record);
+    const canEdit = Boolean(record.backendId && record.editData);
+    setEditing(canEdit ? record : null);
+    setFormKey((key) => key + 1);
+    setIsCreateOpen(canEdit);
+  };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
   const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
@@ -439,7 +450,7 @@ export function ActivationQueueScreen() {
             <span>Export Queue</span>
           </Button>
           <Button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => { setEditing(null); setFormKey((key) => key + 1); setIsCreateOpen(true); }}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold rounded-lg cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -789,16 +800,13 @@ export function ActivationQueueScreen() {
                   </tr>
                 ) : (
                   requests.map((req) => {
-                    const isSelected = !isCreateOpen && selectedRequest?.id === req.id;
+                    const isSelected = (Boolean(editing) || !isCreateOpen) && selectedRequest?.id === req.id;
                     const isChecked = selectedIds.includes(req.id);
 
                     return (
                       <tr
                         key={req.id}
-                        onClick={() => {
-                          setSelectedRequest(req);
-                          setIsCreateOpen(false);
-                        }}
+                        onClick={() => openEditor(req)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -820,7 +828,10 @@ export function ActivationQueueScreen() {
                         </td>
                         {visibleCols.reqId && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2 whitespace-nowrap">
-                            {req.id}
+                            <button type="button" aria-label={`Edit ${req.id}`} className="cursor-pointer underline"
+                              onClick={(event) => { event.stopPropagation(); openEditor(req); }}>
+                              {req.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.customer && (
@@ -879,6 +890,7 @@ export function ActivationQueueScreen() {
                               type="button"
                               onClick={() => {
                                 setSelectedRequest(req);
+                                setEditing(null);
                                 setIsCreateOpen(false);
                               }}
                               title="View Details"
@@ -1043,9 +1055,12 @@ export function ActivationQueueScreen() {
         {isCreateOpen ? (
           <div className="lg:col-span-4">
             <CreateActivationRequestForm
-              onClose={() => setIsCreateOpen(false)}
+              key={formKey}
+              editRow={editing?.editData}
+              onClose={() => { setEditing(null); setIsCreateOpen(false); }}
               onSuccess={(created) => {
                 setSelectedRequest(mapBackendToQueue(created));
+                setEditing(null);
                 setIsCreateOpen(false);
                 refetchAll();
               }}

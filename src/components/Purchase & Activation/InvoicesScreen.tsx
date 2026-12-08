@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FileText,
   Check,
@@ -49,6 +50,10 @@ import {
 
 interface LiveInvoiceRecord extends InvoiceRecord {
   backendId?: number;
+}
+
+function canEmailInvoice(invoice: LiveInvoiceRecord) {
+  return Boolean(invoice.backendId) && invoice.status !== 'Cancelled';
 }
 
 function mapBackendToInvoice(row: any): LiveInvoiceRecord {
@@ -102,7 +107,7 @@ function mapBackendToInvoice(row: any): LiveInvoiceRecord {
 
 export function InvoicesScreen() {
   const { data: companyDetails } = useGetCompanyDetailsQuery();
-  const [draftToEdit, setDraftToEdit] = useState<InvoiceRecord>();
+  const [invoiceToEdit, setInvoiceToEdit] = useState<InvoiceRecord>();
   const [selectedInvoice, setSelectedInvoice] = useState<LiveInvoiceRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(true);
@@ -128,6 +133,7 @@ export function InvoicesScreen() {
   const [productFilter, setProductFilter] = useState('All Products');
   const [planFilter, setPlanFilter] = useState('All Plans');
   const [tenantFilter, setTenantFilter] = useState('All Tenants');
+  const [isPeriodOpen, setIsPeriodOpen] = useState(false);
   const [dateRange, setDateRange] = useState('');
   const [toDate, setToDate] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -244,6 +250,7 @@ export function InvoicesScreen() {
     inv: LiveInvoiceRecord,
     action: 'view_pdf' | 'download' | 'send' | 'mark_paid' | 'cancel'
   ) => {
+    if (action === 'send' && (isActionRunning || !canEmailInvoice(inv))) return;
     if (action === 'download' && inv.backendId) {
       const ok = await downloadSinglePurchaseInvoiceCsv(inv.backendId, inv.id);
       if (ok) toast.success(`Downloaded ${inv.id}`);
@@ -302,11 +309,13 @@ export function InvoicesScreen() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-    const item = filteredInvoices.find((inv) => inv.id === id);
-    if (item) {
-      setIsModalOpen(false);
-      setSelectedInvoice(item);
-    }
+  };
+
+  const openInvoiceEditor = (invoice: LiveInvoiceRecord) => {
+    setSelectedInvoice(invoice);
+    setInvoiceToEdit(invoice);
+    setCreateResetKey((key) => key + 1);
+    setIsModalOpen(true);
   };
 
   return (
@@ -329,7 +338,7 @@ export function InvoicesScreen() {
 
         <Button
           onClick={() => {
-            setDraftToEdit(undefined);
+            setInvoiceToEdit(undefined);
             setCreateResetKey((k) => k + 1);
             setIsModalOpen(true);
           }}
@@ -442,9 +451,11 @@ export function InvoicesScreen() {
         })}
       </div>
 
+      <div className="grid grid-cols-1 gap-5 items-start lg:grid-cols-12">
+        <div className="min-w-0 space-y-4 lg:col-span-8">
       {/* 4. Filters Bar */}
-      <div className="flex flex-wrap items-end gap-3 text-xs">
-        <div className="flex flex-col gap-1 min-w-[125px]">
+      <div className="grid grid-cols-2 items-end gap-3 text-xs xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_auto]">
+        <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
           <select
             value={productFilter}
@@ -460,7 +471,7 @@ export function InvoicesScreen() {
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[110px]">
+        <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
           <select
             value={planFilter}
@@ -479,7 +490,7 @@ export function InvoicesScreen() {
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[125px]">
+        <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
           <select
             value={tenantFilter}
@@ -498,27 +509,35 @@ export function InvoicesScreen() {
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 min-w-[135px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">From Date</span>
-          <input
-            type="date"
-            value={dateRange}
-            onChange={(e) => setDateRange(e.target.value)}
-            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
-          />
+        <div className="relative min-w-0">
+          <span className="mb-1 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">Invoice Period</span>
+          <button
+            type="button"
+            aria-expanded={isPeriodOpen}
+            aria-controls="invoice-period-fields"
+            onClick={() => setIsPeriodOpen((open) => !open)}
+            className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left dark:border-slate-700 dark:bg-slate-800"
+          >
+            <Calendar className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{[dateRange, toDate].filter(Boolean).join(' / ') || 'All dates'}</span>
+          </button>
+          {isPeriodOpen && (
+            <div id="invoice-period-fields" className="absolute right-0 z-30 mt-2 grid w-56 gap-2 rounded-lg border border-slate-200 bg-white p-3 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+              <label className="grid gap-1">From date
+                <input type="date" value={dateRange} max={toDate || undefined}
+                  onChange={(event) => { setDateRange(event.target.value); setCurrentPage(1); }}
+                  className="rounded border border-slate-200 bg-transparent p-1 dark:border-slate-700" />
+              </label>
+              <label className="grid gap-1">To date
+                <input type="date" value={toDate} min={dateRange || undefined}
+                  onChange={(event) => { setToDate(event.target.value); setCurrentPage(1); }}
+                  className="rounded border border-slate-200 bg-transparent p-1 dark:border-slate-700" />
+              </label>
+              <Button type="button" size="sm" variant="outline" onClick={() => setIsPeriodOpen(false)}>Done</Button>
+            </div>
+          )}
         </div>
-
-        <div className="flex flex-col gap-1 min-w-[135px]">
-          <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">To Date</span>
-          <input
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
-          />
-        </div>
-
-        <div className="flex items-center gap-2.5 ml-auto">
+        <div className="col-span-2 flex items-center justify-end gap-2 xl:col-span-1">
           <button
             type="button"
             onClick={() => {
@@ -528,6 +547,7 @@ export function InvoicesScreen() {
               setStatusSubTab('All Invoices');
               setDateRange('');
               setToDate('');
+              setIsPeriodOpen(false);
               setSearchQuery('');
               setCurrentPage(1);
               toast.info('Filters have been reset');
@@ -539,6 +559,7 @@ export function InvoicesScreen() {
           <Button
             onClick={() => {
               setCurrentPage(1);
+              setIsPeriodOpen(false);
               refetchInvoices();
               toast.success('Filters applied');
             }}
@@ -616,9 +637,8 @@ export function InvoicesScreen() {
       </div>
 
       {/* 6. Main Content Area: Table + Right Side Details Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Table Column (8 cols on large) */}
-        <div className="lg:col-span-8 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
+        {/* Invoice table */}
+        <div className="min-w-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-bold border-b border-slate-200 dark:border-slate-800">
@@ -640,7 +660,7 @@ export function InvoicesScreen() {
                   {visibleCols.dueDate && <th className="p-3.5 font-bold">Due Date</th>}
                   {visibleCols.amount && <th className="p-3.5 font-bold">Amount (₹)</th>}
                   {visibleCols.status && <th className="p-3.5 font-bold">Status</th>}
-                  <th className="p-3.5 font-bold text-center">Actions</th>
+                  <th className="sticky right-0 z-10 w-px whitespace-nowrap border-l border-slate-100 bg-white px-3 py-3.5 text-center font-bold dark:border-slate-800 dark:bg-slate-900">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -668,10 +688,7 @@ export function InvoicesScreen() {
                     return (
                       <tr
                         key={inv.id}
-                        onClick={() => {
-                          setIsModalOpen(false);
-                          setSelectedInvoice(inv);
-                        }}
+                        onClick={() => openInvoiceEditor(inv)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -679,10 +696,7 @@ export function InvoicesScreen() {
                       >
                         <td
                           className="p-3.5 text-center"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(inv.id);
-                          }}
+                          onClick={(e) => e.stopPropagation()}
                         >
                           <input
                             type="checkbox"
@@ -693,7 +707,12 @@ export function InvoicesScreen() {
                         </td>
                         {visibleCols.invoiceNo && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                            {inv.id}
+                            <button type="button" aria-label={`Edit invoice ${inv.id}`} onClick={(event) => {
+                              event.stopPropagation();
+                              openInvoiceEditor(inv);
+                            }} className="cursor-pointer underline underline-offset-2">
+                              {inv.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.customer && (
@@ -740,39 +759,39 @@ export function InvoicesScreen() {
                             </span>
                           </td>
                         )}
-                        <td className="p-3.5 text-center relative">
+                        <td
+                          className={cn(
+                            'sticky right-0 w-px whitespace-nowrap border-l border-slate-100 px-3 py-2 text-center dark:border-slate-800',
+                            openActionRowId === inv.id ? 'z-20' : 'z-10',
+                            isSelected ? 'bg-[#f6f2fe] dark:bg-[#201238]' : 'bg-white dark:bg-slate-900'
+                          )}
+                        >
                           <div
                             className="flex items-center justify-center gap-1.5"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
                               type="button"
-                              onClick={() => {
-                                setIsModalOpen(false);
-                                setSelectedInvoice(inv);
-                              }}
-                              title="View Details"
-                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleInvoiceAction(inv, 'download')}
-                              title="Download"
-                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                            >
-                              <Download className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isActionRunning || inv.status === 'Cancelled' || !inv.backendId}
+                              disabled={isActionRunning || !canEmailInvoice(inv)}
                               onClick={() => handleInvoiceAction(inv, 'send')}
                               title="Send Invoice Email"
                               aria-label={`Send invoice ${inv.id} by email`}
-                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="inline-flex shrink-0 items-center rounded-md p-1 text-[#6222cc] hover:bg-purple-50 dark:text-purple-300 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                              <Mail className="h-4 w-4" aria-hidden="true" />
+                              <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInvoiceToEdit(undefined);
+                                setIsModalOpen(false);
+                                setSelectedInvoice(inv);
+                              }}
+                              title="Invoice Overview"
+                              aria-label={`View overview for invoice ${inv.id}`}
+                              className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                            >
+                              <Eye className="h-4 w-4" />
                             </button>
                             <button
                               type="button"
@@ -782,7 +801,7 @@ export function InvoicesScreen() {
                                   setOpenActionRowId(null);
                                   setActionMenuPos(null);
                                 } else {
-                                  const menuHeight = 190;
+                                  const menuHeight = 215;
                                   const openUpwards = rect.bottom + menuHeight > window.innerHeight;
                                   setOpenActionRowId(inv.id);
                                   setActionMenuPos({
@@ -791,18 +810,31 @@ export function InvoicesScreen() {
                                   });
                                 }
                               }}
-                              title="Actions"
+                              title="More Actions"
+                              aria-label={`More actions for invoice ${inv.id}`}
+                              aria-expanded={openActionRowId === inv.id}
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
                             </button>
                           </div>
-                          {openActionRowId === inv.id && actionMenuPos && (
+                          {openActionRowId === inv.id && actionMenuPos && createPortal(
                             <div
                               onClick={(e) => e.stopPropagation()}
                               style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
                               className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl py-1.5 z-50 text-left text-xs"
                             >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionRowId(null);
+                                  setActionMenuPos(null);
+                                  openInvoiceEditor(inv);
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-purple-50 text-[#6222cc] font-semibold cursor-pointer"
+                              >
+                                Edit
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -856,7 +888,8 @@ export function InvoicesScreen() {
                               >
                                 Delete
                               </button>
-                            </div>
+                            </div>,
+                            document.body,
                           )}
                         </td>
                       </tr>
@@ -932,17 +965,19 @@ export function InvoicesScreen() {
           </div>
         </div>
 
+        </div>
+
         {/* Right Side Details or Inline Create Invoice Panel */}
         <div className="lg:col-span-4 flex flex-col gap-4">
           {isModalOpen || !selectedInvoice ? (
             <CreateInvoiceModal
               key={createResetKey}
-              draft={draftToEdit}
+              editInvoice={invoiceToEdit}
               inline
               isOpen={true}
               canClose={Boolean(selectedInvoice)}
               onClose={() => {
-                setDraftToEdit(undefined);
+                setInvoiceToEdit(undefined);
                 if (selectedInvoice) {
                   setIsModalOpen(false);
                 } else {
@@ -950,7 +985,7 @@ export function InvoicesScreen() {
                 }
               }}
               onSuccess={(newInv) => {
-                setDraftToEdit(undefined);
+                setInvoiceToEdit(undefined);
                 setSelectedInvoice(newInv);
                 setIsModalOpen(false);
                 refetchInvoices();
@@ -1122,11 +1157,7 @@ export function InvoicesScreen() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                setDraftToEdit(selectedInvoice);
-                setCreateResetKey((key) => key + 1);
-                setIsModalOpen(true);
-              }}
+              onClick={() => openInvoiceEditor(selectedInvoice)}
             >
               Edit Draft
             </Button>
@@ -1169,7 +1200,7 @@ export function InvoicesScreen() {
             <Button
               variant="outline"
               size="sm"
-              disabled={isActionRunning}
+              disabled={isActionRunning || !canEmailInvoice(selectedInvoice)}
               onClick={() => handleInvoiceAction(selectedInvoice, 'send')}
               className="text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 font-semibold flex items-center gap-1.5 justify-center cursor-pointer shadow-2xs"
             >

@@ -60,6 +60,7 @@ import {
   Mail,
   MessageSquare,
   KeyRound,
+  Headphones,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
