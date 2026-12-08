@@ -638,6 +638,11 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Sales Pipeline',
         path: '/growth/sales-pipeline',
       },
+    ],
+  },
+  {
+    title: 'SLA Configuration',
+    items: [
       {
         icon: BarChart3,
         label: 'Conversion Analytics',
@@ -687,6 +692,22 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: Sliders,
         label: 'Ticket Assignment & Escalation',
         path: '/ticket-management/assignment-escalation',
+      },
+    ],
+  },
+  {
+    title: 'Website CMS',
+    items: [
+      {
+        icon: Globe,
+        label: 'Foyertech Website',
+        path: '/website-cms/foyertech/pages',
+        subItems: [
+          { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
+          { label: 'Media Library', path: '/website-cms/foyertech/media' },
+          { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+          { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
+        ],
       },
     ],
   },

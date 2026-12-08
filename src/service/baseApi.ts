@@ -123,6 +123,12 @@ export const baseApi = createApi({
     "TenantRetention",
     "TenantPolicies",
     "TenantSummary",
+    "FoyertechCmsSchemas",
+    "FoyertechCmsPages",
+    "FoyertechCmsServices",
+    "FoyertechCmsIndustries",
+    "FoyertechCmsMedia",
+    "FoyertechCmsEmailConfigs",
   ],
   endpoints: () => ({}),
 });
