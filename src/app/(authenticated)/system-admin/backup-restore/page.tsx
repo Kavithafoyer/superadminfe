@@ -2,157 +2,367 @@
 
 import React, { useState } from 'react';
 import {
-  Database, RotateCcw, Download, Play, ShieldCheck, Calendar, Eye, Trash2, Layers
+  Database, HardDrive, RotateCcw, Calendar, Archive, Settings,
+  Play, Download, Eye, ShieldCheck, Zap, Clock, Edit3,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  PageHeader, TenantSelector, TabBar, SectionTitle, FeedbackBanner, StatusPill,
+} from '@/components/system-admin/SystemAdminPrimitives';
 
-const TABS = ['Overview', 'Backup Jobs', 'Restore Jobs', 'Schedules', 'Retention & Cleanup', 'Configuration'];
+type TabId = 'overview' | 'backup-jobs' | 'restore-jobs' | 'schedules' | 'retention' | 'config';
+
+const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
+  { id: 'overview', label: 'Overview', icon: Database },
+  { id: 'backup-jobs', label: 'Backup Jobs', icon: HardDrive },
+  { id: 'restore-jobs', label: 'Restore Jobs', icon: RotateCcw },
+  { id: 'schedules', label: 'Schedules', icon: Calendar },
+  { id: 'retention', label: 'Retention & Cleanup', icon: Archive },
+  { id: 'config', label: 'Configuration', icon: Settings },
+];
+
+const INITIAL_BACKUPS = [
+  { name: 'Auto_Backup_Daily', type: 'Scheduled', scope: 'Full (DB + Files)', size: '28.4 GB', start: '03 Dec 2026, 02:00 AM', duration: '18 min', status: 'Success' },
+  { name: 'Auto_Backup_Daily', type: 'Scheduled', scope: 'Full (DB + Files)', size: '27.9 GB', start: '02 Dec 2026, 02:00 AM', duration: '17 min', status: 'Success' },
+  { name: 'Manual_Backup', type: 'On-Demand', scope: 'Database Only', size: '6.2 GB', start: '01 Dec 2026, 11:15 AM', duration: '6 min', status: 'Success' },
+];
+
+const RESTORE_JOBS = [
+  { from: 'Backup_20261128_0200', to: 'Staging', scope: 'Full (DB + Files)', by: 'N R Patnaik', start: '28 Nov 2026, 04:20 PM', duration: '22 min', status: 'Success' },
+  { from: 'Backup_20261125_0200', to: 'Development', scope: 'Database Only', by: 'Team Lead', start: '25 Nov 2026, 03:10 PM', duration: '8 min', status: 'Success' },
+  { from: 'Backup_20261120_0200', to: 'Staging', scope: 'Full (DB + Files)', by: 'Renu Bala', start: '20 Nov 2026, 04:15 PM', duration: '20 min', status: 'Success' },
+];
 
 export default function BackupRestorePage() {
-  const [activeTab, setActiveTab] = useState('Overview');
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const [backups, setBackups] = useState(INITIAL_BACKUPS);
+  const [message, setMessage] = useState('');
+
+  const runBackupNow = () => {
+    setBackups([
+      {
+        name: 'Manual_Backup_Now',
+        type: 'On-Demand',
+        scope: 'Full (DB + Files)',
+        size: '28.6 GB',
+        start: '08 Dec 2026, 03:50 PM',
+        duration: '14 min',
+        status: 'Success',
+      },
+      ...backups,
+    ]);
+    setMessage('On-demand full backup completed and stored in AWS S3 (Primary).');
+  };
 
   return (
-    <div className="space-y-5 p-6 bg-slate-50/60 min-h-screen">
-      <div>
-        <p className="text-xs font-medium text-slate-500">System Administration &gt; <span className="text-slate-900 font-semibold">Backup & Restore</span></p>
-        <div className="flex items-center gap-2.5 mt-1">
-          <div className="p-2 rounded-lg bg-purple-100 text-[#6d19e8]"><Database className="h-5 w-5" /></div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">Backup & Restore</h1>
-            <p className="text-xs text-slate-500">Configure automated backups, run on-demand backups, and restore data safely.</p>
+    <div className="min-h-screen space-y-5 bg-slate-50/70 p-4 sm:p-5 lg:p-6">
+      <PageHeader
+        breadcrumbs={['System Administration', 'Backup & Restore']}
+        title="Backup & Restore"
+        subtitle="Configure automated backups, run on-demand backups, and restore data safely."
+        icon={Database}
+        actions={<TenantSelector />}
+      />
+
+      <TabBar tabs={TABS} activeTab={activeTab} onChange={(t) => { setActiveTab(t); setMessage(''); }} />
+
+      <FeedbackBanner message={message} onClose={() => setMessage('')} />
+
+      {/* KPI Row */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <Card className="border-purple-100 bg-gradient-to-br from-purple-50/60 to-white shadow-sm">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="h-11 w-11 rounded-full bg-purple-100 text-[#6d19e8] flex items-center justify-center shrink-0">
+              <Database className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Last Successful Backup</div>
+              <div className="text-sm font-bold text-slate-900">03 Dec 2026, 02:00 AM</div>
+              <div className="mt-1"><StatusPill status="Success" /></div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200 shadow-sm">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="h-11 w-11 rounded-full bg-purple-100 text-[#6d19e8] flex items-center justify-center shrink-0">
+              <RotateCcw className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Last Restore</div>
+              <div className="text-sm font-bold text-slate-900">28 Nov 2026, 04:20 PM</div>
+              <div className="mt-1"><StatusPill status="Success" /></div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200 shadow-sm">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="h-11 w-11 rounded-full bg-purple-100 text-[#6d19e8] flex items-center justify-center shrink-0">
+              <Archive className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Total Backups</div>
+              <div className="text-2xl font-bold text-slate-900">964</div>
+              <div className="text-[11px] text-slate-500">(Last 30 days)</div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-slate-200 shadow-sm">
+          <CardContent className="p-4 space-y-2">
+            <div className="text-xs text-slate-500">Backup Storage Used</div>
+            <div className="text-sm font-bold text-slate-900">320 GB / 500 GB</div>
+            <div className="flex items-center gap-2">
+              <div className="h-2.5 flex-1 rounded-full bg-slate-100 overflow-hidden">
+                <div className="h-full bg-[#6d19e8] rounded-full" style={{ width: '64%' }} />
+              </div>
+              <span className="text-xs font-bold text-slate-700">64%</span>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-emerald-100 bg-gradient-to-br from-emerald-50/60 to-white shadow-sm">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="h-11 w-11 rounded-full bg-purple-100 text-[#6d19e8] flex items-center justify-center shrink-0">
+              <ShieldCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">Backup Health</div>
+              <div className="mt-1"><StatusPill status="Healthy" /></div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Main Content */}
+      {(activeTab === 'overview' || activeTab === 'backup-jobs' || activeTab === 'restore-jobs') && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className="lg:col-span-8 space-y-4">
+            <Card className="border-slate-200 shadow-sm">
+              <SectionTitle title="Backup Operations" icon={Database} />
+              <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Button onClick={runBackupNow} className="bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs h-10 gap-2">
+                  <Play className="h-3.5 w-3.5" /> Run Backup Now
+                </Button>
+                <Button variant="outline" onClick={() => setMessage('Select a snapshot from Backup Jobs to restore.')} className="text-xs h-10 gap-2 border-purple-200 text-[#6d19e8] hover:bg-purple-50">
+                  <RotateCcw className="h-3.5 w-3.5" /> Restore from Backup
+                </Button>
+                <Button variant="outline" onClick={() => setMessage('Downloading latest archive Auto_Backup_Daily.tar.gz...')} className="text-xs h-10 gap-2 border-purple-200 text-[#6d19e8] hover:bg-purple-50">
+                  <Download className="h-3.5 w-3.5" /> Download Backup
+                </Button>
+              </CardContent>
+            </Card>
+
+            {(activeTab === 'overview' || activeTab === 'backup-jobs') && (
+              <Card className="border-slate-200 shadow-sm">
+                <SectionTitle
+                  title="Backup Jobs"
+                  icon={HardDrive}
+                  action={<button onClick={() => setActiveTab('backup-jobs')} className="text-xs font-semibold text-[#6d19e8] hover:underline cursor-pointer">View All →</button>}
+                />
+                <CardContent className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500 text-left">
+                        <th className="py-2 font-semibold">Backup Name</th>
+                        <th className="py-2 font-semibold">Type</th>
+                        <th className="py-2 font-semibold">Scope</th>
+                        <th className="py-2 font-semibold">Size</th>
+                        <th className="py-2 font-semibold">Start Time</th>
+                        <th className="py-2 font-semibold">Duration</th>
+                        <th className="py-2 font-semibold">Status</th>
+                        <th className="py-2 font-semibold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {backups.map((job, idx) => (
+                        <tr key={idx} className="border-b last:border-0 border-slate-100 hover:bg-slate-50">
+                          <td className="py-2.5 font-semibold text-slate-900">{job.name}</td>
+                          <td className="py-2.5 text-slate-600">{job.type}</td>
+                          <td className="py-2.5 text-slate-600">{job.scope}</td>
+                          <td className="py-2.5 text-slate-700">{job.size}</td>
+                          <td className="py-2.5 text-slate-600">{job.start}</td>
+                          <td className="py-2.5 text-slate-600">{job.duration}</td>
+                          <td className="py-2.5"><StatusPill status={job.status} /></td>
+                          <td className="py-2.5 text-right text-[#6d19e8]">
+                            <div className="inline-flex items-center gap-2">
+                              <Eye onClick={() => setMessage(`Viewing logs for ${job.name}.`)} className="h-3.5 w-3.5 cursor-pointer" />
+                              <Download onClick={() => setMessage(`Downloading ${job.name}...`)} className="h-3.5 w-3.5 cursor-pointer" />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            )}
+
+            {(activeTab === 'overview' || activeTab === 'restore-jobs') && (
+              <Card className="border-slate-200 shadow-sm">
+                <SectionTitle
+                  title="Restore Jobs"
+                  icon={Clock}
+                  action={<button onClick={() => setActiveTab('restore-jobs')} className="text-xs font-semibold text-[#6d19e8] hover:underline cursor-pointer">View All →</button>}
+                />
+                <CardContent className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500 text-left">
+                        <th className="py-2 font-semibold">Restore From</th>
+                        <th className="py-2 font-semibold">Restore To</th>
+                        <th className="py-2 font-semibold">Scope</th>
+                        <th className="py-2 font-semibold">Requested By</th>
+                        <th className="py-2 font-semibold">Start Time</th>
+                        <th className="py-2 font-semibold">Duration</th>
+                        <th className="py-2 font-semibold">Status</th>
+                        <th className="py-2 font-semibold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {RESTORE_JOBS.map((job, idx) => (
+                        <tr key={idx} className="border-b last:border-0 border-slate-100 hover:bg-slate-50">
+                          <td className="py-2.5 font-semibold text-slate-900">{job.from}</td>
+                          <td className="py-2.5 text-slate-700">{job.to}</td>
+                          <td className="py-2.5 text-slate-600">{job.scope}</td>
+                          <td className="py-2.5 text-slate-700">{job.by}</td>
+                          <td className="py-2.5 text-slate-600">{job.start}</td>
+                          <td className="py-2.5 text-slate-600">{job.duration}</td>
+                          <td className="py-2.5"><StatusPill status={job.status} /></td>
+                          <td className="py-2.5 text-right text-[#6d19e8]">
+                            <Eye onClick={() => setMessage(`Viewing restore summary for ${job.from}.`)} className="h-3.5 w-3.5 inline cursor-pointer" />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+
+          <div className="lg:col-span-4 space-y-4">
+            <Card className="border-slate-200 shadow-sm">
+              <SectionTitle
+                title="Backup Configuration"
+                icon={Settings}
+                action={
+                  <Button variant="outline" size="sm" onClick={() => setActiveTab('config')} className="h-7 text-xs border-purple-200 text-[#6d19e8]">
+                    <Edit3 className="h-3 w-3 mr-1" /> Edit
+                  </Button>
+                }
+              />
+              <CardContent className="text-xs space-y-2.5 pt-1">
+                {[
+                  ['Backup Schedule', 'Daily at 02:00 AM'],
+                  ['Backup Type (Default)', 'Full (Database + Files)'],
+                  ['Storage Location', 'AWS S3 (Primary)'],
+                  ['Retention Period', '90 Days'],
+                  ['Encryption', 'Enabled (AES-256)'],
+                  ['Compression', 'Enabled'],
+                  ['Backup Notifications', 'Email (Admin, Ops)'],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-2 border-b last:border-0 border-slate-100 pb-1.5">
+                    <span className="text-slate-500">{k}</span>
+                    <span className="font-semibold text-slate-900 text-right">{v}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-sm">
+              <SectionTitle title="Quick Actions" icon={Zap} />
+              <CardContent className="grid grid-cols-2 gap-2.5 text-xs">
+                {[
+                  { label: 'Manage Schedules', tab: 'schedules' as TabId, icon: Calendar },
+                  { label: 'Set Retention Policy', tab: 'retention' as TabId, icon: Archive },
+                  { label: 'Test Restore', tab: 'restore-jobs' as TabId, icon: ShieldCheck },
+                  { label: 'Cleanup Old Backups', tab: 'retention' as TabId, icon: RotateCcw },
+                ].map((act) => {
+                  const Icon = act.icon;
+                  return (
+                    <button
+                      key={act.label}
+                      onClick={() => { setActiveTab(act.tab); setMessage(`Opened ${act.label}.`); }}
+                      className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-slate-200 p-3 text-center font-medium text-slate-700 hover:bg-purple-50 hover:text-[#6d19e8] hover:border-purple-200 cursor-pointer"
+                    >
+                      <Icon className="h-4 w-4 text-[#6d19e8]" />
+                      {act.label}
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
           </div>
         </div>
-      </div>
+      )}
 
-      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border border-slate-200">
-        {TABS.map((tab) => (
-          <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-              activeTab === tab ? 'bg-[#6d19e8] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {[
-          { label: 'Last Successful Backup', value: '03 Dec 2026, 02:00 AM', badge: 'Success', icon: Database },
-          { label: 'Last Restore', value: '28 Nov 2026, 04:20 PM', badge: 'Success', icon: RotateCcw },
-          { label: 'Total Backups', value: '964', sub: '(Last 30 days)', icon: Layers },
-          { label: 'Backup Storage Used', value: '320 GB / 500 GB', pct: 'w-[64%]', icon: Database },
-          { label: 'Backup Health', value: 'Healthy', badge: 'Healthy', icon: ShieldCheck },
-        ].map((kpi) => (
-          <Card key={kpi.label} className="bg-white border-slate-200/80 shadow-none">
-            <CardContent className="p-4 space-y-1.5">
-              <p className="text-xs text-slate-500">{kpi.label}</p>
-              <p className="text-sm font-bold text-slate-900">{kpi.value}</p>
-              {kpi.badge && <Badge className="bg-emerald-100 text-emerald-700 border-0">{kpi.badge}</Badge>}
-              {kpi.sub && <p className="text-[11px] text-slate-500">{kpi.sub}</p>}
-              {kpi.pct && <div className="h-1.5 bg-purple-100 rounded-full overflow-hidden"><div className={`h-full bg-[#6d19e8] ${kpi.pct}`} /></div>}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-8 space-y-4">
-          <Card className="bg-white">
-            <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Backup Operations</CardTitle></CardHeader>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <Button className="bg-[#6d19e8] hover:bg-[#5814bd] text-white gap-2"><Play className="h-4 w-4" /> Run Backup Now</Button>
-              <Button variant="outline" className="border-purple-200 text-[#6d19e8] gap-2"><RotateCcw className="h-4 w-4" /> Restore from Backup</Button>
-              <Button variant="outline" className="border-purple-200 text-[#6d19e8] gap-2"><Download className="h-4 w-4" /> Download Backup</Button>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white">
-            <CardHeader className="pb-2 flex flex-row items-center justify-between">
-              <CardTitle className="text-sm font-semibold">Backup Jobs</CardTitle>
-              <span className="text-xs font-semibold text-[#6d19e8] cursor-pointer">View All →</span>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="border-b border-slate-200 text-slate-500">
-                  <tr><th className="py-2">Backup Name</th><th className="py-2">Type</th><th className="py-2">Scope</th><th className="py-2">Size</th><th className="py-2">Start Time</th><th className="py-2">Duration</th><th className="py-2">Status</th><th className="py-2">Actions</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {[
-                    ['Auto_Backup_Daily', 'Scheduled', 'Full (DB + Files)', '28.4 GB', '03 Dec 2026, 02:00 AM', '18 min'],
-                    ['Auto_Backup_Daily', 'Scheduled', 'Full (DB + Files)', '27.9 GB', '02 Dec 2026, 02:00 AM', '17 min'],
-                    ['Manual_Backup', 'On-Demand', 'Database Only', '6.2 GB', '01 Dec 2026, 11:15 AM', '6 min'],
-                  ].map(([n, t, sc, sz, st, du], idx) => (
-                    <tr key={idx}><td className="py-2.5 font-medium">{n}</td><td>{t}</td><td>{sc}</td><td>{sz}</td><td>{st}</td><td>{du}</td><td><Badge className="bg-emerald-100 text-emerald-700 border-0">Success</Badge></td><td><Eye className="h-4 w-4 text-[#6d19e8]" /></td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-white">
-            <CardHeader className="pb-2 flex flex-row items-center justify-between">
-              <CardTitle className="text-sm font-semibold">Restore Jobs</CardTitle>
-              <span className="text-xs font-semibold text-[#6d19e8] cursor-pointer">View All →</span>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="border-b border-slate-200 text-slate-500">
-                  <tr><th className="py-2">Restore From</th><th className="py-2">Restore To</th><th className="py-2">Scope</th><th className="py-2">Requested By</th><th className="py-2">Start Time</th><th className="py-2">Duration</th><th className="py-2">Status</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {[
-                    ['Backup_20261128_0200', 'Staging', 'Full (DB + Files)', 'N R Patnaik', '28 Nov 2026, 04:20 PM', '22 min'],
-                    ['Backup_20261125_0200', 'Development', 'Database Only', 'Team Lead', '25 Nov 2026, 03:10 PM', '8 min'],
-                    ['Backup_20261120_0200', 'Staging', 'Full (DB + Files)', 'Renu Bala', '20 Nov 2026, 04:15 PM', '20 min'],
-                  ].map(([rf, rt, sc, rb, st, du], idx) => (
-                    <tr key={idx}><td className="py-2.5 font-medium">{rf}</td><td>{rt}</td><td>{sc}</td><td>{rb}</td><td>{st}</td><td>{du}</td><td><Badge className="bg-emerald-100 text-emerald-700 border-0">Success</Badge></td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="lg:col-span-4 space-y-4">
-          <Card className="bg-white">
-            <CardHeader className="pb-2 flex flex-row items-center justify-between">
-              <CardTitle className="text-sm font-semibold">Backup Configuration</CardTitle>
-              <Button variant="outline" size="sm" className="h-7 text-xs border-purple-200 text-[#6d19e8]">Edit</Button>
-            </CardHeader>
-            <CardContent className="space-y-2 text-xs">
-              {[
-                ['Backup Schedule', 'Daily at 02:00 AM'],
-                ['Backup Type (Default)', 'Full (Database + Files)'],
-                ['Storage Location', 'AWS S3 (Primary)'],
-                ['Retention Period', '90 Days'],
-                ['Encryption', 'Enabled (AES-256)'],
-                ['Compression', 'Enabled'],
-                ['Backup Notifications', 'Email (Admin, Ops)'],
-              ].map(([k, v]) => (
-                <div key={k} className="flex justify-between py-1 border-b border-slate-100 last:border-0">
-                  <span className="text-slate-500">{k}</span>
-                  <span className="font-semibold text-slate-800">{v}</span>
+      {/* TAB 4: SCHEDULES */}
+      {activeTab === 'schedules' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle title="Automated Backup Schedules" icon={Calendar} />
+          <CardContent className="space-y-3 text-xs">
+            {[
+              { name: 'Daily Full Backup', cron: 'Every day at 02:00 AM IST', target: 'AWS S3 (Primary)', status: 'Active' },
+              { name: 'Hourly Incremental DB Snapshot', cron: 'Every 1 hour', target: 'PostgreSQL Read Replica', status: 'Active' },
+              { name: 'Weekly Compliance Archive', cron: 'Every Sunday at 04:00 AM IST', target: 'AWS S3 Glacier', status: 'Active' },
+            ].map((s) => (
+              <div key={s.name} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-4">
+                <div>
+                  <div className="font-bold text-slate-900">{s.name}</div>
+                  <div className="text-slate-500 mt-0.5">{s.cron} • Destination: {s.target}</div>
                 </div>
-              ))}
-            </CardContent>
-          </Card>
+                <StatusPill status={s.status} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
-          <Card className="bg-white">
-            <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Quick Actions</CardTitle></CardHeader>
-            <CardContent className="grid grid-cols-2 gap-2 text-xs">
-              <Button variant="outline" size="sm" className="justify-start gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#6d19e8]" /> Manage Schedules</Button>
-              <Button variant="outline" size="sm" className="justify-start gap-1.5"><Layers className="h-3.5 w-3.5 text-[#6d19e8]" /> Set Retention Policy</Button>
-              <Button variant="outline" size="sm" className="justify-start gap-1.5"><ShieldCheck className="h-3.5 w-3.5 text-[#6d19e8]" /> Test Restore</Button>
-              <Button variant="outline" size="sm" className="justify-start gap-1.5"><Trash2 className="h-3.5 w-3.5 text-[#6d19e8]" /> Cleanup Old Backups</Button>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+      {/* TAB 5: RETENTION & CLEANUP */}
+      {activeTab === 'retention' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle title="Retention & Cleanup Policy" icon={Archive} />
+          <CardContent className="space-y-3 text-xs max-w-xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <span className="text-slate-600">Daily Backup Retention</span>
+              <span className="font-bold text-slate-900">90 Days</span>
+            </div>
+            <div className="flex justify-between items-center border-b pb-2">
+              <span className="text-slate-600">Monthly Archive Retention</span>
+              <span className="font-bold text-slate-900">365 Days</span>
+            </div>
+            <Button onClick={() => setMessage('Cleaned up 14 expired backup snapshots (reclaimed 42 GB).')} className="bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">
+              Run Cleanup Now
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* TAB 6: CONFIGURATION */}
+      {activeTab === 'config' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle title="Storage & Encryption Configuration" icon={Settings} />
+          <CardContent className="space-y-3 text-xs max-w-xl">
+            {[
+              'AES-256 Server-Side Encryption',
+              'GZIP Archive Compression',
+              'Cross-Region Replication (ap-south-1 → ap-southeast-1)',
+              'Send email alerts on backup failure',
+            ].map((item) => (
+              <label key={item} className="flex items-center justify-between rounded-lg border border-slate-200 p-3 cursor-pointer">
+                <span className="font-medium text-slate-800">{item}</span>
+                <input type="checkbox" defaultChecked className="accent-[#6d19e8] h-4 w-4" />
+              </label>
+            ))}
+            <Button onClick={() => setMessage('Backup configuration updated.')} className="bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">
+              Save Configuration
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
