@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Table,
   FileText,
+  BookOpen,
   User,
   Settings,
   Shield,
@@ -61,6 +62,7 @@ import {
   MessageSquare,
   KeyRound,
   Headphones,
+  Globe,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -116,6 +118,26 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: TrendingUp,
         label: 'Financial & Operations Analytics',
         path: '/dashboard/financial-operations-analytics',
+      },
+      {
+        icon: Headphones,
+        label: 'Customer Support Dashboard',
+        path: '/dashboard/customer-support',
+      },
+      {
+        icon: Users,
+        label: 'Partner Support Dashboard',
+        path: '/dashboard/partner-support',
+      },
+      {
+        icon: BarChart3,
+        label: 'Revenue Reports',
+        path: '/dashboard/revenue-reports',
+      },
+      {
+        icon: Activity,
+        label: 'Support Performance',
+        path: '/dashboard/support-performance',
       },
     ],
   },
@@ -521,6 +543,172 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: Settings,
         label: 'Platform Settings',
         path: '/settings',
+      },
+    ],
+  },
+  {
+    title: 'Settings & Master',
+    items: [
+      {
+        icon: Settings,
+        label: 'Settings & Master',
+        path: '/settings-master/country-currency',
+        subItems: [
+          {
+            label: 'Organization Settings',
+            path: '/settings-master/organization-settings',
+          },
+          {
+            label: 'Country & Currency',
+            path: '/settings-master/country-currency',
+          },
+          {
+            label: 'Tax Masters',
+            path: '/settings-master/tax-masters',
+          },
+          {
+            label: 'Workflow Defaults',
+            path: '/settings-master/workflow-defaults',
+          },
+          {
+            label: 'Approval Rules',
+            path: '/settings-master/approval-rules',
+          },
+          {
+            label: 'Task Defaults',
+            path: '/settings-master/task-defaults',
+          },
+          {
+            label: 'Assignment Rules',
+            path: '/settings-master/assignment-rules',
+          },
+          {
+            label: 'Notifications',
+            path: '/settings-master/notifications',
+          },
+          {
+            label: 'SLAs & Escalations',
+            path: '/settings-master/slas-escalations',
+          },
+          {
+            label: 'Workflow Templates',
+            path: '/settings-master/workflow-templates',
+          },
+          {
+            label: 'Data Retention Policies',
+            path: '/settings-master/data-retention',
+          },
+          {
+            label: 'Global Feature Flags',
+            path: '/settings-master/feature-flags',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Growth & Marketing',
+    items: [
+      {
+        icon: Users,
+        label: 'Lead & Enquiry Management',
+        path: '/growth/lead-enquiry-management',
+      },
+      {
+        icon: Calendar,
+        label: 'Demo Requests',
+        path: '/growth/demo-requests',
+      },
+      {
+        icon: Megaphone,
+        label: 'Campaign Management',
+        path: '/growth/campaign-management',
+      },
+      {
+        icon: UserPlus,
+        label: 'Partner Recruitment',
+        path: '/growth/partner-recruitment',
+      },
+      {
+        icon: ArrowRight,
+        label: 'Referral Tracking',
+        path: '/growth/referral-tracking',
+      },
+      {
+        icon: TrendingUp,
+        label: 'Sales Pipeline',
+        path: '/growth/sales-pipeline',
+      },
+    ],
+  },
+  {
+    title: 'SLA Configuration',
+    items: [
+      {
+        icon: BarChart3,
+        label: 'Conversion Analytics',
+        path: '/growth/conversion-analytics',
+      },
+    ],
+  },
+  {
+    title: 'SLA Configuration',
+    items: [
+      {
+        icon: Settings,
+        label: 'SLA Configuration',
+        path: '/sla-configuration',
+      },
+    ],
+  },
+  {
+    title: 'Knowledge Base',
+    items: [
+      {
+        icon: BookOpen,
+        label: 'Knowledge Base',
+        path: '/knowledge-base',
+      },
+    ],
+  },
+  {
+    title: 'Ticket Management',
+    items: [
+      {
+        icon: Headphones,
+        label: 'Central Ticket Management',
+        path: '/ticket-management/central',
+      },
+      {
+        icon: UserCheck,
+        label: 'Customer Support',
+        path: '/ticket-management/customer-support',
+      },
+      {
+        icon: Users,
+        label: 'Partner Support',
+        path: '/ticket-management/partner-support',
+      },
+      {
+        icon: Sliders,
+        label: 'Ticket Assignment & Escalation',
+        path: '/ticket-management/assignment-escalation',
+      },
+    ],
+  },
+  {
+    title: 'Website CMS',
+    items: [
+      {
+        icon: Globe,
+        label: 'Foyertech Website',
+        path: '/website-cms/foyertech/pages',
+        subItems: [
+          { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
+          { label: 'Media Library', path: '/website-cms/foyertech/media' },
+          { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+          { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
+        ],
       },
     ],
   },

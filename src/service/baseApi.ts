@@ -10,7 +10,7 @@ export { getTenantName, normalizeApiUrl } from "./tenant";
  */
 export const baseApi = createApi({
   reducerPath: "baseApi",
-  baseQuery: async (args, api, extraOptions) => {
+  baseQuery: async (args, api, extraOptions?: { skipAuth?: boolean }) => {
     const tenantName = getTenantName() || 'pegatto_superadmin';
     const primaryHost = normalizeApiUrl();
 
@@ -38,7 +38,7 @@ export const baseApi = createApi({
           }
           return headers;
         },
-      })(args, api, extraOptions);
+      })(args, api, extraOptions ?? {});
     };
 
     let result = await executeQuery(primaryHost);
@@ -123,6 +123,12 @@ export const baseApi = createApi({
     "TenantRetention",
     "TenantPolicies",
     "TenantSummary",
+    "FoyertechCmsSchemas",
+    "FoyertechCmsPages",
+    "FoyertechCmsServices",
+    "FoyertechCmsIndustries",
+    "FoyertechCmsMedia",
+    "FoyertechCmsEmailConfigs",
   ],
   endpoints: () => ({}),
 });
