@@ -556,6 +556,58 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
+    title: 'Settings & Master',
+    items: [
+      {
+        icon: Settings,
+        label: 'Settings & Master',
+        path: '/settings-master/country-currency',
+        subItems: [
+          {
+            label: 'Organization Settings',
+            path: '/settings-master/organization-settings',
+          },
+          {
+            label: 'Country & Currency',
+            path: '/settings-master/country-currency',
+          },
+          {
+            label: 'Tax Masters',
+            path: '/settings-master/tax-masters',
+          },
+          {
+            label: 'Workflow Defaults',
+            path: '/settings-master/workflow-defaults',
+          },
+          {
+            label: 'Approval Rules',
+            path: '/settings-master/approval-rules',
+          },
+          {
+            label: 'Task Defaults',
+            path: '/settings-master/task-defaults',
+          },
+          {
+            label: 'Assignment Rules',
+            path: '/settings-master/assignment-rules',
+          },
+          {
+            label: 'Notifications',
+            path: '/settings-master/notifications',
+          },
+          {
+            label: 'SLAs & Escalations',
+            path: '/settings-master/slas-escalations',
+          },
+          {
+            label: 'Workflow Templates',
+            path: '/settings-master/workflow-templates',
+          },
+        ],
+      },
+    ],
+  },
+  {
     title: 'Growth & Marketing',
     items: [
       {
