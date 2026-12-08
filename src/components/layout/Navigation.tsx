@@ -62,6 +62,7 @@ import {
   MessageSquare,
   KeyRound,
   Headphones,
+  Globe,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
