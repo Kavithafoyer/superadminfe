@@ -106,8 +106,8 @@ export function ProductCategoryScreen({
     return null;
   });
 
-  // Drawer state
-  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(true);
+  // Drawer state (closed by default unless initialCategoryId or add_category mode is requested)
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(() => Boolean(initialCategoryId) || initialMode === 'add_category');
   const [drawerMode, setDrawerMode] = useState<'edit_category' | 'add_category'>(initialMode);
 
   // Form State: ONLY Category_Id, Category_Name (Product Category), Status, Description
@@ -130,23 +130,24 @@ export function ProductCategoryScreen({
   const [isImportExportOpen, setIsImportExportOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ProductCategoryRecord | null>(null);
 
-  // Sync selected category when categories load or change
+  // Sync selected category form only when an explicit initialCategoryId is provided
   useEffect(() => {
-    if (categories.length > 0 && selectedCategoryId === null && drawerMode === 'edit_category') {
-      const first = categories[0];
-      setSelectedCategoryId(first.id);
-      setCategoryForm({
-        Category_Id: first.Category_Id || first.Category_Code || '',
-        Category_Name: first.Category_Name || first.Category_Code || '',
-        Is_Active: first.Is_Active !== undefined ? first.Is_Active : true,
-        Description: first.Description || '',
-      });
+    if (categories.length > 0 && initialCategoryId && selectedCategoryId === Number(initialCategoryId) && drawerMode === 'edit_category') {
+      const matched = categories.find((c) => c.id === Number(initialCategoryId));
+      if (matched) {
+        setCategoryForm({
+          Category_Id: matched.Category_Id || matched.Category_Code || '',
+          Category_Name: matched.Category_Name || matched.Category_Code || '',
+          Is_Active: matched.Is_Active !== undefined ? matched.Is_Active : true,
+          Description: matched.Description || '',
+        });
+      }
     }
-  }, [categories, selectedCategoryId, drawerMode]);
+  }, [categories, initialCategoryId, selectedCategoryId, drawerMode]);
 
   const selectedCategory = useMemo(() => {
-    if (selectedCategoryId === null) return categories[0] || null;
-    return categories.find((c) => c.id === selectedCategoryId) || categories[0] || null;
+    if (selectedCategoryId === null) return null;
+    return categories.find((c) => c.id === selectedCategoryId) || null;
   }, [categories, selectedCategoryId]);
 
   // Select category from table

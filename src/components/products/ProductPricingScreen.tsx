@@ -447,6 +447,7 @@ export function ProductPricingScreen({
   const [bulkPreviewCount, setBulkPreviewCount] = useState<number | null>(null);
 
   // Right Panel State
+  const [isPanelOpen, setIsPanelOpen] = useState<boolean>(() => Boolean(initialPricingId) || initialMode === 'create');
   const [panelMode, setPanelMode] = useState<'view' | 'edit' | 'create'>(initialMode);
   const [rightSubTab, setRightSubTab] = useState<'overview' | 'details' | 'tiers' | 'applicability' | 'taxes'>(
     initialMode === 'create' ? 'details' : 'overview'
@@ -555,24 +556,24 @@ export function ProductPricingScreen({
     return Array.from(set);
   }, [formPlanOptions, pricingRules]);
 
-  // Sync selected rule cleanly when live pricing list loads
+  // Sync selected rule cleanly when live pricing list loads (only auto-select if initialPricingId or already selected)
   useEffect(() => {
     if (panelMode === 'create') return;
     if (pricingRules.length > 0) {
       const target =
         (initialPricingId && pricingRules.find((r) => r.id === initialPricingId || r.pricingId === initialPricingId)) ||
-        pricingRules.find((r) => r.id === selectedRuleId) ||
-        pricingRules[0];
+        (selectedRuleId ? pricingRules.find((r) => r.id === selectedRuleId) : undefined);
       if (target && (target.id !== selectedRuleId || formData.id !== target.id)) {
         setSelectedRuleId(target.id);
         setFormData({ ...target });
+        setIsPanelOpen(true);
       }
     }
   }, [pricingRules, selectedRuleId, initialPricingId, panelMode, formData.id]);
 
   // Active Selected Rule
   const selectedRule = useMemo(() => {
-    return pricingRules.find((r) => r.id === selectedRuleId) || pricingRules[0] || formData;
+    return (selectedRuleId ? pricingRules.find((r) => r.id === selectedRuleId) : undefined) || formData;
   }, [pricingRules, selectedRuleId, formData]);
 
   // Tab switch triggers live API calls
@@ -593,6 +594,7 @@ export function ProductPricingScreen({
   // Keep form data synced when switching selected row
   const handleSelectRow = (rule: PricingRule) => {
     setSelectedRuleId(rule.id);
+    setIsPanelOpen(true);
     if (panelMode === 'create') {
       setPanelMode('view');
       setRightSubTab('overview');
@@ -606,6 +608,7 @@ export function ProductPricingScreen({
     setFormData(createEmptyRule(firstProd?.Product_Name || 'Pegatto CRM', firstProd?.id ?? null));
     setPanelMode('create');
     setRightSubTab('details');
+    setIsPanelOpen(true);
   };
 
   // Switch to Edit Mode in Right Panel
@@ -613,6 +616,7 @@ export function ProductPricingScreen({
     const target = rule || selectedRule;
     if (target) {
       setSelectedRuleId(target.id);
+      setIsPanelOpen(true);
       setFormData({ ...target });
       setPanelMode('edit');
       setRightSubTab('details');
@@ -1134,7 +1138,7 @@ export function ProductPricingScreen({
              ============================================================== */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT COLUMN: TABLE CONTAINER */}
-            <div className="lg:col-span-7 space-y-3">
+            <div className={cn(isPanelOpen ? 'lg:col-span-7' : 'lg:col-span-12', 'space-y-3')}>
               {/* Search bar & Export / Columns buttons */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="relative flex-1 max-w-md">
@@ -1486,6 +1490,7 @@ export function ProductPricingScreen({
                 RIGHT COLUMN: CREATE / EDIT / OVERVIEW PANEL (~42% width)
                 Matching Pegatto standard next to the list page
                ============================================================== */}
+            {isPanelOpen && (
             <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
               {/* Panel Header */}
               <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white">
@@ -1521,19 +1526,36 @@ export function ProductPricingScreen({
                   </span>
 
                   {panelMode === 'view' ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => handleStartEdit()}
-                      className="h-7 text-xs bg-purple-50 hover:bg-purple-100 text-[#6222cc] border border-purple-200 font-semibold px-2.5 rounded-lg cursor-pointer"
-                    >
-                      <Edit2 className="h-3 w-3 mr-1" />
-                      Edit
-                    </Button>
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => handleStartEdit()}
+                        className="h-7 text-xs bg-purple-50 hover:bg-purple-100 text-[#6222cc] border border-purple-200 font-semibold px-2.5 rounded-lg cursor-pointer"
+                      >
+                        <Edit2 className="h-3 w-3 mr-1" />
+                        Edit
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsPanelOpen(false);
+                          setSelectedRuleId('');
+                        }}
+                        className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                        title="Close panel"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </>
                   ) : (
                     <button
                       type="button"
-                      onClick={handleCancelForm}
+                      onClick={() => {
+                        handleCancelForm();
+                        setIsPanelOpen(false);
+                        setSelectedRuleId('');
+                      }}
                       className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100"
                       title="Close edit"
                     >
@@ -2298,6 +2320,7 @@ export function ProductPricingScreen({
                 </div>
               )}
             </div>
+            )}
           </div>
         </>
       )}

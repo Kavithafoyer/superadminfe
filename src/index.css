@@ -259,15 +259,9 @@ html {
   zoom: 1;
 }
 
-@media (min-width: 1024px) and (max-width: 1599px) {
+@media (min-width: 1024px) {
   html {
-    font-size: 85%;
-  }
-}
-
-@media (min-width: 1600px) {
-  html {
-    font-size: 92%;
+    font-size: 87.5%;
   }
 }
 
@@ -275,6 +269,8 @@ html {
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
   zoom: 100%;
 }
 
@@ -287,12 +283,49 @@ html {
 }
 
 .app-page-shell h1 {
-  font-size: clamp(1.375rem, 1.25rem + 0.35vw, 1.5rem);
+  font-size: 1.5rem !important;
+  font-weight: 700;
   line-height: 1.3;
+}
+
+.app-page-shell h2 {
+  font-size: 1.125rem !important;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.app-page-shell h3 {
+  font-size: 0.9375rem !important;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .app-page-shell table {
   border-collapse: collapse;
+}
+
+.app-page-shell table th {
+  font-size: 0.75rem !important;
+  font-weight: 600;
+}
+
+.app-page-shell table td {
+  font-size: 0.8125rem !important;
+}
+
+.app-page-shell input:not([type="checkbox"]):not([type="radio"]),
+.app-page-shell select,
+.app-page-shell textarea {
+  font-size: 0.8125rem !important;
+}
+
+.app-page-shell label {
+  font-size: 0.75rem;
+}
+
+.app-page-shell [data-slot="card"],
+.app-page-shell .rounded-2xl {
+  border-radius: 12px;
 }
 
 /* Responsive Media Queries: Mobile (320-767), Tablet (768-1023), Laptop (1024-1439), Desktop (1440+) */
@@ -307,17 +340,13 @@ html {
   max-width: 100%;
 }
 
-.app-page-shell h2 {
-  font-size: clamp(1rem, 0.95rem + 0.25vw, 1.15rem);
-}
-
 @media (max-width: 767px) {
   .app-page-shell {
     padding: 1rem !important;
   }
 
   .app-page-shell h1 {
-    font-size: clamp(1.15rem, 1.05rem + 0.5vw, 1.375rem);
+    font-size: 1.25rem !important;
   }
 
   .app-page-shell [data-slot="card"],
