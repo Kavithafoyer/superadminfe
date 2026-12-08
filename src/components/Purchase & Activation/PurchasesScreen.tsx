@@ -41,9 +41,7 @@ import {
   downloadPurchaseActivationExportCsv,
 } from '@/service/api/superAdminService';
 
-interface LivePurchaseRecord extends PurchaseRecord {
-  backendId?: number;
-}
+type LivePurchaseRecord = PurchaseRecord;
 
 function mapBackendPurchase(row: any): LivePurchaseRecord {
   const timelineRaw = Array.isArray(row.Activation_Timeline) ? row.Activation_Timeline : [];
@@ -70,6 +68,9 @@ function mapBackendPurchase(row: any): LivePurchaseRecord {
 
   return {
     backendId: Number(row.id),
+    customerId: row.Customer_Id ? Number(row.Customer_Id) : undefined,
+    subscriptionId: row.Subscription_Id ? Number(row.Subscription_Id) : undefined,
+    subscriptionCode: row.subscription_code || undefined,
     id: row.Purchase_Id || row.Purchase_Code || `PUR-${row.id}`,
     customerTenant: row.customer_name || row.Customer_Name || 'Unknown Customer',
     product: (row.product_name || row.Product_Name || 'Pegatto CRM') as ProductType,
@@ -89,6 +90,7 @@ function mapBackendPurchase(row: any): LivePurchaseRecord {
 
 export function PurchasesScreen() {
   const [selectedPurchase, setSelectedPurchase] = useState<LivePurchaseRecord | null>(null);
+  const [editPurchase, setEditPurchase] = useState<LivePurchaseRecord | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(true);
   const [createResetKey, setCreateResetKey] = useState(0);
@@ -216,11 +218,13 @@ export function PurchasesScreen() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
-    const item = filteredPurchases.find((p) => p.id === id);
-    if (item) {
-      setIsModalOpen(false);
-      setSelectedPurchase(item);
-    }
+  };
+
+  const openPurchaseEditor = (purchase: LivePurchaseRecord) => {
+    setSelectedPurchase(purchase);
+    setEditPurchase(purchase);
+    setIsModalOpen(true);
+    setCreateResetKey((key) => key + 1);
   };
 
   const handleReset = () => {
@@ -291,6 +295,7 @@ export function PurchasesScreen() {
         <Button
           onClick={() => {
             setCreateResetKey((k) => k + 1);
+            setEditPurchase(null);
             setIsModalOpen(true);
           }}
           className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
@@ -605,10 +610,7 @@ export function PurchasesScreen() {
                     return (
                       <tr
                         key={purchase.id}
-                        onClick={() => {
-                          setIsModalOpen(false);
-                          setSelectedPurchase(purchase);
-                        }}
+                        onClick={() => openPurchaseEditor(purchase)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -616,10 +618,7 @@ export function PurchasesScreen() {
                       >
                         <td
                           className="p-3.5 text-center"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleSelect(purchase.id);
-                          }}
+                          onClick={(e) => e.stopPropagation()}
                         >
                           <input
                             type="checkbox"
@@ -630,7 +629,17 @@ export function PurchasesScreen() {
                         </td>
                         {visibleCols.purchaseId && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                            {purchase.id}
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openPurchaseEditor(purchase);
+                              }}
+                              aria-label={`Edit purchase ${purchase.id}`}
+                              className="cursor-pointer underline underline-offset-2"
+                            >
+                              {purchase.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.customer && (
@@ -697,6 +706,7 @@ export function PurchasesScreen() {
                             <button
                               type="button"
                               onClick={() => {
+                                setEditPurchase(null);
                                 setIsModalOpen(false);
                                 setSelectedPurchase(purchase);
                               }}
@@ -862,10 +872,12 @@ export function PurchasesScreen() {
           {isModalOpen || !selectedPurchase ? (
             <RegisterPurchaseModal
               key={createResetKey}
+              editPurchase={editPurchase ?? undefined}
               inline
               isOpen={true}
               canClose={Boolean(selectedPurchase)}
               onClose={() => {
+                setEditPurchase(null);
                 if (selectedPurchase) {
                   setIsModalOpen(false);
                 } else {
@@ -873,6 +885,7 @@ export function PurchasesScreen() {
                 }
               }}
               onSuccess={(newP) => {
+                setEditPurchase(null);
                 setSelectedPurchase(newP);
                 setIsModalOpen(false);
                 refetchPurchases();

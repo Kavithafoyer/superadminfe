@@ -4785,7 +4785,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updatePurchaseActivation: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/PurchaseActivationCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["PurchaseActivations"],
@@ -4945,7 +4945,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updatePurchaseInvoice: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/PurchaseInvoiceCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["PurchaseInvoices"],
@@ -5097,7 +5097,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     >({
       query: (body) => ({
         url: "superadmin/PurchasePaymentTransactionCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["PurchasePaymentTransactions", "PurchaseInvoices", "PurchaseActivations", "ActivationQueueRequests"],
@@ -5254,7 +5254,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updateActivationQueue: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/ActivationQueueRequestCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["ActivationQueueRequests"],
@@ -5399,7 +5399,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     updateActivationRecord: builder.mutation<any, Record<string, any>>({
       query: (body) => ({
         url: "superadmin/ActivationRecordCRUD/",
-        method: "PUT",
+        method: "PATCH",
         body,
       }),
       invalidatesTags: ["ActivationRecords"],

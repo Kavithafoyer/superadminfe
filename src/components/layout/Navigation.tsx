@@ -60,6 +60,7 @@ import {
   Mail,
   MessageSquare,
   KeyRound,
+  Headphones,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -540,6 +541,11 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: Ticket,
         label: 'Ticket Created List',
         path: '/ticket-management/tickets',
+      },
+      {
+        icon: Headphones,
+        label: 'Central Ticket Management',
+        path: '/ticket-management/central',
       },
     ],
   },
