@@ -546,58 +546,6 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
-    title: 'User & Access Management',
-    items: [
-      {
-        icon: Users,
-        label: 'User & Access Management',
-        path: '/user-access/internal-users',
-        subItems: [
-          {
-            label: 'Internal Users',
-            path: '/user-access/internal-users',
-          },
-          {
-            label: 'Roles & Permissions',
-            path: '/user-access/roles-permissions',
-          },
-          {
-            label: 'Product Admin Access',
-            path: '/user-access/product-admin-access',
-          },
-          {
-            label: 'Partner Admin Access',
-            path: '/user-access/partner-admin-access',
-          },
-          {
-            label: 'Access Groups',
-            path: '/user-access/access-groups',
-          },
-          {
-            label: 'Approval Workflows',
-            path: '/user-access/approval-workflows',
-          },
-          {
-            label: 'Login & Security',
-            path: '/user-access/login-security',
-          },
-          {
-            label: 'MFA & SSO Policies',
-            path: '/user-access/mfa-sso-policies',
-          },
-          {
-            label: 'Access Reviews',
-            path: '/user-access/access-reviews',
-          },
-          {
-            label: 'Admin Activity Logs',
-            path: '/user-access/admin-activity-logs',
-          },
-        ],
-      },
-    ],
-  },
-  {
     title: 'Settings & Master',
     items: [
       {
@@ -644,6 +592,14 @@ export const getMenuGroups = (): MenuSection[] => [
           {
             label: 'Workflow Templates',
             path: '/settings-master/workflow-templates',
+          },
+          {
+            label: 'Data Retention Policies',
+            path: '/settings-master/data-retention',
+          },
+          {
+            label: 'Global Feature Flags',
+            path: '/settings-master/feature-flags',
           },
         ],
       },
