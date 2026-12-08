@@ -42,6 +42,7 @@ import {
 } from '@/service/api/superAdminService';
 
 interface LiveActivationRecord extends ActivationRecord {
+  editData?: React.ComponentProps<typeof ActivateLicenseModal>['editRow'];
   backendId?: number;
 }
 
@@ -67,6 +68,7 @@ function mapBackendToActivation(row: any): LiveActivationRecord {
 
   return {
     backendId: Number(row.id),
+    editData: row,
     id: row.Activation_Id || row.Activation_Code || `ACT-${row.id}`,
     purchaseId: row.purchase_code || '-',
     customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
@@ -98,6 +100,15 @@ function mapBackendToActivation(row: any): LiveActivationRecord {
 
 export function ActivationsScreen() {
   const [selectedActivation, setSelectedActivation] = useState<LiveActivationRecord | null>(null);
+  const [editing, setEditing] = useState<LiveActivationRecord | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const openEditor = (record: LiveActivationRecord) => {
+    setSelectedActivation(record);
+    const canEdit = Boolean(record.backendId && record.editData);
+    setEditing(canEdit ? record : null);
+    setFormKey((key) => key + 1);
+    setIsModalOpen(canEdit);
+  };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(true);
 
@@ -271,7 +282,7 @@ export function ActivationsScreen() {
         </div>
 
         <Button
-          onClick={() => setIsModalOpen(true)}
+          onClick={() => { setEditing(null); setFormKey((key) => key + 1); setIsModalOpen(true); }}
           className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all shrink-0 cursor-pointer"
         >
           <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -602,16 +613,13 @@ export function ActivationsScreen() {
                   </tr>
                 ) : (
                   filteredActivations.map((activation) => {
-                    const isSelected = !isModalOpen && selectedActivation?.id === activation.id;
+                    const isSelected = (Boolean(editing) || !isModalOpen) && selectedActivation?.id === activation.id;
                     const isChecked = selectedIds.includes(activation.id);
 
                     return (
                       <tr
                         key={activation.id}
-                        onClick={() => {
-                          setSelectedActivation(activation);
-                          setIsModalOpen(false);
-                        }}
+                        onClick={() => openEditor(activation)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -633,7 +641,10 @@ export function ActivationsScreen() {
                         </td>
                         {visibleCols.activationId && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2">
-                            {activation.id}
+                            <button type="button" aria-label={`Edit ${activation.id}`} className="cursor-pointer underline"
+                              onClick={(event) => { event.stopPropagation(); openEditor(activation); }}>
+                              {activation.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.customer && (
@@ -688,6 +699,7 @@ export function ActivationsScreen() {
                             <button
                               type="button"
                               onClick={() => {
+                                setEditing(null);
                                 setIsModalOpen(false);
                                 setSelectedActivation(activation);
                               }}
@@ -838,9 +850,15 @@ export function ActivationsScreen() {
         <div className="lg:col-span-4 flex flex-col gap-4">
           {isModalOpen ? (
             <ActivateLicenseModal
+              key={formKey}
+              editRow={editing?.editData}
               inline
               isOpen={isModalOpen}
-              onClose={() => setIsModalOpen(false)}
+              onClose={() => { setEditing(null); setIsModalOpen(false); }}
+              onUpdated={(row) => {
+                setSelectedActivation(mapBackendToActivation(row));
+                refetchTab();
+              }}
               onSuccess={(newA) => {
                 setSelectedActivation(newA);
                 refetchTab();
@@ -1022,7 +1040,7 @@ export function ActivationsScreen() {
             </Button>
             <Button
               size="sm"
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => { setEditing(null); setFormKey((key) => key + 1); setIsModalOpen(true); }}
               className="text-xs px-2 bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold cursor-pointer shadow-xs"
             >
               New Activation

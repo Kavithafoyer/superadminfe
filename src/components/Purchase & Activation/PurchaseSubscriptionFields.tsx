@@ -23,9 +23,9 @@ export function formatPurchaseAmount(amount: number, currency = 'INR') {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: /^[A-Z]{3}$/.test(currency) ? currency : 'INR' }).format(amount);
 }
 
-export function usePurchaseSubscription(isOpen: boolean) {
-  const [customerId, setCustomerId] = useState('');
-  const [subscriptionId, setSubscriptionId] = useState('');
+export function usePurchaseSubscription(isOpen: boolean, initial?: { customerId?: number; subscriptionId?: number }) {
+  const [customerId, setCustomerId] = useState(initial?.customerId ? String(initial.customerId) : '');
+  const [subscriptionId, setSubscriptionId] = useState(initial?.subscriptionId ? String(initial.subscriptionId) : '');
   const [page, setPage] = useState(1);
   const accounts = useGetAccountFullListQuery(undefined, { skip: !isOpen });
   const { data: lookups } = useGetPurchaseActivationLookupsQuery(undefined, { skip: !isOpen });
@@ -86,19 +86,27 @@ export function usePurchaseSubscription(isOpen: boolean) {
 
 const selectClass = 'mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900';
 
-export function PurchaseSubscriptionFields({ flow }: { flow: ReturnType<typeof usePurchaseSubscription> }) {
+export function PurchaseSubscriptionFields({ flow, locked, saved }: {
+  flow: ReturnType<typeof usePurchaseSubscription>;
+  locked?: boolean;
+  saved?: { customerTenant: string; subscriptionCode?: string; amount?: number; currency?: string };
+}) {
   const { accounts, customerId, subscriptions, detail, planQuery, selection, subscriptionId, page } = flow;
   const rows = subscriptions.currentData?.results?.filter(
     (row) => String(referenceId(row.Customer_Id)) === customerId
   ) ?? [];
+  const currentSubscription = detail.currentData;
+  const showSelectedOption = subscriptionId && !rows.some((row) => String(row.id) === subscriptionId);
+  const showCustomerOption = customerId && !accounts.data?.some((account) => String(account.id) === customerId);
   const failure = [accounts, subscriptions, detail, planQuery].find((query) => query.isError);
 
   return (
     <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
       <label className="block font-semibold">
         Customer / Tenant
-        <select required value={customerId} onChange={(e) => flow.selectCustomer(e.target.value)} className={selectClass}>
+        <select required disabled={locked} value={customerId} onChange={(e) => flow.selectCustomer(e.target.value)} className={selectClass}>
           <option value="">{accounts.isFetching ? 'Loading customers…' : 'Select a customer'}</option>
+          {showCustomerOption && <option value={customerId}>{saved?.customerTenant || customerId}</option>}
           {accounts.data?.map((customer) => (
             <option key={customer.id} value={customer.id}>
               {customer.Organization_Name || customer.Contact_Name || customer.Account_Id}
@@ -112,11 +120,17 @@ export function PurchaseSubscriptionFields({ flow }: { flow: ReturnType<typeof u
         <select
           required
           value={subscriptionId}
-          disabled={!customerId || subscriptions.isFetching}
+          disabled={locked || !customerId || subscriptions.isFetching}
           onChange={(e) => flow.setSubscriptionId(e.target.value)}
           className={selectClass}
         >
           <option value="">{subscriptions.isFetching ? 'Loading subscriptions…' : 'Select a subscription'}</option>
+          {showSelectedOption && (
+            <option value={subscriptionId}>
+              {currentSubscription?.Subscription_Id || saved?.subscriptionCode || subscriptionId}
+              {currentSubscription?.Subscription_Name ? ` / ${currentSubscription.Subscription_Name}` : ''}
+            </option>
+          )}
           {rows.map((row) => (
             <option key={row.id} value={row.id}>
               {row.Subscription_Id || row.id} · {row.Subscription_Name || row.Plan_Name || 'Subscription'}
@@ -124,15 +138,15 @@ export function PurchaseSubscriptionFields({ flow }: { flow: ReturnType<typeof u
           ))}
         </select>
       </label>
-      {customerId && (page > 1 || subscriptions.currentData?.next) && (
+      {!locked && customerId && (page > 1 || subscriptions.currentData?.next) && (
         <div className="flex items-center justify-between gap-2">
           <Button type="button" variant="outline" size="sm" disabled={page === 1 || subscriptions.isFetching}
-            onClick={() => { flow.setSubscriptionId(''); flow.setPage(page - 1); }}>
+            onClick={() => flow.setPage(page - 1)}>
             Previous
           </Button>
           <span>Page {page}</span>
           <Button type="button" variant="outline" size="sm" disabled={!subscriptions.currentData?.next || subscriptions.isFetching}
-            onClick={() => { flow.setSubscriptionId(''); flow.setPage(page + 1); }}>
+            onClick={() => flow.setPage(page + 1)}>
             Next
           </Button>
         </div>
@@ -144,7 +158,7 @@ export function PurchaseSubscriptionFields({ flow }: { flow: ReturnType<typeof u
         </div>
       ) : !accounts.isFetching && accounts.data?.length === 0 ? (
         <p role="status">No customers found.</p>
-      ) : customerId && !subscriptions.isFetching && rows.length === 0 ? (
+      ) : customerId && !subscriptions.isFetching && rows.length === 0 && !subscriptionId ? (
         <p role="status">No subscriptions found for this customer.</p>
       ) : subscriptionId && (detail.isFetching || planQuery.isFetching) ? (
         <p role="status">Loading subscription and plan details…</p>
@@ -177,8 +191,8 @@ export function PurchaseSubscriptionFields({ flow }: { flow: ReturnType<typeof u
             ) : <p className="mt-1">No add-ons</p>}
           </div>
           <div className="flex justify-between gap-2 border-t border-slate-200 pt-2 font-semibold dark:border-slate-800">
-            <span>Subscription amount</span>
-            <span>{formatPurchaseAmount(selection.amount, selection.currency)}</span>
+            <span>{locked && saved?.amount !== undefined ? 'Purchase amount' : 'Subscription amount'}</span>
+            <span>{locked && saved?.amount !== undefined ? formatPurchaseAmount(saved.amount, saved.currency) : formatPurchaseAmount(selection.amount, selection.currency)}</span>
           </div>
         </div>
       )}

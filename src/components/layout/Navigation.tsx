@@ -60,6 +60,7 @@ import {
   Mail,
   MessageSquare,
   KeyRound,
+  Headphones,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -323,6 +324,55 @@ export const getMenuGroups = (): MenuSection[] => [
   },
 
   {
+    title: 'Integration Management',
+    items: [
+      {
+        icon: Plug,
+        label: 'Integration Management',
+        path: '/integrations/registry',
+        subItems: [
+          {
+            label: 'Integration Registry',
+            path: '/integrations/registry',
+          },
+          {
+            label: 'WhatsApp & Email Dashboard',
+            path: '/integrations/whatsapp-email',
+          },
+          {
+            label: 'WhatsApp & Email Messaging Interface',
+            path: '/integrations/whatsapp-email/messaging',
+          },
+          {
+            label: 'Payment Gateway Configuration',
+            path: '/integrations/payment-gateways',
+          },
+          {
+            label: 'SMS Providers Configuration',
+            path: '/integrations/sms-providers',
+          },
+          {
+            label: 'Connector Management',
+            path: '/integrations/third-party-connectors',
+          },
+          {
+            label: 'API Keys & Webhooks',
+            path: '/integrations/api-keys-webhooks',
+          },
+          {
+            label: 'API Key Creation Panel',
+            path: '/integrations/api-keys-webhooks/create',
+          },
+          {
+            label: 'Integration Logs',
+            path: '/integrations/logs',
+          },
+        ],
+      },
+    ],
+  },
+
+  {
     title: 'Sales Module',
     items: [
       {
@@ -410,171 +460,6 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: BarChart3,
         label: 'Revenue Reports',
         path: '/finance/revenue-reports',
-      },
-      {
-        icon: Plug,
-        label: 'Integration Registry',
-        path: '/integrations/registry',
-      },
-      {
-        icon: Mail,
-        label: 'WhatsApp & Email',
-        path: '/integrations/whatsapp-email',
-      },
-      {
-        icon: CreditCard,
-        label: 'Payment Gateways',
-        path: '/integrations/payment-gateways',
-      },
-      {
-        icon: MessageSquare,
-        label: 'SMS Providers',
-        path: '/integrations/sms-providers',
-      },
-      {
-        icon: Puzzle,
-        label: 'Third-party Connectors',
-        path: '/integrations/third-party-connectors',
-      },
-      {
-        icon: KeyRound,
-        label: 'API Keys & Webhooks',
-        path: '/integrations/api-keys-webhooks',
-      },
-      {
-        icon: Layers,
-        label: 'Plans Management',
-        path: '/sales/plans',
-      },
-      {
-        icon: CreditCard,
-        label: 'Subscriptions',
-        path: '/sales/subscriptions',
-      },
-      {
-        icon: Receipt,
-        label: 'Sales Invoices',
-        path: '/sales/invoices',
-      },
-      {
-        icon: DollarSign,
-        label: 'Payments',
-        path: '/sales/payments',
-      },
-      {
-        icon: Server,
-        label: 'Instance Requests',
-        path: '/sales/instance-requests',
-      },
-      {
-        icon: Cpu,
-        label: 'Instance Creation',
-        path: '/sales/instance-creation',
-      },
-    ],
-  },
-  {
-    title: 'License & Operations',
-    items: [
-      {
-        icon: Building2,
-        label: 'Customer Accounts',
-        path: '/accounts',
-      },
-      {
-        icon: UserPlus,
-        label: 'Additional License',
-        path: '/customer/additional-license',
-      },
-      {
-        icon: HardDrive,
-        label: 'Additional Storage',
-        path: '/customer/additional-storage',
-      },
-      {
-        icon: CalendarClock,
-        label: 'Renewal Due',
-        path: '/customer/renewal-due',
-      },
-      {
-        icon: UserMinus,
-        label: 'Cancel Plan',
-        path: '/customer/cancel-plan',
-      },
-    ],
-  },
-  {
-    title: 'Task Management',
-    items: [
-      {
-        icon: CheckSquare,
-        label: 'List Task',
-        path: '/task-management/tasks',
-      },
-      {
-        icon: Kanban,
-        label: 'Task Status',
-        path: '/task-management/status',
-      },
-      {
-        icon: BarChart2,
-        label: 'Task Gantt Chart',
-        path: '/task-management/gantt',
-      },
-      {
-        icon: Calendar,
-        label: 'Task Calendar',
-        path: '/task-management/calendar',
-      },
-    ],
-  },
-  {
-    title: 'Ticket Management',
-    items: [
-      {
-        icon: Users,
-        label: 'Ticket Groups',
-        path: '/ticket-management/groups',
-      },
-      {
-        icon: Ticket,
-        label: 'Ticket Created List',
-        path: '/ticket-management/tickets',
-      },
-    ],
-  },
-  {
-    title: 'Settings Module',
-    items: [
-      {
-        icon: Menu,
-        label: 'Product Menu Setup',
-        path: '/settings/product-menu',
-      },
-      {
-        icon: Building2,
-        label: 'Company Details',
-        path: '/settings/company-details',
-      },
-      {
-        icon: Users,
-        label: 'Roles & Users',
-        path: '/settings/roles-users',
-      },
-      {
-        icon: HardDrive,
-        label: 'Storage Master',
-        path: '/settings/storage',
-      },
-      {
-        icon: UserCheck,
-        label: 'User Master',
-        path: '/settings/user-master',
-      },
-      {
-        icon: Sliders,
-        label: 'System Preference',
-        path: '/settings/preferences',
       },
     ],
   },
@@ -794,6 +679,14 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
   // Usage module aliases
   if (targetPath === '/usage') {
     return currentPath === '/usage' || currentPath === '/subscriptions/usage';
+  }
+
+  // Integration Management exact sub-routes
+  if (
+    targetPath === '/integrations/whatsapp-email' ||
+    targetPath === '/integrations/api-keys-webhooks'
+  ) {
+    return currentPath === targetPath;
   }
 
   // Nested paths (e.g., /products/configuration/branding matches /products/configuration)

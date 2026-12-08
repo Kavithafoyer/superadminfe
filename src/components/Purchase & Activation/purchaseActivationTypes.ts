@@ -29,6 +29,10 @@ export type PaymentTxnRecord = PaymentTransactionRecord;
 
 // 1. Purchase Item
 export interface PurchaseRecord {
+  backendId?: number;
+  customerId?: number;
+  subscriptionId?: number;
+  subscriptionCode?: string;
   id: string; // e.g. PUR-100458
   customerTenant: string;
   product: ProductType;
