@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowRight, Clock, FileText, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -14,6 +14,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   type CmsDocumentSummary,
   useGetFoyertechIndustriesQuery,
@@ -40,31 +41,31 @@ interface KindMetadata {
 
 const KIND_METADATA: Record<CmsDocumentKind, KindMetadata> = {
   pages: {
-    title: 'Pages',
-    description: 'Edit global content, metadata, and sections for Foyertech website pages.',
+    title: 'Main Pages',
+    description: 'Edit global content, metadata, and sections for Foyertech main website pages.',
     badge: 'pages',
     routeBase: '/website-cms/foyertech/pages',
     chipPrefix: '',
     sortByOrder: false,
-    emptyMessage: 'No pages found.',
+    emptyMessage: 'No main pages found.',
   },
   services: {
-    title: 'Services',
-    description: 'Edit Foyertech service pages and review their display order.',
+    title: 'Service Pages',
+    description: 'Edit the 6 dedicated Foyertech service detail pages and review their display order.',
     badge: 'services',
     routeBase: '/website-cms/foyertech/services',
     chipPrefix: '/services',
     sortByOrder: true,
-    emptyMessage: 'No services found.',
+    emptyMessage: 'No service pages found.',
   },
   industries: {
-    title: 'Industries',
-    description: 'Edit Foyertech industry vertical pages and review their display order.',
+    title: 'Industry Pages',
+    description: 'Edit the 6 dedicated Foyertech industry detail pages and review their display order.',
     badge: 'industries',
     routeBase: '/website-cms/foyertech/industries',
     chipPrefix: '/industries',
     sortByOrder: true,
-    emptyMessage: 'No industries found.',
+    emptyMessage: 'No industry pages found.',
   },
 };
 
@@ -103,24 +104,25 @@ function getErrorMessage(error: unknown): string {
   return 'Failed to load CMS documents.';
 }
 
-/** Lists Foyertech CMS pages, services, or industries with loading and retry states. */
+/** Tabbed Content & Pages hub listing Main Pages, Service Pages, and Industry Pages. */
 export function DocumentListScreen({ kind }: DocumentListScreenProps) {
-  const meta = KIND_METADATA[kind];
+  const [activeKind, setActiveKind] = useState<CmsDocumentKind>(kind);
+  const meta = KIND_METADATA[activeKind];
 
-  const pagesQuery = useGetFoyertechPagesQuery(undefined, { skip: kind !== 'pages' });
-  const servicesQuery = useGetFoyertechServicesQuery(undefined, { skip: kind !== 'services' });
-  const industriesQuery = useGetFoyertechIndustriesQuery(undefined, { skip: kind !== 'industries' });
+  const pagesQuery = useGetFoyertechPagesQuery(undefined, { skip: activeKind !== 'pages' });
+  const servicesQuery = useGetFoyertechServicesQuery(undefined, { skip: activeKind !== 'services' });
+  const industriesQuery = useGetFoyertechIndustriesQuery(undefined, { skip: activeKind !== 'industries' });
 
   const activeQuery =
-    kind === 'pages'
+    activeKind === 'pages'
       ? pagesQuery
-      : kind === 'services'
+      : activeKind === 'services'
         ? servicesQuery
         : industriesQuery;
 
   const documents = useMemo<CmsDocumentSummary[]>(() => {
     const raw = activeQuery.data ?? [];
-    if (kind === 'pages') {
+    if (activeKind === 'pages') {
       return raw.filter((doc) => doc.slug !== 'site-settings');
     }
     if (meta.sortByOrder) {
@@ -129,20 +131,31 @@ export function DocumentListScreen({ kind }: DocumentListScreenProps) {
       );
     }
     return raw;
-  }, [activeQuery.data, kind, meta.sortByOrder]);
+  }, [activeQuery.data, activeKind, meta.sortByOrder]);
 
   return (
     <section className="space-y-6">
       <CmsPageHeader
-        title={meta.title}
+        title="Content & Pages"
         description={meta.description}
         badge={meta.badge}
         breadcrumbs={[
           { label: 'Website CMS' },
           { label: 'Foyertech Website', href: '/website-cms/foyertech/pages' },
-          { label: meta.title },
+          { label: 'Content & Pages' },
         ]}
       />
+
+      <Tabs
+        value={activeKind}
+        onValueChange={(next) => setActiveKind(next as CmsDocumentKind)}
+      >
+        <TabsList className="w-fit">
+          <TabsTrigger value="pages">Main Pages</TabsTrigger>
+          <TabsTrigger value="services">Service Pages</TabsTrigger>
+          <TabsTrigger value="industries">Industry Pages</TabsTrigger>
+        </TabsList>
+      </Tabs>
 
       {activeQuery.isLoading ? (
         <div

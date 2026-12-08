@@ -619,12 +619,10 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Foyertech Website',
         path: '/website-cms/foyertech/pages',
         subItems: [
-          { label: 'Pages', path: '/website-cms/foyertech/pages' },
-          { label: 'Services', path: '/website-cms/foyertech/services' },
-          { label: 'Industries', path: '/website-cms/foyertech/industries' },
-          { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+          { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
           { label: 'Media Library', path: '/website-cms/foyertech/media' },
-          { label: 'Email Configs', path: '/website-cms/foyertech/email-configs' },
+          { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+          { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
         ],
       },
     ],
@@ -713,6 +711,18 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
   // Usage module aliases
   if (targetPath === '/usage') {
     return currentPath === '/usage' || currentPath === '/subscriptions/usage';
+  }
+
+  // Website CMS: Content & Pages groups Main Pages, Service Pages, and Industry Pages
+  if (targetPath === '/website-cms/foyertech/pages') {
+    return (
+      currentPath === '/website-cms/foyertech/pages' ||
+      currentPath.startsWith('/website-cms/foyertech/pages/') ||
+      currentPath === '/website-cms/foyertech/services' ||
+      currentPath.startsWith('/website-cms/foyertech/services/') ||
+      currentPath === '/website-cms/foyertech/industries' ||
+      currentPath.startsWith('/website-cms/foyertech/industries/')
+    );
   }
 
   // Nested paths (e.g., /products/configuration/branding matches /products/configuration)

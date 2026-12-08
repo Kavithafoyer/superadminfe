@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getMenuGroups } from '@/components/layout/Navigation';
+import { getMenuGroups, isRouteActive } from '@/components/layout/Navigation';
 import {
   useGetFoyertechIndustriesQuery,
   useGetFoyertechPagesQuery,
@@ -31,7 +31,7 @@ function idleQueryResult() {
 }
 
 describe('Navigation Website CMS menu group', () => {
-  it('contains Website CMS -> Foyertech Website with all 6 sub-item routes', () => {
+  it('contains Website CMS -> Foyertech Website with the 4 grouped sub-item routes', () => {
     const groups = getMenuGroups();
     const cmsGroup = groups.find((group) => group.title === 'Website CMS');
 
@@ -42,13 +42,18 @@ describe('Navigation Website CMS menu group', () => {
     expect(foyertechItem?.label).toBe('Foyertech Website');
     expect(foyertechItem?.path).toBe('/website-cms/foyertech/pages');
     expect(foyertechItem?.subItems).toEqual([
-      { label: 'Pages', path: '/website-cms/foyertech/pages' },
-      { label: 'Services', path: '/website-cms/foyertech/services' },
-      { label: 'Industries', path: '/website-cms/foyertech/industries' },
-      { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+      { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
       { label: 'Media Library', path: '/website-cms/foyertech/media' },
-      { label: 'Email Configs', path: '/website-cms/foyertech/email-configs' },
+      { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+      { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
     ]);
+  });
+
+  it('highlights Content & Pages for pages, services, and industries routes', () => {
+    expect(isRouteActive('/website-cms/foyertech/pages', '/website-cms/foyertech/pages/home-page')).toBe(true);
+    expect(isRouteActive('/website-cms/foyertech/pages', '/website-cms/foyertech/services/ai-automation')).toBe(true);
+    expect(isRouteActive('/website-cms/foyertech/pages', '/website-cms/foyertech/industries/education')).toBe(true);
+    expect(isRouteActive('/website-cms/foyertech/pages', '/website-cms/foyertech/media')).toBe(false);
   });
 });
 
@@ -108,7 +113,10 @@ describe('DocumentListScreen', () => {
     expect(useGetFoyertechServicesQuery).toHaveBeenCalledWith(undefined, { skip: true });
     expect(useGetFoyertechIndustriesQuery).toHaveBeenCalledWith(undefined, { skip: true });
 
-    expect(screen.getByRole('heading', { level: 1, name: 'Pages' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Content & Pages' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Main Pages' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Service Pages' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Industry Pages' })).toBeTruthy();
     expect(screen.getByText('Home Page')).toBeTruthy();
     expect(screen.getByText('About Us')).toBeTruthy();
     expect(screen.queryByText('Site Settings')).toBeNull();
@@ -251,5 +259,32 @@ describe('DocumentListScreen', () => {
     const retryButton = screen.getByRole('button', { name: 'Retry' });
     fireEvent.click(retryButton);
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches between Main Pages, Service Pages, and Industry Pages tabs', () => {
+    vi.mocked(useGetFoyertechServicesQuery).mockReturnValue({
+      data: [
+        {
+          id: 10,
+          slug: 'ai-automation',
+          title: 'AI & Automation',
+          display_order: 1,
+          updated_at: '2026-12-01T09:00:00Z',
+          updated_by: 1,
+        },
+      ],
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useGetFoyertechServicesQuery>);
+
+    render(<DocumentListScreen kind="pages" />);
+    expect(screen.getByRole('tab', { name: 'Main Pages' }).getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Service Pages' }));
+    expect(screen.getByRole('tab', { name: 'Service Pages' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('AI & Automation')).toBeTruthy();
   });
 });
