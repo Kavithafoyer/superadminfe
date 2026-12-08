@@ -659,11 +659,11 @@ export function KnowledgeBaseScreen() {
                           </button>
 
                           {openMenuId === art.id && (
-                            <div className="absolute right-3 top-9 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-40 text-left text-xs">
+                            <div className="absolute right-3 top-9 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-50 flex flex-col text-left text-xs">
                               <button
                                 type="button"
                                 onClick={() => openEditArticle(art)}
-                                className="w-full px-3 py-1.5 hover:bg-purple-50 text-slate-700 cursor-pointer"
+                                className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 text-slate-700 cursor-pointer"
                               >
                                 Edit Article
                               </button>
@@ -683,7 +683,7 @@ export function KnowledgeBaseScreen() {
                                   );
                                   setOpenMenuId(null);
                                 }}
-                                className="w-full px-3 py-1.5 hover:bg-purple-50 text-slate-700 cursor-pointer"
+                                className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 text-slate-700 cursor-pointer"
                               >
                                 Toggle Status
                               </button>

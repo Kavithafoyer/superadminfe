@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Headphones,
   Plus,
@@ -27,15 +27,8 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import { TicketInlineSidePanel } from './TicketInlineSidePanel';
 import {
   CentralTicket,
   TicketPriority,
@@ -146,6 +139,21 @@ export function SupportTicketsBoard({
   const pageSize = 5;
 
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const closeMenu = () => {
+      setOpenMenuId(null);
+      setMenuPos(null);
+    };
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('resize', closeMenu);
+    return () => {
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('resize', closeMenu);
+    };
+  }, [openMenuId]);
   const [viewingTicket, setViewingTicket] = useState<CentralTicket | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editingTicket, setEditingTicket] = useState<CentralTicket | null>(null);
@@ -267,6 +275,7 @@ export function SupportTicketsBoard({
   };
 
   const openCreateModal = () => {
+    setViewingTicket(null);
     setEditingTicket(null);
     setFormState({
       subject: '',
@@ -283,6 +292,7 @@ export function SupportTicketsBoard({
   };
 
   const openEditModal = (ticket: CentralTicket) => {
+    setViewingTicket(null);
     setEditingTicket(ticket);
     setFormState({
       subject: ticket.subject,
@@ -551,8 +561,18 @@ export function SupportTicketsBoard({
         })}
       </div>
 
-      {/* 3. Main Content Card: Filters + Table + Pagination */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
+      {/* 3. Main Content Area: Table + Optional Right Side Create/Edit/View Panel */}
+      <div
+        className={cn(
+          formOpen || viewingTicket ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start' : 'w-full'
+        )}
+      >
+        <div
+          className={cn(
+            'bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden',
+            (formOpen || viewingTicket) && 'lg:col-span-8'
+          )}
+        >
         {/* Search & Filters */}
         <div className="p-4 border-b border-slate-100 dark:border-slate-800">
           <div className="flex flex-wrap items-center gap-2">
@@ -651,7 +671,7 @@ export function SupportTicketsBoard({
           <table className="w-full text-left text-xs">
             <thead className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 font-bold">
               <tr>
-                <th className="p-3.5 w-10 text-center">
+                <th className="px-2.5 py-3 w-9 text-center">
                   <input
                     type="checkbox"
                     checked={allOnPageSelected}
@@ -660,28 +680,28 @@ export function SupportTicketsBoard({
                     className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                   />
                 </th>
-                <th className="p-3.5 font-bold w-10">#</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">Ticket ID</th>
-                <th className="p-3.5 font-bold min-w-[180px]">Subject</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">{entityLabel}</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">Product</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">Category</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">Priority</th>
+                <th className="px-2 py-3 font-bold w-8">#</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">Ticket ID</th>
+                <th className="px-2.5 py-3 font-bold min-w-[160px]">Subject</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">{entityLabel}</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">Product</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">Category</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">Priority</th>
                 {statusBeforeAssignee ? (
                   <>
-                    <th className="p-3.5 font-bold whitespace-nowrap">Status</th>
-                    <th className="p-3.5 font-bold whitespace-nowrap">Assigned To</th>
+                    <th className="px-2.5 py-3 font-bold whitespace-nowrap">Status</th>
+                    <th className="px-2.5 py-3 font-bold whitespace-nowrap">Assigned To</th>
                   </>
                 ) : (
                   <>
-                    <th className="p-3.5 font-bold whitespace-nowrap">Assigned To</th>
-                    <th className="p-3.5 font-bold whitespace-nowrap">Status</th>
+                    <th className="px-2.5 py-3 font-bold whitespace-nowrap">Assigned To</th>
+                    <th className="px-2.5 py-3 font-bold whitespace-nowrap">Status</th>
                   </>
                 )}
-                <th className="p-3.5 font-bold text-center whitespace-nowrap">SLA</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">Created On</th>
-                <th className="p-3.5 font-bold whitespace-nowrap">Updated On</th>
-                <th className="px-2.5 py-3 font-bold text-center whitespace-nowrap min-w-[108px]">Actions</th>
+                <th className="px-2.5 py-3 font-bold text-center whitespace-nowrap">SLA</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">Created On</th>
+                <th className="px-2.5 py-3 font-bold whitespace-nowrap">Updated On</th>
+                <th className="px-2.5 py-3 font-bold text-center whitespace-nowrap min-w-[104px]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -697,7 +717,7 @@ export function SupportTicketsBoard({
                   const isChecked = selectedIds.includes(ticket.id);
 
                   const statusCell = (
-                    <td className="p-3.5 whitespace-nowrap">
+                    <td className="px-2.5 py-3 whitespace-nowrap">
                       <span
                         className={cn(
                           'inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
@@ -710,7 +730,7 @@ export function SupportTicketsBoard({
                   );
 
                   const assigneeCell = (
-                    <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                    <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                       {ticket.assignedTo}
                     </td>
                   );
@@ -723,7 +743,7 @@ export function SupportTicketsBoard({
                         isChecked && 'bg-purple-50/40 dark:bg-purple-950/30'
                       )}
                     >
-                      <td className="p-3.5 text-center">
+                      <td className="px-2.5 py-3 text-center">
                         <input
                           type="checkbox"
                           checked={isChecked}
@@ -732,31 +752,34 @@ export function SupportTicketsBoard({
                           className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] cursor-pointer"
                         />
                       </td>
-                      <td className="p-3.5 text-slate-800 dark:text-slate-200 font-semibold">
+                      <td className="px-2 py-3 text-slate-800 dark:text-slate-200 font-semibold">
                         {rowNo}
                       </td>
-                      <td className="p-3.5 whitespace-nowrap">
+                      <td className="px-2.5 py-3 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setViewingTicket(ticket)}
+                          onClick={() => {
+                            setFormOpen(false);
+                            setViewingTicket(ticket);
+                          }}
                           className="font-bold text-[#6222cc] hover:underline underline-offset-2 cursor-pointer"
                         >
                           {ticket.ticketId}
                         </button>
                       </td>
-                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100 max-w-[200px]">
+                      <td className="px-2.5 py-3 font-semibold text-slate-900 dark:text-slate-100 max-w-[190px]">
                         {ticket.subject}
                       </td>
-                      <td className="p-3.5 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                         {ticket.customerTenant}
                       </td>
-                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {ticket.product}
                       </td>
-                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {ticket.category}
                       </td>
-                      <td className="p-3.5 whitespace-nowrap">
+                      <td className="px-2.5 py-3 whitespace-nowrap">
                         <span
                           className={cn(
                             'inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
@@ -777,7 +800,7 @@ export function SupportTicketsBoard({
                           {statusCell}
                         </>
                       )}
-                      <td className="p-3.5 text-center">
+                      <td className="px-2.5 py-3 text-center">
                         <div className="inline-flex items-center justify-center">
                           {ticket.slaStatus === 'on_track' ? (
                             <span
@@ -803,13 +826,13 @@ export function SupportTicketsBoard({
                           )}
                         </div>
                       </td>
-                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div>{ticket.createdDate}</div>
                         <div className="text-[11px] text-slate-600 dark:text-slate-400">
                           {ticket.createdTime}
                         </div>
                       </td>
-                      <td className="p-3.5 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                      <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         <div>{ticket.updatedDate}</div>
                         <div className="text-[11px] text-slate-600 dark:text-slate-400">
                           {ticket.updatedTime}
@@ -822,7 +845,10 @@ export function SupportTicketsBoard({
                         >
                           <button
                             type="button"
-                            onClick={() => setViewingTicket(ticket)}
+                            onClick={() => {
+                              setFormOpen(false);
+                              setViewingTicket(ticket);
+                            }}
                             title="View Ticket"
                             className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                           >
@@ -838,9 +864,21 @@ export function SupportTicketsBoard({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setOpenMenuId((prev) => (prev === ticket.id ? null : ticket.id))
-                            }
+                            onClick={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              if (openMenuId === ticket.id) {
+                                setOpenMenuId(null);
+                                setMenuPos(null);
+                              } else {
+                                const menuHeight = 180;
+                                const openUp = rect.bottom + menuHeight > window.innerHeight;
+                                setOpenMenuId(ticket.id);
+                                setMenuPos({
+                                  top: openUp ? rect.top - menuHeight - 4 : rect.bottom + 4,
+                                  left: Math.max(8, rect.right - 176),
+                                });
+                              }
+                            }}
                             title="More Actions"
                             className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                           >
@@ -848,36 +886,37 @@ export function SupportTicketsBoard({
                           </button>
                         </div>
 
-                        {openMenuId === ticket.id && (
+                        {openMenuId === ticket.id && menuPos && (
                           <div
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-4 top-11 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-40 text-left text-xs"
+                            style={{ top: menuPos.top, left: menuPos.left }}
+                            className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-50 flex flex-col text-left text-xs"
                           >
                             <button
                               type="button"
                               onClick={() => handleQuickStatusChange(ticket, 'In Progress')}
-                              className="w-full px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                             >
                               Mark In Progress
                             </button>
                             <button
                               type="button"
                               onClick={() => handleQuickStatusChange(ticket, 'On Hold')}
-                              className="w-full px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
                             >
                               Put On Hold
                             </button>
                             <button
                               type="button"
                               onClick={() => handleQuickStatusChange(ticket, 'Resolved')}
-                              className="w-full px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 cursor-pointer"
+                              className="block w-full text-left px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 cursor-pointer"
                             >
                               Mark Resolved
                             </button>
                             <button
                               type="button"
                               onClick={() => handleQuickStatusChange(ticket, 'Closed')}
-                              className="w-full px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 cursor-pointer"
+                              className="block w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 cursor-pointer"
                             >
                               Close Ticket
                             </button>
@@ -887,7 +926,7 @@ export function SupportTicketsBoard({
                                 setOpenMenuId(null);
                                 setDeleteTarget(ticket);
                               }}
-                              className="w-full px-3 py-1.5 hover:bg-rose-50 text-rose-600 border-t border-slate-100 dark:border-slate-800 mt-1 pt-1.5 flex items-center gap-1.5 cursor-pointer"
+                              className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 border-t border-slate-100 dark:border-slate-800 mt-1 pt-1.5 flex items-center gap-1.5 cursor-pointer"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                               <span>Delete Ticket</span>
@@ -947,286 +986,31 @@ export function SupportTicketsBoard({
             </button>
           </div>
         </div>
+        </div>
+
+        {(formOpen || viewingTicket) && (
+          <div className="lg:col-span-4">
+            <TicketInlineSidePanel
+              mode={formOpen ? (editingTicket ? 'edit' : 'create') : 'view'}
+              entityLabel={entityLabel}
+              categories={categories}
+              agents={agents}
+              formState={formState}
+              setFormState={setFormState}
+              editingTicket={editingTicket}
+              viewingTicket={viewingTicket}
+              onSave={handleSaveTicket}
+              onClose={() => {
+                setFormOpen(false);
+                setViewingTicket(null);
+              }}
+              onSwitchToEdit={openEditModal}
+              getPriorityBadgeClass={getPriorityBadgeClass}
+              getStatusBadgeClass={getStatusBadgeClass}
+            />
+          </div>
+        )}
       </div>
-
-      {/* View Ticket Details Dialog */}
-      <Dialog open={Boolean(viewingTicket)} onOpenChange={(open) => !open && setViewingTicket(null)}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <div className="flex items-center justify-between pr-6">
-              <DialogTitle className="text-base font-bold text-slate-900 dark:text-slate-100">
-                {viewingTicket?.ticketId} — Ticket Details
-              </DialogTitle>
-              {viewingTicket && (
-                <span
-                  className={cn(
-                    'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
-                    getStatusBadgeClass(viewingTicket.status)
-                  )}
-                >
-                  {viewingTicket.status}
-                </span>
-              )}
-            </div>
-            <DialogDescription className="text-xs text-slate-500">
-              {viewingTicket?.customerTenant} • {viewingTicket?.product}
-            </DialogDescription>
-          </DialogHeader>
-
-          {viewingTicket && (
-            <div className="space-y-4 text-xs">
-              <div>
-                <p className="font-semibold text-slate-500 mb-1">Subject</p>
-                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  {viewingTicket.subject}
-                </p>
-              </div>
-              <div>
-                <p className="font-semibold text-slate-500 mb-1">Description</p>
-                <p className="text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 rounded-lg p-3 leading-relaxed">
-                  {viewingTicket.description || 'No additional description provided.'}
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                  <p className="text-slate-500">Category</p>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {viewingTicket.category}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Priority</p>
-                  <span
-                    className={cn(
-                      'inline-block mt-0.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
-                      getPriorityBadgeClass(viewingTicket.priority)
-                    )}
-                  >
-                    {viewingTicket.priority}
-                  </span>
-                </div>
-                <div>
-                  <p className="text-slate-500">Assigned To</p>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {viewingTicket.assignedTo}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Updated On</p>
-                  <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {viewingTicket.updatedDate}, {viewingTicket.updatedTime}
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setViewingTicket(null)}
-              className="text-xs h-9"
-            >
-              Close
-            </Button>
-            {viewingTicket && (
-              <Button
-                type="button"
-                onClick={() => {
-                  const target = viewingTicket;
-                  setViewingTicket(null);
-                  openEditModal(target);
-                }}
-                className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs h-9"
-              >
-                Edit Ticket
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create / Edit Ticket Dialog */}
-      <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">
-              {editingTicket ? `Edit Ticket (${editingTicket.ticketId})` : 'Create Ticket'}
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              {editingTicket
-                ? 'Update ticket details, assignment, priority, and status.'
-                : `Create a new ${title.toLowerCase()} ticket.`}
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSaveTicket} className="space-y-3.5 text-xs">
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Subject <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                value={formState.subject}
-                onChange={(e) => setFormState((s) => ({ ...s, subject: e.target.value }))}
-                placeholder="Enter ticket subject"
-                className="h-9 text-xs"
-                required
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {entityLabel} <span className="text-rose-500">*</span>
-                </label>
-                <Input
-                  value={formState.customerTenant}
-                  onChange={(e) => setFormState((s) => ({ ...s, customerTenant: e.target.value }))}
-                  placeholder={`Enter ${entityLabel.toLowerCase()} name`}
-                  className="h-9 text-xs"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Product
-                </label>
-                <select
-                  value={formState.product}
-                  onChange={(e) => setFormState((s) => ({ ...s, product: e.target.value }))}
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                >
-                  {TICKET_PRODUCTS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Category
-                </label>
-                <select
-                  value={formState.category}
-                  onChange={(e) => setFormState((s) => ({ ...s, category: e.target.value }))}
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                >
-                  {categories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Priority
-                </label>
-                <select
-                  value={formState.priority}
-                  onChange={(e) =>
-                    setFormState((s) => ({ ...s, priority: e.target.value as TicketPriority }))
-                  }
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                >
-                  <option value="Critical">Critical</option>
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Status
-                </label>
-                <select
-                  value={formState.status}
-                  onChange={(e) =>
-                    setFormState((s) => ({ ...s, status: e.target.value as TicketStatus }))
-                  }
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                >
-                  <option value="Open">Open</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="On Hold">On Hold</option>
-                  <option value="Resolved">Resolved</option>
-                  <option value="Closed">Closed</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Assigned To
-                </label>
-                <select
-                  value={formState.assignedTo}
-                  onChange={(e) => setFormState((s) => ({ ...s, assignedTo: e.target.value }))}
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                >
-                  {agents.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  SLA Health
-                </label>
-                <select
-                  value={formState.slaStatus}
-                  onChange={(e) =>
-                    setFormState((s) => ({ ...s, slaStatus: e.target.value as TicketSlaStatus }))
-                  }
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs"
-                >
-                  <option value="on_track">On Track</option>
-                  <option value="at_risk">At Risk</option>
-                  <option value="breached">Breached</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Description
-              </label>
-              <textarea
-                rows={3}
-                value={formState.description}
-                onChange={(e) => setFormState((s) => ({ ...s, description: e.target.value }))}
-                placeholder="Describe the issue or request..."
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-              />
-            </div>
-
-            <DialogFooter className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setFormOpen(false)}
-                className="text-xs h-9"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs h-9 font-semibold"
-              >
-                {editingTicket ? 'Save Changes' : 'Create Ticket'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       {/* Delete Confirmation */}
       <ConfirmDeleteDialog
