@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   BarChart2,
+  Calendar,
   CheckCircle2,
   Copy,
   FileText,
@@ -12,10 +13,13 @@ import {
   Megaphone,
   MessageCircle,
   MoreVertical,
+  Paperclip,
   Pencil,
   Plus,
+  Search,
   Send,
   Settings,
+  UserSearch,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -53,6 +57,7 @@ import {
 
 type CommMainTab =
   | 'overview'
+  | 'messages'
   | 'whatsapp'
   | 'email'
   | 'templates'
@@ -62,6 +67,7 @@ type CommMainTab =
 
 const MAIN_TABS: HeaderTabItem<CommMainTab>[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'messages', label: 'Messages', icon: Send },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
   { id: 'email', label: 'Email', icon: Mail },
   { id: 'templates', label: 'Templates', icon: Layers },
@@ -107,6 +113,16 @@ export function WhatsAppEmailScreen() {
   const [smtpFrom, setSmtpFrom] = useState('support@foyertech.com');
   const [smtpReplyTo, setSmtpReplyTo] = useState('support@foyertech.com');
   const [autoFallbackEmail, setAutoFallbackEmail] = useState(true);
+
+  const [composerChannel, setComposerChannel] = useState<'WhatsApp' | 'Email'>('WhatsApp');
+  const [recipientType, setRecipientType] = useState<'Contact' | 'Lead' | 'Customer' | 'Multiple'>('Contact');
+  const [composerRecipient, setComposerRecipient] = useState('');
+  const [composerTemplate, setComposerTemplate] = useState('');
+  const [composerMessage, setComposerMessage] = useState('');
+  const [composerAttachment, setComposerAttachment] = useState<string | null>(null);
+  const [historyChannelFilter, setHistoryChannelFilter] = useState('All');
+  const [historyTypeFilter, setHistoryTypeFilter] = useState('All');
+  const [historyDateRange, setHistoryDateRange] = useState('01 Nov 2026 - 01 Dec 2026');
 
   const copyValue = async (label: string, val: string) => {
     try {
@@ -212,6 +228,340 @@ export function WhatsAppEmailScreen() {
         activeTab={activeTab}
         onTabChange={setActiveTab}
       />
+
+      {activeTab === 'messages' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* Left Panel: Send Message Composer */}
+          <Card className="xl:col-span-5 border-slate-200/90 shadow-xs">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <Send className="h-4 w-4 text-[#6222cc]" />
+                Send Message
+              </CardTitle>
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                {(['WhatsApp', 'Email'] as const).map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    onClick={() => setComposerChannel(ch)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer',
+                      composerChannel === ch
+                        ? 'bg-[#6222cc] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    )}
+                  >
+                    {ch === 'WhatsApp' ? (
+                      <MessageCircle className="h-3.5 w-3.5" />
+                    ) : (
+                      <Mail className="h-3.5 w-3.5" />
+                    )}
+                    {ch}
+                  </button>
+                ))}
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!composerRecipient.trim() || !composerMessage.trim()) {
+                    toast.error('Recipient and Message are required.');
+                    return;
+                  }
+                  const nowLabel = '08 Dec 2026 10:15 AM';
+                  if (composerChannel === 'WhatsApp') {
+                    setWhatsappMessages((prev) => [
+                      {
+                        id: `wa-${Date.now()}`,
+                        to: composerRecipient.trim(),
+                        message: composerMessage.trim(),
+                        type: 'Notification',
+                        status: 'Delivered',
+                        sentOn: nowLabel,
+                      },
+                      ...prev,
+                    ]);
+                  } else {
+                    setEmailMessages((prev) => [
+                      {
+                        id: `em-${Date.now()}`,
+                        to: composerRecipient.trim(),
+                        subject: composerMessage.trim().slice(0, 48),
+                        type: 'Notification',
+                        status: 'Delivered',
+                        sentOn: nowLabel,
+                      },
+                      ...prev,
+                    ]);
+                  }
+                  toast.success(`${composerChannel} message sent to ${composerRecipient.trim()}`);
+                  setComposerRecipient('');
+                  setComposerMessage('');
+                  setComposerAttachment(null);
+                }}
+                className="space-y-4"
+              >
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    To <span className="text-rose-500">*</span>
+                  </Label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    {(['Contact', 'Lead', 'Customer', 'Multiple'] as const).map((rt) => (
+                      <label
+                        key={rt}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+                      >
+                        <input
+                          type="radio"
+                          name="recipientType"
+                          checked={recipientType === rt}
+                          onChange={() => setRecipientType(rt)}
+                          className="h-3.5 w-3.5 accent-[#6222cc]"
+                        />
+                        <span>{rt}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="relative">
+                    <Input
+                      value={composerRecipient}
+                      onChange={(e) => setComposerRecipient(e.target.value)}
+                      placeholder="Search and select recipient(s)..."
+                      className="pr-9 text-xs"
+                    />
+                    <UserSearch className="h-4 w-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Template / Message <span className="text-rose-500">*</span>
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={composerTemplate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setComposerTemplate(val);
+                        const tpl = templates.find((t) => t.id === val);
+                        if (tpl) setComposerMessage(tpl.content);
+                      }}
+                      className="h-9 flex-1 rounded-md border border-input bg-white px-3 text-xs text-slate-700"
+                    >
+                      <option value="">Select template</option>
+                      {templates
+                        .filter((t) => t.channel === composerChannel)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setComposerTemplate('');
+                        setComposerMessage('');
+                      }}
+                      className="h-9 border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs shrink-0"
+                    >
+                      <Pencil className="h-3.5 w-3.5 mr-1" />
+                      Use Custom Message
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Message <span className="text-rose-500">*</span>
+                  </Label>
+                  <Textarea
+                    rows={4}
+                    value={composerMessage}
+                    onChange={(e) => setComposerMessage(e.target.value)}
+                    placeholder="Type your message here..."
+                    className="text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Attachments (Optional)
+                  </Label>
+                  <label className="flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2.5 text-xs text-slate-500 hover:border-[#6222cc]/50 cursor-pointer">
+                    <Paperclip className="h-4 w-4 text-slate-400 shrink-0" />
+                    <span className="truncate">
+                      {composerAttachment || 'Attach File (PDF, DOC, XLS, JPG, PNG - Max 10 MB)'}
+                    </span>
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) setComposerAttachment(f.name);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2.5 pt-1">
+                  <Button
+                    type="submit"
+                    className="bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs px-5"
+                  >
+                    <Send className="h-3.5 w-3.5 mr-1.5" />
+                    Send
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      toast.info('Message queued in scheduler.')
+                    }
+                    className="border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs px-5"
+                  >
+                    <Calendar className="h-3.5 w-3.5 mr-1.5" />
+                    Schedule
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* Right Panel: Message History */}
+          <Card className="xl:col-span-7 border-slate-200/90 shadow-xs">
+            <CardHeader className="pb-3 space-y-3">
+              <CardTitle className="text-base font-bold text-slate-900">
+                Message History
+              </CardTitle>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-3 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">Channel</Label>
+                  <select
+                    value={historyChannelFilter}
+                    onChange={(e) => setHistoryChannelFilter(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                  >
+                    <option value="All">All</option>
+                    <option value="WhatsApp">WhatsApp</option>
+                    <option value="Email">Email</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-3 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">Type</Label>
+                  <select
+                    value={historyTypeFilter}
+                    onChange={(e) => setHistoryTypeFilter(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                  >
+                    <option value="All">All</option>
+                    <option value="Notification">Notification</option>
+                    <option value="Campaign">Campaign</option>
+                    <option value="Service">Service</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-4 space-y-1">
+                  <Label className="text-[11px] font-semibold text-slate-600">Date Range</Label>
+                  <Input
+                    value={historyDateRange}
+                    onChange={(e) => setHistoryDateRange(e.target.value)}
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => toast.success('Message history filtered.')}
+                    className="h-9 w-full border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs"
+                  >
+                    <Search className="h-3.5 w-3.5 mr-1" />
+                    Search
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                      <th className="py-2 px-2">#</th>
+                      <th className="py-2 px-2">Channel</th>
+                      <th className="py-2 px-2">To</th>
+                      <th className="py-2 px-2">Message / Template</th>
+                      <th className="py-2 px-2">Type</th>
+                      <th className="py-2 px-2">Status</th>
+                      <th className="py-2 px-2">Sent On</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {[
+                      ...whatsappMessages.map((m) => ({
+                        id: m.id,
+                        channel: 'WhatsApp' as const,
+                        to: m.to,
+                        body: m.message,
+                        type: m.type,
+                        status: m.status,
+                        sentOn: m.sentOn,
+                      })),
+                      ...emailMessages.map((m) => ({
+                        id: m.id,
+                        channel: 'Email' as const,
+                        to: m.to,
+                        body: m.subject,
+                        type: m.type,
+                        status: m.status,
+                        sentOn: m.sentOn,
+                      })),
+                    ]
+                      .filter(
+                        (row) =>
+                          (historyChannelFilter === 'All' ||
+                            row.channel === historyChannelFilter) &&
+                          (historyTypeFilter === 'All' || row.type === historyTypeFilter)
+                      )
+                      .map((row, idx) => (
+                        <tr key={row.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-2 text-slate-500">{idx + 1}</td>
+                          <td className="py-2.5 px-2">
+                            <BrandAvatar
+                              brandKey={row.channel === 'WhatsApp' ? 'whatsapp' : 'smtp'}
+                              size="sm"
+                            />
+                          </td>
+                          <td className="py-2.5 px-2 font-medium text-slate-900 whitespace-nowrap">
+                            {row.to}
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-600 max-w-[200px] truncate">
+                            {row.body}
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <span className="inline-flex rounded-md bg-purple-50 text-[#6222cc] border border-purple-200 px-2 py-0.5 text-[11px] font-medium">
+                              {row.type}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2">
+                            <StatusPill active activeLabel={row.status} />
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-500 whitespace-nowrap">
+                            {row.sentOn}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {activeTab === 'overview' && (
         <div className="space-y-5">

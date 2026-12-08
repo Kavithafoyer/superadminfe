@@ -442,6 +442,11 @@ export const getMenuGroups = (): MenuSection[] => [
         path: '/integrations/api-keys-webhooks',
       },
       {
+        icon: FileText,
+        label: 'Integration Logs',
+        path: '/integrations/logs',
+      },
+      {
         icon: Layers,
         label: 'Plans Management',
         path: '/sales/plans',
