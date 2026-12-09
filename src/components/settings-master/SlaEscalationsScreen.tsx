@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MasterRecordList, recordSchema, tableStyle, useMasterRecords } from './MasterRecords';
-import { ChoiceField, editorGrid, metricsGrid, RuleFlow, SwitchRow } from './RuleControls';
+import { ChoiceField, metricsGrid, RuleFlow, SwitchRow } from './RuleControls';
 import { SettingsField, SettingsPanel, SettingsSelect, WorkflowTabs } from './SettingsControls';
 import { MasterKpiCard, SettingsMasterFooter, SettingsMasterHeader } from './SettingsMasterShared';
 
@@ -70,33 +70,37 @@ export function SlaEscalationsScreen() {
       <MasterKpiCard icon={TriangleAlert} value={28} label="Breaches (30 Days)" tone="amber" />
       <MasterKpiCard icon={Send} value="4.8 hrs" label="Avg. Resolution Time" tone="sky" />
     </div>
-    <div className={editorGrid}>
-      <SettingsPanel title="Create / Edit SLA Policy" icon={Settings}>
-        {row ? <>
-          <SettingsField label="Policy Name" required><Input value={row.name} onChange={e => change({ name: e.target.value })} /></SettingsField>
-          <SettingsField label="Applies To" required><SettingsSelect options={subjects} value={row.subject} onChange={e => change({ subject: e.target.value as Policy['subject'] })} /></SettingsField>
-          <ChoiceField label="Priority" options={priorities} value={row.priority} onChange={priority => change({ priority })} />
-          {(['response', 'resolution'] as const).map(key => {
-            const label = key === 'response' ? 'Response Time' : 'Resolution Time';
-            return <div key={key} className="grid items-center gap-2 sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.4fr)]">
-              <span className="font-semibold">{label} <span className="text-rose-600">*</span></span>
-              <TimeInputs label={label} value={row[key]} onChange={time => change({ [key]: time })} />
-            </div>;
-          })}
-          <SettingsField label="Business Hours"><SettingsSelect value={row.businessHours} options={hours} onChange={e => change({ businessHours: e.target.value as Policy['businessHours'] })} /></SettingsField>
-          <SwitchRow label="Status" checked={row.active} onChange={active => change({ active })}>{row.active ? 'Active' : 'Inactive'}</SwitchRow>
-        </> : <p>Add a rule to configure its SLA policy.</p>}
-      </SettingsPanel>
-      <MasterRecordList title={`SLA Rules (${rows.length})`} noun="Rule" filename="sla-rules" rows={rows} schema={policySchema}
-        columns={[
-          { label: 'Rule Name', cell: r => r.name || 'Untitled policy' }, { label: 'Module', cell: r => modules[r.subject] },
-          { label: 'Priority', cell: r => <span className={`rounded-md px-2 py-1 text-slate-900 ${priorityColor[r.priority]}`}>{r.priority}</span> },
-          { label: 'Response Time', cell: r => formatTime(r.response) }, { label: 'Resolution Time', cell: r => formatTime(r.resolution) },
-          { label: 'Escalation', cell: r => `${r.levels.length} ${r.levels.length === 1 ? 'level' : 'levels'}` },
-        ]}
-        filters={[{ label: 'Module', get: r => modules[r.subject] }]} searchText={r => [r.name, modules[r.subject], r.priority].join(' ')}
-        placeholder="Search by rule name, module or priority…" onEdit={records.select} onRemove={records.remove} onImport={records.merge}
-        onAdd={() => records.add({ ...standard, name: '', levels: standard.levels.slice(0, 1) })} />
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="xl:col-span-8">
+        <MasterRecordList title={`SLA Rules (${rows.length})`} noun="Rule" filename="sla-rules" rows={rows} schema={policySchema}
+          columns={[
+            { label: 'Rule Name', cell: r => r.name || 'Untitled policy' }, { label: 'Module', cell: r => modules[r.subject] },
+            { label: 'Priority', cell: r => <span className={`rounded-md px-2 py-1 text-slate-900 ${priorityColor[r.priority]}`}>{r.priority}</span> },
+            { label: 'Response Time', cell: r => formatTime(r.response) }, { label: 'Resolution Time', cell: r => formatTime(r.resolution) },
+            { label: 'Escalation', cell: r => `${r.levels.length} ${r.levels.length === 1 ? 'level' : 'levels'}` },
+          ]}
+          filters={[{ label: 'Module', get: r => modules[r.subject] }]} searchText={r => [r.name, modules[r.subject], r.priority].join(' ')}
+          placeholder="Search by rule name, module or priority…" onEdit={records.select} onRemove={records.remove} onImport={records.merge}
+          onAdd={() => records.add({ ...standard, name: '', levels: standard.levels.slice(0, 1) })} />
+      </div>
+      <div className="xl:col-span-4">
+        <SettingsPanel title="Create / Edit SLA Policy" icon={Settings}>
+          {row ? <>
+            <SettingsField label="Policy Name" required><Input value={row.name} onChange={e => change({ name: e.target.value })} /></SettingsField>
+            <SettingsField label="Applies To" required><SettingsSelect options={subjects} value={row.subject} onChange={e => change({ subject: e.target.value as Policy['subject'] })} /></SettingsField>
+            <ChoiceField label="Priority" options={priorities} value={row.priority} onChange={priority => change({ priority })} />
+            {(['response', 'resolution'] as const).map(key => {
+              const label = key === 'response' ? 'Response Time' : 'Resolution Time';
+              return <div key={key} className="grid items-center gap-2 sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.4fr)]">
+                <span className="font-semibold">{label} <span className="text-rose-600">*</span></span>
+                <TimeInputs label={label} value={row[key]} onChange={time => change({ [key]: time })} />
+              </div>;
+            })}
+            <SettingsField label="Business Hours"><SettingsSelect value={row.businessHours} options={hours} onChange={e => change({ businessHours: e.target.value as Policy['businessHours'] })} /></SettingsField>
+            <SwitchRow label="Status" checked={row.active} onChange={active => change({ active })}>{row.active ? 'Active' : 'Inactive'}</SwitchRow>
+          </> : <p>Add a rule to configure its SLA policy.</p>}
+        </SettingsPanel>
+      </div>
     </div>
     {row && <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1.1fr)]">
       <SettingsPanel title="Escalation Matrix" icon={GitBranch} actions={

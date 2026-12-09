@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { MasterRecordList, recordSchema, useMasterRecords } from './MasterRecords';
-import { ChoiceField, CriteriaField, editorGrid, metricsGrid, RuleFlow, SwitchRow } from './RuleControls';
+import { ChoiceField, CriteriaField, metricsGrid, RuleFlow, SwitchRow } from './RuleControls';
 import { SettingsField, SettingsPanel, SettingsSelect, WorkflowTabs } from './SettingsControls';
 import { MasterKpiCard, SettingsMasterFooter, SettingsMasterHeader } from './SettingsMasterShared';
 
@@ -62,29 +62,33 @@ export function AssignmentRulesScreen() {
       <MasterKpiCard icon={Target} value={rows.filter(r => r.method === 'Load Balance').length} label="Load Balance" tone="sky" />
       <MasterKpiCard icon={Filter} value={rows.filter(r => r.method === 'Criteria-based').length} label="Criteria-based" tone="rose" />
     </div>
-    <div className={editorGrid}>
-      <SettingsPanel title="Create / Edit Assignment Rule" icon={Pencil}>
-        {row ? <>
-          <SettingsField label="Rule Name" required><Input value={row.name} onChange={e => change({ name: e.target.value })} /></SettingsField>
-          <SettingsField label="Applies To" required><SettingsSelect options={targets} value={row.target} onChange={e => change({ target: e.target.value as Assignment['target'] })} /></SettingsField>
-          <ChoiceField label="Assignment Type" options={methods} value={row.method} onChange={method => change({ method })} />
-          <CriteriaField key={row.id} label="Assignment Criteria" values={row.criteria} onChange={criteria => change({ criteria })} />
-          <SettingsField label="Assign To" required><SettingsSelect options={Object.keys(teams)} value={row.team} onChange={e => change({ team: e.target.value as Assignment['team'] })} /></SettingsField>
-          <SettingsField label="Fallback Assignee"><SettingsSelect options={assignmentSchema.shape.fallback.options} value={row.fallback} onChange={e => change({ fallback: e.target.value as Assignment['fallback'] })} /></SettingsField>
-          <SwitchRow label="Status" checked={row.active} onChange={active => change({ active })}>{row.active ? 'Active' : 'Inactive'}</SwitchRow>
-          <SettingsField label="Description"><Textarea value={row.description} maxLength={250} onChange={e => change({ description: e.target.value })} /></SettingsField>
-          <div className="text-right text-muted-foreground">{row.description.length} / 250</div>
-        </> : <p>Add a rule to configure assignments.</p>}
-      </SettingsPanel>
-      <MasterRecordList title="Assignment Rules List" noun="Rule" filename="assignment-rules" rows={rows} schema={assignmentSchema}
-        columns={[
-          { label: 'Rule Name', cell: r => r.name || 'Untitled rule' }, { label: 'Applies To', cell: r => r.target },
-          { label: 'Assignment Type', cell: r => <span className={`whitespace-nowrap rounded-md px-2 py-1 text-slate-900 ${methodStyle[r.method]}`}>{r.method}</span> },
-          { label: 'Assign To', cell: r => r.team }, { label: 'Criteria Summary', cell: r => r.criteria.join(' · ') },
-        ]}
-        filters={[{ label: 'Applies To', get: r => r.target }]} searchText={r => [r.name, r.target, r.team, r.method].join(' ')}
-        placeholder="Search by rule name or applies to…" onEdit={records.select} onRemove={records.remove} onImport={records.merge}
-        onAdd={() => records.add({ ...education, name: '', description: '', criteria: [] })} />
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="xl:col-span-8">
+        <MasterRecordList title="Assignment Rules List" noun="Rule" filename="assignment-rules" rows={rows} schema={assignmentSchema}
+          columns={[
+            { label: 'Rule Name', cell: r => r.name || 'Untitled rule' }, { label: 'Applies To', cell: r => r.target },
+            { label: 'Assignment Type', cell: r => <span className={`whitespace-nowrap rounded-md px-2 py-1 text-slate-900 ${methodStyle[r.method]}`}>{r.method}</span> },
+            { label: 'Assign To', cell: r => r.team }, { label: 'Criteria Summary', cell: r => r.criteria.join(' · ') },
+          ]}
+          filters={[{ label: 'Applies To', get: r => r.target }]} searchText={r => [r.name, r.target, r.team, r.method].join(' ')}
+          placeholder="Search by rule name or applies to…" onEdit={records.select} onRemove={records.remove} onImport={records.merge}
+          onAdd={() => records.add({ ...education, name: '', description: '', criteria: [] })} />
+      </div>
+      <div className="xl:col-span-4">
+        <SettingsPanel title="Create / Edit Assignment Rule" icon={Pencil}>
+          {row ? <>
+            <SettingsField label="Rule Name" required><Input value={row.name} onChange={e => change({ name: e.target.value })} /></SettingsField>
+            <SettingsField label="Applies To" required><SettingsSelect options={targets} value={row.target} onChange={e => change({ target: e.target.value as Assignment['target'] })} /></SettingsField>
+            <ChoiceField label="Assignment Type" options={methods} value={row.method} onChange={method => change({ method })} />
+            <CriteriaField key={row.id} label="Assignment Criteria" values={row.criteria} onChange={criteria => change({ criteria })} />
+            <SettingsField label="Assign To" required><SettingsSelect options={Object.keys(teams)} value={row.team} onChange={e => change({ team: e.target.value as Assignment['team'] })} /></SettingsField>
+            <SettingsField label="Fallback Assignee"><SettingsSelect options={assignmentSchema.shape.fallback.options} value={row.fallback} onChange={e => change({ fallback: e.target.value as Assignment['fallback'] })} /></SettingsField>
+            <SwitchRow label="Status" checked={row.active} onChange={active => change({ active })}>{row.active ? 'Active' : 'Inactive'}</SwitchRow>
+            <SettingsField label="Description"><Textarea value={row.description} maxLength={250} onChange={e => change({ description: e.target.value })} /></SettingsField>
+            <div className="text-right text-muted-foreground">{row.description.length} / 250</div>
+          </> : <p>Add a rule to configure assignments.</p>}
+        </SettingsPanel>
+      </div>
     </div>
     {row && <div className="grid gap-4 xl:grid-cols-2">
       <SettingsPanel title={`Assignment Flow — Example (${row.method})`} icon={GitBranch}>

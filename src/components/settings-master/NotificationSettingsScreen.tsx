@@ -91,53 +91,57 @@ export function NotificationSettingsScreen() {
       <MasterKpiCard icon={Send} value="12,540" label="Notifications (30 Days)" tone="sky" />
       <MasterKpiCard icon={CheckCircle2} value="98.6%" label="Delivery Success" tone="rose" />
     </div>
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <SettingsPanel title="Create / Edit Notification Template" icon={FilePenLine}>
-        {editing ? <>
-          <SettingsField label="Template Name" required><Input ref={nameInput} value={editing.name} onChange={e => change({ name: e.target.value })} /></SettingsField>
-          <SettingsField label="Event / Trigger" required><SettingsSelect value={editing.event} options={events.map(event => event.name)} onChange={e => change({ event: e.target.value })} /></SettingsField>
-          <fieldset className="flex flex-wrap items-center gap-3"><legend className="mb-1.5 font-semibold">Channels <span className="text-rose-600">*</span></legend>
-            {channels.map(channel => <label key={channel} className="flex items-center gap-1"><Checkbox checked={editing.channels.includes(channel)} onCheckedChange={on => change({ channels: toggleItem(editing.channels, channel, on) })} />{channel}</label>)}
-          </fieldset>
-          <SettingsField label="Recipients" required><SettingsSelect options={Array.from(new Set([...recipients, editing.recipient]))} value={editing.recipient} onChange={e => change({ recipient: e.target.value })} /></SettingsField>
-          <SettingsField label="Subject" required><Input value={editing.subject} onFocus={() => setVariableTarget('subject')} onChange={e => change({ subject: e.target.value })} /></SettingsField>
-          <SettingsField label="Message (Template)" required><Textarea value={editing.message} maxLength={500} onFocus={() => setVariableTarget('message')} onChange={e => change({ message: e.target.value })} /></SettingsField>
-          <div className="flex justify-end items-center gap-3 text-muted-foreground"><Button variant="outline" size="sm" onClick={() => setVariablesOpen(true)}><Braces />Use Variables</Button>{editing.message.length} / 500</div>
-          <div className="flex items-center gap-3"><span className="font-semibold">Status</span><ToggleSwitch checked={editing.active} ariaLabel="Template active" onChange={active => change({ active })} />{editing.active ? 'Active' : 'Draft'}</div>
-        </> : <Button variant="outline" onClick={addTemplate}><Plus />Create template</Button>}
-      </SettingsPanel>
-      <SettingsPanel title={`Notification Templates (${templates.length})`} icon={Layers} actions={<div className="flex flex-wrap gap-2">
-        <Button size="sm" className={primary} onClick={addTemplate}><Plus />Add Template</Button>
-        <SettingsTransfer filename="notification-templates" rows={selected.length ? templates.filter(row => selected.includes(row.id)) : templates}
-          parse={data => templateSchema.array().parse(data)} onImport={rows => {
-            const merged = new Map(templates.map(row => [row.id, row]));
-            rows.forEach(row => merged.set(row.id, row));
-            const newEvents = [...new Set(rows.map(row => row.event))].filter(name => !events.some(event => event.name === name));
-            setValue({ ...value, templates: Array.from(merged.values()), events: [...events, ...newEvents.map(name => ({ name, condition: name }))] });
-          }} />
-      </div>}>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-44 flex-1"><Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" /><Input aria-label="Search templates" placeholder="Search by template, event or channel…" className="pl-8" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></div>
-          {filter('Event', events.map(event => event.name), eventFilter, setEventFilter)}{filter('Channel', channels, channelFilter, setChannelFilter)}{filter('Status', ['Active', 'Draft'], statusFilter, setStatusFilter)}
-        </div>
-        <div className="overflow-x-auto"><table className={tableClass}>
-          <thead><tr><th><Checkbox aria-label="Select visible templates" checked={!!visible.length && visible.every(row => selected.includes(row.id))} onCheckedChange={on => setSelected(on ? [...new Set([...selected, ...visible.map(row => row.id)])] : selected.filter(id => !visible.some(row => row.id === id)))} /></th>
-            {['Template Name', 'Event / Trigger', 'Channels', 'Recipients', 'Status', 'Actions'].map(title => <th key={title}>{title}</th>)}</tr></thead>
-          <tbody>{visible.map(row => <tr key={row.id}>
-            <td><Checkbox aria-label={`Select ${row.name || 'new template'}`} checked={selected.includes(row.id)} onCheckedChange={on => setSelected(toggleItem(selected, row.id, on))} /></td>
-            <td className="font-semibold">{row.name || 'Untitled template'}</td><td>{row.event}</td>
-            <td><div className="flex gap-1.5">{row.channels.map(channel => { const Icon = channelDetails[channel].icon; return <span title={channel} key={channel}><Icon aria-label={channel} className="size-4 text-[#6222cc]" /></span>; })}</div></td>
-            <td>{row.recipient}</td><td><StatusPill active={row.active} activeLabel="Active" inactiveLabel="Draft" /></td>
-            <td><div className="flex gap-2 text-[#6222cc]"><button aria-label={`Edit ${row.name}`} onClick={() => edit(row)}><Pencil className="size-4" /></button>
-              <button aria-label={`Remove ${row.name}`} onClick={() => { update('templates', templates.filter(other => other.id !== row.id)); setSelected(selected.filter(id => id !== row.id)); }}><Trash2 className="size-4" /></button></div></td>
-          </tr>)}{!visible.length && <tr><td colSpan={7} className="text-center text-muted-foreground">No matching templates.</td></tr>}</tbody>
-        </table></div>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-          Showing {filtered.length ? start + 1 : 0}–{start + visible.length} of {filtered.length} templates
-          <div className="flex items-center gap-2"><Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft /></Button>
-            <span>{currentPage} / {pages}</span><Button variant="outline" size="icon-sm" aria-label="Next page" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}><ChevronRight /></Button></div>
-        </div>
-      </SettingsPanel>
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+      <div className="xl:col-span-8">
+        <SettingsPanel title={`Notification Templates (${templates.length})`} icon={Layers} actions={<div className="flex flex-wrap gap-2">
+          <Button size="sm" className={primary} onClick={addTemplate}><Plus />Add Template</Button>
+          <SettingsTransfer filename="notification-templates" rows={selected.length ? templates.filter(row => selected.includes(row.id)) : templates}
+            parse={data => templateSchema.array().parse(data)} onImport={rows => {
+              const merged = new Map(templates.map(row => [row.id, row]));
+              rows.forEach(row => merged.set(row.id, row));
+              const newEvents = [...new Set(rows.map(row => row.event))].filter(name => !events.some(event => event.name === name));
+              setValue({ ...value, templates: Array.from(merged.values()), events: [...events, ...newEvents.map(name => ({ name, condition: name }))] });
+            }} />
+        </div>}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-44 flex-1"><Search className="absolute left-2.5 top-2.5 size-3.5 text-muted-foreground" /><Input aria-label="Search templates" placeholder="Search by template, event or channel…" className="pl-8" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></div>
+            {filter('Event', events.map(event => event.name), eventFilter, setEventFilter)}{filter('Channel', channels, channelFilter, setChannelFilter)}{filter('Status', ['Active', 'Draft'], statusFilter, setStatusFilter)}
+          </div>
+          <div className="overflow-x-auto"><table className={tableClass}>
+            <thead><tr><th><Checkbox aria-label="Select visible templates" checked={!!visible.length && visible.every(row => selected.includes(row.id))} onCheckedChange={on => setSelected(on ? [...new Set([...selected, ...visible.map(row => row.id)])] : selected.filter(id => !visible.some(row => row.id === id)))} /></th>
+              {['Template Name', 'Event / Trigger', 'Channels', 'Recipients', 'Status', 'Actions'].map(title => <th key={title}>{title}</th>)}</tr></thead>
+            <tbody>{visible.map(row => <tr key={row.id}>
+              <td><Checkbox aria-label={`Select ${row.name || 'new template'}`} checked={selected.includes(row.id)} onCheckedChange={on => setSelected(toggleItem(selected, row.id, on))} /></td>
+              <td className="font-semibold">{row.name || 'Untitled template'}</td><td>{row.event}</td>
+              <td><div className="flex gap-1.5">{row.channels.map(channel => { const Icon = channelDetails[channel].icon; return <span title={channel} key={channel}><Icon aria-label={channel} className="size-4 text-[#6222cc]" /></span>; })}</div></td>
+              <td>{row.recipient}</td><td><StatusPill active={row.active} activeLabel="Active" inactiveLabel="Draft" /></td>
+              <td><div className="flex gap-2 text-[#6222cc]"><button aria-label={`Edit ${row.name}`} onClick={() => edit(row)}><Pencil className="size-4" /></button>
+                <button aria-label={`Remove ${row.name}`} onClick={() => { update('templates', templates.filter(other => other.id !== row.id)); setSelected(selected.filter(id => id !== row.id)); }}><Trash2 className="size-4" /></button></div></td>
+            </tr>)}{!visible.length && <tr><td colSpan={7} className="text-center text-muted-foreground">No matching templates.</td></tr>}</tbody>
+          </table></div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+            Showing {filtered.length ? start + 1 : 0}–{start + visible.length} of {filtered.length} templates
+            <div className="flex items-center gap-2"><Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft /></Button>
+              <span>{currentPage} / {pages}</span><Button variant="outline" size="icon-sm" aria-label="Next page" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}><ChevronRight /></Button></div>
+          </div>
+        </SettingsPanel>
+      </div>
+      <div className="xl:col-span-4">
+        <SettingsPanel title="Create / Edit Notification Template" icon={FilePenLine}>
+          {editing ? <>
+            <SettingsField label="Template Name" required><Input ref={nameInput} value={editing.name} onChange={e => change({ name: e.target.value })} /></SettingsField>
+            <SettingsField label="Event / Trigger" required><SettingsSelect value={editing.event} options={events.map(event => event.name)} onChange={e => change({ event: e.target.value })} /></SettingsField>
+            <fieldset className="flex flex-wrap items-center gap-3"><legend className="mb-1.5 font-semibold">Channels <span className="text-rose-600">*</span></legend>
+              {channels.map(channel => <label key={channel} className="flex items-center gap-1"><Checkbox checked={editing.channels.includes(channel)} onCheckedChange={on => change({ channels: toggleItem(editing.channels, channel, on) })} />{channel}</label>)}
+            </fieldset>
+            <SettingsField label="Recipients" required><SettingsSelect options={Array.from(new Set([...recipients, editing.recipient]))} value={editing.recipient} onChange={e => change({ recipient: e.target.value })} /></SettingsField>
+            <SettingsField label="Subject" required><Input value={editing.subject} onFocus={() => setVariableTarget('subject')} onChange={e => change({ subject: e.target.value })} /></SettingsField>
+            <SettingsField label="Message (Template)" required><Textarea value={editing.message} maxLength={500} onFocus={() => setVariableTarget('message')} onChange={e => change({ message: e.target.value })} /></SettingsField>
+            <div className="flex justify-end items-center gap-3 text-muted-foreground"><Button variant="outline" size="sm" onClick={() => setVariablesOpen(true)}><Braces />Use Variables</Button>{editing.message.length} / 500</div>
+            <div className="flex items-center gap-3"><span className="font-semibold">Status</span><ToggleSwitch checked={editing.active} ariaLabel="Template active" onChange={active => change({ active })} />{editing.active ? 'Active' : 'Draft'}</div>
+          </> : <Button variant="outline" onClick={addTemplate}><Plus />Create template</Button>}
+        </SettingsPanel>
+      </div>
     </div>
     <div className="grid gap-4 lg:grid-cols-3">
       <SettingsPanel title={`Events & Triggers (${events.length})`} icon={Zap} actions={<Button size="sm" className={primary} onClick={() => { setEventName(''); setCondition(''); setEventOpen(true); }}><Plus />Add Event</Button>}>

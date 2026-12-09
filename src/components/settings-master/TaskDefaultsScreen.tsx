@@ -241,9 +241,9 @@ export function TaskDefaultsScreen() {
 
       {activeTab === 'task-defaults' ? (
         <div className="space-y-5">
-          {/* Middle Split: Default Task Settings + Task Type Defaults */}
+          {/* Middle Split: Task Type Defaults (Left List) + Default Task Settings (Right Form) */}
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-            <Card className="xl:col-span-5 border-slate-200/90 shadow-xs">
+            <Card className="xl:col-span-5 xl:order-2 border-slate-200/90 shadow-xs">
               <CardHeader className="pb-3">
                 <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Settings className="h-4 w-4 text-[#6222cc]" />
@@ -389,7 +389,7 @@ export function TaskDefaultsScreen() {
               </CardContent>
             </Card>
 
-            <Card className="xl:col-span-7 border-slate-200/90 shadow-xs">
+            <Card className="xl:col-span-7 xl:order-1 border-slate-200/90 shadow-xs">
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
                 <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
                   <Layers className="h-4 w-4 text-[#6222cc]" />
