@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   FileText,
   Folder,
@@ -12,7 +13,6 @@ import {
   Settings,
   Plus,
   Search,
-  Filter,
   MoreVertical,
   Eye,
   SquarePen,
@@ -35,6 +35,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 type KbTab =
   | 'Articles'
@@ -48,8 +54,66 @@ type KbTab =
 interface KbCategory {
   id: string;
   name: string;
-  count: number;
-  children?: Array<{ id: string; name: string; count: number }>;
+  code?: string;
+  children?: KbCategory[];
+}
+
+const STATUSES = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Published', 'Archived'] as const;
+type KbStatus = (typeof STATUSES)[number];
+type WorkflowAction = 'Submit for approval' | 'Approve' | 'Reject' | 'Publish' | 'Archive';
+
+type ContentKind = 'article' | 'faq';
+type MasterStatus = 'Active' | 'Inactive';
+
+interface ContentTypeFields {
+  ContentType_Name: string;
+  ContentType_Code: string;
+  Content_Kind: ContentKind;
+  Description: string;
+  Display_Order: number;
+  Status: MasterStatus;
+}
+
+interface ContentTypeRecord extends ContentTypeFields {
+  id: string;
+}
+
+const EMPTY_CONTENT_TYPE: ContentTypeFields = {
+  ContentType_Name: '',
+  ContentType_Code: '',
+  Content_Kind: 'article',
+  Description: '',
+  Display_Order: 0,
+  Status: 'Active',
+};
+
+const INITIAL_CONTENT_TYPES: ContentTypeRecord[] = [
+  ['how-to', 'How-To Guide', 'HOW_TO'],
+  ['user-guide', 'User Guide', 'USER_GUIDE'],
+  ['troubleshooting', 'Troubleshooting', 'TROUBLESHOOTING'],
+  ['release-notes', 'Release Notes', 'RELEASE_NOTES'],
+  ['faq', 'FAQ', 'FAQ'],
+].map(([id, name, code], index) => ({
+  ...EMPTY_CONTENT_TYPE,
+  id,
+  ContentType_Name: name,
+  ContentType_Code: code,
+  Content_Kind: id === 'faq' ? 'faq' : 'article',
+  Display_Order: index,
+}));
+const VISIBILITIES = ['Internal', 'Public', 'All Customers', 'Product Customers', 'Selected Tenants'] as const;
+type Visibility = (typeof VISIBILITIES)[number];
+const SELECT_CLASS = 'w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs';
+
+function nextVersion(version: string) {
+  return `1.${Number(version.split('.')[1] ?? 0) + 1}`;
+}
+
+function statusClass(status: KbStatus) {
+  if (status === 'Published' || status === 'Approved') return 'bg-emerald-100 text-emerald-700';
+  if (status === 'Rejected') return 'bg-rose-100 text-rose-700';
+  if (status === 'Archived') return 'bg-slate-100 text-slate-700';
+  return 'bg-amber-100 text-amber-700';
 }
 
 interface KbArticle {
@@ -57,7 +121,18 @@ interface KbArticle {
   title: string;
   category: string;
   parentGroup: string;
-  status: 'Published' | 'Draft';
+  status: KbStatus;
+  kind?: 'article' | 'faq';
+  contentTypeId?: string;
+  visibility?: Visibility;
+  product?: string;
+  tenant?: string;
+  tags?: string;
+  publishedVersion?: string;
+  archivedDraft?: boolean;
+  reviewer?: string;
+  remarks?: string;
+  decision?: 'Approved' | 'Rejected';
   version: string;
   updatedOn: string;
   intro: string;
@@ -69,28 +144,26 @@ const INITIAL_CATEGORIES: KbCategory[] = [
   {
     id: 'cat-1',
     name: 'Getting Started',
-    count: 6,
     children: [
-      { id: 'cat-1a', name: 'Account Setup', count: 3 },
-      { id: 'cat-1b', name: 'User Management', count: 3 },
+      { id: 'cat-1a', name: 'Account Setup' },
+      { id: 'cat-1b', name: 'User Management' },
     ],
   },
   {
     id: 'cat-2',
     name: 'Product Guides',
-    count: 12,
     children: [
-      { id: 'cat-2a', name: 'Pegatto Education', count: 4 },
-      { id: 'cat-2b', name: 'Pegatto IT', count: 3 },
-      { id: 'cat-2c', name: 'Pegatto People', count: 2 },
-      { id: 'cat-2d', name: 'Pegatto Retail', count: 2 },
-      { id: 'cat-2e', name: 'Pegatto Real Estate', count: 1 },
+      { id: 'cat-2a', name: 'Pegatto Education' },
+      { id: 'cat-2b', name: 'Pegatto IT' },
+      { id: 'cat-2c', name: 'Pegatto People' },
+      { id: 'cat-2d', name: 'Pegatto Retail' },
+      { id: 'cat-2e', name: 'Pegatto Real Estate' },
     ],
   },
-  { id: 'cat-3', name: 'How To', count: 8 },
-  { id: 'cat-4', name: 'Troubleshooting', count: 10 },
-  { id: 'cat-5', name: 'FAQs', count: 15 },
-  { id: 'cat-6', name: 'Release Notes', count: 4 },
+  { id: 'cat-3', name: 'How To' },
+  { id: 'cat-4', name: 'Troubleshooting' },
+  { id: 'cat-5', name: 'FAQs' },
+  { id: 'cat-6', name: 'Release Notes' },
 ];
 
 const INITIAL_ARTICLES: KbArticle[] = [
@@ -203,32 +276,88 @@ const FAQS_LIST = [
   { q: 'Can partners access Knowledge Base guides?', a: 'Yes, published guides under Product Guides and Partner Support are visible in the Partner Portal.' },
 ];
 
+const INITIAL_FAQS: KbArticle[] = FAQS_LIST.map((faq, index) => ({
+  id: `faq-${index + 1}`,
+  kind: 'faq',
+  title: faq.q,
+  category: 'FAQs',
+  parentGroup: 'FAQs',
+  status: 'Published',
+  version: '1.0',
+  publishedVersion: '1.0',
+  updatedOn: '30 Nov 2026',
+  intro: '',
+  contentTypeId: 'faq',
+  steps: [faq.a],
+  relatedTitles: [],
+}));
+
+const WORKFLOW_STATUS: Record<WorkflowAction, KbStatus> = {
+  'Submit for approval': 'Pending Approval',
+  Approve: 'Approved',
+  Reject: 'Rejected',
+  Publish: 'Published',
+  Archive: 'Archived',
+};
+
 export function KnowledgeBaseScreen() {
   const [activeTab, setActiveTab] = useState<KbTab>('Articles');
   const [categories, setCategories] = useState<KbCategory[]>(INITIAL_CATEGORIES);
-  const [articles, setArticles] = useState<KbArticle[]>(INITIAL_ARTICLES);
+  const [articles, setArticles] = useState<KbArticle[]>([
+    ...INITIAL_ARTICLES.map((article) => ({
+      ...article,
+      contentTypeId: 'how-to',
+      publishedVersion: article.status === 'Published' ? article.version : undefined,
+    })),
+    ...INITIAL_FAQS,
+  ]);
 
   const [expandedCats, setExpandedCats] = useState<string[]>(['cat-1', 'cat-2']);
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Published' | 'Draft'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | KbStatus>('All');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedArticleId, setSelectedArticleId] = useState<string>(INITIAL_ARTICLES[0].id);
-  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   // Modals
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewArticle, setPreviewArticle] = useState<KbArticle | null>(null);
+  const [versionHistory, setVersionHistory] = useState<KbArticle[]>([]);
+  const [comparison, setComparison] = useState<{ before: KbArticle; after: KbArticle } | null>(null);
+  const [contentTypes, setContentTypes] = useState(INITIAL_CONTENT_TYPES);
+  const [contentTypeEditor, setContentTypeEditor] = useState<(ContentTypeFields & { id?: string }) | null>(null);
+  const [contentTypeFilter, setContentTypeFilter] = useState<'all' | ContentKind>('all');
+  const [contentTypeSearch, setContentTypeSearch] = useState('');
+  const [contentTypeError, setContentTypeError] = useState('');
+  const [workflowTarget, setWorkflowTarget] = useState<{ item: KbArticle; action: WorkflowAction } | null>(null);
+  const [workflowText, setWorkflowText] = useState('');
+  const [settings, setSettings] = useState({
+    enabled: true,
+    articleApproval: true,
+    faqApproval: true,
+    autoPublish: false,
+    customerSearch: true,
+    relatedArticles: true,
+  });
+  const [defaultVisibility, setDefaultVisibility] = useState<Visibility>('Internal');
+  const [formKind, setFormKind] = useState<'article' | 'faq'>('article');
   const [articleFormOpen, setArticleFormOpen] = useState(false);
+  const [versionPickerOpen, setVersionPickerOpen] = useState(false);
+  const [versionTargetId, setVersionTargetId] = useState('');
   const [editingArticle, setEditingArticle] = useState<KbArticle | null>(null);
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryCode, setNewCategoryCode] = useState('');
+  const [newCategoryParent, setNewCategoryParent] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<KbArticle | null>(null);
 
   const [articleForm, setArticleForm] = useState({
     title: '',
     category: 'Getting Started',
-    status: 'Published' as 'Published' | 'Draft',
-    version: '1.0',
+    contentTypeId: '',
+    visibility: 'Internal' as Visibility,
+    product: '',
+    tenant: '',
+    tags: '',
     intro: '',
     stepsText: '',
   });
@@ -236,6 +365,7 @@ export function KnowledgeBaseScreen() {
   const filteredArticles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return articles.filter((a) => {
+      if (a.kind === 'faq') return false;
       if (
         selectedCategoryFilter &&
         a.category !== selectedCategoryFilter &&
@@ -244,23 +374,31 @@ export function KnowledgeBaseScreen() {
         return false;
       }
       if (statusFilter !== 'All' && a.status !== statusFilter) return false;
-      if (q && !a.title.toLowerCase().includes(q) && !a.category.toLowerCase().includes(q)) {
+      if (q && ![a.title, a.category, a.intro, a.tags ?? '', ...a.steps].some((value) => value.toLowerCase().includes(q))) {
         return false;
       }
       return true;
     });
   }, [articles, selectedCategoryFilter, statusFilter, searchQuery]);
 
-  const activeArticle =
-    articles.find((a) => a.id === selectedArticleId) || filteredArticles[0] || articles[0];
+  const activeArticle = filteredArticles.find((article) => article.id === selectedArticleId) || filteredArticles[0];
+  const faqs = articles.filter((article) => article.kind === 'faq');
+  const categoryOptions = categories.flatMap((category) => [
+    { name: category.name, group: category.name },
+    ...(category.children ?? []).map((child) => ({ name: child.name, group: category.name })),
+  ]);
 
-  const openCreateArticle = () => {
+  const openCreateArticle = (kind: 'article' | 'faq' = 'article') => {
     setEditingArticle(null);
+    setFormKind(kind);
     setArticleForm({
       title: '',
-      category: 'Getting Started',
-      status: 'Published',
-      version: '1.0',
+      category: kind === 'faq' ? 'FAQs' : 'Getting Started',
+      contentTypeId: contentTypes.find((type) => type.Content_Kind === kind && type.Status === 'Active')?.id ?? '',
+      visibility: defaultVisibility,
+      product: '',
+      tenant: '',
+      tags: '',
       intro: '',
       stepsText: '',
     });
@@ -268,86 +406,196 @@ export function KnowledgeBaseScreen() {
   };
 
   const openEditArticle = (art: KbArticle) => {
+    if (art.status === 'Pending Approval') return;
     setEditingArticle(art);
+    setFormKind(art.kind ?? 'article');
     setArticleForm({
       title: art.title,
       category: art.category,
-      status: art.status,
-      version: art.version,
+      contentTypeId: art.contentTypeId ?? '',
+      visibility: art.visibility ?? defaultVisibility,
+      product: art.product ?? '',
+      tenant: art.tenant ?? '',
+      tags: art.tags ?? '',
       intro: art.intro,
       stepsText: art.steps.join('\n'),
     });
-    setOpenMenuId(null);
     setArticleFormOpen(true);
   };
 
-  const handleSaveArticle = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!articleForm.title.trim()) {
-      toast.error('Article Title is required');
+  const hasEditableDraft = (item: KbArticle) =>
+    item.status === 'Draft' || (item.status === 'Archived' && item.archivedDraft === true);
+
+  const handleSaveArticle = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const title = articleForm.title.trim();
+    const steps = articleForm.stepsText.split('\n').map((line) => line.trim()).filter(Boolean);
+    const category = categoryOptions.find((option) => option.name === articleForm.category);
+    const contentType = contentTypes.find((type) =>
+      type.id === articleForm.contentTypeId && type.Content_Kind === formKind && type.Status === 'Active');
+    if (!title || !steps.length || !category || !contentType) {
+      toast.error('Enter a title, category, content type and content.');
       return;
     }
-    const today = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-    const steps = articleForm.stepsText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (editingArticle) {
-      setArticles((prev) =>
-        prev.map((a) =>
-          a.id === editingArticle.id
-            ? {
-                ...a,
-                title: articleForm.title.trim(),
-                category: articleForm.category,
-                status: articleForm.status,
-                version: articleForm.version,
-                updatedOn: today,
-                intro: articleForm.intro.trim(),
-                steps: steps.length > 0 ? steps : a.steps,
-              }
-            : a
-        )
-      );
-      toast.success(`Updated article "${articleForm.title.trim()}"`);
-    } else {
-      const created: KbArticle = {
-        id: `art-${Date.now()}`,
-        title: articleForm.title.trim(),
-        category: articleForm.category,
-        parentGroup: articleForm.category,
-        status: articleForm.status,
-        version: articleForm.version || '1.0',
-        updatedOn: today,
-        intro: articleForm.intro.trim() || 'Follow these instructions to complete the task.',
-        steps: steps.length > 0 ? steps : ['Open the module.', 'Configure required fields.', 'Click Save.'],
-        relatedTitles: ['How to Create a Tenant', 'Add and Manage Users'],
-      };
-      setArticles((prev) => [created, ...prev]);
-      setSelectedArticleId(created.id);
-      toast.success(`Created article "${created.title}"`);
-    }
+    const newRevision = editingArticle && !hasEditableDraft(editingArticle);
+    const saved: KbArticle = {
+      ...editingArticle,
+      id: editingArticle?.id ?? crypto.randomUUID(),
+      kind: formKind,
+      title,
+      category: category.name,
+      parentGroup: category.group,
+      status: 'Draft',
+      archivedDraft: undefined,
+      version: newRevision ? nextVersion(editingArticle.version) : editingArticle?.version ?? '1.0',
+      updatedOn: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+      contentTypeId: contentType.id,
+      visibility: articleForm.visibility,
+      product: articleForm.product.trim(),
+      tenant: articleForm.visibility === 'Selected Tenants' ? articleForm.tenant : '',
+      tags: articleForm.tags.trim(),
+      intro: articleForm.intro.trim(),
+      steps,
+      relatedTitles: editingArticle?.relatedTitles ?? [],
+      reviewer: undefined,
+      remarks: undefined,
+      decision: undefined,
+    };
+    if (newRevision) setVersionHistory((history) => [...history, editingArticle]);
+    setArticles((items) => editingArticle ? items.map((item) => item.id === saved.id ? saved : item) : [saved, ...items]);
+    setSelectedArticleId(saved.id);
     setArticleFormOpen(false);
+    toast.success('Draft saved locally.');
   };
 
-  const handleAddCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newCategoryName.trim()) {
-      toast.error('Category name is required');
+  const activeContentTypes = contentTypes.filter((type) => type.Content_Kind === formKind && type.Status === 'Active')
+    .sort((first, second) => first.Display_Order - second.Display_Order);
+  const visibleContentTypes = contentTypes.filter((type) => {
+    const query = contentTypeSearch.trim().toLowerCase();
+    return (contentTypeFilter === 'all' || type.Content_Kind === contentTypeFilter)
+      && [type.ContentType_Name, type.ContentType_Code].some((value) => value.toLowerCase().includes(query));
+  }).sort((first, second) => first.Display_Order - second.Display_Order);
+
+  const openContentTypeEditor = (type?: ContentTypeRecord) => {
+    setContentTypeError('');
+    setContentTypeEditor(type ? { ...type } : { ...EMPTY_CONTENT_TYPE });
+  };
+
+  const saveContentType = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!contentTypeEditor) return;
+    const name = contentTypeEditor.ContentType_Name.trim();
+    const code = contentTypeEditor.ContentType_Code.trim();
+    const existing = contentTypes.find((type) => type.id === contentTypeEditor.id);
+    if (!name || !code) {
+      setContentTypeError('Enter a content type name and code.');
       return;
     }
-    setCategories((prev) => [
-      ...prev,
-      { id: `cat-${Date.now()}`, name: newCategoryName.trim(), count: 0 },
-    ]);
-    toast.success(`Added category "${newCategoryName.trim()}"`);
+    if (contentTypes.some((type) => type.id !== existing?.id && type.ContentType_Code === code)) {
+      setContentTypeError('This code is already in use.');
+      return;
+    }
+    if (existing && existing.Content_Kind !== contentTypeEditor.Content_Kind
+      && articles.some((article) => article.contentTypeId === existing.id)) {
+      setContentTypeError('This content type is assigned to existing content.');
+      return;
+    }
+    const saved = { ...contentTypeEditor, ContentType_Name: name, ContentType_Code: code, id: existing?.id ?? crypto.randomUUID() };
+    setContentTypes((types) => existing ? types.map((type) => type.id === saved.id ? saved : type) : [...types, saved]);
+    setContentTypeEditor(null);
+    toast.success('Content type saved locally.');
+  };
+
+  const approvalRequired = (article: KbArticle) => article.kind === 'faq' ? settings.faqApproval : settings.articleApproval;
+
+  const workflowActions = (item: KbArticle): WorkflowAction[] => {
+    if (item.status === 'Archived' || item.status === 'Pending Approval') return [];
+    if (item.status === 'Draft') {
+      return approvalRequired(item) ? ['Submit for approval', 'Archive'] : ['Submit for approval', 'Publish', 'Archive'];
+    }
+    return item.status === 'Approved' ? ['Publish', 'Archive'] : ['Archive'];
+  };
+
+  const openWorkflow = (item: KbArticle, action: WorkflowAction) => {
+    setWorkflowText('');
+    setWorkflowTarget({ item, action });
+  };
+
+  const applyWorkflow = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!workflowTarget) return;
+    const { item, action } = workflowTarget;
+    const text = workflowText.trim();
+    if ((action === 'Submit for approval' || action === 'Reject') && !text) return;
+    const status = action === 'Approve' && settings.autoPublish ? 'Published' : WORKFLOW_STATUS[action];
+    setArticles((items) => items.map((record) => record.id === item.id && record.version === item.version
+      ? {
+        ...record,
+        status,
+        archivedDraft: action === 'Archive' && record.status === 'Draft',
+        publishedVersion: status === 'Published' ? record.version : status === 'Archived' ? undefined : record.publishedVersion,
+        reviewer: action === 'Submit for approval' ? text : record.reviewer,
+        decision: action === 'Approve' ? 'Approved' : action === 'Reject' ? 'Rejected' : record.decision,
+        remarks: action === 'Reject' ? text : record.remarks,
+      }
+      : record));
+    setWorkflowTarget(null);
+  };
+
+  const restoreVersion = (snapshot: KbArticle) => {
+    const current = articles.find((item) => item.id === snapshot.id);
+    if (!current || current.status === 'Pending Approval') return;
+    setVersionHistory((history) => [...history, current]);
+    setArticles((items) => items.map((item) => item.id === current.id ? {
+      ...snapshot,
+      version: nextVersion(current.version),
+      status: 'Draft',
+      archivedDraft: undefined,
+      publishedVersion: current.publishedVersion,
+      reviewer: undefined,
+      remarks: undefined,
+      decision: undefined,
+    } : item));
+    toast.success('Version restored as a new local draft.');
+  };
+
+  const moveFaq = (index: number, direction: -1 | 1) => {
+    const item = faqs[index];
+    const neighbor = faqs[index + direction];
+    if (!item || !neighbor) return;
+    setArticles((items) => items.map((entry) =>
+      entry.id === item.id ? neighbor : entry.id === neighbor.id ? item : entry));
+  };
+
+  const articleCount = (category: string) =>
+    articles.filter((item) => item.kind !== 'faq' && (item.category === category || item.parentGroup === category)).length;
+
+  const handleAddCategory = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = newCategoryName.trim();
+    const code = newCategoryCode.trim();
+    if (!name || !code) {
+      toast.error('Enter a category name and code.');
+      return;
+    }
+    if (categoryOptions.some((category) => category.name.toLowerCase() === name.toLowerCase())) {
+      toast.error('This category already exists.');
+      return;
+    }
+    if (categories.flatMap((category) => [category, ...(category.children ?? [])]).some((category) => category.code === code)) {
+      toast.error('This category code is already in use.');
+      return;
+    }
+    const created = { id: crypto.randomUUID(), name, code };
+    setCategories((items) => newCategoryParent
+      ? items.map((item) => item.id === newCategoryParent ? { ...item, children: [...(item.children ?? []), created] } : item)
+      : [...items, created]);
+    if (newCategoryParent) setExpandedCats((items) => items.includes(newCategoryParent) ? items : [...items, newCategoryParent]);
     setNewCategoryName('');
+    setNewCategoryCode('');
+    setNewCategoryParent('');
     setCategoryModalOpen(false);
+    toast.success(`Added category "${name}" locally.`);
   };
 
   const toggleCatExpand = (id: string) => {
@@ -359,10 +607,142 @@ export function KnowledgeBaseScreen() {
   const allSelected =
     filteredArticles.length > 0 && filteredArticles.every((a) => selectedIds.includes(a.id));
 
+  const versionTarget = articles.find((article) => article.id === versionTargetId);
+
+  if (articleFormOpen) {
+    const kindLabel = formKind === 'faq' ? 'FAQ' : 'Article';
+    const editingDraft = editingArticle ? hasEditableDraft(editingArticle) : false;
+    const draftVersion = editingArticle ? (editingDraft ? editingArticle.version : nextVersion(editingArticle.version)) : '1.0';
+    const editorTitle = !editingArticle ? `Create ${kindLabel}` : editingDraft ? `Edit ${kindLabel} Draft` : 'Create Draft Revision';
+    const closeEditor = () => setArticleFormOpen(false);
+
+    return (
+      <div className="flex w-full flex-col gap-6 pb-12">
+        <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800 sm:flex-row sm:items-center">
+          <div>
+            <button type="button" onClick={closeEditor} className="mb-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:underline">
+              <ArrowLeft className="h-3.5 w-3.5" /> Knowledge Base / {activeTab}
+            </button>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{editorTitle}</h1>
+            {editingArticle && <p className="mt-1 text-sm text-slate-500">{editingArticle.title}</p>}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Button type="button" variant="outline" onClick={closeEditor}>Cancel</Button>
+            <Button type="submit" form="kb-content-editor" className="bg-[#6222cc] text-white hover:bg-[#5219b0]">Save Draft</Button>
+          </div>
+        </header>
+        <section aria-label="Version details" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-3">
+          <div>
+            <p className="text-xs text-slate-500">Draft version</p>
+            <p className="font-semibold">{draftVersion}</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">Published version</p>
+            <p className="font-semibold">{editingArticle?.publishedVersion ?? 'None'}</p>
+          </div>
+          <div>
+            <p className="text-xs text-slate-500">On save</p>
+            <p className="font-semibold">{editingDraft ? 'Update draft' : 'Create draft version'}</p>
+          </div>
+        </section>
+        <form id="kb-content-editor" onSubmit={handleSaveArticle} className="space-y-5">
+          <section className="space-y-4 rounded-xl border border-slate-200/90 bg-white p-5 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="border-b border-slate-100 pb-2 text-sm font-bold dark:border-slate-800">Classification</h2>
+            <div>
+              <label htmlFor="kb-title" className="block font-semibold mb-1">{formKind === 'faq' ? 'Question' : 'Article title'} *</label>
+              <Input
+                id="kb-title"
+                maxLength={250}
+                value={articleForm.title}
+                onChange={(e) => setArticleForm((f) => ({ ...f, title: e.target.value }))}
+                required
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block space-y-1 font-semibold">
+                <span>Category *</span>
+                <select required className={SELECT_CLASS} value={articleForm.category} onChange={(event) => setArticleForm({ ...articleForm, category: event.target.value })}>
+                  {categoryOptions.map((category) => (
+                    <option key={category.name} value={category.name}>{category.name === category.group ? category.name : `${category.group} / ${category.name}`}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block space-y-1 font-semibold">
+                <span>Content type *</span>
+                <select required className={SELECT_CLASS} value={articleForm.contentTypeId} onChange={(event) => setArticleForm({ ...articleForm, contentTypeId: event.target.value })}>
+                  <option value="">Select a content type</option>
+                  {articleForm.contentTypeId && !activeContentTypes.some((type) => type.id === articleForm.contentTypeId) && (
+                    <option disabled value={articleForm.contentTypeId}>Assigned type is inactive</option>
+                  )}
+                  {activeContentTypes.map((type) => <option key={type.id} value={type.id}>{type.ContentType_Name}</option>)}
+                </select>
+                {!activeContentTypes.length && (
+                  <span className="block font-normal text-slate-500">Activate a matching type in Content Types.</span>
+                )}
+              </label>
+              <label className="block space-y-1 font-semibold">
+                <span>Visibility</span>
+                <select className={SELECT_CLASS} value={articleForm.visibility} onChange={(event) => setArticleForm({ ...articleForm, visibility: event.target.value as Visibility })}>
+                  {VISIBILITIES.map((visibility) => <option key={visibility}>{visibility}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1 font-semibold">
+                <span>Product{articleForm.visibility === 'Product Customers' ? ' *' : ''}</span>
+                <select className={SELECT_CLASS} required={articleForm.visibility === 'Product Customers'} value={articleForm.product} onChange={(event) => setArticleForm({ ...articleForm, product: event.target.value })}>
+                  <option value="">Select a product</option>
+                  {(INITIAL_CATEGORIES[1].children ?? []).map((product) => <option key={product.id}>{product.name}</option>)}
+                </select>
+              </label>
+              {articleForm.visibility === 'Selected Tenants' && (
+                <label className="block space-y-1 font-semibold">
+                  <span>Tenant *</span>
+                  <select required className={SELECT_CLASS} value={articleForm.tenant} onChange={(event) => setArticleForm({ ...articleForm, tenant: event.target.value })}>
+                    <option value="">Select a tenant</option>
+                    <option>Demo tenant</option>
+                    <option>Training tenant</option>
+                  </select>
+                </label>
+              )}
+            </div>
+          </section>
+          <section className="space-y-4 rounded-xl border border-slate-200/90 bg-white p-5 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="border-b border-slate-100 pb-2 text-sm font-bold dark:border-slate-800">Content</h2>
+            <div>
+              <label htmlFor="kb-summary" className="block font-semibold mb-1">Summary</label>
+              <Input
+                id="kb-summary"
+                value={articleForm.intro}
+                onChange={(e) => setArticleForm((f) => ({ ...f, intro: e.target.value }))}
+                className="h-9 text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="kb-content" className="block font-semibold mb-1">{formKind === 'faq' ? 'Answer *' : 'Content (one step per line) *'}</label>
+              <textarea
+                id="kb-content"
+                required
+                rows={4}
+                value={articleForm.stepsText}
+                onChange={(e) => setArticleForm((f) => ({ ...f, stepsText: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
+              />
+            </div>
+            <label className="block space-y-1 font-semibold">
+              <span>Tags</span>
+              <Input value={articleForm.tags} placeholder="Separate tags with commas" onChange={(event) => setArticleForm({ ...articleForm, tags: event.target.value })} />
+            </label>
+          </section>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div
       className="flex flex-col gap-4 w-full pb-8"
-      onClick={() => openMenuId && setOpenMenuId(null)}
     >
       {/* 1. Header */}
       <div className="flex items-start gap-3">
@@ -374,7 +754,7 @@ export function KnowledgeBaseScreen() {
             Knowledge Base
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Create, organize and manage help articles, guides, FAQs and how-to documents.
+            Manage help articles and FAQs. Changes are local to this preview.
           </p>
         </div>
       </div>
@@ -481,7 +861,7 @@ export function KnowledgeBaseScreen() {
                         )}
                       />
                       <span className="truncate">
-                        {cat.name} ({cat.count})
+                        {cat.name} ({articleCount(cat.name)})
                       </span>
                     </div>
 
@@ -506,7 +886,7 @@ export function KnowledgeBaseScreen() {
                             >
                               <Folder className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                               <span className="truncate">
-                                {sub.name} ({sub.count})
+                                {sub.name} ({articleCount(sub.name)})
                               </span>
                             </div>
                           );
@@ -530,7 +910,7 @@ export function KnowledgeBaseScreen() {
               </div>
               <Button
                 type="button"
-                onClick={openCreateArticle}
+                onClick={() => openCreateArticle()}
                 className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs px-3 h-8 rounded-lg flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -548,18 +928,15 @@ export function KnowledgeBaseScreen() {
                   className="pl-8 h-8 text-xs rounded-lg"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setStatusFilter((s) =>
-                    s === 'All' ? 'Published' : s === 'Published' ? 'Draft' : 'All'
-                  )
-                }
-                title={`Status filter: ${statusFilter}`}
-                className="h-8 w-8 rounded-lg border border-[#6222cc]/30 bg-purple-50/60 text-[#6222cc] flex items-center justify-center hover:bg-purple-100 cursor-pointer shrink-0"
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as 'All' | KbStatus)}
+                className={cn(SELECT_CLASS, 'w-auto h-8')}
               >
-                <Filter className="h-3.5 w-3.5" />
-              </button>
+                <option value="All">All statuses</option>
+                {STATUSES.map((status) => <option key={status}>{status}</option>)}
+              </select>
             </div>
 
             <div className="overflow-x-auto">
@@ -569,6 +946,7 @@ export function KnowledgeBaseScreen() {
                     <th className="p-3 w-8 text-center">
                       <input
                         type="checkbox"
+                        aria-label="Select all visible articles"
                         checked={allSelected}
                         onChange={(e) =>
                           setSelectedIds(
@@ -586,6 +964,9 @@ export function KnowledgeBaseScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {!filteredArticles.length && (
+                    <tr><td colSpan={6} className="p-6 text-center text-slate-500">No articles match the current filters.</td></tr>
+                  )}
                   {filteredArticles.map((art) => {
                     const isSelected = activeArticle?.id === art.id;
                     const isChecked = selectedIds.includes(art.id);
@@ -598,21 +979,17 @@ export function KnowledgeBaseScreen() {
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/30'
                         )}
                       >
-                        <td
-                          className="p-3 text-center"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedIds((prev) =>
-                              prev.includes(art.id)
-                                ? prev.filter((x) => x !== art.id)
-                                : [...prev, art.id]
-                            );
-                          }}
-                        >
+                        <td className="p-3 text-center" onClick={(event) => event.stopPropagation()}>
                           <input
                             type="checkbox"
+                            aria-label={`Select ${art.title}`}
                             checked={isChecked}
-                            onChange={() => {}}
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+                              setSelectedIds((previous) => checked
+                                ? [...previous, art.id]
+                                : previous.filter((id) => id !== art.id));
+                            }}
                             className="rounded border-slate-300 text-[#6222cc] cursor-pointer"
                           />
                         </td>
@@ -633,9 +1010,7 @@ export function KnowledgeBaseScreen() {
                           <span
                             className={cn(
                               'px-2 py-0.5 rounded-full text-[10px] font-semibold',
-                              art.status === 'Published'
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-amber-100 text-amber-700'
+                              statusClass(art.status)
                             )}
                           >
                             {art.status}
@@ -648,58 +1023,30 @@ export function KnowledgeBaseScreen() {
                           className="p-3 text-center relative"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setOpenMenuId((prev) => (prev === art.id ? null : art.id))
-                            }
-                            className="p-1 text-slate-900 dark:text-slate-100 hover:text-[#6222cc] cursor-pointer shrink-0"
-                          >
-                            <MoreVertical className="h-4 w-4 stroke-[2.2] shrink-0" />
-                          </button>
-
-                          {openMenuId === art.id && (
-                            <div className="absolute right-3 top-9 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1 z-50 flex flex-col text-left text-xs">
-                              <button
-                                type="button"
-                                onClick={() => openEditArticle(art)}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 text-slate-700 cursor-pointer"
-                              >
-                                Edit Article
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setArticles((prev) =>
-                                    prev.map((x) =>
-                                      x.id === art.id
-                                        ? {
-                                            ...x,
-                                            status:
-                                              x.status === 'Published' ? 'Draft' : 'Published',
-                                          }
-                                        : x
-                                    )
-                                  );
-                                  setOpenMenuId(null);
-                                }}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 text-slate-700 cursor-pointer"
-                              >
-                                Toggle Status
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  setDeleteTarget(art);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-rose-50 text-rose-600 border-t border-slate-100 flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                                Delete
-                              </button>
-                            </div>
-                          )}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              aria-label={`Actions for ${art.title}`}
+                              className="p-1 text-slate-900 dark:text-slate-100 hover:text-[#6222cc] cursor-pointer"
+                            >
+                              <MoreVertical className="h-4 w-4 stroke-[2.2]" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              {art.status !== 'Pending Approval' && (
+                                <DropdownMenuItem onClick={() => openEditArticle(art)}>Edit Article</DropdownMenuItem>
+                              )}
+                              {art.status === 'Pending Approval' && (
+                                <DropdownMenuItem onClick={() => setActiveTab('Approvals')}>View approval</DropdownMenuItem>
+                              )}
+                              {workflowActions(art).map((action) => (
+                                <DropdownMenuItem key={action} onClick={() => openWorkflow(art, action)}>{action}</DropdownMenuItem>
+                              ))}
+                              {art.status === 'Draft' && !art.publishedVersion && !art.reviewer && !versionHistory.some((version) => version.id === art.id) && (
+                                <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(art)}>
+                                  <Trash2 className="h-3 w-3" /> Delete
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </td>
                       </tr>
                     );
@@ -710,7 +1057,7 @@ export function KnowledgeBaseScreen() {
 
             <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-400">
               Showing {filteredArticles.length === 0 ? 0 : 1} – {filteredArticles.length} of{' '}
-              {filteredArticles.length} articles
+              {articles.length - faqs.length} articles
             </div>
           </div>
 
@@ -729,7 +1076,7 @@ export function KnowledgeBaseScreen() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setPreviewOpen(true)}
+                    onClick={() => setPreviewArticle(activeArticle)}
                     className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
                   >
                     <Eye className="h-3.5 w-3.5" />
@@ -739,6 +1086,7 @@ export function KnowledgeBaseScreen() {
                     type="button"
                     size="sm"
                     onClick={() => openEditArticle(activeArticle)}
+                    disabled={activeArticle.status === 'Pending Approval'}
                     className="h-7 px-2.5 text-xs bg-[#6222cc] hover:bg-[#5219b0] text-white gap-1 cursor-pointer"
                   >
                     <SquarePen className="h-3.5 w-3.5" />
@@ -755,9 +1103,7 @@ export function KnowledgeBaseScreen() {
                   <span
                     className={cn(
                       'px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0',
-                      activeArticle.status === 'Published'
-                        ? 'bg-emerald-100 text-emerald-700'
-                        : 'bg-amber-100 text-amber-700'
+                      statusClass(activeArticle.status)
                     )}
                   >
                     {activeArticle.status}
@@ -771,7 +1117,9 @@ export function KnowledgeBaseScreen() {
                   <span>|</span>
                   <span className="inline-flex items-center gap-1">
                     <Layers className="h-3.5 w-3.5" />
-                    Version: {activeArticle.version}
+                    Current version {activeArticle.version}
+                    {activeArticle.publishedVersion && activeArticle.publishedVersion !== activeArticle.version
+                      ? ` ? Published version ${activeArticle.publishedVersion}` : ''}
                   </span>
                   <span>|</span>
                   <span className="inline-flex items-center gap-1">
@@ -800,19 +1148,24 @@ export function KnowledgeBaseScreen() {
                 </div>
               </div>
 
-              <div className="space-y-2 pt-1">
+              {settings.relatedArticles && activeArticle.relatedTitles.length > 0 && <div className="space-y-2 pt-1">
                 <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#f5f2ff] dark:bg-purple-950/40 text-xs font-bold text-slate-900 dark:text-slate-100">
                   <Link2 className="h-3.5 w-3.5 text-[#6222cc]" />
                   <span>Related Articles</span>
                 </div>
                 <ul className="space-y-1.5 pl-4 list-disc text-xs text-[#6222cc]">
-                  {activeArticle.relatedTitles.map((rel) => (
+                  {activeArticle.relatedTitles.filter((title) => articles.some((article) => article.title === title)).map((rel) => (
                     <li key={rel}>
                       <button
                         type="button"
                         onClick={() => {
                           const found = articles.find((a) => a.title === rel);
-                          if (found) setSelectedArticleId(found.id);
+                          if (found) {
+                            setSelectedCategoryFilter(null);
+                            setSearchQuery('');
+                            setStatusFilter('All');
+                            setSelectedArticleId(found.id);
+                          }
                         }}
                         className="hover:underline font-medium cursor-pointer text-left"
                       >
@@ -821,7 +1174,7 @@ export function KnowledgeBaseScreen() {
                     </li>
                   ))}
                 </ul>
-              </div>
+              </div>}
             </div>
           )}
         </div>
@@ -843,7 +1196,7 @@ export function KnowledgeBaseScreen() {
                   {c.name}
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-purple-100 text-[#6222cc] font-semibold">
-                  {c.count} articles
+                  {articleCount(c.name)} articles
                 </span>
               </div>
             ))}
@@ -853,133 +1206,326 @@ export function KnowledgeBaseScreen() {
 
       {activeTab === 'FAQs' && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Frequently Asked Questions</h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">Frequently Asked Questions</h2>
+            <Button size="sm" onClick={() => openCreateArticle('faq')} className="bg-[#6222cc] text-white text-xs h-8">
+              <Plus className="h-3.5 w-3.5" /> Create FAQ
+            </Button>
+          </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {FAQS_LIST.map((f, i) => (
-              <div key={i} className="py-3 space-y-1">
-                <p className="font-bold text-slate-900 dark:text-slate-100">{f.q}</p>
-                <p className="text-slate-600 dark:text-slate-400">{f.a}</p>
+            {faqs.map((faq, index) => (
+              <div key={faq.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-bold">{faq.title}</p>
+                    <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-semibold', statusClass(faq.status))}>{faq.status}</span>
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-400">{faq.steps.join(' ')}</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="outline" onClick={() => setPreviewArticle(faq)}>Preview</Button>
+                  <Button size="sm" variant="outline" disabled={faq.status === 'Pending Approval'} onClick={() => openEditArticle(faq)}>Edit</Button>
+                  {workflowActions(faq).map((action) => (
+                    <Button key={action} size="sm" variant="outline" onClick={() => openWorkflow(faq, action)}>{action}</Button>
+                  ))}
+                  <Button size="sm" variant="ghost" aria-label={`Move ${faq.title} up`} disabled={index === 0} onClick={() => moveFaq(index, -1)}>?</Button>
+                  <Button size="sm" variant="ghost" aria-label={`Move ${faq.title} down`} disabled={index === faqs.length - 1} onClick={() => moveFaq(index, 1)}>?</Button>
+                </div>
               </div>
             ))}
           </div>
         </div>
       )}
 
-      {(activeTab === 'Content Types' ||
-        activeTab === 'Versions' ||
-        activeTab === 'Approvals' ||
-        activeTab === 'Settings') && (
+      {activeTab === 'Content Types' && (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">{activeTab}</h2>
-          <p className="text-slate-600 dark:text-slate-400">
-            Showing {articles.length} Knowledge Base articles across {categories.length} top-level categories.
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">Content Types</h2>
+            <Button size="sm" onClick={() => openContentTypeEditor()} className="bg-[#6222cc] text-white text-xs h-8">
+              <Plus className="h-3.5 w-3.5" /> Add Content Type
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Input aria-label="Search content types" className="h-9 max-w-xs" placeholder="Search name or code" value={contentTypeSearch} onChange={(event) => setContentTypeSearch(event.target.value)} />
+            <select aria-label="Filter content types by kind" className={cn(SELECT_CLASS, 'w-auto')} value={contentTypeFilter} onChange={(event) => setContentTypeFilter(event.target.value as 'all' | ContentKind)}>
+              <option value="all">All content kinds</option><option value="article">Article</option><option value="faq">FAQ</option>
+            </select>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="border-b border-slate-200 dark:border-slate-800">
+                <tr><th className="py-2">Name</th><th className="py-2">Code</th><th className="py-2">Content kind</th><th className="py-2">Status</th><th className="sr-only">Actions</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {visibleContentTypes.map((type) => (
+                  <tr key={type.id}>
+                    <td className="py-3 pr-2 font-semibold">{type.ContentType_Name}</td><td className="pr-2">{type.ContentType_Code}</td>
+                    <td className="pr-2">{type.Content_Kind === 'faq' ? 'FAQ' : 'Article'}</td><td className="pr-2">{type.Status}</td>
+                    <td className="text-right">
+                      <Button size="sm" variant="ghost" aria-label={`Edit ${type.ContentType_Name}`} onClick={() => openContentTypeEditor(type)}>Edit</Button>
+                    </td>
+                  </tr>
+                ))}
+                {!visibleContentTypes.length && <tr><td colSpan={5} className="py-5 text-center text-slate-500">No matching content types.</td></tr>}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
+      {activeTab === 'Versions' && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold">Version History</h2>
+            <Button
+              size="sm"
+              disabled={!articles.some((article) => article.status !== 'Pending Approval')}
+              onClick={() => { setVersionTargetId(''); setVersionPickerOpen(true); }}
+              className="h-8 bg-[#6222cc] text-xs text-white"
+            >
+              <Plus className="h-3.5 w-3.5" /> Create Draft Revision
+            </Button>
+          </div>
+          {articles.length === 0 && <p className="py-3 text-slate-500">Create an article or FAQ to start its version history.</p>}
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {[...articles, ...versionHistory].map((version) => {
+              const current = articles.find((item) => item.id === version.id);
+              if (!current) return null;
+              const isCurrent = current.version === version.version;
+              return (
+                <div key={`${version.id}-${version.version}`} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div>
+                    <p className="font-semibold">{version.title}</p>
+                    <p className="text-slate-600 dark:text-slate-400">
+                      {version.version} ? {current.publishedVersion === version.version ? 'Published' : version.status === 'Published' ? 'Retired' : version.status}
+                      {isCurrent && ' ? Current'}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setPreviewArticle(version)}>Preview</Button>
+                    {isCurrent && current.status !== 'Pending Approval' && (
+                      <Button size="sm" variant="outline" onClick={() => openEditArticle(current)}>
+                        {hasEditableDraft(current) ? 'Edit draft' : 'Create revision'}
+                      </Button>
+                    )}
+                    {!isCurrent && (
+                      <>
+                        <Button size="sm" variant="outline" onClick={() => setComparison({ before: version, after: current })}>Compare to current</Button>
+                        <Button size="sm" variant="outline" disabled={current.status === 'Pending Approval'} onClick={() => restoreVersion(version)}>Restore as draft</Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'Approvals' && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
+          <h2 className="text-sm font-bold">Approvals</h2>
+          {![...articles, ...versionHistory].some((item) => item.reviewer) && (
+            <p className="text-slate-600 dark:text-slate-400">No review requests. Submit a draft from Articles or FAQs.</p>
+          )}
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {[...articles, ...versionHistory].filter((item) => item.reviewer).map((item) => (
+              <div key={`${item.id}-${item.version}`} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div className="space-y-1">
+                  <p className="font-semibold">{item.title} ? {item.version}</p>
+                  <p className="text-slate-600 dark:text-slate-400">Reviewer {item.reviewer} ? {item.decision ?? item.status}</p>
+                  {item.remarks && <p className="text-rose-600">{item.remarks}</p>}
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" onClick={() => setPreviewArticle(item)}>Preview</Button>
+                  {item.status === 'Pending Approval' && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => openWorkflow(item, 'Approve')}>Approve</Button>
+                      <Button size="sm" variant="outline" onClick={() => openWorkflow(item, 'Reject')}>Reject</Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'Settings' && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
+          <h2 className="text-sm font-bold">Knowledge Base Settings</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([
+              ['enabled', 'Enable Knowledge Base'],
+              ['articleApproval', 'Require article approval'],
+              ['faqApproval', 'Require FAQ approval'],
+              ['autoPublish', 'Auto-publish after approval'],
+              ['customerSearch', 'Enable customer search'],
+              ['relatedArticles', 'Show related articles'],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="flex items-center gap-2">
+                <input type="checkbox" className="accent-[#6222cc]" checked={settings[key]}
+                  onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })} />
+                {label}
+              </label>
+            ))}
+          </div>
+          <label className="block max-w-64 space-y-1 font-semibold">
+            <span>Default visibility</span>
+            <select className={SELECT_CLASS} value={defaultVisibility} onChange={(event) => setDefaultVisibility(event.target.value as Visibility)}>
+              {VISIBILITIES.map((visibility) => <option key={visibility}>{visibility}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
+
+      <Dialog open={Boolean(contentTypeEditor)} onOpenChange={(open) => { if (!open) setContentTypeEditor(null); }}>
+        {contentTypeEditor && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{contentTypeEditor.id ? 'Edit Content Type' : 'Add Content Type'}</DialogTitle>
+              <DialogDescription>Choose where this type appears in article and FAQ forms.</DialogDescription>
+            </DialogHeader>
+            <form onSubmit={saveContentType} className="space-y-3 text-xs">
+              <label className="block space-y-1 font-semibold">
+                <span>Name *</span>
+                <Input required maxLength={150} value={contentTypeEditor.ContentType_Name} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, ContentType_Name: event.target.value })} />
+              </label>
+              <label className="block space-y-1 font-semibold">
+                <span>Code *</span>
+                <Input required maxLength={50} value={contentTypeEditor.ContentType_Code} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, ContentType_Code: event.target.value })} />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1 font-semibold">
+                  <span>Content kind</span>
+                  <select className={SELECT_CLASS} value={contentTypeEditor.Content_Kind} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Content_Kind: event.target.value as ContentKind })}>
+                    <option value="article">Article</option><option value="faq">FAQ</option>
+                  </select>
+                </label>
+                <label className="block space-y-1 font-semibold">
+                  <span>Status</span>
+                  <select className={SELECT_CLASS} value={contentTypeEditor.Status} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Status: event.target.value as MasterStatus })}>
+                    <option>Active</option><option>Inactive</option>
+                  </select>
+                </label>
+              </div>
+              <label className="block space-y-1 font-semibold">
+                <span>Display order</span>
+                <Input required type="number" min={0} max={2147483647} value={contentTypeEditor.Display_Order} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Display_Order: event.target.valueAsNumber })} />
+              </label>
+              <label className="block space-y-1 font-semibold">
+                <span>Description</span>
+                <Input value={contentTypeEditor.Description} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Description: event.target.value })} />
+              </label>
+              {contentTypeError && <p role="alert" className="text-rose-600">{contentTypeError}</p>}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => setContentTypeEditor(null)}>Cancel</Button>
+                <Button type="submit" className="bg-[#6222cc] text-white">Save content type</Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        )}
+      </Dialog>
+
+      <Dialog open={versionPickerOpen} onOpenChange={setVersionPickerOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Create Draft Revision</DialogTitle>
+            <DialogDescription>Select an article or FAQ. If it already has a draft, you can continue editing it.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(event) => {
+            event.preventDefault();
+            if (!versionTarget || versionTarget.status === 'Pending Approval') return;
+            setVersionPickerOpen(false);
+            openEditArticle(versionTarget);
+          }}>
+            <label className="block space-y-1 text-xs font-semibold">
+              <span>Article or FAQ</span>
+              <select required className={SELECT_CLASS} value={versionTargetId} onChange={(event) => setVersionTargetId(event.target.value)}>
+                <option value="">Select content</option>
+                {articles.map((article) => (
+                  <option key={article.id} value={article.id} disabled={article.status === 'Pending Approval'}>
+                    {article.title} ({article.status})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setVersionPickerOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={!versionTarget} className="bg-[#6222cc] text-white">
+                {versionTarget && hasEditableDraft(versionTarget) ? 'Continue Draft' : 'Open Revision Editor'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(comparison)} onOpenChange={(open) => { if (!open) setComparison(null); }}>
+        {comparison && (
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Compare versions</DialogTitle>
+              <DialogDescription>{comparison.after.title}</DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[comparison.before, comparison.after].map((version) => (
+                <section key={version.version} className="space-y-2 rounded-lg border p-3 text-xs">
+                  <h3 className="font-semibold">Version {version.version} ? {version.status}</h3>
+                  <p className="font-semibold">{version.title}</p>
+                  <p>{version.category} ? {version.visibility ?? 'Internal'}</p>
+                  {version.intro && <p>{version.intro}</p>}
+                  <p className="whitespace-pre-line">{version.steps.join('\n')}</p>
+                  {version.tags && <p>{version.tags}</p>}
+                </section>
+              ))}
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
+
+      <Dialog open={Boolean(workflowTarget)} onOpenChange={(open) => { if (!open) setWorkflowTarget(null); }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{workflowTarget?.action}</DialogTitle>
+            <DialogDescription>{workflowTarget?.item.title} ? Version {workflowTarget?.item.version}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={applyWorkflow}>
+            {(workflowTarget?.action === 'Submit for approval' || workflowTarget?.action === 'Reject') && (
+              <label className="block space-y-1 text-xs font-semibold">
+                <span>{workflowTarget.action === 'Submit for approval' ? 'Reviewer name' : 'Rejection reason'}</span>
+                <Input required value={workflowText} onChange={(event) => setWorkflowText(event.target.value)} />
+              </label>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setWorkflowTarget(null)}>Cancel</Button>
+              <Button type="submit" className="bg-[#6222cc] text-white">{workflowTarget?.action}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Preview Modal */}
-      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+      <Dialog open={Boolean(previewArticle)} onOpenChange={(open) => { if (!open) setPreviewArticle(null); }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">{activeArticle?.title}</DialogTitle>
+            <DialogTitle className="text-base font-bold">{previewArticle?.title}</DialogTitle>
             <DialogDescription className="text-xs">
-              {activeArticle?.category} • Version {activeArticle?.version} • Updated {activeArticle?.updatedOn}
+              {previewArticle?.category} • Version {previewArticle?.version} • Updated {previewArticle?.updatedOn}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-xs">
-            <p className="text-slate-700 dark:text-slate-300">{activeArticle?.intro}</p>
-            <ol className="list-decimal pl-5 space-y-1.5 text-slate-800 dark:text-slate-200">
-              {activeArticle?.steps.map((s, idx) => (
+            <p className="text-slate-700 dark:text-slate-300">{previewArticle?.intro}</p>
+            <ol className={cn('space-y-1.5 text-slate-800 dark:text-slate-200', previewArticle?.kind !== 'faq' && 'list-decimal pl-5')}>
+              {previewArticle?.steps.map((s, idx) => (
                 <li key={idx}>{s}</li>
               ))}
             </ol>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setPreviewOpen(false)} className="text-xs h-9">
+            <Button variant="outline" onClick={() => setPreviewArticle(null)} className="text-xs h-9">
               Close
             </Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create / Edit Article Modal */}
-      <Dialog open={articleFormOpen} onOpenChange={setArticleFormOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">
-              {editingArticle ? 'Edit Article' : 'Create Article'}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSaveArticle} className="space-y-3 text-xs">
-            <div>
-              <label className="block font-semibold mb-1">Article Title *</label>
-              <Input
-                value={articleForm.title}
-                onChange={(e) => setArticleForm((f) => ({ ...f, title: e.target.value }))}
-                required
-                className="h-9 text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div>
-                <label className="block font-semibold mb-1">Category</label>
-                <Input
-                  value={articleForm.category}
-                  onChange={(e) => setArticleForm((f) => ({ ...f, category: e.target.value }))}
-                  className="h-9 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Status</label>
-                <select
-                  value={articleForm.status}
-                  onChange={(e) =>
-                    setArticleForm((f) => ({
-                      ...f,
-                      status: e.target.value as 'Published' | 'Draft',
-                    }))
-                  }
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
-                >
-                  <option value="Published">Published</option>
-                  <option value="Draft">Draft</option>
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold mb-1">Version</label>
-                <Input
-                  value={articleForm.version}
-                  onChange={(e) => setArticleForm((f) => ({ ...f, version: e.target.value }))}
-                  className="h-9 text-xs"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Summary</label>
-              <Input
-                value={articleForm.intro}
-                onChange={(e) => setArticleForm((f) => ({ ...f, intro: e.target.value }))}
-                className="h-9 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold mb-1">Steps (one per line)</label>
-              <textarea
-                rows={4}
-                value={articleForm.stepsText}
-                onChange={(e) => setArticleForm((f) => ({ ...f, stepsText: e.target.value }))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setArticleFormOpen(false)} className="text-xs h-9">
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs h-9 font-semibold">
-                Save Article
-              </Button>
-            </DialogFooter>
-          </form>
         </DialogContent>
       </Dialog>
 
@@ -991,8 +1537,10 @@ export function KnowledgeBaseScreen() {
           </DialogHeader>
           <form onSubmit={handleAddCategory} className="space-y-3 text-xs">
             <div>
-              <label className="block font-semibold mb-1">Category Name *</label>
+              <label htmlFor="kb-category-name" className="block font-semibold mb-1">Category Name *</label>
               <Input
+                id="kb-category-name"
+                maxLength={250}
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
                 placeholder="e.g. API Integration Guides"
@@ -1000,6 +1548,17 @@ export function KnowledgeBaseScreen() {
                 required
               />
             </div>
+            <label className="block space-y-1 font-semibold">
+              <span>Category code *</span>
+              <Input required maxLength={50} value={newCategoryCode} onChange={(event) => setNewCategoryCode(event.target.value)} />
+            </label>
+            <label className="block space-y-1 font-semibold">
+              <span>Parent category</span>
+              <select className={SELECT_CLASS} value={newCategoryParent} onChange={(event) => setNewCategoryParent(event.target.value)}>
+                <option value="">Top-level category</option>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+              </select>
+            </label>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setCategoryModalOpen(false)} className="text-xs h-9">
                 Cancel
@@ -1022,7 +1581,7 @@ export function KnowledgeBaseScreen() {
           setDeleteTarget(null);
         }}
         title="Delete Article"
-        description={`Are you sure you want to delete "${deleteTarget?.title}"?`}
+        description={`Remove the local draft "${deleteTarget?.title}"?`}
       />
     </div>
   );
