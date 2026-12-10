@@ -879,4 +879,67 @@ describe('Pegatto Blog & Content Module', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('An author with this email already exists.');
   });
+
+  it('PostEditorScreen hydrates existing content_html cleanly after async load without marking dirty', async () => {
+    vi.mocked(useGetPegattoPostQuery).mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useGetPegattoPostQuery>);
+
+    updatePostMock.mockReturnValue({
+      unwrap: () => Promise.resolve(SAMPLE_PUBLISHED_POST),
+    });
+
+    const { rerender } = render(
+      <React.StrictMode>
+        <PostEditorScreen postId={42} />
+      </React.StrictMode>,
+    );
+
+    vi.mocked(useGetPegattoPostQuery).mockReturnValue({
+      data: SAMPLE_PUBLISHED_POST,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useGetPegattoPostQuery>);
+
+    rerender(
+      <React.StrictMode>
+        <PostEditorScreen postId={42} />
+      </React.StrictMode>,
+    );
+
+    await waitFor(() => {
+      const prose = document.querySelector('.pegatto-prose .ProseMirror');
+      expect(prose?.textContent).toContain('Welcome to automated campus workflows.');
+    });
+
+    expect(screen.queryByText('Unsaved changes')).toBeNull();
+
+    // Switching tabs and returning keeps full content_html intact
+    fireEvent.click(screen.getByRole('tab', { name: /seo/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /content/i }));
+
+    await waitFor(() => {
+      const prose = document.querySelector('.pegatto-prose .ProseMirror');
+      expect(prose?.textContent).toContain('Welcome to automated campus workflows.');
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /^update$/i }));
+    });
+
+    expect(updatePostMock).toHaveBeenCalledWith({
+      id: 42,
+      body: expect.objectContaining({
+        content_html: '<p>Welcome to automated campus workflows.</p>',
+      }),
+    });
+  });
 });

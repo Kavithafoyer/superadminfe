@@ -403,4 +403,38 @@ describe('PegattoRichTextEditor', () => {
       (screen.getByRole('button', { name: 'Insert Image' }) as HTMLButtonElement).disabled,
     ).toBe(true);
   });
+
+  it('does not emit empty onChange on mount, disabled toggle, or async first-commit hydration', async () => {
+    const onChange = vi.fn();
+
+    function AsyncHydrationWrapper() {
+      const [html, setHtml] = React.useState('');
+      const [isDisabled, setIsDisabled] = React.useState(false);
+
+      React.useEffect(() => {
+        setHtml('<p>Existing article body paragraph.</p>');
+      }, []);
+
+      return (
+        <div>
+          <button type="button" onClick={() => setIsDisabled((prev) => !prev)}>
+            Toggle Disabled
+          </button>
+          <PegattoRichTextEditor value={html} onChange={onChange} disabled={isDisabled} />
+        </div>
+      );
+    }
+
+    render(<AsyncHydrationWrapper />);
+
+    await waitFor(() => {
+      const prose = document.querySelector('.pegatto-prose .ProseMirror');
+      expect(prose?.textContent).toContain('Existing article body paragraph.');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Disabled' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle Disabled' }));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

@@ -237,7 +237,8 @@ export function PegattoRichTextEditor({
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!disabled);
+    // Pass emitUpdate=false so syncing editable prop never fires onUpdate("") and overwrites async parent state.
+    editor.setEditable(!disabled, false);
   }, [editor, disabled]);
 
   useEffect(() => {
