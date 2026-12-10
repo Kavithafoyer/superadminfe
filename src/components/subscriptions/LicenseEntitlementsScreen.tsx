@@ -400,7 +400,7 @@ export function LicenseEntitlementsScreen() {
   const [isExportingDirect, setIsExportingDirect] = useState(false);
   const isExporting = isExportingQuery || isExportingDirect;
 
-  // Active Selected License for Side Panel
+  // Active Selected License for Side Panel (only when user clicks a row)
   const selectedLicense = useMemo(() => {
     if (selectedLicenseKey) {
       const found = licenses.find(
@@ -408,8 +408,9 @@ export function LicenseEntitlementsScreen() {
       );
       if (found) return found;
     }
-    return licenses[0] || null;
+    return null;
   }, [licenses, selectedLicenseKey]);
+  const isLicensePanelOpen = isCreateLicenseMode || selectedLicense !== null;
 
   // Sync selected license to edit form
   useEffect(() => {
@@ -1515,7 +1516,7 @@ export function LicenseEntitlementsScreen() {
           {/* MAIN 2-COLUMN SECTION: DIRECTORY (LEFT 7 COLS) & RIGHT PANEL (CREATE / OVERVIEW 5 COLS) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT: LICENSES TABLE */}
-            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+            <div className={cn(isLicensePanelOpen ? 'lg:col-span-7' : 'lg:col-span-12', 'bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden')}>
               <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <Key className="h-4 w-4 text-[#6222cc]" />
@@ -1680,8 +1681,9 @@ export function LicenseEntitlementsScreen() {
               </div>
             </div>
 
-            {/* RIGHT COLUMN: CREATE FORM IN PLACE OF OVERVIEW (5 COLS) */}
-            <div className="lg:col-span-5 sticky top-4">
+            {/* RIGHT COLUMN: CREATE / OVERVIEW PANEL (5 COLS) */}
+            {isLicensePanelOpen && (
+            <div className="lg:col-span-5 sticky top-4 max-h-[calc(100vh-120px)] overflow-y-auto pr-0.5">
               {isCreateLicenseMode ? (
                 /* ==============================================================
                    MODE A: CREATE NEW LICENSE FORM (IN PLACE OF OVERVIEW, NO POPUP)
@@ -2417,6 +2419,19 @@ export function LicenseEntitlementsScreen() {
                       >
                         <Plus className="h-3 w-3 mr-1" />
                         <span>New</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Close license details"
+                        onClick={() => {
+                          setIsCreateLicenseMode(false);
+                          setSelectedLicenseKey(null);
+                        }}
+                        className="h-7 w-7 text-slate-400 hover:text-slate-700"
+                      >
+                        <X className="h-4 w-4" />
                       </Button>
                     </div>
                   </div>
@@ -3346,6 +3361,7 @@ export function LicenseEntitlementsScreen() {
                 </div>
               )}
             </div>
+            )}
           </div>
         </div>
       )}

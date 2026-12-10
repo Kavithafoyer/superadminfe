@@ -234,7 +234,7 @@ export function FreePaidPlansScreen() {
 
   // Drawer & Dialog States
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [formMode, setFormMode] = useState<'edit' | 'create'>('edit');
   const [formSubTab, setFormSubTab] = useState<'basic' | 'pricing' | 'features'>('basic');
   const [formData, setFormData] = useState<PlanItem>(() => createEmptyPlanForm('', 'All Products'));
@@ -369,16 +369,15 @@ export function FreePaidPlansScreen() {
     }
   }, [activeProductConfig]);
 
-  // Auto-select first plan when plans load or product switches
+  // Keep selected plan synced when plans reload (do not auto-select first plan on initial load)
   useEffect(() => {
     if (formMode === 'create') return;
     if (plans.length > 0) {
-      const match = plans.find((p) => p.id === selectedPlanId);
-      if (!match) {
-        setSelectedPlanId(plans[0].id);
-        setFormData(plans[0]);
-      } else if (formData.id !== match.id) {
-        setFormData(match);
+      if (selectedPlanId) {
+        const match = plans.find((p) => p.id === selectedPlanId);
+        if (match && formData.id !== match.id) {
+          setFormData(match);
+        }
       }
       if (!newLimitPlanId || !plans.some((p) => p.id === newLimitPlanId)) {
         setNewLimitPlanId(plans[0].id);

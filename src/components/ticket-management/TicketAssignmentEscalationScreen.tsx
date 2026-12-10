@@ -784,7 +784,7 @@ export function TicketAssignmentEscalationScreen() {
                           {openMenuId === t.id && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className="absolute right-4 top-11 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-40 text-left text-xs"
+                              className="absolute right-4 top-11 w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg py-1.5 z-50 flex flex-col text-left text-xs"
                             >
                               <button
                                 type="button"

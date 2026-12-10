@@ -20,10 +20,10 @@ import {
   Linkedin,
   Instagram,
   Facebook,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -69,7 +69,28 @@ export function CampaignManagementScreen() {
   const [channelFilter, setChannelFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ name: '', product: 'Pegatto Education', audience: '', startDate: '05 Dec 2026', endDate: '31 Dec 2026' });
+  const [form, setForm] = useState({
+    name: '',
+    product: 'Pegatto Education',
+    objective: 'Lead Generation',
+    audience: '',
+    channels: ['whatsapp', 'email'] as Array<'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin'>,
+    startDate: '2026-12-10',
+    endDate: '2026-12-31',
+    budget: '25000',
+    targetLeads: '200',
+    status: 'Scheduled' as CampaignStatus,
+    description: '',
+  });
+
+  const toggleChannel = (ch: 'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin') => {
+    setForm((prev) => ({
+      ...prev,
+      channels: prev.channels.includes(ch)
+        ? prev.channels.filter((item) => item !== ch)
+        : [...prev.channels, ch],
+    }));
+  };
 
   const filtered = useMemo(() => {
     return campaigns.filter((c) => {
@@ -86,26 +107,43 @@ export function CampaignManagementScreen() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) return toast.error('Campaign name is required');
+    if (!form.audience.trim()) return toast.error('Target audience is required');
+    if (form.channels.length === 0) return toast.error('Select at least one marketing channel');
+    if (form.startDate && form.endDate && form.endDate < form.startDate) {
+      return toast.error('End date must be on or after start date');
+    }
     setCampaigns((prev) => [
       {
         id: prev.length + 1,
         name: form.name.trim(),
         product: form.product,
         productTone: 'bg-indigo-100 text-indigo-700',
-        channels: ['whatsapp', 'email'],
-        audience: form.audience.trim() || 'Target Prospects',
+        channels: form.channels,
+        audience: form.audience.trim(),
         startDate: form.startDate,
         endDate: form.endDate,
         reach: 0,
         leads: 0,
         conversion: '0.0%',
         conversionTone: 'bg-slate-100 text-slate-600',
-        status: 'Scheduled',
+        status: form.status,
       },
       ...prev,
     ]);
     setCreateOpen(false);
-    setForm({ name: '', product: 'Pegatto Education', audience: '', startDate: '05 Dec 2026', endDate: '31 Dec 2026' });
+    setForm({
+      name: '',
+      product: 'Pegatto Education',
+      objective: 'Lead Generation',
+      audience: '',
+      channels: ['whatsapp', 'email'],
+      startDate: '2026-12-10',
+      endDate: '2026-12-31',
+      budget: '25000',
+      targetLeads: '200',
+      status: 'Scheduled',
+      description: '',
+    });
     toast.success('Campaign created');
   };
 
@@ -247,8 +285,9 @@ export function CampaignManagementScreen() {
         </div>
       </div>
 
-      {/* Campaigns Table Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
+      {/* Campaigns Table Card + Optional Right Side Panel */}
+      <div className={cn(createOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', createOpen && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-4 text-xs font-semibold">
             {[
@@ -383,22 +422,181 @@ export function CampaignManagementScreen() {
         </div>
       </div>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Create Campaign</DialogTitle></DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-3 text-xs">
-            <div><label className="font-semibold text-slate-700 block mb-1">Campaign Name *</label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Q1 Product Launch" className="h-9 text-xs" /></div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Product</label><Input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">Target Audience</label><Input value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })} placeholder="Schools, IT..." className="h-9 text-xs" /></div>
+      {createOpen && (
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Create Campaign</h2>
+              <p className="text-xs text-slate-500">Configure audience, channels, schedule and budget</p>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Campaign</Button>
-            </DialogFooter>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
+                {form.status}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="Close create campaign panel"
+                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={handleCreate} className="p-4 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Campaign Name *</label>
+                <Input
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. School Admission Drive 2027"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Product *</label>
+                <select
+                  value={form.product}
+                  onChange={(e) => setForm({ ...form, product: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Pegatto Education</option>
+                  <option>Pegatto Retail</option>
+                  <option>Pegatto IT</option>
+                  <option>Pegatto People</option>
+                  <option>Pegatto Real Estate</option>
+                  <option>Pegatto CRM</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Objective</label>
+                <select
+                  value={form.objective}
+                  onChange={(e) => setForm({ ...form, objective: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Lead Generation</option>
+                  <option>Brand Awareness</option>
+                  <option>Product Launch</option>
+                  <option>Customer Retention</option>
+                  <option>Webinar / Event</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Target Audience *</label>
+                <Input
+                  required
+                  value={form.audience}
+                  onChange={(e) => setForm({ ...form, audience: e.target.value })}
+                  placeholder="e.g. Schools & Parents, IT Decision Makers"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Start Date *</label>
+                <Input
+                  required
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">End Date *</label>
+                <Input
+                  required
+                  type="date"
+                  value={form.endDate}
+                  onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Budget (₹)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.budget}
+                  onChange={(e) => setForm({ ...form, budget: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Target Leads</label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={form.targetLeads}
+                  onChange={(e) => setForm({ ...form, targetLeads: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1.5">Channels *</label>
+                <div className="flex flex-wrap gap-2">
+                  {(['whatsapp', 'email', 'linkedin', 'instagram', 'facebook'] as const).map((ch) => {
+                    const active = form.channels.includes(ch);
+                    const cfg = CHANNEL_ICON[ch];
+                    const Icon = cfg.icon;
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => toggleChannel(ch)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold capitalize cursor-pointer transition-all',
+                          active
+                            ? 'border-[#6222cc] bg-purple-50 text-[#6222cc]'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value as CampaignStatus })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option value="Scheduled">Scheduled</option>
+                  <option value="Running">Running</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Campaign Notes / Message</label>
+              <textarea
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Key offer, landing page URL, CTA details..."
+                className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)} className="border-purple-200 text-[#6222cc]">
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                <Plus className="h-3.5 w-3.5 mr-1" /> Create Campaign
+              </Button>
+            </div>
           </form>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
+      </div>
     </div>
   );
 }

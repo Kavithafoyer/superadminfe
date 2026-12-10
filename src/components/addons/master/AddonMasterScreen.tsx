@@ -53,7 +53,7 @@ import { AddonRecord } from '../types';
 
 const listColumns = {
   'Add-ons': ['Category', 'Supported products', 'License model', 'Starting price', 'Status'],
-  'Feature Mapping': ['Features', 'Supported products', 'Mapped plans'],
+  'Feature Mapping': ['Features', 'Supported products'],
   Compatibility: ['Supported products', 'Minimum core API version', 'Known incompatibilities'],
   Versions: ['Version', 'Release status', 'Release notes'],
 } as const;
@@ -269,7 +269,6 @@ export function AddonMasterScreen() {
   const recordsById = new Map(records.map((record) => [String(record.id), record]));
   const columnValues = (addon: MasterForm) => {
     const record = recordsById.get(addon.id);
-    const plans = record?.Plans?.length ? record.Plans : record?.plans_details?.map(({ id }) => id);
     return {
       Category: addon.category,
       'Supported products': addon.supportedProducts.map((id) => productName(id, record)).join(', '),
@@ -277,10 +276,6 @@ export function AddonMasterScreen() {
       'Starting price': `${addon.currency} ${addon.startingPrice}`,
       Status: addon.status,
       Features: addon.features?.join(', '),
-      'Mapped plans': plans?.map((id) => {
-        const plan = record?.plans_details?.find((item) => item.id === id);
-        return plan?.Plan_Name || plan?.Plan_Id || `#${id}`;
-      }).join(', '),
       'Minimum core API version': addon.minimumApiVersion,
       'Known incompatibilities': addon.incompatibilities,
       Version: addon.version,
