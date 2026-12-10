@@ -90,6 +90,93 @@ export interface NotificationWorkflowDetail {
   recipients: WorkflowRecipientItem[];
 }
 
+export interface NotificationEventItem {
+  id: number;
+  event_code: string;
+  event_name: string;
+  app_name: string;
+  model_name: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateNotificationEventPayload {
+  event_code: string;
+  event_name: string;
+  app_name: string;
+  model_name: string;
+  is_active: boolean;
+}
+
+export interface NotificationConditionItem {
+  id: number;
+  workflow: number;
+  field_name: string;
+  operator: string;
+  value: string;
+  logical_operator: "AND" | "OR" | string;
+  display_order: number;
+}
+
+export interface CreateNotificationConditionPayload {
+  workflow: number;
+  field_name: string;
+  operator: string;
+  value: string;
+  logical_operator: "AND" | "OR" | string;
+  display_order: number;
+}
+
+export interface CreateNotificationRecipientPayload {
+  workflow: number;
+  user: number;
+  recipient_type: "TO" | "CC" | "BCC" | string;
+  step_number: number;
+  is_active: boolean;
+}
+
+export interface NotificationTemplateApiItem {
+  id: number;
+  workflow: number;
+  subject: string;
+  body_template: string;
+  html_enabled: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CreateNotificationTemplatePayload {
+  workflow: number;
+  subject: string;
+  body_template: string;
+  html_enabled: boolean;
+}
+
+export interface NotificationWorkflowItem {
+  id: number;
+  event: number;
+  event_code?: string;
+  event_name?: string;
+  workflow_name: string;
+  workflow_type: string;
+  priority: number;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+  conditions?: NotificationConditionItem[];
+  recipients?: WorkflowRecipientItem[];
+  templates?: NotificationTemplateApiItem[];
+}
+
+export interface CreateNotificationWorkflowPayload {
+  event: number;
+  workflow_name: string;
+  workflow_type: "NOTIFICATION" | "APPROVAL" | string;
+  priority: number;
+  is_active: boolean;
+}
+
 const notificationEndpoint = (path: string) =>
   `${normalizeApiUrl()}/api/sa/notifications/${path}`;
 
@@ -303,8 +390,151 @@ export function resolveApprovalRecordCrudPath(
   return APPROVAL_RECORD_CRUD_MAP[modelKey] ?? null;
 }
 
+function extractListPayload(raw: any): any[] {
+  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw?.results)) return raw.results;
+  if (Array.isArray(raw?.data)) return raw.data;
+  if (Array.isArray(raw?.data?.results)) return raw.data.results;
+  return [];
+}
+
+function normalizeNotificationEvents(raw: any): NotificationEventItem[] {
+  return extractListPayload(raw).map((item: any) => ({
+    id: Number(item?.id ?? 0),
+    event_code: String(item?.event_code ?? ""),
+    event_name: String(item?.event_name ?? item?.event_code ?? ""),
+    app_name: String(item?.app_name ?? ""),
+    model_name: String(item?.model_name ?? ""),
+    is_active: Boolean(item?.is_active ?? true),
+    created_at: item?.created_at,
+    updated_at: item?.updated_at,
+  }));
+}
+
+function normalizeNotificationWorkflows(raw: any): NotificationWorkflowItem[] {
+  return extractListPayload(raw).map((item: any) => ({
+    id: Number(item?.id ?? 0),
+    event: Number(item?.event ?? 0),
+    event_code: item?.event_code,
+    event_name: item?.event_name,
+    workflow_name: String(item?.workflow_name ?? ""),
+    workflow_type: String(item?.workflow_type ?? "NOTIFICATION"),
+    priority: Number(item?.priority ?? 1),
+    is_active: Boolean(item?.is_active ?? true),
+    created_at: item?.created_at,
+    updated_at: item?.updated_at,
+    conditions: Array.isArray(item?.conditions) ? item.conditions : undefined,
+    recipients: Array.isArray(item?.recipients) ? item.recipients : undefined,
+    templates: Array.isArray(item?.templates) ? item.templates : undefined,
+  }));
+}
+
 export const notificationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    getNotificationEvents: builder.query<NotificationEventItem[], void>({
+      query: () => ({
+        url: notificationEndpoint("events/"),
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) => normalizeNotificationEvents(res),
+      providesTags: ["NotificationEvents"],
+    }),
+
+    createNotificationEvent: builder.mutation<
+      NotificationEventItem,
+      CreateNotificationEventPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("events/"),
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => (res?.data ?? res) as NotificationEventItem,
+      invalidatesTags: ["NotificationEvents"],
+    }),
+
+    getNotificationWorkflows: builder.query<NotificationWorkflowItem[], void>({
+      query: () => ({
+        url: notificationEndpoint("workflows/"),
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) => normalizeNotificationWorkflows(res),
+      providesTags: ["NotificationWorkflows"],
+    }),
+
+    createNotificationWorkflow: builder.mutation<
+      NotificationWorkflowItem,
+      CreateNotificationWorkflowPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("workflows/"),
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) =>
+        (res?.data ?? res) as NotificationWorkflowItem,
+      invalidatesTags: ["NotificationWorkflows"],
+    }),
+
+    createNotificationCondition: builder.mutation<
+      NotificationConditionItem,
+      CreateNotificationConditionPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("conditions/"),
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) =>
+        (res?.data ?? res) as NotificationConditionItem,
+      invalidatesTags: ["NotificationConditions", "NotificationWorkflows"],
+    }),
+
+    createNotificationRecipient: builder.mutation<
+      WorkflowRecipientItem,
+      CreateNotificationRecipientPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("recipients/"),
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => (res?.data ?? res) as WorkflowRecipientItem,
+      invalidatesTags: ["NotificationRecipients", "NotificationWorkflows"],
+    }),
+
+    createNotificationTemplate: builder.mutation<
+      NotificationTemplateApiItem,
+      CreateNotificationTemplatePayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("templates/"),
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) =>
+        (res?.data ?? res) as NotificationTemplateApiItem,
+      invalidatesTags: ["NotificationTemplates", "NotificationWorkflows"],
+    }),
+
+    getNotificationTemplates: builder.query<NotificationTemplateApiItem[], void>({
+      query: () => ({
+        url: notificationEndpoint("templates/"),
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) =>
+        extractListPayload(res).map((item: any) => ({
+          id: Number(item?.id ?? 0),
+          workflow: Number(item?.workflow ?? 0),
+          subject: String(item?.subject ?? ""),
+          body_template: String(item?.body_template ?? item?.message ?? ""),
+          html_enabled: Boolean(item?.html_enabled ?? true),
+          created_at: item?.created_at,
+          updated_at: item?.updated_at,
+        })),
+      providesTags: ["NotificationTemplates"],
+    }),
+
     getNotificationFeed: builder.query<
       NotificationFeedData,
       { unread?: boolean } | void
@@ -428,6 +658,14 @@ export const notificationsApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useGetNotificationEventsQuery,
+  useCreateNotificationEventMutation,
+  useGetNotificationWorkflowsQuery,
+  useCreateNotificationWorkflowMutation,
+  useCreateNotificationConditionMutation,
+  useCreateNotificationRecipientMutation,
+  useCreateNotificationTemplateMutation,
+  useGetNotificationTemplatesQuery,
   useGetNotificationFeedQuery,
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,
