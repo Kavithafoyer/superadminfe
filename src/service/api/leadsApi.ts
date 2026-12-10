@@ -77,6 +77,7 @@ export interface LeadsChartsResponse {
 
 export interface PaginatedLeadsResponse {
   count: number;
+  page?: number;
   next: string | null;
   previous: string | null;
   results: LeadRecord[];
@@ -85,6 +86,7 @@ export interface PaginatedLeadsResponse {
 export interface LeadsFilterPayload {
   Lead_Status?: string;
   Lead_Stage?: string;
+  Lead_Industry?: string;
   Partner_Or_Customer_Leads?: string;
   LeadType?: string;
   LeadSource?: string;
@@ -139,7 +141,7 @@ export interface LeadMutationPayload {
 
 function normalizePaginatedLeads(res: any): PaginatedLeadsResponse {
   if (Array.isArray(res)) {
-    return { count: res.length, next: null, previous: null, results: res };
+    return { count: res.length, page: 1, next: null, previous: null, results: res };
   }
   const results = Array.isArray(res?.results)
     ? res.results
@@ -148,6 +150,7 @@ function normalizePaginatedLeads(res: any): PaginatedLeadsResponse {
       : [];
   return {
     count: typeof res?.count === 'number' ? res.count : results.length,
+    page: typeof res?.page === 'number' ? res.page : undefined,
     next: res?.next ?? null,
     previous: res?.previous ?? null,
     results,
