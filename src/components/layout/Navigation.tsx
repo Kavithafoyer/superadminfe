@@ -607,51 +607,6 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
-    title: 'Growth & Marketing',
-    items: [
-      {
-        icon: Users,
-        label: 'Lead & Enquiry Management',
-        path: '/growth/lead-enquiry-management',
-      },
-      {
-        icon: Calendar,
-        label: 'Demo Requests',
-        path: '/growth/demo-requests',
-      },
-      {
-        icon: Megaphone,
-        label: 'Campaign Management',
-        path: '/growth/campaign-management',
-      },
-      {
-        icon: UserPlus,
-        label: 'Partner Recruitment',
-        path: '/growth/partner-recruitment',
-      },
-      {
-        icon: ArrowRight,
-        label: 'Referral Tracking',
-        path: '/growth/referral-tracking',
-      },
-      {
-        icon: TrendingUp,
-        label: 'Sales Pipeline',
-        path: '/growth/sales-pipeline',
-      },
-    ],
-  },
-  {
-    title: 'SLA Configuration',
-    items: [
-      {
-        icon: BarChart3,
-        label: 'Conversion Analytics',
-        path: '/growth/conversion-analytics',
-      },
-    ],
-  },
-  {
     title: 'SLA Configuration',
     items: [
       {

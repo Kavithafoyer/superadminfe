@@ -26,10 +26,10 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -69,7 +69,21 @@ export function DemoRequestsScreen() {
   const [sourceFilter, setSourceFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({ company: '', city: 'Chennai', contactName: '', contactEmail: '', contactPhone: '', product: 'Pegatto Education', source: 'Website' });
+  const [form, setForm] = useState({
+    company: '',
+    city: 'Chennai',
+    contactName: '',
+    contactEmail: '',
+    contactPhone: '',
+    product: 'Pegatto Education',
+    source: 'Website',
+    demoDate: '2026-12-10',
+    demoTime: '11:00 AM',
+    demoMode: 'Online Video Call',
+    assignedTo: 'S. Karthik',
+    status: 'Scheduled' as DemoStatus,
+    notes: '',
+  });
 
   const filtered = useMemo(() => {
     return demos.filter((d) => {
@@ -109,7 +123,16 @@ export function DemoRequestsScreen() {
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.company.trim() || !form.contactName.trim()) return toast.error('Company and contact name are required');
+    if (form.contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim())) {
+      return toast.error('Please enter a valid contact email address');
+    }
+    if (form.contactPhone.trim() && form.contactPhone.replace(/\D/g, '').length < 10) {
+      return toast.error('Please enter a valid phone number (at least 10 digits)');
+    }
     const nextNum = 143 + (demos.length - INITIAL_DEMOS.length);
+    const formattedDemoDateTime = form.demoDate
+      ? `${form.demoDate}\n${form.demoTime}`
+      : '—';
     setDemos((prev) => [
       {
         id: prev.length + 1,
@@ -124,14 +147,28 @@ export function DemoRequestsScreen() {
         productTone: 'bg-indigo-100 text-indigo-700',
         source: form.source,
         sourceIcon: Globe,
-        requestedOn: '04 Dec 2026',
-        demoDateTime: '—',
-        status: 'New',
+        requestedOn: '09 Dec 2026',
+        demoDateTime: formattedDemoDateTime,
+        status: form.status,
       },
       ...prev,
     ]);
     setCreateOpen(false);
-    setForm({ company: '', city: 'Chennai', contactName: '', contactEmail: '', contactPhone: '', product: 'Pegatto Education', source: 'Website' });
+    setForm({
+      company: '',
+      city: 'Chennai',
+      contactName: '',
+      contactEmail: '',
+      contactPhone: '',
+      product: 'Pegatto Education',
+      source: 'Website',
+      demoDate: '2026-12-10',
+      demoTime: '11:00 AM',
+      demoMode: 'Online Video Call',
+      assignedTo: 'S. Karthik',
+      status: 'Scheduled',
+      notes: '',
+    });
     toast.success('Demo request created');
   };
 
@@ -181,8 +218,9 @@ export function DemoRequestsScreen() {
         ))}
       </div>
 
-      {/* Table Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
+      {/* Table Card + Optional Right Side Panel */}
+      <div className={cn(createOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', createOpen && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
           {[
             { id: 'All', label: 'All Requests (142)' },
@@ -319,29 +357,198 @@ export function DemoRequestsScreen() {
         </div>
       </div>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>New Demo Request</DialogTitle></DialogHeader>
-          <form onSubmit={handleCreate} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Company *</label><Input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="e.g. ABC Public School" className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">City</label><Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="h-9 text-xs" /></div>
+      {createOpen && (
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">New Demo Request</h2>
+              <p className="text-xs text-slate-500">Fill in prospect and schedule details for a product demo</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Contact Name *</label><Input value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} placeholder="Ms. Priya Sharma" className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">Phone</label><Input value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="h-9 text-xs" /></div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
+                {form.status}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="Close demo request panel"
+                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Product</label><Input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">Source</label><Input value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 text-xs" /></div>
+          </div>
+
+          <form onSubmit={handleCreate} className="p-4 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Company / Organization *</label>
+                <Input
+                  required
+                  value={form.company}
+                  onChange={(e) => setForm({ ...form, company: e.target.value })}
+                  placeholder="e.g. ABC Public School"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">City / Location</label>
+                <Input
+                  value={form.city}
+                  onChange={(e) => setForm({ ...form, city: e.target.value })}
+                  placeholder="e.g. Chennai"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Name *</label>
+                <Input
+                  required
+                  value={form.contactName}
+                  onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                  placeholder="Ms. Priya Sharma"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Email *</label>
+                <Input
+                  required
+                  type="email"
+                  value={form.contactEmail}
+                  onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                  placeholder="priya@abcschool.in"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Phone / Mobile *</label>
+                <Input
+                  required
+                  type="tel"
+                  value={form.contactPhone}
+                  onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                  placeholder="+91 98400 12345"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Product Interested</label>
+                <select
+                  value={form.product}
+                  onChange={(e) => setForm({ ...form, product: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Pegatto Education</option>
+                  <option>Pegatto IT</option>
+                  <option>Pegatto Retail</option>
+                  <option>Pegatto Real Estate</option>
+                  <option>Pegatto People</option>
+                  <option>Pegatto CRM</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Request Source</label>
+                <select
+                  value={form.source}
+                  onChange={(e) => setForm({ ...form, source: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Website</option>
+                  <option>LinkedIn</option>
+                  <option>Email</option>
+                  <option>Referral</option>
+                  <option>Campaign</option>
+                  <option>Partner</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Demo Mode</label>
+                <select
+                  value={form.demoMode}
+                  onChange={(e) => setForm({ ...form, demoMode: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Online Video Call</option>
+                  <option>On-Site Visit</option>
+                  <option>Recorded Walkthrough</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Preferred Demo Date</label>
+                <Input
+                  type="date"
+                  value={form.demoDate}
+                  onChange={(e) => setForm({ ...form, demoDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Preferred Time Slot</label>
+                <select
+                  value={form.demoTime}
+                  onChange={(e) => setForm({ ...form, demoTime: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>10:00 AM</option>
+                  <option>11:00 AM</option>
+                  <option>02:00 PM</option>
+                  <option>03:00 PM</option>
+                  <option>04:00 PM</option>
+                  <option>05:00 PM</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Assigned Specialist</label>
+                <select
+                  value={form.assignedTo}
+                  onChange={(e) => setForm({ ...form, assignedTo: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>S. Karthik</option>
+                  <option>R. Vivek</option>
+                  <option>A. Priya</option>
+                  <option>M. Kumar</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value as DemoStatus })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option value="New">New</option>
+                  <option value="Scheduled">Scheduled</option>
+                  <option value="Completed">Completed</option>
+                  <option value="Converted">Converted</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+              </div>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Request</Button>
-            </DialogFooter>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Demo Agenda / Notes</label>
+              <textarea
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                placeholder="Modules to highlight, participant count, key pain points..."
+                className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)} className="border-purple-200 text-[#6222cc]">
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                <Plus className="h-3.5 w-3.5 mr-1" /> Create Request
+              </Button>
+            </div>
           </form>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
+      </div>
     </div>
   );
 }
