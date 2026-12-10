@@ -14,6 +14,7 @@ import {
   Save,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -85,20 +86,109 @@ export function BrandingUiScreen({
   }, [initialTab]);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as BrandingUiBundle;
-        setSavedBundle(parsed);
-        setBundle(parsed);
-      } else {
+    let active = true;
+    const loadFromBackend = async () => {
+      try {
+        const res = await platformConfigApi.getBrandingSetting();
+        if (!active || !res) return;
+        const mapped: BrandingUiBundle = {
+          ...DEFAULT_BRANDING_BUNDLE,
+          appearance: {
+            ...DEFAULT_BRANDING_BUNDLE.appearance,
+            platformName: res.Branding_Platform_Name ?? DEFAULT_BRANDING_BUNDLE.appearance.platformName,
+            tagline: res.Branding_Tagline ?? DEFAULT_BRANDING_BUNDLE.appearance.tagline,
+            companyName: res.Branding_Company_Name ?? DEFAULT_BRANDING_BUNDLE.appearance.companyName,
+            supportEmail: res.Branding_Support_Email ?? DEFAULT_BRANDING_BUNDLE.appearance.supportEmail,
+            primaryColor: res.Branding_Primary_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.primaryColor,
+            secondaryColor: res.Branding_Secondary_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.secondaryColor,
+            accentColor: res.Branding_Accent_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.accentColor,
+            backgroundColor: res.Branding_Background_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.backgroundColor,
+            appTheme: ((res.Branding_Application_Theme || 'Light').toLowerCase() as 'light' | 'dark' | 'system'),
+            fontFamily: res.Branding_Font_Family ?? DEFAULT_BRANDING_BUNDLE.appearance.fontFamily,
+            showTaglineOnLogin: res.Branding_Show_Platform_Tagline_On_Login ?? DEFAULT_BRANDING_BUNDLE.appearance.showTaglineOnLogin,
+            compactSidebar: res.Branding_Compact_Sidebar ?? DEFAULT_BRANDING_BUNDLE.appearance.compactSidebar,
+            roundedCorners: res.Branding_Rounded_Corners ?? DEFAULT_BRANDING_BUNDLE.appearance.roundedCorners,
+            enableAnimations: res.Branding_Enable_Animations_And_Transitions ?? DEFAULT_BRANDING_BUNDLE.appearance.enableAnimations,
+            customCss: res.Branding_Custom_CSS ?? DEFAULT_BRANDING_BUNDLE.appearance.customCss,
+          },
+          email: {
+            ...DEFAULT_BRANDING_BUNDLE.email,
+            enableBrandedEmails: res.Email_Enable_Branded_Emails ?? DEFAULT_BRANDING_BUNDLE.email.enableBrandedEmails,
+            fromName: res.Email_From_Name ?? DEFAULT_BRANDING_BUNDLE.email.fromName,
+            fromEmail: res.Email_From_Email ?? DEFAULT_BRANDING_BUNDLE.email.fromEmail,
+            replyToEmail: res.Email_Reply_To_Email ?? DEFAULT_BRANDING_BUNDLE.email.replyToEmail,
+            enableTracking: res.Email_Enable_Delivery_And_Open_Tracking ?? DEFAULT_BRANDING_BUNDLE.email.enableTracking,
+            headerColor: res.Email_Header_Color ?? DEFAULT_BRANDING_BUNDLE.email.headerColor,
+            emailBackground: res.Email_Background_Color ?? DEFAULT_BRANDING_BUNDLE.email.emailBackground,
+            footerContent: res.Email_Footer_Content ?? DEFAULT_BRANDING_BUNDLE.email.footerContent,
+            showCompanyAddress: res.Email_Show_Company_Address ?? DEFAULT_BRANDING_BUNDLE.email.showCompanyAddress,
+            showSocialLinks: res.Email_Show_Social_Media_Links ?? DEFAULT_BRANDING_BUNDLE.email.showSocialLinks,
+            fontFamily: res.Email_Font_Family ?? DEFAULT_BRANDING_BUNDLE.email.fontFamily,
+            fontSize: res.Email_Font_Size ?? DEFAULT_BRANDING_BUNDLE.email.fontSize,
+            primaryButtonColor: res.Email_Primary_Button_Color ?? DEFAULT_BRANDING_BUNDLE.email.primaryButtonColor,
+            buttonTextColor: res.Email_Button_Text_Color ?? DEFAULT_BRANDING_BUNDLE.email.buttonTextColor,
+            buttonStyle: (res.Email_Button_Style ?? DEFAULT_BRANDING_BUNDLE.email.buttonStyle) as any,
+          },
+          loginPortal: {
+            ...DEFAULT_BRANDING_BUNDLE.loginPortal,
+            enableCustomBranding: res.Login_Portal_Enable_Custom_Branding ?? DEFAULT_BRANDING_BUNDLE.loginPortal.enableCustomBranding,
+            portalTitle: res.Login_Portal_Title ?? DEFAULT_BRANDING_BUNDLE.loginPortal.portalTitle,
+            portalTagline: res.Login_Portal_Tagline ?? DEFAULT_BRANDING_BUNDLE.loginPortal.portalTagline,
+            portalUrl: res.Login_Portal_URL_Subdomain ?? DEFAULT_BRANDING_BUNDLE.loginPortal.portalUrl,
+            overlayOpacity: res.Login_Portal_Overlay_Opacity_Percent ?? DEFAULT_BRANDING_BUNDLE.loginPortal.overlayOpacity,
+            showTaglineOnLogin: res.Login_Portal_Show_Tagline_On_Login ?? DEFAULT_BRANDING_BUNDLE.loginPortal.showTaglineOnLogin,
+            showProductIcons: res.Login_Portal_Show_Product_Icons ?? DEFAULT_BRANDING_BUNDLE.loginPortal.showProductIcons,
+            showForgotPassword: res.Login_Portal_Show_Forgot_Password ?? DEFAULT_BRANDING_BUNDLE.loginPortal.showForgotPassword,
+            showSignUpTrial: res.Login_Portal_Show_Sign_Up_Trial ?? DEFAULT_BRANDING_BUNDLE.loginPortal.showSignUpTrial,
+            showHelpSupport: res.Login_Portal_Show_Help_Support ?? DEFAULT_BRANDING_BUNDLE.loginPortal.showHelpSupport,
+            displaySocialLogin: res.Login_Portal_Display_Social_Login_SSO ?? DEFAULT_BRANDING_BUNDLE.loginPortal.displaySocialLogin,
+            socialProviders: {
+              microsoft: res.Login_Portal_SSO_Microsoft ?? DEFAULT_BRANDING_BUNDLE.loginPortal.socialProviders.microsoft,
+              google: res.Login_Portal_SSO_Google ?? DEFAULT_BRANDING_BUNDLE.loginPortal.socialProviders.google,
+              linkedin: res.Login_Portal_SSO_LinkedIn ?? DEFAULT_BRANDING_BUNDLE.loginPortal.socialProviders.linkedin,
+            },
+            primaryColor: res.Login_Portal_Primary_Color ?? DEFAULT_BRANDING_BUNDLE.loginPortal.primaryColor,
+            secondaryColor: res.Login_Portal_Secondary_Color ?? DEFAULT_BRANDING_BUNDLE.loginPortal.secondaryColor,
+            accentColor: res.Login_Portal_Accent_Color ?? DEFAULT_BRANDING_BUNDLE.loginPortal.accentColor,
+          },
+          whiteLabel: {
+            ...DEFAULT_BRANDING_BUNDLE.whiteLabel,
+            enableWhiteLabeling: res.White_Label_Enable ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.enableWhiteLabeling,
+            brandName: res.White_Label_Brand_Name ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.brandName,
+            brandTagline: res.White_Label_Brand_Tagline ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.brandTagline,
+            supportEmail: res.White_Label_Support_Email ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.supportEmail,
+            supportPhone: res.White_Label_Support_Phone ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.supportPhone,
+            websiteUrl: res.White_Label_Website_URL ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.websiteUrl,
+            platformName: res.White_Label_Platform_Name ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.platformName,
+            productName: res.White_Label_Product_Name ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.productName,
+            hidePegattoReferences: res.White_Label_Hide_Pegatto_References ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.hidePegattoReferences,
+            helpDocsUrl: res.White_Label_Help_And_Docs_URL ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.helpDocsUrl,
+            customFooterText: res.White_Label_Custom_Footer_Text ?? DEFAULT_BRANDING_BUNDLE.whiteLabel.customFooterText,
+          },
+        };
+        setSavedBundle(mapped);
+        setBundle(mapped);
+        return;
+      } catch {
+        // Fallback to localStorage if backend is offline
+      }
+      try {
+        const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as BrandingUiBundle;
+          setSavedBundle(parsed);
+          setBundle(parsed);
+        } else {
+          setSavedBundle(DEFAULT_BRANDING_BUNDLE);
+          setBundle(DEFAULT_BRANDING_BUNDLE);
+        }
+      } catch {
         setSavedBundle(DEFAULT_BRANDING_BUNDLE);
         setBundle(DEFAULT_BRANDING_BUNDLE);
       }
-    } catch {
-      setSavedBundle(DEFAULT_BRANDING_BUNDLE);
-      setBundle(DEFAULT_BRANDING_BUNDLE);
-    }
+    };
+    loadFromBackend();
+    return () => { active = false; };
   }, [selectedTenant]);
 
   const hasUnsavedChanges = useMemo(
@@ -123,7 +213,71 @@ export function BrandingUiScreen({
     router.push(`/branding-ui/${slug}`);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    try {
+      await platformConfigApi.saveBrandingSetting({
+        Branding_Platform_Name: bundle.appearance.platformName,
+        Branding_Tagline: bundle.appearance.tagline,
+        Branding_Company_Name: bundle.appearance.companyName,
+        Branding_Support_Email: bundle.appearance.supportEmail,
+        Branding_Primary_Color: bundle.appearance.primaryColor,
+        Branding_Secondary_Color: bundle.appearance.secondaryColor,
+        Branding_Accent_Color: bundle.appearance.accentColor,
+        Branding_Background_Color: bundle.appearance.backgroundColor,
+        Branding_Application_Theme: bundle.appearance.appTheme.charAt(0).toUpperCase() + bundle.appearance.appTheme.slice(1),
+        Branding_Font_Family: bundle.appearance.fontFamily,
+        Branding_Show_Platform_Tagline_On_Login: bundle.appearance.showTaglineOnLogin,
+        Branding_Compact_Sidebar: bundle.appearance.compactSidebar,
+        Branding_Rounded_Corners: bundle.appearance.roundedCorners,
+        Branding_Enable_Animations_And_Transitions: bundle.appearance.enableAnimations,
+        Branding_Custom_CSS: bundle.appearance.customCss,
+        Email_Enable_Branded_Emails: bundle.email.enableBrandedEmails,
+        Email_From_Name: bundle.email.fromName,
+        Email_From_Email: bundle.email.fromEmail,
+        Email_Reply_To_Email: bundle.email.replyToEmail,
+        Email_Enable_Delivery_And_Open_Tracking: bundle.email.enableTracking,
+        Email_Header_Color: bundle.email.headerColor,
+        Email_Background_Color: bundle.email.emailBackground,
+        Email_Footer_Content: bundle.email.footerContent,
+        Email_Show_Company_Address: bundle.email.showCompanyAddress,
+        Email_Show_Social_Media_Links: bundle.email.showSocialLinks,
+        Email_Font_Family: bundle.email.fontFamily,
+        Email_Font_Size: bundle.email.fontSize,
+        Email_Primary_Button_Color: bundle.email.primaryButtonColor,
+        Email_Button_Text_Color: bundle.email.buttonTextColor,
+        Email_Button_Style: bundle.email.buttonStyle,
+        Login_Portal_Enable_Custom_Branding: bundle.loginPortal.enableCustomBranding,
+        Login_Portal_Title: bundle.loginPortal.portalTitle,
+        Login_Portal_Tagline: bundle.loginPortal.portalTagline,
+        Login_Portal_URL_Subdomain: bundle.loginPortal.portalUrl,
+        Login_Portal_Overlay_Opacity_Percent: bundle.loginPortal.overlayOpacity,
+        Login_Portal_Show_Tagline_On_Login: bundle.loginPortal.showTaglineOnLogin,
+        Login_Portal_Show_Product_Icons: bundle.loginPortal.showProductIcons,
+        Login_Portal_Show_Forgot_Password: bundle.loginPortal.showForgotPassword,
+        Login_Portal_Show_Sign_Up_Trial: bundle.loginPortal.showSignUpTrial,
+        Login_Portal_Show_Help_Support: bundle.loginPortal.showHelpSupport,
+        Login_Portal_Display_Social_Login_SSO: bundle.loginPortal.displaySocialLogin,
+        Login_Portal_SSO_Microsoft: bundle.loginPortal.socialProviders.microsoft,
+        Login_Portal_SSO_Google: bundle.loginPortal.socialProviders.google,
+        Login_Portal_SSO_LinkedIn: bundle.loginPortal.socialProviders.linkedin,
+        Login_Portal_Primary_Color: bundle.loginPortal.primaryColor,
+        Login_Portal_Secondary_Color: bundle.loginPortal.secondaryColor,
+        Login_Portal_Accent_Color: bundle.loginPortal.accentColor,
+        White_Label_Enable: bundle.whiteLabel.enableWhiteLabeling,
+        White_Label_Brand_Name: bundle.whiteLabel.brandName,
+        White_Label_Brand_Tagline: bundle.whiteLabel.brandTagline,
+        White_Label_Support_Email: bundle.whiteLabel.supportEmail,
+        White_Label_Support_Phone: bundle.whiteLabel.supportPhone,
+        White_Label_Website_URL: bundle.whiteLabel.websiteUrl,
+        White_Label_Platform_Name: bundle.whiteLabel.platformName,
+        White_Label_Product_Name: bundle.whiteLabel.productName,
+        White_Label_Hide_Pegatto_References: bundle.whiteLabel.hidePegattoReferences,
+        White_Label_Help_And_Docs_URL: bundle.whiteLabel.helpDocsUrl,
+        White_Label_Custom_Footer_Text: bundle.whiteLabel.customFooterText,
+      });
+    } catch {
+      // Fallback to localStorage if backend is offline
+    }
     try {
       window.localStorage.setItem(
         `${STORAGE_KEY_PREFIX}${selectedTenant}`,
@@ -141,7 +295,12 @@ export function BrandingUiScreen({
     toast.info('Reverted unsaved changes');
   };
 
-  const handleResetDefault = () => {
+  const handleResetDefault = async () => {
+    try {
+      await platformConfigApi.resetBrandingSetting('all');
+    } catch {
+      // Ignore if backend is offline
+    }
     setBundle(DEFAULT_BRANDING_BUNDLE);
     toast.info('Reset to default branding configuration. Click Save Changes to apply.');
   };

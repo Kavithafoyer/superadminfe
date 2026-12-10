@@ -1,9 +1,15 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   ShieldCheck,
+  Shield,
+  Lock,
+  Users,
+  Database,
   Monitor,
+  BarChart3,
   UserCog,
   Smartphone,
   Cloud,
@@ -20,6 +26,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,6 +55,21 @@ import {
 } from './types';
 
 const STORAGE_KEY_PREFIX = 'pegatto_auth_config_';
+
+const SECURITY_TABS: {
+  id: string;
+  label: string;
+  href: string;
+  icon: React.ElementType;
+}[] = [
+  { id: 'general', label: 'General Security', href: '/general-security', icon: Shield },
+  { id: 'authentication', label: 'Authentication', href: '/authentication', icon: Lock },
+  { id: 'access-control', label: 'Access Control', href: '/access-control', icon: Users },
+  { id: 'data-protection', label: 'Data Protection', href: '/data-protection', icon: Database },
+  { id: 'session-access', label: 'Session & Access', href: '/session-access', icon: Monitor },
+  { id: 'compliance', label: 'Compliance', href: '/compliance', icon: ShieldCheck },
+  { id: 'audit-monitoring', label: 'Audit & Monitoring', href: '/audit-monitoring', icon: BarChart3 },
+];
 
 function ToggleSwitch({
   checked,
@@ -103,6 +125,7 @@ function InfoHint({ text }: { text: string }) {
 }
 
 export function AuthenticationScreen() {
+  const router = useRouter();
   const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
   const [savedConfig, setSavedConfig] = useState<AuthenticationConfig>(
     DEFAULT_AUTHENTICATION_CONFIG
@@ -113,22 +136,74 @@ export function AuthenticationScreen() {
   const [isSsoModalOpen, setIsSsoModalOpen] = useState(false);
   const [isTestingSso, setIsTestingSso] = useState(false);
 
-  // Load saved configuration per tenant from localStorage
+  // Load saved configuration per tenant from backend (with localStorage fallback)
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as AuthenticationConfig;
-        setSavedConfig(parsed);
-        setConfig(parsed);
-      } else {
+    let active = true;
+    const loadAuth = async () => {
+      try {
+        const res = await platformConfigApi.getAuthenticationSetting();
+        if (!active || !res) return;
+        const mapped: AuthenticationConfig = {
+          ...DEFAULT_AUTHENTICATION_CONFIG,
+          authMode: (res.Login_Policy_Authentication_Mode ?? DEFAULT_AUTHENTICATION_CONFIG.authMode) as AuthMode,
+          passwordProfile: (res.Login_Policy_Password_Policy_Profile ?? DEFAULT_AUTHENTICATION_CONFIG.passwordProfile) as PasswordProfile,
+          enforceStrongPasswords: res.Login_Policy_Enforce_Strong_Passwords ?? DEFAULT_AUTHENTICATION_CONFIG.enforceStrongPasswords,
+          allowOnlyRegisteredUsers: res.Login_Policy_Allow_Only_Registered_Users ?? DEFAULT_AUTHENTICATION_CONFIG.allowOnlyRegisteredUsers,
+          allowSelfRegistration: res.Login_Policy_Allow_Self_Registration_With_Approval ?? DEFAULT_AUTHENTICATION_CONFIG.allowSelfRegistration,
+          blockAfterFailedAttempts: res.Login_Policy_Block_Login_After_Failed_Attempts ?? DEFAULT_AUTHENTICATION_CONFIG.blockAfterFailedAttempts,
+          maxFailedAttempts: res.Login_Policy_Max_Failed_Attempts ?? DEFAULT_AUTHENTICATION_CONFIG.maxFailedAttempts,
+          enableMfa: res.MFA_Enable ?? DEFAULT_AUTHENTICATION_CONFIG.enableMfa,
+          mfaMethods: {
+            otpEmail: res.MFA_Method_OTP_Via_Email ?? DEFAULT_AUTHENTICATION_CONFIG.mfaMethods.otpEmail,
+            otpSms: res.MFA_Method_OTP_Via_SMS ?? DEFAULT_AUTHENTICATION_CONFIG.mfaMethods.otpSms,
+            totp: res.MFA_Method_Authenticator_App_TOTP ?? DEFAULT_AUTHENTICATION_CONFIG.mfaMethods.totp,
+            fido2: res.MFA_Method_Hardware_Security_Key_FIDO2 ?? DEFAULT_AUTHENTICATION_CONFIG.mfaMethods.fido2,
+          },
+          mfaEnforcement: (res.MFA_Enforcement ?? DEFAULT_AUTHENTICATION_CONFIG.mfaEnforcement) as MfaEnforcement,
+          enableSso: res.SSO_Enable ?? DEFAULT_AUTHENTICATION_CONFIG.enableSso,
+          ssoProvider: (res.SSO_Identity_Provider ?? DEFAULT_AUTHENTICATION_CONFIG.ssoProvider) as SsoProvider,
+          ssoProtocol: (res.SSO_Protocol ?? DEFAULT_AUTHENTICATION_CONFIG.ssoProtocol) as SsoProtocol,
+          ssoEntityId: res.SSO_Client_ID ?? DEFAULT_AUTHENTICATION_CONFIG.ssoEntityId,
+          ssoAcsUrl: res.SSO_Redirect_URL ?? DEFAULT_AUTHENTICATION_CONFIG.ssoAcsUrl,
+          ssoMetadataUrl: res.SSO_Metadata_URL ?? DEFAULT_AUTHENTICATION_CONFIG.ssoMetadataUrl,
+          enable2fa: res.Two_FA_Enable ?? DEFAULT_AUTHENTICATION_CONFIG.enable2fa,
+          twoFaMethods: {
+            totp: res.Two_FA_Method_TOTP_Authenticator_App ?? DEFAULT_AUTHENTICATION_CONFIG.twoFaMethods.totp,
+            otpEmail: res.Two_FA_Method_OTP_Via_Email ?? DEFAULT_AUTHENTICATION_CONFIG.twoFaMethods.otpEmail,
+            otpSms: res.Two_FA_Method_OTP_Via_SMS ?? DEFAULT_AUTHENTICATION_CONFIG.twoFaMethods.otpSms,
+          },
+          emailVerificationNewAccounts: res.Account_Verification_Email_For_New_Accounts ?? DEFAULT_AUTHENTICATION_CONFIG.emailVerificationNewAccounts,
+          phoneVerificationOtp: res.Account_Verification_Phone_OTP ?? DEFAULT_AUTHENTICATION_CONFIG.phoneVerificationOtp,
+          requireAdminApproval: res.Account_Verification_Require_Admin_Approval_For_New_Users ?? DEFAULT_AUTHENTICATION_CONFIG.requireAdminApproval,
+          verifyOnSensitiveActions: res.Account_Verification_On_Sensitive_Actions ?? DEFAULT_AUTHENTICATION_CONFIG.verifyOnSensitiveActions,
+          sessionTimeout: res.Login_Security_Session_Timeout_Inactivity ?? DEFAULT_AUTHENTICATION_CONFIG.sessionTimeout,
+          rememberMe: res.Login_Security_Remember_Me_Persistent_Login ?? DEFAULT_AUTHENTICATION_CONFIG.rememberMe,
+          restrictUntrustedIps: res.Login_Security_Restrict_Login_From_Untrusted_Devices_IPs ?? DEFAULT_AUTHENTICATION_CONFIG.restrictUntrustedIps,
+          concurrentSessions: res.Login_Security_Allow_Concurrent_Sessions ?? DEFAULT_AUTHENTICATION_CONFIG.concurrentSessions,
+        };
+        setSavedConfig(mapped);
+        setConfig(mapped);
+        return;
+      } catch {
+        // Fallback to localStorage if backend is offline
+      }
+      try {
+        const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as AuthenticationConfig;
+          setSavedConfig(parsed);
+          setConfig(parsed);
+        } else {
+          setSavedConfig(DEFAULT_AUTHENTICATION_CONFIG);
+          setConfig(DEFAULT_AUTHENTICATION_CONFIG);
+        }
+      } catch {
         setSavedConfig(DEFAULT_AUTHENTICATION_CONFIG);
         setConfig(DEFAULT_AUTHENTICATION_CONFIG);
       }
-    } catch {
-      setSavedConfig(DEFAULT_AUTHENTICATION_CONFIG);
-      setConfig(DEFAULT_AUTHENTICATION_CONFIG);
-    }
+    };
+    loadAuth();
+    return () => { active = false; };
   }, [selectedTenant]);
 
   const hasUnsavedChanges = useMemo(
@@ -150,7 +225,7 @@ export function AuthenticationScreen() {
     setConfig((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (config.enableMfa && !Object.values(config.mfaMethods).some(Boolean)) {
       toast.error('Select at least one MFA method when Multi-Factor Authentication is enabled.');
       return;
@@ -158,6 +233,43 @@ export function AuthenticationScreen() {
     if (config.enable2fa && !Object.values(config.twoFaMethods).some(Boolean)) {
       toast.error('Select at least one 2FA method when Two-Factor Authentication is enabled.');
       return;
+    }
+    try {
+      await platformConfigApi.saveAuthenticationSetting({
+        Login_Policy_Authentication_Mode: config.authMode,
+        Login_Policy_Password_Policy_Profile: config.passwordProfile,
+        Login_Policy_Enforce_Strong_Passwords: config.enforceStrongPasswords,
+        Login_Policy_Allow_Only_Registered_Users: config.allowOnlyRegisteredUsers,
+        Login_Policy_Allow_Self_Registration_With_Approval: config.allowSelfRegistration,
+        Login_Policy_Block_Login_After_Failed_Attempts: config.blockAfterFailedAttempts,
+        Login_Policy_Max_Failed_Attempts: config.maxFailedAttempts,
+        MFA_Enable: config.enableMfa,
+        MFA_Method_OTP_Via_Email: config.mfaMethods.otpEmail,
+        MFA_Method_OTP_Via_SMS: config.mfaMethods.otpSms,
+        MFA_Method_Authenticator_App_TOTP: config.mfaMethods.totp,
+        MFA_Method_Hardware_Security_Key_FIDO2: config.mfaMethods.fido2,
+        MFA_Enforcement: config.mfaEnforcement,
+        SSO_Enable: config.enableSso,
+        SSO_Identity_Provider: config.ssoProvider,
+        SSO_Protocol: config.ssoProtocol,
+        SSO_Client_ID: config.ssoEntityId,
+        SSO_Redirect_URL: config.ssoAcsUrl,
+        SSO_Metadata_URL: config.ssoMetadataUrl,
+        Two_FA_Enable: config.enable2fa,
+        Two_FA_Method_TOTP_Authenticator_App: config.twoFaMethods.totp,
+        Two_FA_Method_OTP_Via_Email: config.twoFaMethods.otpEmail,
+        Two_FA_Method_OTP_Via_SMS: config.twoFaMethods.otpSms,
+        Account_Verification_Email_For_New_Accounts: config.emailVerificationNewAccounts,
+        Account_Verification_Phone_OTP: config.phoneVerificationOtp,
+        Account_Verification_Require_Admin_Approval_For_New_Users: config.requireAdminApproval,
+        Account_Verification_On_Sensitive_Actions: config.verifyOnSensitiveActions,
+        Login_Security_Session_Timeout_Inactivity: config.sessionTimeout,
+        Login_Security_Remember_Me_Persistent_Login: config.rememberMe,
+        Login_Security_Restrict_Login_From_Untrusted_Devices_IPs: config.restrictUntrustedIps,
+        Login_Security_Allow_Concurrent_Sessions: config.concurrentSessions,
+      });
+    } catch {
+      // Fallback to localStorage if backend is offline
     }
     try {
       window.localStorage.setItem(
@@ -176,7 +288,12 @@ export function AuthenticationScreen() {
     toast.info('Reverted unsaved changes');
   };
 
-  const handleResetDefault = () => {
+  const handleResetDefault = async () => {
+    try {
+      await platformConfigApi.resetAuthenticationSetting();
+    } catch {
+      // Ignore if offline
+    }
     setConfig(DEFAULT_AUTHENTICATION_CONFIG);
     toast.info('Reset fields to recommended defaults. Click Save Changes to apply.');
   };
@@ -236,6 +353,32 @@ export function AuthenticationScreen() {
               ))}
             </select>
           </div>
+        </div>
+      </div>
+
+      {/* Security Configuration Sub-Tabs */}
+      <div className="bg-card border border-border rounded-xl p-1.5 shadow-xs overflow-x-auto">
+        <div className="flex items-center gap-1 min-w-max">
+          {SECURITY_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = tab.id === 'authentication';
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => !isActive && router.push(tab.href)}
+                className={cn(
+                  'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+                  isActive
+                    ? 'bg-[#6222cc] text-white font-semibold shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                )}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 

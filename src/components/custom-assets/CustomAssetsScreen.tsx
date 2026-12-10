@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   Images,
   FolderOpen,
@@ -91,6 +92,41 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadAssets = async () => {
+      try {
+        const res = await platformConfigApi.getCustomAssetsAll();
+        if (!active || !Array.isArray(res) || res.length === 0) return;
+        const mapped: CustomAssetItem[] = res.map((a: any) => {
+          const matchedCat = ASSET_CATEGORIES.find((c) => c.label === a.Asset_Category || c.tagLabel === a.Asset_Category);
+          return {
+            id: String(a.id),
+            name: a.Asset_Name || 'asset',
+            format: a.Asset_File_Type || 'PNG',
+            width: Number(a.Asset_Width_In_Px || 300),
+            height: Number(a.Asset_Height_In_Px || 80),
+            fileSize: formatBytes(Number(a.Asset_File_Size_In_Bytes || 0)),
+            categoryId: (matchedCat?.id && matchedCat.id !== 'all' ? matchedCat.id : 'other-assets') as Exclude<AssetCategoryId, 'all'>,
+            categoryLabel: a.Asset_Category || 'Other Assets',
+            usage: (a.Asset_Usage || 'Header / Nav') as AssetUsage,
+            status: (a.Asset_Status || 'Active') as AssetStatus,
+            tags: String(a.Asset_Tags || '').split(',').map((t) => t.trim()).filter(Boolean),
+            previewUrl: a.Asset_File || '',
+            previewBg: 'light',
+            updatedAt: a.Updated_Date ? String(a.Updated_Date).slice(0, 10) : new Date().toISOString().slice(0, 10),
+            uploadedBy: 'Super Admin',
+          };
+        });
+        setAssets(mapped);
+      } catch {
+        // Keep initial assets if offline
+      }
+    };
+    loadAssets();
+    return () => { active = false; };
+  }, []);
 
   // Upload modal state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -183,11 +219,19 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     );
   };
 
-  const handleBulkStatusChange = (status: AssetStatus) => {
+  const handleBulkStatusChange = async (status: AssetStatus) => {
     if (selectedIds.length === 0) return;
     setAssets((prev) =>
       prev.map((a) => (selectedIds.includes(a.id) ? { ...a, status } : a))
     );
+    try {
+      const dbIds = selectedIds.filter((id) => /^\d+$/.test(id)).map(Number);
+      if (dbIds.length > 0) {
+        await platformConfigApi.bulkActionCustomAssets(dbIds, status === 'Active' ? 'activate' : 'deactivate');
+      }
+    } catch {
+      // Ignore if offline
+    }
     toast.success(`${selectedIds.length} asset(s) marked as ${status}`);
     setSelectedIds([]);
   };
@@ -261,10 +305,18 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     setActiveAsset(null);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTargetIds || deleteTargetIds.length === 0) return;
     setAssets((prev) => prev.filter((a) => !deleteTargetIds.includes(a.id)));
     setSelectedIds((prev) => prev.filter((id) => !deleteTargetIds.includes(id)));
+    try {
+      const dbIds = deleteTargetIds.filter((id) => /^\d+$/.test(id)).map(Number);
+      if (dbIds.length > 0) {
+        await platformConfigApi.bulkActionCustomAssets(dbIds, 'delete');
+      }
+    } catch {
+      // Ignore if offline
+    }
     toast.success(
       deleteTargetIds.length === 1
         ? 'Asset deleted successfully'

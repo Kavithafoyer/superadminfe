@@ -47,7 +47,6 @@ import {
   Menu,
   UserCheck,
   Sliders,
-  SlidersHorizontal,
   Activity,
   TrendingUp,
   Rocket,
@@ -57,6 +56,8 @@ import {
   Bell,
   ShieldCheck,
   Lock,
+  Monitor,
+  Database,
   Palette,
   Settings2,
   Megaphone,
@@ -649,42 +650,182 @@ export const getMenuGroups = (): MenuSection[] => [
       {
         icon: Settings,
         label: 'Platform Configuration',
-        path: '/settings',
+        path: '/platform-configuration',
         subItems: [
+          {
+            icon: LayoutDashboard,
+            label: 'Platform Overview',
+            path: '/platform-configuration',
+          },
           {
             icon: Settings,
             label: 'General Settings',
-            path: '/settings',
-          },
-          {
-            icon: Menu,
-            label: 'Product Menu Setup',
-            path: '/settings/product-menu',
+            path: '/general-settings',
           },
           {
             icon: Building2,
-            label: 'Company Details',
-            path: '/settings/company-details',
+            label: 'Tenant Settings',
+            path: '/tenant-settings',
+            subItems: [
+              {
+                label: 'Tenants',
+                path: '/tenant-settings',
+              },
+              {
+                label: 'Add Tenant',
+                path: '/tenant-settings/add',
+              },
+            ],
           },
           {
-            icon: Users,
-            label: 'Roles & Users',
-            path: '/settings/roles-users',
-          },
-          {
-            icon: HardDrive,
-            label: 'Storage Master',
-            path: '/settings/storage',
-          },
-          {
-            icon: UserCheck,
-            label: 'User Master',
-            path: '/settings/user-master',
+            icon: Layers,
+            label: 'Module Configuration',
+            path: '/module-configuration',
+            subItems: [
+              {
+                label: 'Module List',
+                path: '/module-configuration',
+              },
+              {
+                label: 'Create Module',
+                path: '/module-configuration/create',
+              },
+            ],
           },
           {
             icon: Sliders,
-            label: 'System Preference',
-            path: '/settings/preferences',
+            label: 'Feature Configuration',
+            path: '/feature-configuration',
+          },
+          {
+            icon: UserCheck,
+            label: 'User Access & Setup',
+            path: '/user-access-setup/users',
+            subItems: [
+              {
+                label: 'Users',
+                path: '/user-access-setup/users',
+              },
+              {
+                label: 'Roles & Access',
+                path: '/user-access-setup/roles-access',
+              },
+              {
+                label: 'Access Profiles',
+                path: '/user-access-setup/access-profiles',
+              },
+              {
+                label: 'User Setup',
+                path: '/user-access-setup/user-setup',
+              },
+            ],
+          },
+          {
+            icon: CreditCard,
+            label: 'Subscription & Plans',
+            path: '/subscription-plans',
+            subItems: [
+              {
+                label: 'Plan List',
+                path: '/subscription-plans',
+              },
+              {
+                label: 'Create Plan',
+                path: '/subscription-plans/create',
+              },
+            ],
+          },
+          {
+            icon: Palette,
+            label: 'Branding & UI',
+            path: '/branding-ui',
+            subItems: [
+              {
+                label: 'Branding & Appearance',
+                path: '/branding-ui/branding-appearance',
+              },
+              {
+                label: 'Email Branding',
+                path: '/branding-ui/email-branding',
+              },
+              {
+                label: 'Login & Portal',
+                path: '/branding-ui/login-portal',
+              },
+              {
+                label: 'White Labeling',
+                path: '/branding-ui/white-labeling',
+              },
+              {
+                label: 'Custom Assets',
+                path: '/branding-ui/custom-assets',
+              },
+            ],
+          },
+          {
+            icon: Database,
+            label: 'Data & Retention',
+            path: '/data-retention-policy',
+            subItems: [
+              {
+                label: 'Policy & Rules',
+                path: '/data-retention-policy',
+              },
+              {
+                label: 'Create Retention Rule',
+                path: '/data-retention-policy/create-rule',
+              },
+            ],
+          },
+          {
+            icon: Bell,
+            label: 'Notification Setting',
+            path: '/notification-setting',
+            subItems: [
+              {
+                label: 'Events & Triggers',
+                path: '/notification-setting',
+              },
+              {
+                label: 'Create Event',
+                path: '/notification-setting/create-event',
+              },
+            ],
+          },
+          {
+            icon: Shield,
+            label: 'Security & Compliance',
+            path: '/general-security',
+            subItems: [
+              {
+                label: 'General Security',
+                path: '/general-security',
+              },
+              {
+                label: 'Authentication',
+                path: '/authentication',
+              },
+              {
+                label: 'Access Control',
+                path: '/access-control',
+              },
+              {
+                label: 'Session & Access',
+                path: '/session-access',
+              },
+              {
+                label: 'Data Protection',
+                path: '/data-protection',
+              },
+              {
+                label: 'Compliance',
+                path: '/compliance',
+              },
+              {
+                label: 'Audit & Monitoring',
+                path: '/audit-monitoring',
+              },
+            ],
           },
           {
             icon: Settings2,
@@ -692,78 +833,35 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/system-parameters',
           },
           {
-            icon: SlidersHorizontal,
-            label: 'System Parameters',
-            path: '/system-parameters',
-          },
-          {
-            icon: Lock,
-            label: 'Authentication',
-            path: '/authentication',
-          },
-          {
-            icon: Palette,
-            label: 'Branding & UI',
-            path: '/branding-ui',
-          },
-          {
-            icon: Building2,
-            label: 'Tenant Configuration',
-            path: '/tenant-management/all',
+            icon: CalendarClock,
+            label: 'Scheduler & Jobs',
+            path: '/scheduler-jobs',
             subItems: [
               {
-                label: 'Tenants (All)',
-                path: '/tenant-management/all',
+                label: 'Scheduler and Jobs',
+                path: '/scheduler-jobs',
               },
               {
-                label: 'Tenant Registration',
-                path: '/tenant-management/registration',
+                label: 'Background Workers',
+                path: '/background-workers',
               },
               {
-                label: 'Tenant Provisioning',
-                path: '/tenant-management/provisioning',
+                label: 'Job Queues',
+                path: '/job-queues',
               },
               {
-                label: 'Tenant Settings',
-                path: '/tenant-management/settings',
+                label: 'Job History',
+                path: '/job-history',
+              },
+              {
+                label: 'Failed Jobs',
+                path: '/failed-jobs',
+              },
+              {
+                label: 'Job Alerts',
+                path: '/job-alerts',
               },
             ],
-          },
-          {
-            icon: Package,
-            label: 'Product Configuration',
-            path: '/products/modules',
-            subItems: [
-              {
-                label: 'Module Master',
-                path: '/products/modules',
-              },
-              {
-                label: 'Plans & Pricing',
-                path: '/products/plans-pricing',
-              },
-              {
-                label: 'Free & Paid Plans',
-                path: '/products/free-paid-plans',
-              },
-              {
-                label: 'Product Pricing',
-                path: '/products/pricing',
-              },
-              {
-                label: 'Trial Configuration',
-                path: '/products/trial-configuration',
-              },
-              {
-                label: 'License & Entitlements',
-                path: '/products/license-entitlements',
-              },
-            ],
-          },
-          {
-            icon: Layers,
-            label: 'Subscription & Plans',
-            path: '/subscriptions/plans',
           },
         ],
       },

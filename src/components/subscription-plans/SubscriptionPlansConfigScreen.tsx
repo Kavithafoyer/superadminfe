@@ -1,0 +1,699 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Building2,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Copy,
+  Download,
+  Eye,
+  IndianRupee,
+  Layers,
+  ListChecks,
+  PauseCircle,
+  Pencil,
+  Plus,
+  Save,
+  Search,
+  Settings,
+  Shield,
+  Tag,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { toast } from "sonner";
+import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import {
+  INITIAL_SUBSCRIPTION_PLANS,
+  SUBSCRIPTION_PLANS_KEY,
+  SubscriptionPlanItem,
+} from "./types";
+
+const TOP_TABS = [
+  { label: "Product Configuration", href: "/products/configuration", icon: Layers, active: false },
+  { label: "Subscription & Plans", href: "/subscription-plans", icon: Shield, active: true },
+  { label: "Pricing & Billing", href: "/products/pricing", icon: Tag, active: false },
+  { label: "Trial Configuration", href: "/products/trial-configuration", icon: Clock, active: false },
+  { label: "Discounts & Coupons", href: "/subscriptions/discounts-coupons", icon: Tag, active: false },
+  { label: "Subscription Lifecycle", href: "/subscriptions/lifecycle", icon: Clock, active: false },
+];
+
+export function SubscriptionPlansConfigScreen() {
+  const router = useRouter();
+  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
+  const [plans, setPlans] = useState<SubscriptionPlanItem[]>(INITIAL_SUBSCRIPTION_PLANS);
+  const [viewMode, setViewMode] = useState<"list" | "split">("list");
+  const [selectedPlanId, setSelectedPlanId] = useState(INITIAL_SUBSCRIPTION_PLANS[1].id);
+  const [detailTab, setDetailTab] = useState<"features" | "pricing" | "trial" | "other">("features");
+  const [search, setSearch] = useState("");
+  const [productFilter, setProductFilter] = useState("ALL");
+  const [editionFilter, setEditionFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(SUBSCRIPTION_PLANS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SubscriptionPlanItem[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setPlans(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistPlans = (next: SubscriptionPlanItem[]) => {
+    setPlans(next);
+    try {
+      window.localStorage.setItem(SUBSCRIPTION_PLANS_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const filteredPlans = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return plans.filter((p) => {
+      const matchesQ =
+        !q ||
+        p.planName.toLowerCase().includes(q) ||
+        p.product.toLowerCase().includes(q) ||
+        p.edition.toLowerCase().includes(q) ||
+        p.planCode.toLowerCase().includes(q);
+      const matchesProduct = productFilter === "ALL" || p.product === productFilter;
+      const matchesEdition = editionFilter === "ALL" || p.edition === editionFilter;
+      const matchesStatus = statusFilter === "ALL" || p.status === statusFilter;
+      return matchesQ && matchesProduct && matchesEdition && matchesStatus;
+    });
+  }, [plans, search, productFilter, editionFilter, statusFilter]);
+
+  const selectedPlan = useMemo(
+    () => plans.find((p) => p.id === selectedPlanId) ?? plans[0],
+    [plans, selectedPlanId]
+  );
+
+  const updateSelectedPlan = (patch: Partial<SubscriptionPlanItem>) => {
+    persistPlans(
+      plans.map((p) => (p.id === selectedPlan.id ? { ...p, ...patch } : p))
+    );
+  };
+
+  const handleDuplicate = (plan: SubscriptionPlanItem) => {
+    const dup: SubscriptionPlanItem = {
+      ...plan,
+      id: `plan-${Date.now()}`,
+      planName: `${plan.planName} Copy`,
+      planCode: `${plan.planCode}_COPY`,
+      subscribedTenants: 0,
+    };
+    persistPlans([...plans, dup]);
+    toast.success(`Duplicated "${plan.planName}"`);
+  };
+
+  const handleDelete = (plan: SubscriptionPlanItem) => {
+    if (plans.length <= 1) return;
+    persistPlans(plans.filter((p) => p.id !== plan.id));
+    toast.success(`Deleted "${plan.planName}"`);
+  };
+
+  const handleExport = () => {
+    const header = "Plan Name,Product,Edition,Billing Cycle,Price (INR),Status,Subscribed Tenants";
+    const rows = filteredPlans.map(
+      (p) =>
+        `"${p.planName}","${p.product}","${p.edition}","${p.billingCycle}",${p.priceInr},"${p.status}",${p.subscribedTenants}`
+    );
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "pegatto-subscription-plans.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Exported plans CSV");
+  };
+
+  const activeCount = plans.filter((p) => p.status === "Active").length;
+  const inactiveCount = plans.length - activeCount;
+  const totalSubscribed = plans.reduce((acc, p) => acc + p.subscribedTenants, 0);
+  const dynamicMrr = plans.reduce((acc, p) => acc + p.priceInr * p.subscribedTenants, 0);
+  const dynamicArr = dynamicMrr * 12;
+
+  return (
+    <div className="min-h-screen bg-background px-4 py-5 text-foreground md:px-6">
+      <div className="mx-auto max-w-[1440px] space-y-4">
+        {/* Breadcrumb + Tenant */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+              <span>System Administration</span>
+              <span className="text-muted-foreground">&gt;</span>
+              <span>Platform Configuration</span>
+              <span className="text-muted-foreground">&gt;</span>
+              <span>Subscription &amp; Plans</span>
+              {viewMode === "list" && (
+                <>
+                  <span className="text-muted-foreground">&gt;</span>
+                  <span className="text-[#6222cc] dark:text-purple-400">Plan List</span>
+                </>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {viewMode === "list"
+                ? "View, search and manage all subscription plans across products and editions."
+                : "Configure subscription plans, pricing, trial, and billing rules for all Pegatto products."}
+            </p>
+          </div>
+
+          <div className="relative shrink-0">
+            <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6222cc]" />
+            <select
+              value={selectedTenant}
+              onChange={(e) => setSelectedTenant(e.target.value)}
+              className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
+            >
+              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
+              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          </div>
+        </div>
+
+        {/* Top Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1.5 shadow-sm">
+          {TOP_TABS.map((t) => {
+            const Icon = t.icon;
+            return (
+              <Link
+                key={t.label}
+                href={t.href}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                  t.active
+                    ? "bg-[#6222cc] text-white shadow-sm"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{t.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* KPI Cards + View Toggle */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#6222cc]/10 text-[#6222cc]">
+              <Layers className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-semibold">
+                {viewMode === "list" ? "Plan List" : "Subscription Plans"}
+              </h1>
+              <p className="text-xs text-muted-foreground">
+                All subscription plans for Pegatto products.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5 lg:flex lg:items-center">
+            <div className="flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-sm">
+              <Layers className="h-4 w-4 text-[#6222cc]" />
+              <div>
+                <p className="text-[10px] text-muted-foreground">Total Plans</p>
+                <p className="text-sm font-bold">{plans.length}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <div>
+                <p className="text-[10px] text-muted-foreground">Active Plans</p>
+                <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300">
+                  {activeCount}
+                </p>
+              </div>
+            </div>
+            {viewMode === "list" && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 dark:border-rose-900/50 dark:bg-rose-950/30">
+                <PauseCircle className="h-4 w-4 text-rose-600" />
+                <div>
+                  <p className="text-[10px] text-muted-foreground">Inactive Plans</p>
+                  <p className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                    {inactiveCount}
+                  </p>
+                </div>
+              </div>
+            )}
+            <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2 dark:border-blue-900/50 dark:bg-blue-950/30">
+              <Users className="h-4 w-4 text-blue-600" />
+              <div>
+                <p className="text-[10px] text-muted-foreground">Subscribed Tenants</p>
+                <p className="text-sm font-bold text-blue-700 dark:text-blue-300">
+                  {totalSubscribed}
+                </p>
+              </div>
+            </div>
+            {viewMode === "split" && (
+              <>
+                <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 dark:border-amber-900/50 dark:bg-amber-950/30">
+                  <IndianRupee className="h-4 w-4 text-amber-600" />
+                  <div>
+                    <p className="text-[10px] text-muted-foreground">MRR</p>
+                    <p className="text-sm font-bold">₹ {dynamicMrr.toLocaleString("en-IN")}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50/70 px-3 py-2 dark:border-purple-900/50 dark:bg-purple-950/30">
+                  <IndianRupee className="h-4 w-4 text-[#6222cc]" />
+                  <div>
+                    <p className="text-[10px] text-muted-foreground">ARR</p>
+                    <p className="text-sm font-bold">₹ {dynamicArr.toLocaleString("en-IN")}</p>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Main Content */}
+        <div className={`grid gap-4 ${viewMode === "split" ? "grid-cols-1 xl:grid-cols-12" : "grid-cols-1"}`}>
+          <div className={`rounded-xl border border-border bg-card p-4 shadow-sm ${viewMode === "split" ? "xl:col-span-7" : ""}`}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="relative min-w-[220px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search by plan name, product, edition or plan code..."
+                  className="h-9 w-full rounded-lg border border-border bg-background pl-8 pr-3 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {viewMode === "list" && (
+                  <>
+                    <select
+                      value={productFilter}
+                      onChange={(e) => setProductFilter(e.target.value)}
+                      className="h-9 rounded-lg border border-border bg-background px-2.5"
+                    >
+                      <option value="ALL">All Products</option>
+                      <option value="Pegatto Education">Pegatto Education</option>
+                      <option value="Pegatto IT">Pegatto IT</option>
+                      <option value="Pegatto People">Pegatto People</option>
+                      <option value="Pegatto Retail">Pegatto Retail</option>
+                    </select>
+                    <select
+                      value={editionFilter}
+                      onChange={(e) => setEditionFilter(e.target.value)}
+                      className="h-9 rounded-lg border border-border bg-background px-2.5"
+                    >
+                      <option value="ALL">All Editions</option>
+                      <option value="Basic">Basic</option>
+                      <option value="Standard">Standard</option>
+                      <option value="Professional">Professional</option>
+                      <option value="Enterprise">Enterprise</option>
+                    </select>
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="h-9 rounded-lg border border-border bg-background px-2.5"
+                    >
+                      <option value="ALL">All Status</option>
+                      <option value="Active">Active</option>
+                      <option value="Inactive">Inactive</option>
+                    </select>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setViewMode(viewMode === "list" ? "split" : "list")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 font-medium hover:bg-muted"
+                >
+                  <Settings className="h-3.5 w-3.5 text-[#6222cc]" />
+                  {viewMode === "list" ? "Split Detail View" : "Full Plan List"}
+                </button>
+
+                {viewMode === "list" && (
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-3 font-medium hover:bg-muted"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#6222cc]" />
+                    Export
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => router.push("/subscription-plans/create")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-3.5 font-medium text-white shadow-sm hover:bg-[#521bb0]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Create Plan
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                    <th className="p-2.5">#</th>
+                    <th className="p-2.5">Plan Name</th>
+                    <th className="p-2.5">Product</th>
+                    {viewMode === "list" && <th className="p-2.5">Edition</th>}
+                    <th className="p-2.5">Billing</th>
+                    <th className="p-2.5">Price (₹)</th>
+                    <th className="p-2.5">Status</th>
+                    {viewMode === "list" && <th className="p-2.5">Subscribed Tenants</th>}
+                    {viewMode === "list" && <th className="p-2.5">Created On</th>}
+                    <th className="p-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredPlans.map((p, idx) => (
+                    <tr
+                      key={p.id}
+                      onClick={() => {
+                        setSelectedPlanId(p.id);
+                      }}
+                      className={`cursor-pointer ${
+                        viewMode === "split" && selectedPlan.id === p.id
+                          ? "bg-[#6222cc]/8"
+                          : "hover:bg-muted/40"
+                      }`}
+                    >
+                      <td className="p-2.5 text-muted-foreground">{idx + 1}</td>
+                      <td className="p-2.5 font-semibold">{p.planName}</td>
+                      <td className="p-2.5 text-muted-foreground">{p.product}</td>
+                      {viewMode === "list" && (
+                        <td className="p-2.5">
+                          <span className="rounded-md bg-[#6222cc]/10 px-2 py-0.5 text-[11px] font-medium text-[#6222cc]">
+                            {p.edition}
+                          </span>
+                        </td>
+                      )}
+                      <td className="p-2.5">{p.billingCycle}</td>
+                      <td className="p-2.5 font-semibold">{p.priceInr.toLocaleString("en-IN")}</td>
+                      <td className="p-2.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                            p.status === "Active"
+                              ? "bg-emerald-100 text-emerald-700"
+                              : "bg-rose-100 text-rose-700"
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </td>
+                      {viewMode === "list" && (
+                        <td className="p-2.5 font-semibold text-[#6222cc]">{p.subscribedTenants}</td>
+                      )}
+                      {viewMode === "list" && (
+                        <td className="p-2.5 text-muted-foreground">{p.createdOn}</td>
+                      )}
+                      <td className="p-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center gap-1">
+                          {viewMode === "list" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedPlanId(p.id);
+                                setViewMode("split");
+                              }}
+                              className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedPlanId(p.id);
+                              setViewMode("split");
+                            }}
+                            className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicate(p)}
+                            className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(p)}
+                            className="rounded p-1 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+              <span>Showing 1–{filteredPlans.length} of {plans.length + 5} plans</span>
+              <div className="flex items-center gap-1">
+                <ChevronLeft className="h-4 w-4 opacity-50" />
+                <span className="flex h-6 w-6 items-center justify-center rounded bg-[#6222cc] text-white">
+                  1
+                </span>
+                <ChevronRight className="h-4 w-4 opacity-50" />
+              </div>
+            </div>
+          </div>
+
+          {/* Right Plan Details Panel in Split View (Screenshot 10) */}
+          {viewMode === "split" && (
+            <div className="rounded-xl border border-border bg-card p-4 shadow-sm xl:col-span-5 space-y-4 text-xs">
+              <div>
+                <h2 className="flex items-center gap-2 text-sm font-semibold">
+                  <Layers className="h-4 w-4 text-[#6222cc]" />
+                  Plan Details
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Configure plan information, features, limits and pricing.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-medium">Plan Name *</label>
+                  <input
+                    type="text"
+                    value={selectedPlan.planName}
+                    onChange={(e) => updateSelectedPlan({ planName: e.target.value })}
+                    className="h-9 w-full rounded-lg border border-border bg-background px-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Product *</label>
+                  <input
+                    type="text"
+                    value={selectedPlan.product}
+                    onChange={(e) => updateSelectedPlan({ product: e.target.value })}
+                    className="h-9 w-full rounded-lg border border-border bg-background px-2.5"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Edition</label>
+                  <select
+                    value={selectedPlan.edition}
+                    onChange={(e) =>
+                      updateSelectedPlan({
+                        edition: e.target.value as SubscriptionPlanItem["edition"],
+                      })
+                    }
+                    className="h-9 w-full rounded-lg border border-border bg-background px-2.5"
+                  >
+                    <option value="Basic">Basic</option>
+                    <option value="Standard">Standard</option>
+                    <option value="Professional">Professional</option>
+                    <option value="Enterprise">Enterprise</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Billing Cycle *</label>
+                  <select
+                    value={selectedPlan.billingCycle}
+                    onChange={(e) =>
+                      updateSelectedPlan({
+                        billingCycle: e.target.value as SubscriptionPlanItem["billingCycle"],
+                      })
+                    }
+                    className="h-9 w-full rounded-lg border border-border bg-background px-2.5"
+                  >
+                    <option value="Monthly">Monthly</option>
+                    <option value="Quarterly">Quarterly</option>
+                    <option value="Yearly">Yearly</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 border-b border-border pb-2">
+                {[
+                  { id: "features", label: "Features & Limits", icon: ListChecks },
+                  { id: "pricing", label: "Pricing", icon: Tag },
+                  { id: "trial", label: "Trial & Upgrade", icon: Clock },
+                  { id: "other", label: "Other Settings", icon: Settings },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDetailTab(t.id as typeof detailTab)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium ${
+                        detailTab === t.id
+                          ? "bg-[#6222cc] text-white"
+                          : "text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {detailTab === "features" && (
+                <div className="space-y-2.5">
+                  {[
+                    { name: "Student Management", limit: `Upto ${selectedPlan.limits.studentsRecords.toLocaleString()} Students` },
+                    { name: "Parent & Student Portal", limit: `Upto ${selectedPlan.limits.externalUsers.toLocaleString()} Users` },
+                    { name: "Timetable & Attendance", limit: "Unlimited" },
+                    { name: "Analytics & Reports", limit: "Standard" },
+                    { name: "AI Performance Prediction", limit: "Included" },
+                  ].map((item) => (
+                    <div key={item.name} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2.5">
+                      <span className="font-medium">{item.name}</span>
+                      <div className="flex items-center gap-2">
+                        <ToggleSwitch checked={true} onCheckedChange={() => {}} />
+                        <span className="rounded border border-border bg-background px-2 py-1 text-[11px]">
+                          {item.limit}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {detailTab === "pricing" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="mb-1 block font-medium">Price (₹)</label>
+                    <input
+                      type="number"
+                      value={selectedPlan.priceInr}
+                      onChange={(e) =>
+                        updateSelectedPlan({ priceInr: Number(e.target.value) || 0 })
+                      }
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Auto Renewal</span>
+                    <ToggleSwitch
+                      checked={selectedPlan.autoRenewal}
+                      onCheckedChange={(v) => updateSelectedPlan({ autoRenewal: v })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {detailTab === "trial" && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="mb-1 block font-medium">Trial Period (Days)</label>
+                    <input
+                      type="number"
+                      value={selectedPlan.trialDays}
+                      onChange={(e) =>
+                        updateSelectedPlan({ trialDays: Number(e.target.value) || 14 })
+                      }
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Allow Plan Upgrade / Downgrade</span>
+                    <ToggleSwitch
+                      checked={selectedPlan.allowUpgradeDowngrade}
+                      onCheckedChange={(v) => updateSelectedPlan({ allowUpgradeDowngrade: v })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {detailTab === "other" && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span>Show in Plan Selection</span>
+                    <ToggleSwitch
+                      checked={selectedPlan.showInSelection}
+                      onCheckedChange={(v) => updateSelectedPlan({ showInSelection: v })}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Require Admin Approval</span>
+                    <ToggleSwitch
+                      checked={selectedPlan.requireAdminApproval}
+                      onCheckedChange={(v) => updateSelectedPlan({ requireAdminApproval: v })}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={() => router.push("/platform-configuration")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 font-medium hover:bg-muted"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to Platform Configuration
+                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toast.success(`Saved "${selectedPlan.planName}" as draft`)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 font-medium hover:bg-muted"
+                  >
+                    <Save className="h-3.5 w-3.5 text-[#6222cc]" />
+                    Save as Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toast.success(`Saved "${selectedPlan.planName}"`)}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 font-medium text-white hover:bg-[#521bb0]"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Save Plan
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

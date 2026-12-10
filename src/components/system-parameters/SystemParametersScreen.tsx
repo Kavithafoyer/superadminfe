@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Settings2,
   Database,
@@ -28,8 +29,12 @@ import {
   Code2,
   ShieldCheck,
   Trash2,
+  Monitor,
+  Plug,
+  Settings,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -62,7 +67,23 @@ const MASTER_DATA_ICONS: Record<string, React.ElementType> = {
   'holiday-calendar': CalendarDays,
 };
 
+const PLATFORM_CONFIG_TABS: {
+  id: string;
+  label: string;
+  href: string;
+  icon: React.ElementType;
+}[] = [
+  { id: 'general', label: 'General Settings', href: '/settings', icon: ShieldCheck },
+  { id: 'tenant', label: 'Tenant Settings', href: '/tenant-management/settings', icon: Users },
+  { id: 'subscription', label: 'Subscription & Plans', href: '/subscriptions/plans', icon: Layers },
+  { id: 'system-parameters', label: 'System Parameters', href: '/system-parameters', icon: Settings2 },
+  { id: 'security', label: 'Security Configuration', href: '/authentication', icon: Monitor },
+  { id: 'integrations', label: 'Integrations', href: '/integrations/registry', icon: Plug },
+  { id: 'platform-settings', label: 'Platform Settings', href: '/settings/preferences', icon: Settings },
+];
+
 export function SystemParametersScreen() {
+  const router = useRouter();
   const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
   const [savedConfig, setSavedConfig] = useState<SystemParametersConfig>(
     DEFAULT_SYSTEM_PARAMETERS
@@ -261,6 +282,32 @@ export function SystemParametersScreen() {
         </div>
       </div>
 
+      {/* Platform Configuration Horizontal Navigation Tabs */}
+      <div className="bg-card border border-border rounded-xl p-1.5 shadow-xs overflow-x-auto">
+        <div className="flex items-center gap-1 min-w-max">
+          {PLATFORM_CONFIG_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = tab.id === 'system-parameters';
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => !isActive && router.push(tab.href)}
+                className={cn(
+                  'inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap',
+                  isActive
+                    ? 'bg-[#6222cc] text-white font-semibold shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                )}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Row 1 & Row 2: 4-Column Responsive Grid of Parameter Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {/* 1. Master Data */}
@@ -324,18 +371,20 @@ export function SystemParametersScreen() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-border text-muted-foreground text-[11px]">
-                    <th className="py-1.5 text-left font-semibold">Entity</th>
-                    <th className="py-1.5 text-left font-semibold">Prefix</th>
-                    <th className="py-1.5 text-left font-semibold">Next No.</th>
+                    <th className="py-1.5 pr-2 text-left font-semibold">Entity</th>
+                    <th className="py-1.5 pr-2 text-left font-semibold">Prefix</th>
+                    <th className="py-1.5 pr-2 text-left font-semibold">Format</th>
+                    <th className="py-1.5 pr-2 text-left font-semibold">Next No.</th>
                     <th className="py-1.5 w-6" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {config.numberingRules.map((rule) => (
                     <tr key={rule.id} className="hover:bg-muted/30">
-                      <td className="py-2 font-medium text-foreground">{rule.entity}</td>
-                      <td className="py-2 font-mono text-muted-foreground">{rule.prefix}</td>
-                      <td className="py-2 font-mono text-foreground">{rule.nextNo}</td>
+                      <td className="py-2 pr-2 font-medium text-foreground whitespace-nowrap">{rule.entity}</td>
+                      <td className="py-2 pr-2 font-mono text-muted-foreground whitespace-nowrap">{rule.prefix}</td>
+                      <td className="py-2 pr-2 font-mono text-muted-foreground whitespace-nowrap">{rule.format}</td>
+                      <td className="py-2 pr-2 font-mono text-foreground whitespace-nowrap">{rule.nextNo}</td>
                       <td className="py-2 text-right">
                         <button
                           type="button"
