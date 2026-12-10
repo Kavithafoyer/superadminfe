@@ -136,6 +136,9 @@ export function PostsListTab() {
       await deletePost(target.id).unwrap();
       toast.success(`Deleted "${target.title}".`);
       setPostToDelete(null);
+      if (posts.length === 1 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+      }
     } catch (err) {
       toast.error(getPegattoApiErrorMessage(err, 'Failed to delete post.'));
     }

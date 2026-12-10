@@ -129,6 +129,9 @@ export function LandingPagesListTab() {
       const res = await deleteLandingPage(target.id).unwrap();
       showPegattoRevalidationToast(res, `Deleted "${target.title}".`);
       setPageToDelete(null);
+      if (landingPages.length === 1 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+      }
     } catch (err) {
       toast.error(
         getPegattoApiErrorMessage(err, 'Failed to delete landing page.'),

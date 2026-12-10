@@ -1414,15 +1414,15 @@ export function AssessmentsTab() {
                 {/* Answers */}
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Answers ({selectedSubmission.answers.length})
+                    Answers ({(selectedSubmission.answers ?? []).length})
                   </h4>
-                  {selectedSubmission.answers.length === 0 ? (
+                  {(selectedSubmission.answers ?? []).length === 0 ? (
                     <p className="text-xs text-muted-foreground">
                       No answer breakdown captured.
                     </p>
                   ) : (
                     <ul className="space-y-2">
-                      {selectedSubmission.answers.map((ans, index) => (
+                      {(selectedSubmission.answers ?? []).map((ans, index) => (
                         <li
                           key={ans.questionId ?? index}
                           className="space-y-1 rounded-lg border border-border bg-background p-3 text-xs"
@@ -1449,15 +1449,15 @@ export function AssessmentsTab() {
                 {/* Gap Findings */}
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Gap Findings ({selectedSubmission.gap_findings.length})
+                    Gap Findings ({(selectedSubmission.gap_findings ?? []).length})
                   </h4>
-                  {selectedSubmission.gap_findings.length === 0 ? (
+                  {(selectedSubmission.gap_findings ?? []).length === 0 ? (
                     <p className="text-xs text-muted-foreground">
                       No gap findings recorded.
                     </p>
                   ) : (
                     <ul className="space-y-2">
-                      {selectedSubmission.gap_findings.map((item, index) =>
+                      {(selectedSubmission.gap_findings ?? []).map((item, index) =>
                         renderDiagnosisItem(item, index),
                       )}
                     </ul>
@@ -1467,15 +1467,15 @@ export function AssessmentsTab() {
                 {/* Strengths */}
                 <div className="space-y-2">
                   <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                    Strengths ({selectedSubmission.strengths.length})
+                    Strengths ({(selectedSubmission.strengths ?? []).length})
                   </h4>
-                  {selectedSubmission.strengths.length === 0 ? (
+                  {(selectedSubmission.strengths ?? []).length === 0 ? (
                     <p className="text-xs text-muted-foreground">
                       No strengths recorded.
                     </p>
                   ) : (
                     <ul className="space-y-2">
-                      {selectedSubmission.strengths.map((item, index) =>
+                      {(selectedSubmission.strengths ?? []).map((item, index) =>
                         renderDiagnosisItem(item, index),
                       )}
                     </ul>

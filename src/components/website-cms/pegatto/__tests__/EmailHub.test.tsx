@@ -230,6 +230,7 @@ describe('Pegatto Email & SMTP Hub', () => {
     // Duplicate email (with uppercase/whitespace) is deduped cleanly
     fireEvent.change(emailInput, { target: { value: '  OPS@PEGATTO.COM  ' } });
     fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+    expect(screen.queryByText(/OPS@Pegatto\.COM/)).toBeNull();
     expect(screen.getAllByText('ops@pegatto.com')).toHaveLength(1);
 
     // Valid new email via Enter key adds lowercased/trimmed chip and clears input
@@ -300,6 +301,30 @@ describe('Pegatto Email & SMTP Hub', () => {
     expect(
       screen.getByText('recipient_emails must be a non-empty list.'),
     ).toBeTruthy();
+  });
+
+  it('NotificationSettingsTab normalizes and deduplicates legacy recipient_emails on hydration', () => {
+    vi.mocked(useGetPegattoEmailSettingsQuery).mockReturnValue({
+      data: {
+        ...SAMPLE_SETTINGS,
+        recipient_emails: ['  OPS@Pegatto.COM ', 'ops@pegatto.com', '   '],
+      },
+      isLoading: false,
+      isError: false,
+      error: undefined,
+      refetch: refetchSettingsMock,
+    } as never);
+
+    render(<NotificationSettingsTab />);
+
+    expect(screen.queryByText(/OPS@Pegatto\.COM/)).toBeNull();
+    expect(screen.getAllByText('ops@pegatto.com')).toHaveLength(1);
+
+    const emailInput = screen.getByLabelText(/add recipient email/i);
+    fireEvent.change(emailInput, { target: { value: 'Ops@pegatto.com' } });
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }));
+    expect(screen.queryByText(/OPS@Pegatto\.COM/)).toBeNull();
+    expect(screen.getAllByText('ops@pegatto.com')).toHaveLength(1);
   });
 
   it('PegattoEmailConfigsTab & Drawer create profile with password, omit blank password on Edit PATCH, map 400 errors, and delete via ConfirmDeleteDialog', async () => {

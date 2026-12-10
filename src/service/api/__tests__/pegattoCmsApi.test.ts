@@ -513,4 +513,60 @@ describe('pegattoCmsApi endpoint dispatch paths and methods', () => {
       method: 'PATCH',
     });
   });
+
+  it('createPegattoPost and updatePegattoPost invalidate PegattoCmsComments OVERVIEW tag', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      let body: unknown = { id: 99, title: 'Post', slug: 'post', status: 'draft' };
+      if (url.includes('/comments/overview/')) {
+        body = [];
+      }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const store = configureStore({
+      reducer: {
+        [baseApi.reducerPath]: baseApi.reducer,
+      },
+      middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware().concat(baseApi.middleware),
+    });
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.getPegattoCommentsOverview.initiate(),
+    );
+    const overviewCallsCount = () =>
+      fetchMock.mock.calls.filter(([req]) => {
+        const url = req instanceof Request ? req.url : String(req);
+        return url.includes('/comments/overview/');
+      }).length;
+
+    expect(overviewCallsCount()).toBe(1);
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.createPegattoPost.initiate({
+        title: 'New Post',
+        slug: 'new-post',
+        content_html: '<p>Hello</p>',
+        status: 'draft',
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(overviewCallsCount()).toBe(2);
+    });
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.updatePegattoPost.initiate({
+        id: 99,
+        body: { title: 'Renamed Post' },
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(overviewCallsCount()).toBe(3);
+    });
+  });
 });

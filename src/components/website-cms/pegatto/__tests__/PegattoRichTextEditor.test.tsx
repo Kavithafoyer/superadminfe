@@ -299,6 +299,7 @@ describe('PegattoRichTextEditor', () => {
     await waitFor(() => {
       const table = document.querySelector('.pegatto-prose table');
       expect(table?.querySelectorAll('tr').length).toBe(4);
+      expect(screen.queryByRole('menuitem', { name: 'Add Row' })).toBeNull();
     });
 
     await act(async () => {

@@ -592,6 +592,47 @@ describe('Pegatto Engagement Hub Screens', () => {
     expect(deleteSubscriberMock).toHaveBeenCalledWith(1);
   });
 
+  it('NewsletterTab steps back to page 1 after deleting the sole subscriber on page 2', async () => {
+    vi.mocked(useGetPegattoNewsletterSubscribersQuery).mockImplementation((params) => {
+      const currentPage = params && typeof params === 'object' ? params.page ?? 1 : 1;
+      return {
+        data: {
+          count: 21,
+          next: currentPage === 1 ? '?page=2' : null,
+          previous: currentPage === 2 ? '?page=1' : null,
+          results:
+            currentPage === 2 ? [SAMPLE_SUBSCRIBERS[1]] : [SAMPLE_SUBSCRIBERS[0]],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        error: undefined,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof useGetPegattoNewsletterSubscribersQuery>;
+    });
+    deleteSubscriberMock.mockReturnValue({
+      unwrap: () => Promise.resolve(),
+    });
+
+    render(<NewsletterTab />);
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(useGetPegattoNewsletterSubscribersQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+
+    const deleteButtons = screen.getAllByRole('button', { name: /^delete$/i });
+    fireEvent.click(deleteButtons[0]);
+    const alertDialog = await screen.findByRole('alertdialog');
+    await act(async () => {
+      fireEvent.click(within(alertDialog).getByRole('button', { name: /^delete$/i }));
+    });
+
+    expect(useGetPegattoNewsletterSubscribersQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1 }),
+    );
+  });
+
   it('AssessmentsTab renders submissions with dynamic score & detail Sheet, and preserves existing question IDs while generating new IDs in Templates editor', async () => {
     updateTemplateMock.mockReturnValue({
       unwrap: () =>
@@ -757,5 +798,36 @@ describe('Pegatto Engagement Hub Screens', () => {
         intro_lead: 'Assess ITSM automation across teams.',
       }),
     );
+  });
+
+  it('AssessmentsTab safely renders submission detail sheet when answers, gap_findings, or strengths are null/undefined', async () => {
+    vi.mocked(useGetPegattoAssessmentSubmissionsQuery).mockReturnValue({
+      data: {
+        count: 1,
+        next: null,
+        previous: null,
+        results: [
+          {
+            ...SAMPLE_SUBMISSIONS[0],
+            answers: undefined as never,
+            gap_findings: null as never,
+            strengths: undefined as never,
+          },
+        ],
+      },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof useGetPegattoAssessmentSubmissionsQuery>);
+
+    render(<AssessmentsTab />);
+
+    fireEvent.click(screen.getByRole('button', { name: /view details/i }));
+    const detailSheet = await screen.findByRole('dialog');
+    expect(within(detailSheet).getByText('Answers (0)')).toBeTruthy();
+    expect(within(detailSheet).getByText('Gap Findings (0)')).toBeTruthy();
+    expect(within(detailSheet).getByText('Strengths (0)')).toBeTruthy();
   });
 });

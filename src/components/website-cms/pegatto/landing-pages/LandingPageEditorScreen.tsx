@@ -771,14 +771,15 @@ export function LandingPageEditorScreen({
           id: landingPageId,
           body: payload,
         }).unwrap();
+        const previousStatus = status;
         hydratedKeyRef.current = buildLandingHydrationKey(res);
         applySnapshot(res);
         const actionLabel =
           targetStatus === 'published'
-            ? status === 'published'
+            ? previousStatus === 'published'
               ? 'Landing page updated.'
               : 'Landing page published.'
-            : status === 'published'
+            : previousStatus === 'published'
               ? 'Landing page unpublished and saved as draft.'
               : 'Draft saved.';
         showPegattoRevalidationToast(res, actionLabel);
@@ -2050,7 +2051,7 @@ export function LandingPageEditorScreen({
                     </Label>
                     <PegattoCharCounter
                       current={primaryKeyword.length}
-                      max={60}
+                      max={100}
                     />
                   </div>
                   <Input
@@ -2082,7 +2083,7 @@ export function LandingPageEditorScreen({
                     </Label>
                     <PegattoCharCounter
                       current={secondaryKeywords.length}
-                      max={120}
+                      max={300}
                     />
                   </div>
                   <Input
@@ -2133,7 +2134,7 @@ export function LandingPageEditorScreen({
                   <Label htmlFor={metaTitleId} className="text-foreground">
                     Meta Title
                   </Label>
-                  <PegattoCharCounter current={metaTitle.length} max={120} />
+                  <PegattoCharCounter current={metaTitle.length} max={255} />
                 </div>
                 <Input
                   id={metaTitleId}

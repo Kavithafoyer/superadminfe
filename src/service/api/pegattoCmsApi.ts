@@ -1079,7 +1079,12 @@ export const pegattoCmsApi = baseApi.injectEndpoints({
         body,
       }),
       invalidatesTags: (_result, error) =>
-        itemMutationTags("PegattoCmsPosts", error),
+        error
+          ? []
+          : [
+              { type: "PegattoCmsPosts", id: "LIST" },
+              { type: "PegattoCmsComments", id: "OVERVIEW" },
+            ],
     }),
     updatePegattoPost: builder.mutation<
       PegattoPost,
@@ -1091,7 +1096,13 @@ export const pegattoCmsApi = baseApi.injectEndpoints({
         body,
       }),
       invalidatesTags: (_result, error, { id }) =>
-        itemMutationTags("PegattoCmsPosts", error, id),
+        error
+          ? []
+          : [
+              { type: "PegattoCmsPosts", id },
+              { type: "PegattoCmsPosts", id: "LIST" },
+              { type: "PegattoCmsComments", id: "OVERVIEW" },
+            ],
     }),
     deletePegattoPost: builder.mutation<void, number>({
       query: (id) => ({

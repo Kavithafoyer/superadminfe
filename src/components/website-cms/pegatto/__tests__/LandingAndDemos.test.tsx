@@ -452,6 +452,49 @@ describe('Pegatto Landing Pages & Product Demos Module', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it('LandingPagesListTab steps back to page 1 after deleting the sole item on page 2', async () => {
+    vi.mocked(useGetPegattoLandingPagesQuery).mockImplementation((params) => {
+      const currentPage = params && typeof params === 'object' ? params.page ?? 1 : 1;
+      return {
+        data: {
+          count: 21,
+          next: currentPage === 1 ? '?page=2' : null,
+          previous: currentPage === 2 ? '?page=1' : null,
+          results:
+            currentPage === 2
+              ? [SAMPLE_DRAFT_LANDING_PAGE]
+              : [SAMPLE_PUBLISHED_LANDING_PAGE],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        error: undefined,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof useGetPegattoLandingPagesQuery>;
+    });
+    deleteLandingPageMock.mockReturnValue({
+      unwrap: () => Promise.resolve(),
+    });
+
+    render(<LandingPagesListTab />);
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(useGetPegattoLandingPagesQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+
+    const deleteButtons = screen.getAllByRole('button', { name: /delete/i });
+    fireEvent.click(deleteButtons[0]);
+    const confirmDelete = await screen.findByRole('button', { name: /^delete$/i });
+    await act(async () => {
+      fireEvent.click(confirmDelete);
+    });
+
+    expect(useGetPegattoLandingPagesQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1 }),
+    );
+  });
+
   it('LandingPageEditorScreen switches across all 7 tabs and renders PegattoCharCounter limits', () => {
     render(<LandingPageEditorScreen />);
 
@@ -491,6 +534,9 @@ describe('Pegatto Landing Pages & Product Demos Module', () => {
     // 7. SEO
     fireEvent.click(screen.getByRole('tab', { name: /seo/i }));
     expect(screen.getByLabelText(/primary keyword/i)).toBeTruthy();
+    expect(screen.getByText('0 / 100')).toBeTruthy();
+    expect(screen.getByText('0 / 300')).toBeTruthy();
+    expect(screen.getByText('0 / 255')).toBeTruthy();
     expect(screen.getByText('0 / 320')).toBeTruthy();
   });
 

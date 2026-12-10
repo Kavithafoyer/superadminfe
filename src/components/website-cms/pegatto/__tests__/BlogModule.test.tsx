@@ -506,6 +506,94 @@ describe('Pegatto Blog & Content Module', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it('PostsListTab steps back to page 1 after deleting the sole item on page 2', async () => {
+    vi.mocked(useGetPegattoPostsQuery).mockImplementation((params) => {
+      const currentPage = params && typeof params === 'object' ? params.page ?? 1 : 1;
+      return {
+        data: {
+          count: 21,
+          next: currentPage === 1 ? '?page=2' : null,
+          previous: currentPage === 2 ? '?page=1' : null,
+          results: currentPage === 2 ? [SAMPLE_DRAFT_POST] : [SAMPLE_PUBLISHED_POST],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        error: undefined,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof useGetPegattoPostsQuery>;
+    });
+    deletePostMock.mockReturnValue({
+      unwrap: () => Promise.resolve(),
+    });
+
+    render(<PostsListTab />);
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(useGetPegattoPostsQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+
+    const deleteButtons = screen.getAllByRole('button', { name: /delete/i });
+    fireEvent.click(deleteButtons[0]);
+    const confirmBtn = await screen.findByRole('button', { name: /^delete$/i });
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+    });
+
+    expect(useGetPegattoPostsQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1 }),
+    );
+  });
+
+  it('PostEditorScreen and CategoriesTab treat 500/403 { detail } as server error toast, not 400 validation errors', async () => {
+    createPostMock.mockReturnValueOnce({
+      unwrap: () =>
+        Promise.reject({
+          status: 500,
+          data: { detail: 'Server error' },
+        }),
+    });
+
+    render(<PostEditorScreen />);
+
+    fireEvent.change(screen.getByLabelText(/^title/i), {
+      target: { value: 'Server Failure Post' },
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
+    });
+
+    expect(toast.error).toHaveBeenCalledWith('Server error');
+    expect(toast.error).not.toHaveBeenCalledWith(
+      'Please fix the highlighted validation errors.',
+    );
+
+    cleanup();
+    vi.mocked(toast.error).mockClear();
+
+    createCategoryMock.mockReturnValueOnce({
+      unwrap: () =>
+        Promise.reject({
+          status: 403,
+          data: { detail: 'Forbidden', name: ['Should not map as 400 field error'] },
+        }),
+    });
+
+    render(<CategoriesTab />);
+    fireEvent.click(screen.getByRole('button', { name: /new category/i }));
+    const nameInput = await screen.findByLabelText(/category name/i);
+    fireEvent.change(nameInput, { target: { value: 'Restricted' } });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save category/i }));
+    });
+
+    expect(toast.error).toHaveBeenCalledWith('Forbidden');
+    expect(screen.queryByText('Should not map as 400 field error')).toBeNull();
+  });
+
   it('PostEditorScreen draft/new mode auto-slugs until manually edited, preserves 6-field CTA defaults, and routes on create', async () => {
     createPostMock.mockReturnValue({
       unwrap: () =>

@@ -83,6 +83,7 @@ function collectNestedFieldErrors(
 export function extractPegattoFieldErrors(error: unknown): Record<string, string> {
   if (!error || typeof error !== 'object') return {};
   const errObj = error as { status?: unknown; data?: unknown };
+  if (errObj.status !== 400) return {};
   if (!errObj.data || typeof errObj.data !== 'object' || Array.isArray(errObj.data)) {
     return {};
   }

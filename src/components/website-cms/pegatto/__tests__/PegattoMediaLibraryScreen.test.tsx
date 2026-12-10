@@ -572,4 +572,43 @@ describe('PegattoMediaLibraryScreen', () => {
     });
     expect(toast.success).toHaveBeenCalled();
   });
+
+  it('steps back to page 1 after deleting the sole media item on page 2', async () => {
+    vi.mocked(useGetPegattoMediaListQuery).mockImplementation((params) => {
+      const currentPage = params && typeof params === 'object' ? params.page ?? 1 : 1;
+      return {
+        data: {
+          count: 25,
+          next: currentPage === 1 ? '?page=2' : null,
+          previous: currentPage === 2 ? '?page=1' : null,
+          results:
+            currentPage === 2 ? [SAMPLE_MEDIA_ITEMS[1]] : [SAMPLE_MEDIA_ITEMS[0]],
+        },
+        isLoading: false,
+        isFetching: false,
+        isError: false,
+        error: undefined,
+        refetch: vi.fn(),
+      } as unknown as ReturnType<typeof useGetPegattoMediaListQuery>;
+    });
+    deleteMediaMock.mockReturnValue({
+      unwrap: () => Promise.resolve(undefined),
+    });
+
+    render(<PegattoMediaLibraryScreen />);
+
+    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    expect(useGetPegattoMediaListQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    );
+
+    const deleteButtons = screen.getAllByRole('button', { name: /delete/i });
+    await act(async () => {
+      fireEvent.click(deleteButtons[0]);
+    });
+
+    expect(useGetPegattoMediaListQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1 }),
+    );
+  });
 });

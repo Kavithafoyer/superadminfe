@@ -319,6 +319,9 @@ export function PegattoMediaLibraryScreen() {
     try {
       await deleteMedia({ id: item.id }).unwrap();
       toast.success(`Deleted "${item.filename}".`);
+      if (items.length === 1 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+      }
     } catch (err) {
       const conflictRefs = extractMediaConflictReferences(err);
       if (conflictRefs) {
@@ -339,6 +342,9 @@ export function PegattoMediaLibraryScreen() {
       await deleteMedia({ id: item.id, force: true }).unwrap();
       toast.success(`Deleted "${item.filename}".`);
       setForceDeleteState(null);
+      if (items.length === 1 && page > 1) {
+        setPage((prev) => Math.max(1, prev - 1));
+      }
     } catch (err) {
       toast.error(getPegattoApiErrorMessage(err, 'Failed to force delete media asset.'));
     } finally {

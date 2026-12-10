@@ -113,7 +113,13 @@ export function NotificationSettingsTab() {
   function applySettingsToForm(settings: PegattoEmailSettings) {
     setEnabled(Boolean(settings.enabled));
     setRecipientEmails(
-      Array.isArray(settings.recipient_emails) ? [...settings.recipient_emails] : [],
+      Array.from(
+        new Set(
+          (settings.recipient_emails ?? [])
+            .map((e) => e.trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      ),
     );
     setChannels({
       notify_contact: Boolean(settings.notify_contact),
