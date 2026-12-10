@@ -301,7 +301,7 @@ export function DataRetentionPoliciesScreen() {
       {platformTab === 'data-retention' ? (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left Panel: Retention Policies List */}
-          <Card className="xl:col-span-5 border-slate-200/90 shadow-xs">
+          <Card className="xl:col-span-7 border-slate-200/90 shadow-xs">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <Database className="h-4 w-4 text-[#6222cc]" />
@@ -400,7 +400,7 @@ export function DataRetentionPoliciesScreen() {
           </Card>
 
           {/* Right Panel: Edit Retention Policy */}
-          <Card className="xl:col-span-7 border-slate-200/90 shadow-xs">
+          <Card className="xl:col-span-5 border-slate-200/90 shadow-xs">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
               <CardTitle className="text-sm font-bold text-slate-900">
                 Edit Retention Policy - {draft.name}

@@ -602,6 +602,10 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Global Feature Flags',
             path: '/settings-master/feature-flags',
           },
+          {
+            label: 'Create Feature Flag',
+            path: '/settings-master/feature-flags/create',
+          },
         ],
       },
     ],

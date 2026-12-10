@@ -161,8 +161,8 @@ export function WorkflowDefaultsScreen() {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {/* Left Card: Default Workflow Settings */}
-        <Card className="xl:col-span-5 border-slate-200/90 shadow-xs">
+        {/* Right Column: Default Workflow Settings (Form) */}
+        <Card className="xl:col-span-5 xl:order-2 border-slate-200/90 shadow-xs">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Settings className="h-4 w-4 text-[#6222cc]" />
@@ -312,8 +312,8 @@ export function WorkflowDefaultsScreen() {
           </CardContent>
         </Card>
 
-        {/* Right Column: Preview + Approval Rules & Task Defaults */}
-        <div className="xl:col-span-7 space-y-5">
+        {/* Left Column: Preview + Approval Rules & Task Defaults (Lists) */}
+        <div className="xl:col-span-7 xl:order-1 space-y-5">
           {/* Workflow Preview */}
           <Card className="border-slate-200/90 shadow-xs">
             <CardHeader className="pb-2">
