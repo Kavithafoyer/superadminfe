@@ -129,6 +129,22 @@ export function Header() {
       else if (pathname.includes('/compatibility')) pageTitle = 'Product Compatibility';
       return { parent: 'Add-on Marketplace', current: pageTitle };
     }
+    if (pathname.startsWith('/growth/')) {
+      const slug = pathname.split('/')[2] || '';
+      const titles: Record<string, string> = {
+        'lead-enquiry-management': 'Lead & Enquiry Management',
+        'demo-requests': 'Demo Requests',
+        'campaign-management': 'Campaign Management',
+        'partner-recruitment': 'Partner Recruitment',
+        'referral-tracking': 'Referral Tracking',
+        'sales-pipeline': 'Sales Pipeline',
+        'conversion-analytics': 'Conversion Analytics',
+      };
+      return {
+        parent: 'Sales & Marketing',
+        current: titles[slug] || slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      };
+    }
     const parts = pathname.split('/').filter(Boolean);
     if (parts.length >= 2) {
       return {

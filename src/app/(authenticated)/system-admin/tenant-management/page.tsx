@@ -88,6 +88,119 @@ export default function TenantManagementPage() {
 
       <FeedbackBanner message={message} onClose={() => setMessage('')} />
 
+      {/* TAB-SPECIFIC VIEWS WHEN NOT ON 'tenants' */}
+      {activeTab !== 'tenants' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle
+            title={TABS.find((t) => t.id === activeTab)?.label || ''}
+            icon={TABS.find((t) => t.id === activeTab)?.icon || Building2}
+            action={
+              <Button size="sm" onClick={() => setMessage(`Created new item in ${TABS.find((t) => t.id === activeTab)?.label}.`)} className="h-8 bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">
+                <Plus className="h-3.5 w-3.5 mr-1" /> Create New
+              </Button>
+            }
+          />
+          <CardContent className="overflow-x-auto">
+            {activeTab === 'products' && (
+              <table className="w-full text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500 text-left"><th className="py-2">Product</th><th className="py-2">Active Tenants</th><th className="py-2">Version</th><th className="py-2">Status</th></tr></thead>
+                <tbody>
+                  {[
+                    ['Pegatto Education', '412', 'v2.8.1', 'Active'],
+                    ['Pegatto CRM', '328', 'v2.8.1', 'Active'],
+                    ['Pegatto Retail', '214', 'v2.7.9', 'Active'],
+                    ['Pegatto IT & HRMS', '294', 'v2.8.0', 'Active'],
+                  ].map(([p, cnt, ver, st]) => (
+                    <tr key={p} className="border-b last:border-0 border-slate-100">
+                      <td className="py-2.5 font-semibold text-slate-900">{p}</td>
+                      <td className="py-2.5 text-slate-700">{cnt}</td>
+                      <td className="py-2.5 text-slate-700">{ver}</td>
+                      <td className="py-2.5"><StatusPill status={st} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {activeTab === 'addons' && (
+              <table className="w-full text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500 text-left"><th className="py-2">Add-on</th><th className="py-2">Category</th><th className="py-2">Subscribed Tenants</th><th className="py-2">Status</th></tr></thead>
+                <tbody>
+                  {[
+                    ['AI Assistant', 'AI & Automation', '186', 'Active'],
+                    ['Workflow Automation', 'Automation', '242', 'Active'],
+                    ['WhatsApp Gateway', 'Communication', '310', 'Active'],
+                  ].map(([a, c, cnt, st]) => (
+                    <tr key={a} className="border-b last:border-0 border-slate-100">
+                      <td className="py-2.5 font-semibold text-slate-900">{a}</td>
+                      <td className="py-2.5 text-slate-700">{c}</td>
+                      <td className="py-2.5 text-slate-700">{cnt}</td>
+                      <td className="py-2.5"><StatusPill status={st} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {activeTab === 'plans' && (
+              <table className="w-full text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500 text-left"><th className="py-2">Plan Name</th><th className="py-2">Users Limit</th><th className="py-2">Storage Limit</th><th className="py-2">Tenants</th><th className="py-2">Status</th></tr></thead>
+                <tbody>
+                  {[
+                    ['Standard', '50', '50 GB', '420', 'Active'],
+                    ['Professional', '200', '100 GB', '618', 'Active'],
+                    ['Enterprise', 'Unlimited', '1 TB', '210', 'Active'],
+                  ].map(([n, u, s, cnt, st]) => (
+                    <tr key={n} className="border-b last:border-0 border-slate-100">
+                      <td className="py-2.5 font-semibold text-slate-900">{n}</td>
+                      <td className="py-2.5 text-slate-700">{u}</td>
+                      <td className="py-2.5 text-slate-700">{s}</td>
+                      <td className="py-2.5 text-slate-700">{cnt}</td>
+                      <td className="py-2.5"><StatusPill status={st} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {activeTab === 'licenses' && (
+              <table className="w-full text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500 text-left"><th className="py-2">License Key</th><th className="py-2">Tenant</th><th className="py-2">Seats</th><th className="py-2">Expiry</th><th className="py-2">Status</th></tr></thead>
+                <tbody>
+                  {tenants.map((t) => (
+                    <tr key={t.id} className="border-b last:border-0 border-slate-100">
+                      <td className="py-2.5 font-mono text-slate-900">LIC-{t.id}</td>
+                      <td className="py-2.5 font-semibold text-slate-900">{t.name}</td>
+                      <td className="py-2.5 text-slate-700">{t.users} / 200</td>
+                      <td className="py-2.5 text-slate-600">{t.renewal}</td>
+                      <td className="py-2.5"><StatusPill status={t.status} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {activeTab === 'impl' && (
+              <table className="w-full text-xs">
+                <thead><tr className="border-b border-slate-200 text-slate-500 text-left"><th className="py-2">Request ID</th><th className="py-2">Tenant</th><th className="py-2">Product</th><th className="py-2">Owner</th><th className="py-2">Status</th></tr></thead>
+                <tbody>
+                  {[
+                    ['IMP-301', 'Green Valley School', 'Pegatto Education', 'Ramesh Kumar', 'Active'],
+                    ['IMP-302', 'Urban Estates', 'Pegatto Real Estate', 'Anita Sharma', 'Trial'],
+                  ].map(([id, n, p, o, st]) => (
+                    <tr key={id} className="border-b last:border-0 border-slate-100">
+                      <td className="py-2.5 font-semibold text-slate-900">{id}</td>
+                      <td className="py-2.5 text-slate-800">{n}</td>
+                      <td className="py-2.5 text-slate-700">{p}</td>
+                      <td className="py-2.5 text-slate-700">{o}</td>
+                      <td className="py-2.5"><StatusPill status={st} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 'tenants' && (
+        <>
       {/* 6 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
@@ -348,6 +461,8 @@ export default function TenantManagementPage() {
           </CardContent>
         </Card>
       </div>
+        </>
+      )}
     </div>
   );
 }

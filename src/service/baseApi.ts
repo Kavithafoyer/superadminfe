@@ -129,6 +129,7 @@ export const baseApi = createApi({
     "FoyertechCmsIndustries",
     "FoyertechCmsMedia",
     "FoyertechCmsEmailConfigs",
+    "Leads",
   ],
   endpoints: () => ({}),
 });

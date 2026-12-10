@@ -63,8 +63,56 @@ export default function DatabaseStorageMonitoringPage() {
 
       <FeedbackBanner message={message} onClose={() => setMessage('')} />
 
+      {activeTab === 'backups' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle title="Database Backups & Restore Snapshots" icon={CloudUpload} />
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="border-b border-slate-200 text-slate-500 text-left"><th className="py-2">Snapshot</th><th className="py-2">Instance</th><th className="py-2">Size</th><th className="py-2">Created At</th><th className="py-2">Status</th></tr></thead>
+              <tbody>
+                {[
+                  ['pg_prod_20261203_0200', 'Production (PostgreSQL 16.3)', '482 GB', '03 Dec 2026, 02:00 AM', 'Successful'],
+                  ['pg_staging_20261202_0200', 'Staging (PostgreSQL 16.3)', '236 GB', '02 Dec 2026, 02:00 AM', 'Successful'],
+                ].map(([snap, inst, sz, dt, st]) => (
+                  <tr key={snap} className="border-b last:border-0 border-slate-100">
+                    <td className="py-2.5 font-mono font-semibold text-slate-900">{snap}</td>
+                    <td className="py-2.5 text-slate-700">{inst}</td>
+                    <td className="py-2.5 text-slate-700">{sz}</td>
+                    <td className="py-2.5 text-slate-600">{dt}</td>
+                    <td className="py-2.5"><StatusPill status={st} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === 'alerts' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle
+            title="Alert Thresholds & Notification Rules"
+            icon={Bell}
+            action={<Button size="sm" onClick={() => setMessage('Created new threshold alert rule.')} className="h-8 bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">+ Create Threshold</Button>}
+          />
+          <CardContent className="space-y-2.5 text-xs">
+            {[
+              ['Storage Usage Warning', 'Trigger warning when mount exceeds 80%', 'Active'],
+              ['CPU Utilization Critical', 'Trigger critical alert when DB CPU > 85% for 5 min', 'Active'],
+              ['Connection Pool Limit', 'Alert when active connections exceed 700 / 1,000', 'Active'],
+            ].map(([name, desc, st]) => (
+              <div key={name} className="flex items-center justify-between rounded-lg border border-slate-200 p-3">
+                <div><div className="font-semibold text-slate-900">{name}</div><div className="text-slate-500">{desc}</div></div>
+                <StatusPill status={st} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       {/* KPI Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="border-purple-100 bg-gradient-to-br from-purple-50/70 to-white shadow-sm">
           <CardContent className="p-4 space-y-2">
             <div className="flex items-center gap-3">
@@ -138,6 +186,7 @@ export default function DatabaseStorageMonitoringPage() {
           </CardContent>
         </Card>
       </div>
+      )}
 
       {/* Charts Row */}
       {(activeTab === 'overview' || activeTab === 'perf') && (
@@ -277,7 +326,8 @@ export default function DatabaseStorageMonitoringPage() {
       )}
 
       {/* Recent Alerts & Quick Actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      {activeTab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-7 border-slate-200 shadow-sm">
           <SectionTitle title="Recent Alerts (Last 24 Hours)" icon={Bell} />
           <CardContent className="overflow-x-auto">
@@ -337,6 +387,7 @@ export default function DatabaseStorageMonitoringPage() {
           </CardContent>
         </Card>
       </div>
+      )}
     </div>
   );
 }

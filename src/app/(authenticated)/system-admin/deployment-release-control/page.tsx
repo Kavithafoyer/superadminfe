@@ -244,10 +244,10 @@ export default function DeploymentReleaseControlPage() {
             <Card className="lg:col-span-3 border-slate-200 shadow-sm">
               <SectionTitle title="Quick Actions" icon={Zap} />
               <CardContent className="space-y-2.5">
-                <Button onClick={() => setShowCreateModal(true)} className="w-full bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs h-10 justify-center gap-2">
+                <Button onClick={() => { setActiveTab('releases'); setShowCreateModal(true); }} className="w-full bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs h-10 justify-center gap-2">
                   <Rocket className="h-4 w-4" /> Deploy New Release
                 </Button>
-                <Button variant="outline" onClick={() => setActiveTab('releases')} className="w-full text-xs h-10 justify-center gap-2 border-purple-200 text-[#6d19e8] hover:bg-purple-50">
+                <Button variant="outline" onClick={() => { setActiveTab('releases'); setShowCreateModal(true); }} className="w-full text-xs h-10 justify-center gap-2 border-purple-200 text-[#6d19e8] hover:bg-purple-50">
                   <Plus className="h-4 w-4" /> Create Release
                 </Button>
                 <Button variant="outline" onClick={() => setActiveTab('rollback')} className="w-full text-xs h-10 justify-center gap-2 border-purple-200 text-[#6d19e8] hover:bg-purple-50">
@@ -350,7 +350,8 @@ export default function DeploymentReleaseControlPage() {
 
       {/* TAB 2: RELEASE MANAGEMENT (Screenshot 5) */}
       {activeTab === 'releases' && (
-        <div className="space-y-4">
+        <div className={showCreateModal ? 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start' : 'space-y-4'}>
+          <div className={showCreateModal ? 'lg:col-span-7 space-y-4' : 'space-y-4'}>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <Card className="border-sky-100 bg-gradient-to-br from-sky-50/70 to-white shadow-sm">
               <CardContent className="p-4 flex items-center gap-3">
@@ -607,6 +608,77 @@ export default function DeploymentReleaseControlPage() {
               </CardContent>
             </Card>
           </div>
+          </div>
+
+          {showCreateModal && (
+            <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-xl shadow-xs overflow-hidden">
+              <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900">Create Release</h2>
+                  <p className="text-xs text-slate-500">Fill in details to register and deploy a new release</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#008019] text-white">
+                    Ready
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateModal(false)}
+                    aria-label="Close side panel"
+                    className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={handleDeployNow} className="p-4 space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-medium text-slate-700">Release Version *</label>
+                    <Input value={deployVer} onChange={(e) => setDeployVer(e.target.value)} className="mt-1 h-9 text-xs" placeholder="e.g. v2.9.0" />
+                  </div>
+                  <div>
+                    <label className="font-medium text-slate-700">Target Environment *</label>
+                    <select value={deployEnv} onChange={(e) => setDeployEnv(e.target.value)} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
+                      <option>Production</option>
+                      <option>Staging</option>
+                      <option>UAT</option>
+                      <option>Development</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700">Release Strategy *</label>
+                  <select value={strategy} onChange={(e) => setStrategy(e.target.value)} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2 text-xs">
+                    <option>Rolling Deployment</option>
+                    <option>Blue-Green Deployment</option>
+                    <option>Canary Deployment</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="font-medium text-slate-700">Release Notes</label>
+                  <textarea
+                    value={deployNotes}
+                    onChange={(e) => setDeployNotes(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-slate-200 p-2.5 text-xs h-24"
+                    placeholder="Describe release changes, fixes, and enhancements..."
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)} className="text-xs border-purple-200 text-[#6d19e8]">
+                    Cancel
+                  </Button>
+                  <Button type="submit" className="bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">
+                    <Rocket className="h-3.5 w-3.5 mr-1.5" /> Deploy Release
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
         </div>
       )}
 
@@ -654,7 +726,7 @@ export default function DeploymentReleaseControlPage() {
                 </div>
                 <div className="flex justify-end gap-2">
                   <Button size="sm" variant="outline" onClick={() => setMessage(`Health check passed for ${e.name}.`)} className="h-8 text-xs">Run Health Check</Button>
-                  <Button size="sm" onClick={() => setShowCreateModal(true)} className="h-8 text-xs bg-[#6d19e8] hover:bg-[#5814bd] text-white">Deploy to {e.name}</Button>
+                  <Button size="sm" onClick={() => { setDeployEnv(e.name); setActiveTab('releases'); setShowCreateModal(true); }} className="h-8 text-xs bg-[#6d19e8] hover:bg-[#5814bd] text-white">Deploy to {e.name}</Button>
                 </div>
               </CardContent>
             </Card>
@@ -718,44 +790,6 @@ export default function DeploymentReleaseControlPage() {
             </Button>
           </CardContent>
         </Card>
-      )}
-
-      {/* CREATE RELEASE MODAL */}
-      {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <Card className="w-full max-w-md border-slate-200 shadow-xl">
-            <SectionTitle
-              title="Deploy New Release"
-              icon={Rocket}
-              action={<button onClick={() => setShowCreateModal(false)} className="cursor-pointer"><X className="h-4 w-4 text-slate-500" /></button>}
-            />
-            <CardContent>
-              <form onSubmit={handleDeployNow} className="space-y-3 text-xs">
-                <div>
-                  <label className="font-medium text-slate-700">Environment *</label>
-                  <select value={deployEnv} onChange={(e) => setDeployEnv(e.target.value)} className="mt-1 h-9 w-full rounded-md border border-slate-200 bg-white px-2">
-                    <option>Production</option>
-                    <option>Staging</option>
-                    <option>UAT</option>
-                    <option>Development</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-medium text-slate-700">Release Version *</label>
-                  <Input value={deployVer} onChange={(e) => setDeployVer(e.target.value)} className="mt-1 h-9 text-xs" />
-                </div>
-                <div>
-                  <label className="font-medium text-slate-700">Release Notes</label>
-                  <textarea value={deployNotes} onChange={(e) => setDeployNotes(e.target.value)} className="mt-1 w-full rounded-md border border-slate-200 p-2 h-20" />
-                </div>
-                <div className="flex justify-end gap-2 pt-2">
-                  <Button type="button" variant="outline" onClick={() => setShowCreateModal(false)} className="text-xs">Cancel</Button>
-                  <Button type="submit" className="bg-[#6d19e8] hover:bg-[#5814bd] text-white text-xs">Deploy Now</Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
       )}
     </div>
   );

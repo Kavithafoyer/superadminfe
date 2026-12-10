@@ -102,6 +102,8 @@ export default function AuditLogsPage() {
 
       <FeedbackBanner message={message} onClose={() => setMessage('')} />
 
+      {activeTab === 'overview' && (
+        <>
       {/* KPI Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="border-purple-100 bg-gradient-to-br from-purple-50/80 to-white shadow-sm">
@@ -276,7 +278,7 @@ export default function AuditLogsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <Card className="lg:col-span-9 border-slate-200 shadow-sm">
           <SectionTitle
-            title={`Audit Log Entries (${filteredLogs.length === LOG_ENTRIES.length ? '18,642' : filteredLogs.length})`}
+            title="Audit Log Entries (18,642)"
             icon={FileText}
             action={<button onClick={() => setActiveTab('activity')} className="text-xs font-semibold text-[#6d19e8] hover:underline cursor-pointer">View All Logs →</button>}
           />
@@ -333,6 +335,47 @@ export default function AuditLogsPage() {
           </CardContent>
         </Card>
       </div>
+        </>
+      )}
+
+      {activeTab !== 'overview' && (
+        <Card className="border-slate-200 shadow-sm">
+          <SectionTitle
+            title={`${TABS.find((t) => t.id === activeTab)?.label || 'Logs'} (${filteredLogs.length})`}
+            icon={TABS.find((t) => t.id === activeTab)?.icon || FileText}
+          />
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 text-left">
+                  <th className="py-2 font-semibold">Timestamp ↓</th>
+                  <th className="py-2 font-semibold">User</th>
+                  <th className="py-2 font-semibold">Role</th>
+                  <th className="py-2 font-semibold">Action</th>
+                  <th className="py-2 font-semibold">Module / Resource</th>
+                  <th className="py-2 font-semibold">Details</th>
+                  <th className="py-2 font-semibold">IP Address</th>
+                  <th className="py-2 font-semibold">Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredLogs.map((row, idx) => (
+                  <tr key={idx} className="border-b last:border-0 border-slate-100 hover:bg-slate-50">
+                    <td className="py-2.5 text-slate-600 whitespace-nowrap">{row.ts}</td>
+                    <td className="py-2.5 font-semibold text-slate-900">{row.user}</td>
+                    <td className="py-2.5 text-slate-600">{row.role}</td>
+                    <td className="py-2.5"><StatusPill status={row.action} /></td>
+                    <td className="py-2.5 text-slate-700">{row.module}</td>
+                    <td className="py-2.5 text-slate-700">{row.details}</td>
+                    <td className="py-2.5 text-slate-500">{row.ip}</td>
+                    <td className="py-2.5"><StatusPill status={row.severity} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
