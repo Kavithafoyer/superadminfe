@@ -23,6 +23,7 @@ type Field = {
   label: string;
   type?: 'number' | 'date' | 'boolean';
   lookup?: 'Country' | 'Currency';
+  lookupByCode?: boolean;
   choices?: readonly string[];
   optional?: boolean;
   defaultValue?: string | boolean;
@@ -37,12 +38,12 @@ const regionField: Field = {
 
 const resources: { resource: CountryCurrencyResource; label: string; singular: string; fields: Field[]; filters: string[] }[] = [
   {
-    resource: 'Country', label: 'Countries', singular: 'Country', filters: ['Status', 'Region', 'Default_Currency'],
+    resource: 'Country', label: 'Countries', singular: 'Country', filters: ['Status', 'Region'],
     fields: [
       { key: 'Country_Name', label: 'Country Name' },
       { key: 'ISO_Code', label: 'ISO Code', maxLength: 2 },
       regionField,
-      { key: 'Default_Currency', label: 'Default Currency', lookup: 'Currency', optional: true },
+      { key: 'Default_Currency_Code', label: 'Default Currency', lookup: 'Currency', lookupByCode: true, optional: true },
       statusField,
     ],
   },
@@ -51,44 +52,54 @@ const resources: { resource: CountryCurrencyResource; label: string; singular: s
     fields: [
       { key: 'Currency_Name', label: 'Currency Name' },
       { key: 'Currency_Code', label: 'Currency Code', maxLength: 3 },
-      { key: 'Symbol', label: 'Symbol' },
+      { key: 'Symbol', label: 'Symbol', optional: true },
       { key: 'Decimal_Places', label: 'Decimal Places', type: 'number', defaultValue: '2' },
       statusField,
     ],
   },
   {
-    resource: 'ExchangeRate', label: 'Exchange Rates', singular: 'Exchange Rate', filters: ['Base_Currency', 'Target_Currency', 'Status'],
+    resource: 'ExchangeRate', label: 'Exchange Rates', singular: 'Exchange Rate', filters: ['From_Currency_Id', 'To_Currency_Id', 'Status'],
     fields: [
-      { key: 'Base_Currency', label: 'Base Currency', lookup: 'Currency' },
-      { key: 'Target_Currency', label: 'Target Currency', lookup: 'Currency' },
-      { key: 'Exchange_Rate', label: 'Exchange Rate', type: 'number' },
-      { key: 'Effective_Date', label: 'Effective Date', type: 'date' },
+      { key: 'From_Currency_Id', label: 'Base Currency', lookup: 'Currency' },
+      { key: 'To_Currency_Id', label: 'Target Currency', lookup: 'Currency' },
+      { key: 'Rate', label: 'Exchange Rate', type: 'number' },
+      { key: 'Effective_Date', label: 'Effective Date', type: 'date', optional: true },
+      { key: 'Source', label: 'Source', optional: true },
       statusField,
     ],
   },
   {
-    resource: 'CountryCurrencyMapping', label: 'Country-Currency Mapping', singular: 'Mapping', filters: ['Country', 'Currency', 'Status'],
+    resource: 'CountryCurrencyMapping', label: 'Country-Currency Mapping', singular: 'Mapping', filters: ['Country_Id', 'Currency_Id', 'Status'],
     fields: [
-      { key: 'Country', label: 'Country', lookup: 'Country' },
-      { key: 'Currency', label: 'Currency', lookup: 'Currency' },
-      { key: 'Is_Default', label: 'Default Currency', type: 'boolean', defaultValue: false },
+      { key: 'Country_Id', label: 'Country', lookup: 'Country' },
+      { key: 'Currency_Id', label: 'Currency', lookup: 'Currency' },
+      { key: 'Is_Default', label: 'Default Currency', type: 'boolean', defaultValue: true },
       statusField,
     ],
   },
   {
-    resource: 'CountryCurrencySettings', label: 'Settings', singular: 'Settings Record', filters: ['Default_Country', 'Default_Currency'],
+    resource: 'CountryCurrencySettings', label: 'Settings', singular: 'Settings Record', filters: ['Status'],
     fields: [
-      { key: 'Default_Country', label: 'Default Country', lookup: 'Country' },
-      { key: 'Default_Currency', label: 'Default Currency', lookup: 'Currency' },
-      { key: 'Exchange_Rate_Source', label: 'Exchange Rate Source', choices: ['Open Exchange Rates', 'European Central Bank', 'Manual Override'] },
-      { key: 'Auto_Update', label: 'Auto Update Exchange Rates', type: 'boolean', defaultValue: true },
+      { key: 'Default_Country_Id', label: 'Default Country', lookup: 'Country', optional: true },
+      { key: 'Default_Currency_Id', label: 'Default Currency', lookup: 'Currency', optional: true },
+      { key: 'Exchange_Rate_Source', label: 'Exchange Rate Source', choices: ['Manual', 'Open Exchange Rates', 'European Central Bank'], defaultValue: 'Manual' },
+      { key: 'Auto_Update_Rates', label: 'Auto Update Exchange Rates', type: 'boolean', defaultValue: false },
+      { key: 'Status', label: 'Status', choices: ['Draft', 'Published'], defaultValue: 'Published' },
     ],
   },
 ];
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs';
+const pageSize = 10;
 
 function errorMessage(error: unknown) {
+  if (error && typeof error === 'object' && 'data' in error) {
+    const data = error.data;
+    const message = typeof data === 'string' ? data : data && typeof data === 'object' && 'Error' in data ? data.Error : '';
+    if (typeof message === 'string' && /relation ["'](?:Country|Currency|ExchangeRate|CountryCurrencyMapping|CountryCurrencySettings)["'] does not exist/i.test(message)) {
+      return 'The Country & Currency database tables are missing.';
+    }
+  }
   if (error && typeof error === 'object' && 'data' in error && error.data && typeof error.data === 'object') {
     const detail = error.data as Record<string, unknown>;
     return Object.entries(detail).map(([field, value]) => {
@@ -112,11 +123,15 @@ function optionLabel(record: CountryCurrencyRecord, resource: 'Country' | 'Curre
 
 type Lookups = Record<'Country' | 'Currency', CountryCurrencyRecord[]>;
 
+function optionValue(record: CountryCurrencyRecord, field: Field) {
+  return field.lookupByCode ? String(record.Currency_Code ?? '') : String(record.id);
+}
+
 function displayValue(record: CountryCurrencyRecord, field: Field, lookups: Lookups) {
   const value = record[field.key];
   if (value == null || value === '') return '—';
   if (field.lookup) {
-    const match = lookups[field.lookup].find((option) => String(option.id) === lookupId(value));
+    const match = lookups[field.lookup].find((option) => optionValue(option, field) === lookupId(value));
     if (match) return optionLabel(match, field.lookup);
     if (typeof value === 'object' && 'id' in value) return optionLabel(value as CountryCurrencyRecord, field.lookup);
     return lookupId(value);
@@ -131,10 +146,10 @@ function rowTitle(record: CountryCurrencyRecord, fields: Field[], lookups: Looku
 function Options({ field, lookups, current }: { field: Field; lookups: Lookups; current: string }) {
   if (field.lookup) {
     const resource = field.lookup;
-    const options = lookups[resource];
+    const options = lookups[resource].filter((option) => optionValue(option, field));
     return <>
-      {current && !options.some((option) => String(option.id) === current) && <option value={current}>{current}</option>}
-      {options.map((option) => <option key={option.id} value={option.id}>{optionLabel(option, resource)}</option>)}
+      {current && !options.some((option) => optionValue(option, field) === current) && <option value={current}>{current}</option>}
+      {options.map((option) => <option key={option.id} value={optionValue(option, field)}>{optionLabel(option, resource)}</option>)}
     </>;
   }
   const choices = field.choices ?? [];
@@ -166,14 +181,16 @@ function Editor({
       else if (!value && !field.optional) {
         setError(`Enter ${field.label.toLowerCase()}.`);
         return;
-      } else if (field.lookup) {
+      } else if (field.lookupByCode) values[field.key] = value || null;
+      else if (field.lookup) {
         const option = lookups[field.lookup].find((item) => String(item.id) === value);
         values[field.key] = option?.id ?? (value || null);
       } else if (field.type === 'number' && field.key === 'Decimal_Places') values[field.key] = Number(value);
       else if (field.key === 'ISO_Code' || field.key === 'Currency_Code') values[field.key] = value.toUpperCase();
-      else values[field.key] = value;
+      else values[field.key] = field.type === 'date' && !value ? null : value;
     }
-    if (resource === 'ExchangeRate' && values.Base_Currency === values.Target_Currency) {
+    if (values.Status === 'Active' || values.Status === 'Inactive') values.Is_Active = values.Status === 'Active';
+    if (resource === 'ExchangeRate' && values.From_Currency_Id === values.To_Currency_Id) {
       setError('Choose different base and target currencies.');
       return;
     }
@@ -203,7 +220,7 @@ function Editor({
           ) : (
             <Input name={field.key} type={field.type ?? 'text'} required={!field.optional} defaultValue={value}
               maxLength={field.maxLength} minLength={field.maxLength}
-              step={field.key === 'Exchange_Rate' ? 'any' : undefined}
+              step={field.key === 'Rate' ? '0.000001' : undefined}
               min={field.type === 'number' ? 0 : undefined} className="h-9 text-xs" />
           )}
         </label>;
@@ -240,13 +257,13 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
   const [remove, removing] = useDeleteCountryCurrencyMutation();
   const data = list.currentData;
   const rows = data?.results ?? [];
-  const hasNext = data?.next === undefined ? page * (rows.length || 10) < (data?.count ?? 0) : !!data.next;
+  const hasNext = data?.next === undefined ? page * pageSize < (data?.count ?? 0) : !!data.next;
   const close = () => setPanel(undefined);
 
   async function download() {
     setExporting(true);
     try {
-      const downloaded = await exportCountryCurrency(resource, criteria);
+      const downloaded = await exportCountryCurrency(resource, {});
       if (!downloaded) toast.error('Export failed. Try again.');
     } finally {
       setExporting(false);
@@ -259,7 +276,7 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
         <h2 className="text-sm font-semibold">{label}</h2>
         <div className="flex gap-2">
           <Button type="button" variant="outline" size="sm" disabled={exporting} onClick={download}>
-            <Download /> {exporting ? 'Exporting…' : 'Export'}
+            <Download /> {exporting ? 'Exporting…' : 'Export all'}
           </Button>
           <Button type="button" size="sm" onClick={() => setPanel({ mode: 'create' })}>
             <Plus /> Add {singular}
@@ -271,7 +288,11 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
           <span>Search</span>
           <div className="relative">
             <Search aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-            <Input type="search" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            <Input type="search" value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              if (event.target.value.trim() && Object.keys(filtersByField).length) setFilters({});
+              setPage(1);
+            }}
               placeholder={`Search ${label.toLowerCase()}`} className="h-9 pl-8 text-xs" />
           </div>
         </label>
@@ -280,6 +301,7 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
             <span>{field.label}</span>
             <select className={selectClass} value={filters[field.key] ?? ''} onChange={(event) => {
               setFilters((current) => ({ ...current, [field.key]: event.target.value }));
+              if (event.target.value) setSearch('');
               setPage(1);
             }}>
               <option value="">All</option>
