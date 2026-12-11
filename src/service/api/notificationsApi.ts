@@ -52,6 +52,7 @@ export interface ApprovalRequestItem {
 }
 
 export interface ApprovalInboxParams {
+  event_code?: string;
   status?: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED" | "ALL";
   scope?: "all" | "mine";
 }
@@ -341,6 +342,7 @@ export const notificationsApi = baseApi.injectEndpoints({
       query: (params) => {
         const qs: Record<string, string> = {};
         if (params?.status) qs.status = params.status;
+        if (params?.event_code) qs.event_code = params.event_code;
         if (params?.scope === "all") qs.scope = "all";
         return {
           url: notificationEndpoint("approvals/"),

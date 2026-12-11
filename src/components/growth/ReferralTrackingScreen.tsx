@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Share2,
   Users,
@@ -10,157 +10,208 @@ import {
   Gift,
   Award,
   Plus,
-  Settings,
   Download,
   Search,
   Eye,
-  MoreVertical,
+  Pencil,
+  Trash2,
   Trophy,
   Crown,
-  GraduationCap,
-  Monitor,
-  ShoppingBag,
   Building2,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from './ActionTooltip';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { useGetLeadProductDropdownQuery, useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
+import {
+  REFERRAL_PAGE_SIZE, useReferralPageQuery, useAllReferralsQuery, useSearchReferralsQuery,
+  useFilterReferralsQuery, useReferralKPIQuery, useReferralDashboardQuery, useReferralDetailQuery,
+  useCreateReferralMutation, useUpdateReferralMutation, useDeleteReferralMutation,
+  useExportReferralsMutation, type Referral, type ReferralPayload,
+} from '@/service/api/referralTrackingApi';
 
-type RefStatus = 'Converted' | 'Demo' | 'Proposal' | 'Qualified';
+const SOURCES = ['Partner', 'Customer', 'Employee', 'Other'];
+const STATUSES = ['Submitted', 'Contacted', 'Qualified', 'Demo Scheduled', 'Proposal Sent', 'Converted', 'Rejected', 'Expired'];
+const CHART_COLORS = ['#7c3aed', '#3b82f6', '#16a34a', '#d97706', '#db2777'];
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
 
-interface ReferralItem {
-  id: number;
-  referralId: string;
-  company: string;
-  orgIcon: React.ElementType;
-  contact: string;
-  product: string;
-  productTone: string;
-  referrer: string;
-  source: string;
-  sourceTone: string;
-  date: string;
-  status: RefStatus;
-  dealValue: string;
-  reward: string;
+const emptyForm = {
+  company: '', contact: '', contactEmail: '', contactPhone: '', product: '', productId: null as number | null,
+  referrer: '', source: 'Partner', date: '', status: 'Submitted', dealValue: '', reward: '', payoutDate: '', notes: '',
+};
+
+function getProductId(referral: Referral) {
+  return typeof referral.Product_Id === 'object' ? referral.Product_Id?.id ?? null : referral.Product_Id;
 }
 
-const INITIAL_REFERRALS: ReferralItem[] = [
-  { id: 1, referralId: 'REF-2026-0286', company: 'ABC Public School', orgIcon: GraduationCap, contact: 'Ms. Priya Sharma', product: 'Pegatto Education', productTone: 'bg-purple-100 text-purple-700', referrer: 'K. Suresh', source: 'Partner', sourceTone: 'bg-purple-100 text-purple-700', date: '29 Nov 2026', status: 'Converted', dealValue: '₹ 36.00 L', reward: '₹ 14,400' },
-  { id: 2, referralId: 'REF-2026-0285', company: 'TechNova Systems', orgIcon: Monitor, contact: 'Mr. Rahul Verma', product: 'Pegatto IT', productTone: 'bg-sky-100 text-sky-700', referrer: 'ABC Solutions', source: 'Customer', sourceTone: 'bg-sky-100 text-sky-700', date: '28 Nov 2026', status: 'Demo', dealValue: '₹ 24.00 L', reward: '—' },
-  { id: 3, referralId: 'REF-2026-0284', company: 'Indra Store', orgIcon: ShoppingBag, contact: 'Mr. S. Karthik', product: 'Pegatto Retail', productTone: 'bg-emerald-100 text-emerald-700', referrer: 'R. Prakash', source: 'BNI', sourceTone: 'bg-amber-100 text-amber-700', date: '27 Nov 2026', status: 'Proposal', dealValue: '₹ 18.00 L', reward: '—' },
-  { id: 4, referralId: 'REF-2026-0283', company: 'Sunrise Realty', orgIcon: Building2, contact: 'Ms. Neha Mehta', product: 'Pegatto Real Estate', productTone: 'bg-amber-100 text-amber-700', referrer: 'GreenTech Pvt. Ltd.', source: 'Customer', sourceTone: 'bg-sky-100 text-sky-700', date: '26 Nov 2026', status: 'Qualified', dealValue: '₹ 12.00 L', reward: '—' },
-  { id: 5, referralId: 'REF-2026-0282', company: 'PeopleWorks HR', orgIcon: Users, contact: 'Mr. Vivek Anand', product: 'Pegatto People', productTone: 'bg-pink-100 text-pink-700', referrer: 'V. Meena', source: 'Employee', sourceTone: 'bg-indigo-100 text-indigo-700', date: '25 Nov 2026', status: 'Converted', dealValue: '₹ 10.00 L', reward: '₹ 4,000' },
-];
+function getProductName(referral: Referral) {
+  return referral.Product || (typeof referral.Product_Id === 'object' ? referral.Product_Id?.Product_Name : '') || '';
+}
 
-const TOP_REFERRERS = [
-  { rank: 1, name: 'K. Suresh (Partner)', referrals: 24, conversions: 8, rewards: '₹ 32,000' },
-  { rank: 2, name: 'ABC Solutions (Customer)', referrals: 18, conversions: 6, rewards: '₹ 24,000' },
-  { rank: 3, name: 'R. Prakash (BNI)', referrals: 12, conversions: 5, rewards: '₹ 20,000' },
-  { rank: 4, name: 'GreenTech Pvt. Ltd.', referrals: 10, conversions: 4, rewards: '₹ 16,000' },
-  { rank: 5, name: 'V. Meena (Employee)', referrals: 9, conversions: 3, rewards: '₹ 12,000' },
-];
+function toForm(record: Referral): typeof emptyForm {
+  return {
+    company: record.Referred_Company ?? '', contact: record.Referred_Name ?? '',
+    contactEmail: record.Referred_Email ?? '', contactPhone: record.Referred_Phone ?? '',
+    product: getProductName(record), productId: getProductId(record), referrer: record.Referrer_Name ?? '',
+    source: record.Referrer_Type, status: record.Status, date: record.Referred_Date ?? '',
+    dealValue: record.Deal_Value ?? '', reward: record.Reward_Amount ?? '', payoutDate: record.Payout_Date ?? '', notes: record.Notes ?? '',
+  };
+}
+
+function toPayload(form: typeof emptyForm): ReferralPayload {
+  return {
+    Referred_Company: form.company.trim() || null, Referred_Name: form.contact.trim() || null,
+    Referred_Email: form.contactEmail.trim() || null, Referred_Phone: form.contactPhone.trim() || null,
+    Product: form.product || null, Product_Id: form.productId, Referrer_Name: form.referrer.trim() || null,
+    Referrer_Type: form.source, Status: form.status, Referred_Date: form.date || null,
+    Deal_Value: form.dealValue || null, Reward_Amount: form.reward || null, Payout_Date: form.payoutDate || null, Notes: form.notes.trim() || null,
+  };
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  if (error && typeof error === 'object' && 'data' in error && error.data && typeof error.data === 'object') {
+    return Object.entries(error.data).map(([key, value]) => key === 'detail' || key === 'Error'
+      ? String(value) : `${key}: ${String(value)}`).join(', ') || fallback;
+  }
+  return fallback;
+}
 
 export function ReferralTrackingScreen() {
-  const [referrals, setReferrals] = useState<ReferralItem[]>(INITIAL_REFERRALS);
-  const [tab, setTab] = useState<'All' | RefStatus>('All');
+  const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [productFilter, setProductFilter] = useState('All');
-  const [sourceFilter, setSourceFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({
-    company: '',
-    contact: '',
-    contactEmail: '',
-    contactPhone: '',
-    product: 'Pegatto Education',
-    referrer: '',
-    source: 'Partner',
-    date: '2026-12-09',
-    status: 'Qualified' as RefStatus,
-    dealValue: '₹ 15.00 L',
-    reward: '₹ 6,000',
-    notes: '',
-  });
+  const [productFilter, setProductFilter] = useState('');
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [status, setStatus] = useState('');
+  const [payoutStatus, setPayoutStatus] = useState<'' | 'paid' | 'unpaid'>('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [panel, setPanel] = useState<{ mode: 'create' } | { mode: 'view' | 'edit'; id: number }>();
+  const [draft, setDraft] = useState<typeof emptyForm>();
+  const [referralToDelete, setReferralToDelete] = useState<Referral>();
 
-  const filtered = useMemo(() => {
-    return referrals.filter((r) => {
-      if (tab !== 'All' && r.status !== tab) return false;
-      if (statusFilter !== 'All' && r.status !== statusFilter) return false;
-      if (productFilter !== 'All' && r.product !== productFilter) return false;
-      if (sourceFilter !== 'All' && r.source !== sourceFilter) return false;
-      const q = search.toLowerCase();
-      if (q && !r.referralId.toLowerCase().includes(q) && !r.company.toLowerCase().includes(q) && !r.referrer.toLowerCase().includes(q) && !r.contact.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [referrals, tab, statusFilter, productFilter, sourceFilter, search]);
+  useEffect(() => {
+    const nextSearch = searchInput.trim();
+    if (nextSearch === search) return;
+    const timer = window.setTimeout(() => {
+      setSearch(nextSearch);
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, search]);
 
-  const handleExport = () => {
-    const csv = [
-      'Referral ID,Company,Contact,Product,Referrer,Source,Date,Status,Deal Value,Reward',
-      ...filtered.map((r) => `"${r.referralId}","${r.company}","${r.contact}","${r.product}","${r.referrer}","${r.source}","${r.date}","${r.status}","${r.dealValue}","${r.reward}"`),
-    ].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'referral-tracking.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Exported referrals CSV');
+  const lookups = useGetLeadsLookupsQuery().data;
+  const growthLookups = lookups?.growth;
+  const sourceChoices = growthLookups?.referrer_types ?? SOURCES;
+  const statusChoices = growthLookups?.referral_statuses ?? STATUSES;
+  const { data: products = [] } = useGetLeadProductDropdownQuery();
+  const { data: allReferrals = [] } = useAllReferralsQuery();
+  const productOptions = products.map(({ id, label }) => ({ key: `id:${id}`, label }));
+  const legacyProducts = [...new Set(allReferrals.filter((record) => getProductId(record) === null)
+    .map(getProductName).filter(Boolean))];
+  const lookupSources = [...new Set([...sourceChoices, ...allReferrals.map((record) => record.Referrer_Type).filter(Boolean)])];
+  const statusOptions = [...new Set([...statusChoices, ...allReferrals.map((record) => record.Status).filter(Boolean)])];
+  const productId = productFilter.startsWith('id:') ? Number(productFilter.slice(3)) : undefined;
+  const productName = productFilter.startsWith('name:') ? productFilter.slice(5) : undefined;
+  const invalidDateRange = Boolean(fromDate && toDate && fromDate > toDate);
+  const hasDateRange = Boolean(fromDate && toDate && !invalidDateRange);
+  const scope = {
+    payout_status: payoutStatus || undefined, Product_Id: productId, Product: productName, Referrer_Type: sourceFilter || undefined,
+    fromdate: hasDateRange ? fromDate : undefined, todate: hasDateRange ? toDate : undefined,
   };
+  const filters = { ...scope, Status: status || undefined };
+  const hasFilters = Boolean(productFilter || sourceFilter || status || payoutStatus || hasDateRange);
+  const paginated = useReferralPageQuery(page, { skip: Boolean(search) || hasFilters });
+  const searched = useSearchReferralsQuery({ search, page }, { skip: !search || hasFilters });
+  const filtered = useFilterReferralsQuery({ ...filters, search: search || undefined, page }, { skip: !hasFilters });
+  const list = hasFilters ? filtered : search ? searched : paginated;
+  const rows = list.currentData?.results ?? [];
+  const count = list.currentData?.count ?? 0;
+  const offset = (page - 1) * REFERRAL_PAGE_SIZE;
+  const kpi = useReferralKPIQuery(scope);
+  const dashboard = useReferralDashboardQuery(scope);
+  const summary = kpi.currentData;
+  const analytics = dashboard.currentData;
+  const selectedId = panel && 'id' in panel ? panel.id : undefined;
+  const detail = useReferralDetailQuery(selectedId ?? 0, { skip: selectedId === undefined });
+  const record = detail.currentData;
+  const form = draft ?? (record ? toForm(record) : emptyForm);
+  const [create, createState] = useCreateReferralMutation();
+  const [update, updateState] = useUpdateReferralMutation();
+  const [remove, removeState] = useDeleteReferralMutation();
+  const [exportCsv, exportState] = useExportReferralsMutation();
+  const saving = createState.isLoading || updateState.isLoading;
 
-  const handleAdd = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.company.trim() || !form.contact.trim() || !form.referrer.trim()) {
-      return toast.error('Referred company, contact person, and referrer are required');
+  function closePanel() {
+    setPanel(undefined);
+    setDraft(undefined);
+  }
+
+  function openPanel(next: NonNullable<typeof panel>) {
+    setDraft(next.mode === 'create' ? {
+      ...emptyForm,
+      source: lookups?.defaults?.referrer_types ?? emptyForm.source,
+      status: lookups?.defaults?.referral_statuses ?? emptyForm.status,
+    } : undefined);
+    setPanel(next);
+  }
+
+  function changeStatus(value: string) {
+    setStatus(value);
+    setPage(1);
+  }
+
+  async function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    if (!panel || panel.mode === 'view' || saving) return;
+    const payload = toPayload(form);
+    try {
+      if (panel.mode === 'create') {
+        await create(payload).unwrap();
+        setPage(1);
+      } else if (record) {
+        const original = toPayload(toForm(record));
+        const changes = Object.fromEntries(Object.entries(payload).filter(([field, value]) =>
+          value !== original[field as keyof ReferralPayload]));
+        if (Object.keys(changes).length) await update({ ...changes, id: record.id }).unwrap();
+      }
+      toast.success(panel.mode === 'edit' ? 'Referral updated' : 'Referral added');
+      closePanel();
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not save referral'));
     }
-    if (form.contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim())) {
-      return toast.error('Please enter a valid contact email address');
+  }
+
+  async function handleConfirmDelete() {
+    const row = referralToDelete;
+    if (!row || removeState.isLoading) return;
+    try {
+      await remove(row.id).unwrap();
+      if (selectedId === row.id) closePanel();
+      if (rows.length === 1 && page > 1) setPage(page - 1);
+      toast.success('Referral deleted');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not delete referral'));
     }
-    if (form.contactPhone.trim() && form.contactPhone.replace(/\D/g, '').length < 10) {
-      return toast.error('Please enter a valid phone number (at least 10 digits)');
+  }
+
+  async function handleExport() {
+    try {
+      const csv = await exportCsv({ ...filters, search: search || undefined }).unwrap();
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'referral_tracking_export.csv';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not export referrals'));
     }
-    const nextNum = 287 + (referrals.length - INITIAL_REFERRALS.length);
-    setReferrals((prev) => [
-      {
-        id: prev.length + 1,
-        referralId: `REF-2026-0${nextNum}`,
-        company: form.company.trim(),
-        orgIcon: Building2,
-        contact: form.contact.trim(),
-        product: form.product,
-        productTone: 'bg-indigo-100 text-indigo-700',
-        referrer: form.referrer.trim(),
-        source: form.source,
-        sourceTone: 'bg-purple-100 text-purple-700',
-        date: form.date || '09 Dec 2026',
-        status: form.status,
-        dealValue: form.dealValue.trim() || '₹ 15.00 L',
-        reward: form.status === 'Converted' ? (form.reward.trim() || '₹ 6,000') : '—',
-      },
-      ...prev,
-    ]);
-    setAddOpen(false);
-    setForm({
-      company: '',
-      contact: '',
-      contactEmail: '',
-      contactPhone: '',
-      product: 'Pegatto Education',
-      referrer: '',
-      source: 'Partner',
-      date: '2026-12-09',
-      status: 'Qualified',
-      dealValue: '₹ 15.00 L',
-      reward: '₹ 6,000',
-      notes: '',
-    });
-    toast.success('Referral added');
-  };
+  }
 
   return (
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
@@ -175,14 +226,11 @@ export function ReferralTrackingScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setAddOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
+          <Button type="button" size="sm" disabled={saving} onClick={() => openPanel({ mode: 'create' })} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Add Referral
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Referral settings opened')} className="h-9 text-xs gap-1.5 bg-white">
-            <Settings className="h-3.5 w-3.5" /> Referral Settings
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={handleExport} className="h-9 text-xs gap-1.5 bg-white">
-            <Download className="h-3.5 w-3.5" /> Export
+          <Button type="button" variant="outline" size="sm" onClick={handleExport} disabled={exportState.isLoading || invalidDateRange || searchInput.trim() !== search} className="h-9 text-xs gap-1.5 bg-white">
+            <Download className="h-3.5 w-3.5" /> {exportState.isLoading ? 'Exporting…' : 'Export CSV'}
           </Button>
         </div>
       </div>
@@ -190,19 +238,19 @@ export function ReferralTrackingScreen() {
       {/* 6 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'Total Referrals', value: 286 + (referrals.length - INITIAL_REFERRALS.length), icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Qualified', value: 174, icon: CheckCircle2, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Demos Scheduled', value: 68, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Converted (Won)', value: 38, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Referral Revenue', value: '₹ 7.60 L', icon: Gift, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-          { label: 'Rewards Paid', value: '₹ 1.52 L', icon: Award, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6222cc]' },
+          { label: 'Total Referrals', value: summary?.cards.find((card) => card.key === 'total_referrals')?.value, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
+          { label: 'Qualified', value: summary?.cards.find((card) => card.key === 'qualified_referrals')?.value, icon: CheckCircle2, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
+          { label: 'Demos Scheduled', value: summary?.cards.find((card) => card.key === 'demo_scheduled_referrals')?.value, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
+          { label: 'Converted (Won)', value: summary?.cards.find((card) => card.key === 'converted_referrals')?.value, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
+          { label: 'Referral Revenue', value: summary?.cards.find((card) => card.key === 'referral_revenue')?.value, icon: Gift, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
+          { label: 'Recorded Rewards Paid', value: summary?.cards.find((card) => card.key === 'rewards_paid')?.value, icon: Award, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6222cc]' },
         ].map((k) => (
           <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-3.5 flex items-center gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
             <div className={cn('h-10 w-10 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
               <k.icon className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <div className="text-lg font-bold text-slate-900 leading-none">{k.value}</div>
+              <div className="text-lg font-bold text-slate-900 leading-none">{k.value === undefined ? '—' : k.icon === Gift || k.icon === Award ? currency.format(k.value) : k.value.toLocaleString('en-IN')}</div>
               <div className="text-[11px] font-semibold text-slate-600 mt-1 truncate">{k.label}</div>
             </div>
           </div>
@@ -213,63 +261,34 @@ export function ReferralTrackingScreen() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900">Referral Funnel</div>
-          <div className="space-y-1.5 pt-1">
-            {[
-              { count: '286', label: 'Total Referrals (286)', w: 'w-full', bg: 'bg-[#7c3aed] text-white', dot: 'bg-[#7c3aed]' },
-              { count: '174', label: 'Qualified (174)', w: 'w-[84%]', bg: 'bg-[#3b82f6] text-white', dot: 'bg-[#3b82f6]' },
-              { count: '68', label: 'Demo Scheduled (68)', w: 'w-[70%]', bg: 'bg-[#06b6d4] text-white', dot: 'bg-[#06b6d4]' },
-              { count: '44', label: 'Proposal Sent (44)', w: 'w-[56%]', bg: 'bg-[#4ade80] text-slate-900', dot: 'bg-[#4ade80]' },
-              { count: '38', label: 'Converted (38)', w: 'w-[44%]', bg: 'bg-[#a3e635] text-slate-900', dot: 'bg-[#a3e635]' },
-            ].map((s) => (
-              <div key={s.label} className="flex items-center gap-2">
-                <div className={cn('h-6 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 mx-auto', s.w, s.bg)} style={{ maxWidth: '120px' }}>
-                  {s.count}
-                </div>
-                <span className="flex items-center gap-1.5 text-xs text-slate-700 font-medium flex-1 truncate">
-                  <span className={cn('h-2 w-2 rounded-full shrink-0', s.dot)} />
-                  {s.label}
-                </span>
+          {(analytics?.referral_funnel ?? []).map((stage, index) => (
+            <div key={stage.key} className="space-y-1">
+              <div className="flex justify-between text-xs text-slate-700"><span>{stage.label}</span><span>{stage.count}</span></div>
+              <div className="h-1.5 rounded bg-slate-100">
+                <div className="h-full rounded" style={{
+                  backgroundColor: CHART_COLORS[index % CHART_COLORS.length],
+                  width: `${analytics?.total_referrals ? (stage.count / analytics.total_referrals) * 100 : 0}%`,
+                }} />
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900">Referrals by Source</div>
-          <div className="flex items-center gap-4 pt-1">
-            <div className="relative h-28 w-28 shrink-0">
-              <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#e2e8f0" strokeWidth="4.2" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#7c3aed" strokeWidth="4.2" strokeDasharray="35 88" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#3b82f6" strokeWidth="4.2" strokeDasharray="24 88" strokeDashoffset="-35" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#22c55e" strokeWidth="4.2" strokeDasharray="12 88" strokeDashoffset="-59" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#f59e0b" strokeWidth="4.2" strokeDasharray="9 88" strokeDashoffset="-71" />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-lg font-bold text-slate-900">286</span>
-                <span className="text-[10px] text-slate-500">Referrals</span>
-              </div>
+          {analytics?.referrals_by_source.breakdown.map((source, index) => (
+            <div key={source.source} className="flex items-center gap-2 text-xs text-slate-700">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: CHART_COLORS[index % CHART_COLORS.length] }} />
+              <span className="flex-1">{source.source}</span>
+              <span>{source.count} ({source.percentage}%)</span>
             </div>
-            <div className="flex-1 space-y-1.5 text-xs">
-              {[
-                ['Customers (40%)', 'bg-[#7c3aed]'],
-                ['Partners (28%)', 'bg-[#3b82f6]'],
-                ['BNI / Network (14%)', 'bg-[#22c55e]'],
-                ['Employees (10%)', 'bg-[#f59e0b]'],
-                ['Others (8%)', 'bg-pink-400'],
-              ].map(([label, dot]) => (
-                <div key={label} className="flex items-center gap-2 text-slate-700 font-medium">
-                  <span className={cn('h-2.5 w-2.5 rounded-full', dot)} />
-                  <span>{label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
+          ))}
+          {analytics?.referrals_by_source.breakdown.length === 0 && <p className="text-xs text-slate-500">No referrals in this scope.</p>}
         </div>
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <Trophy className="h-4 w-4 text-[#6222cc]" /> Top Referrers (This Quarter)
+            <Trophy className="h-4 w-4 text-[#6222cc]" /> {hasDateRange ? 'Top Referrers (Selected Dates)' : 'Top Referrers (This Quarter)'}
           </div>
           <table className="w-full text-left border-collapse text-[11px]">
             <thead>
@@ -282,13 +301,14 @@ export function ReferralTrackingScreen() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {TOP_REFERRERS.map((tr) => (
+              {analytics?.top_referrers.length === 0 && <tr><td colSpan={5} className="py-2 text-slate-500">No referrers in this period.</td></tr>}
+              {analytics?.top_referrers.map((tr) => (
                 <tr key={tr.rank}>
                   <td className="py-1.5">{tr.rank <= 3 ? <Crown className="h-3.5 w-3.5 text-amber-500" /> : tr.rank}</td>
-                  <td className="py-1.5 font-semibold text-slate-800">{tr.name}</td>
+                  <td className="py-1.5 font-semibold text-slate-800">{tr.referrer_name}{tr.referrer_type && ` (${tr.referrer_type})`}</td>
                   <td className="py-1.5 text-center font-semibold">{tr.referrals}</td>
                   <td className="py-1.5 text-center">{tr.conversions}</td>
-                  <td className="py-1.5 text-right font-semibold text-slate-900">{tr.rewards}</td>
+                  <td className="py-1.5 text-right font-semibold text-slate-900">{currency.format(tr.rewards)}</td>
                 </tr>
               ))}
             </tbody>
@@ -296,19 +316,22 @@ export function ReferralTrackingScreen() {
         </div>
       </div>
 
+      {(kpi.isError || dashboard.isError) && <p role="alert" className="text-xs text-red-700">Could not load {kpi.isError && dashboard.isError ? 'referral KPIs or analytics' : kpi.isError ? 'referral KPIs' : 'referral analytics'}.</p>}
+
       {/* Table Card + Optional Right Side Panel */}
-      <div className={cn(addOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', addOpen && 'lg:col-span-7')}>
+      <div className={cn(panel ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panel && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
           {[
-            { id: 'All', label: 'All Referrals (286)' },
-            { id: 'Qualified', label: 'Qualified (174)' },
-            { id: 'Demo', label: 'Demo (68)' },
-            { id: 'Proposal', label: 'Proposal (44)' },
-            { id: 'Converted', label: 'Converted (38)' },
-          ].map((t) => (
-            <button key={t.id} type="button" onClick={() => setTab(t.id as any)} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
-              {t.label}
+            { value: '', label: 'All Referrals', count: summary?.total_referrals },
+            { value: 'Qualified', label: 'Qualified', count: summary?.qualified_referrals },
+            { value: 'Demo Scheduled', label: 'Demo', count: summary?.demo_scheduled_referrals },
+            { value: 'Proposal Sent', label: 'Proposal', count: summary?.proposal_sent_referrals },
+            { value: 'Converted', label: 'Converted', count: summary?.converted_referrals },
+          ].map((tab) => (
+            <button key={tab.value} type="button" aria-pressed={status === tab.value} onClick={() => changeStatus(tab.value)}
+              className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', status === tab.value ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
+              {tab.label}{tab.count === undefined ? '' : ` (${tab.count})`}
             </button>
           ))}
         </div>
@@ -316,24 +339,34 @@ export function ReferralTrackingScreen() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by Referrer, Company, Contact or Referral ID..." className="pl-8 h-9 text-xs bg-slate-50/70" />
+            <Input aria-label="Search referrals" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Search by Referrer, Company, Contact or Referral ID..." className="pl-8 h-9 text-xs bg-slate-50/70" />
           </div>
-          <select value={productFilter} onChange={(e) => setProductFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
-            <option value="All">Product: All</option>
-            {Array.from(new Set(referrals.map((r) => r.product))).map((p) => <option key={p} value={p}>{p}</option>)}
+          <select aria-label="Product filter" value={productFilter} onChange={(e) => { setProductFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Product: All</option>
+            {productOptions.map((product) => <option key={product.key} value={product.key}>{product.label}</option>)}
+            {legacyProducts.map((name) => <option key={name} value={`name:${name}`}>{name} (product name)</option>)}
           </select>
-          <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
-            <option value="All">Referral Source: All</option>
-            {Array.from(new Set(referrals.map((r) => r.source))).map((s) => <option key={s} value={s}>{s}</option>)}
+          <select aria-label="Referral source filter" value={sourceFilter} onChange={(e) => { setSourceFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Referral Source: All</option>
+            {lookupSources.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
-            <option value="All">Status: All</option>
-            <option value="Converted">Converted</option>
-            <option value="Demo">Demo</option>
-            <option value="Proposal">Proposal</option>
-            <option value="Qualified">Qualified</option>
+          <select aria-label="Status filter" value={status} onChange={(e) => changeStatus(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Status: All</option>
+            {[...new Set([...statusOptions, 'Demo Scheduled', 'Proposal Sent'])].map((value) => <option key={value}>{value}</option>)}
           </select>
-          <Button type="button" variant="outline" size="sm" className="h-9 text-xs gap-1.5"><Calendar className="h-3.5 w-3.5" /> Date Range</Button>
+          <select aria-label="Payout status" value={payoutStatus}
+            onChange={(event) => { setPayoutStatus(event.target.value as typeof payoutStatus); setPage(1); }}
+            className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs">
+            <option value="">All payouts</option>
+            <option value="paid">Paid</option>
+            <option value="unpaid">Unpaid</option>
+          </select>
+          <label className="flex items-center gap-1 text-xs">From <Input type="date" className="h-9 w-auto text-xs" value={fromDate} max={toDate || undefined}
+            onChange={(e) => { setFromDate(e.target.value); setPage(1); }} /></label>
+          <label className="flex items-center gap-1 text-xs">To <Input type="date" className="h-9 w-auto text-xs" value={toDate} min={fromDate || undefined}
+            onChange={(e) => { setToDate(e.target.value); setPage(1); }} /></label>
+          {(fromDate || toDate) && <Button variant="ghost" size="sm" onClick={() => { setFromDate(''); setToDate(''); setPage(1); }}>Clear dates</Button>}
+          {invalidDateRange && <p role="alert" className="text-xs text-red-700">End date must be on or after the start date.</p>}
         </div>
 
         <div className="overflow-x-auto">
@@ -355,73 +388,81 @@ export function ReferralTrackingScreen() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((r, idx) => {
-                const OrgIcon = r.orgIcon;
-                return (
+              {(list.isError || list.isFetching || !rows.length) && (
+                <tr><td colSpan={12} className="p-4 text-center text-slate-500" role="status">
+                  {list.isError ? 'Could not load referrals.' : list.isFetching ? 'Loading referrals…' : 'No referrals found.'}
+                </td></tr>
+              )}
+              {!list.isError && rows.map((r, idx) => (
                   <tr key={r.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-2 text-slate-500">{idx + 1}</td>
-                    <td className="py-3 px-2 font-semibold text-[#521cb0] whitespace-nowrap">{r.referralId}</td>
+                    <td className="py-3 px-2 text-slate-500">{offset + idx + 1}</td>
+                    <td className="py-3 px-2 font-semibold text-[#521cb0] whitespace-nowrap">{r.Referral_ID ?? '—'}</td>
                     <td className="py-3 px-2 font-semibold text-slate-900">
-                      <span className="inline-flex items-center gap-2"><OrgIcon className="h-4 w-4 text-slate-600" /> {r.company}</span>
+                      <span className="inline-flex items-center gap-2"><Building2 className="h-4 w-4 text-slate-600" /> {r.Referred_Company ?? '—'}</span>
                     </td>
-                    <td className="py-3 px-2 text-slate-700">{r.contact}</td>
-                    <td className="py-3 px-2"><span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', r.productTone)}>{r.product}</span></td>
-                    <td className="py-3 px-2 font-medium text-slate-800">{r.referrer}</td>
-                    <td className="py-3 px-2"><span className={cn('px-2 py-0.5 rounded-md text-[10px] font-semibold', r.sourceTone)}>{r.source}</span></td>
-                    <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{r.date}</td>
+                    <td className="py-3 px-2 text-slate-700">{r.Referred_Name ?? '—'}</td>
+                    <td className="py-3 px-2"><span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', 'bg-indigo-100 text-indigo-700')}>{getProductName(r) || '—'}</span></td>
+                    <td className="py-3 px-2 font-medium text-slate-800">{r.Referrer_Name ?? '—'}</td>
+                    <td className="py-3 px-2"><span className={cn('px-2 py-0.5 rounded-md text-[10px] font-semibold', 'bg-purple-100 text-purple-700')}>{r.Referrer_Type ?? '—'}</span></td>
+                    <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{r.Referred_Date ?? '—'}</td>
                     <td className="py-3 px-2">
                       <span className={cn(
                         'px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
-                        r.status === 'Converted' && 'bg-emerald-50 text-emerald-700',
-                        r.status === 'Demo' && 'bg-sky-50 text-sky-700',
-                        r.status === 'Proposal' && 'bg-amber-50 text-amber-700',
-                        r.status === 'Qualified' && 'bg-emerald-50 text-emerald-700',
+                        r.Status === 'Converted' && 'bg-emerald-50 text-emerald-700',
+                        r.Status === 'Demo Scheduled' && 'bg-sky-50 text-sky-700',
+                        r.Status === 'Proposal Sent' && 'bg-amber-50 text-amber-700',
+                        r.Status === 'Qualified' && 'bg-emerald-50 text-emerald-700',
                       )}>
-                        {r.status}
+                        {r.Status ?? '—'}
                       </span>
                     </td>
-                    <td className="py-3 px-2 text-right font-semibold text-slate-900 whitespace-nowrap">{r.dealValue}</td>
-                    <td className="py-3 px-2 text-right font-semibold text-slate-800 whitespace-nowrap">{r.reward}</td>
+                    <td className="py-3 px-2 text-right font-semibold text-slate-900 whitespace-nowrap">{r.Deal_Value === null ? '—' : currency.format(Number(r.Deal_Value))}</td>
+                    <td className="py-3 px-2 text-right font-semibold text-slate-800 whitespace-nowrap">{r.Reward_Amount == null ? '—' : currency.format(Number(r.Reward_Amount))}
+                      {r.Payout_Date && <div className="text-[10px] text-emerald-700">Paid {r.Payout_Date}</div>}
+                    </td>
                     <td className="py-3 px-2 text-right">
                       <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => toast.info(`Viewing ${r.referralId}`)} className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
-                        <button type="button" onClick={() => toast.info(`Actions for ${r.referralId}`)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
+                        <ActionTooltip label="View Referral">
+                          <button type="button" aria-label={`View ${r.Referral_ID}`} disabled={saving} onClick={() => openPanel({ mode: 'view', id: r.id })} className="p-1 text-slate-500 hover:text-[#6222cc]"><Eye className="h-3.5 w-3.5" /></button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Edit Referral">
+                          <button type="button" aria-label={`Edit ${r.Referral_ID}`} disabled={saving} onClick={() => openPanel({ mode: 'edit', id: r.id })} className="p-1 text-slate-500 hover:text-[#6222cc]"><Pencil className="h-3.5 w-3.5" /></button>
+                        </ActionTooltip>
+                        <ActionTooltip label="Delete Referral">
+                          <button type="button" aria-label={`Delete ${r.Referral_ID}`} disabled={removeState.isLoading || saving} onClick={() => setReferralToDelete(r)} className="p-1 text-slate-500 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                        </ActionTooltip>
                       </div>
                     </td>
                   </tr>
-                );
-              })}
+              ))}
             </tbody>
           </table>
         </div>
 
         <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-          <span>Showing 1 – {filtered.length} of 286 referrals</span>
-          <div className="flex items-center gap-1">
-            {['‹', '1', '2', '3', '4', '5', '...', '58', '›'].map((p, i) => (
-              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600')}>
-                {p}
-              </span>
-            ))}
+          <span>{rows.length ? offset + 1 : 0}–{rows.length ? offset + rows.length : 0} of {count} referrals</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={page === 1 || list.isFetching} onClick={() => setPage(page - 1)}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={offset + REFERRAL_PAGE_SIZE >= count || list.isFetching} onClick={() => setPage(page + 1)}>Next</Button>
           </div>
         </div>
       </div>
 
-      {addOpen && (
+      {panel && (
         <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Add Referral</h2>
-              <p className="text-xs text-slate-500">Register a new partner, customer or employee referral</p>
+              <h2 className="text-base font-semibold text-slate-900">{panel.mode === 'create' ? 'Add Referral' : panel.mode === 'edit' ? 'Edit Referral' : 'Referral Details'}</h2>
+              {record && <p className="text-xs text-slate-500">{record.Referral_ID}</p>}
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
-                {form.status}
+                {panel.mode === 'create' || record ? form.status : '?'}
               </span>
               <button
                 type="button"
-                onClick={() => setAddOpen(false)}
-                aria-label="Close add referral panel"
+                onClick={closePanel} disabled={saving}
+                aria-label="Close referral panel"
                 className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -429,151 +470,165 @@ export function ReferralTrackingScreen() {
             </div>
           </div>
 
-          <form onSubmit={handleAdd} className="p-4 space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {panel.mode !== 'create' && !record ? (
+            <p role="status" className="p-4 text-xs text-slate-500">{detail.isError ? 'Could not load referral.' : 'Loading referral…'}</p>
+          ) : <form onSubmit={handleSave} className="p-4 space-y-3 text-xs">
+            <fieldset disabled={panel.mode === 'view' || saving} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Referred Company *</label>
-                <Input
-                  required
+                <label htmlFor="referral-referred-company" className="font-semibold text-slate-700 block mb-1">Referred Company</label>
+                <Input id="referral-referred-company"
                   value={form.company}
-                  onChange={(e) => setForm({ ...form, company: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, company: e.target.value })}
                   placeholder="e.g. ABC Public School"
                   className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Contact Person *</label>
-                <Input
-                  required
+                <label htmlFor="referral-contact-person" className="font-semibold text-slate-700 block mb-1">Contact Person</label>
+                <Input id="referral-contact-person"
                   value={form.contact}
-                  onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, contact: e.target.value })}
                   placeholder="e.g. Ms. Priya Sharma"
                   className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Contact Email</label>
-                <Input
+                <label htmlFor="referral-contact-email" className="font-semibold text-slate-700 block mb-1">Contact Email</label>
+                <Input id="referral-contact-email"
                   type="email"
                   value={form.contactEmail}
-                  onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, contactEmail: e.target.value })}
                   placeholder="priya@abcschool.in"
                   className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Contact Phone</label>
-                <Input
+                <label htmlFor="referral-contact-phone" className="font-semibold text-slate-700 block mb-1">Contact Phone</label>
+                <Input id="referral-contact-phone"
                   type="tel"
                   value={form.contactPhone}
-                  onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, contactPhone: e.target.value })}
                   placeholder="+91 98400 12345"
                   className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Referrer Name *</label>
-                <Input
-                  required
+                <label htmlFor="referral-referrer-name" className="font-semibold text-slate-700 block mb-1">Referrer Name</label>
+                <Input id="referral-referrer-name"
                   value={form.referrer}
-                  onChange={(e) => setForm({ ...form, referrer: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, referrer: e.target.value })}
                   placeholder="e.g. K. Suresh"
                   className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Referral Source</label>
-                <select
+                <label htmlFor="referral-referral-source" className="font-semibold text-slate-700 block mb-1">Referral Source</label>
+                <select id="referral-referral-source"
                   value={form.source}
-                  onChange={(e) => setForm({ ...form, source: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, source: e.target.value })}
                   className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
                 >
-                  <option>Partner</option>
-                  <option>Customer</option>
-                  <option>BNI</option>
-                  <option>Employee</option>
-                  <option>Campaign</option>
+                  {[...new Set([...sourceChoices, form.source])].map((src) => (
+                    <option key={src} value={src}>{src}</option>
+                  ))}
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Product / Edition</label>
-                <select
-                  value={form.product}
-                  onChange={(e) => setForm({ ...form, product: e.target.value })}
+                <label htmlFor="referral-product-edition" className="font-semibold text-slate-700 block mb-1">Product / Edition</label>
+                <select id="referral-product-edition"
+                  value={form.productId === null ? form.product : String(form.productId)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const product = products.find((item) => String(item.id) === value);
+                    setDraft({ ...form, product: product?.label ?? value, productId: product ? Number(product.id) : null });
+                  }}
                   className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
                 >
-                  <option>Pegatto Education</option>
-                  <option>Pegatto IT</option>
-                  <option>Pegatto Retail</option>
-                  <option>Pegatto Real Estate</option>
-                  <option>Pegatto People</option>
-                  <option>Pegatto CRM</option>
+                  <option value="">Select a product</option>
+                  {products.map((product) => <option key={product.id} value={product.id}>{product.label}</option>)}
+                  {form.productId !== null && !products.some((item) => Number(item.id) === form.productId) && (
+                    <option value={form.productId}>{form.product || form.productId}</option>
+                  )}
+                  {form.productId === null && form.product && <option value={form.product}>{form.product}</option>}
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Referral Date</label>
-                <Input
+                <label htmlFor="referral-referral-date" className="font-semibold text-slate-700 block mb-1">Referral Date</label>
+                <Input id="referral-referral-date"
                   type="date"
                   value={form.date}
-                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  onChange={(e) => setDraft({ ...form, date: e.target.value })}
                   className="h-9 text-xs"
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Stage / Status</label>
-                <select
+                <label htmlFor="referral-stage-status" className="font-semibold text-slate-700 block mb-1">Stage / Status</label>
+                <select id="referral-stage-status"
                   value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value as RefStatus })}
+                  onChange={(e) => setDraft({ ...form, status: e.target.value })}
                   className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
                 >
-                  <option value="Qualified">Qualified</option>
-                  <option value="Demo">Demo</option>
-                  <option value="Proposal">Proposal</option>
-                  <option value="Converted">Converted</option>
+                  {[...new Set([...statusChoices, form.status])].map((value) => <option key={value}>{value}</option>)}
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Expected Deal Value</label>
-                <Input
+                <label htmlFor="referral-expected-deal-value" className="font-semibold text-slate-700 block mb-1">Expected Deal Value</label>
+                <Input id="referral-expected-deal-value"
+                  type="number" min="0" step="0.01"
                   value={form.dealValue}
-                  onChange={(e) => setForm({ ...form, dealValue: e.target.value })}
-                  placeholder="₹ 15.00 L"
+                  onChange={(e) => setDraft({ ...form, dealValue: e.target.value })}
+                  placeholder="Amount in INR"
                   className="h-9 text-xs"
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Reward / Payout (on Conversion)</label>
-                <Input
+                <label htmlFor="referral-reward-payout-on-conversion" className="font-semibold text-slate-700 block mb-1">Reward / Payout (on Conversion)</label>
+                <Input id="referral-reward-payout-on-conversion"
+                  type="number" min="0" step="0.01"
                   value={form.reward}
-                  onChange={(e) => setForm({ ...form, reward: e.target.value })}
-                  placeholder="₹ 6,000"
+                  onChange={(e) => setDraft({ ...form, reward: e.target.value })}
+                  placeholder="Amount in INR"
                   className="h-9 text-xs"
                 />
               </div>
-            </div>
+              <div>
+                <label htmlFor="referral-payout-date" className="font-semibold text-slate-700 block mb-1">Payout Date</label>
+                <Input id="referral-payout-date" type="date" value={form.payoutDate}
+                  onChange={(event) => setDraft({ ...form, payoutDate: event.target.value })} className="h-9 text-xs" />
+              </div>
+            </fieldset>
 
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Referral Notes</label>
-              <textarea
+              <label htmlFor="referral-referral-notes" className="font-semibold text-slate-700 block mb-1">Referral Notes</label>
+              <textarea id="referral-referral-notes"
+                disabled={panel.mode === 'view' || saving}
                 value={form.notes}
-                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                onChange={(e) => setDraft({ ...form, notes: e.target.value })}
                 placeholder="Context about the referral, introduction notes, payout terms..."
                 className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
               />
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)} className="border-purple-200 text-[#6222cc]">
-                Cancel
+              <Button type="button" variant="outline" size="sm" onClick={closePanel} disabled={saving} className="border-purple-200 text-[#6222cc]">
+                {panel.mode === 'view' ? 'Close' : 'Cancel'}
               </Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
-                <Plus className="h-3.5 w-3.5 mr-1" /> Add Referral
-              </Button>
+              {panel.mode !== 'view' && <Button type="submit" disabled={saving || removeState.isLoading} size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                {saving ? 'Saving…' : panel.mode === 'edit' ? 'Save Changes' : 'Add Referral'}
+              </Button>}
             </div>
-          </form>
+          </form>}
         </div>
       )}
       </div>
+      <ConfirmDeleteDialog
+        isOpen={Boolean(referralToDelete)}
+        onClose={() => setReferralToDelete(undefined)}
+        onConfirm={handleConfirmDelete}
+        loading={removeState.isLoading}
+        title="Delete Referral"
+        description={referralToDelete ? `Are you sure you want to delete referral "${referralToDelete.Referral_ID}"? This action cannot be undone.` : undefined}
+      />
     </div>
   );
 }
