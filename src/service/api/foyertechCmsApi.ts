@@ -181,6 +181,24 @@ export interface CmsTestEmailResult {
   error: string | null;
 }
 
+export interface FoyertechEmailSettings {
+  id: number;
+  enabled: boolean;
+  recipient_emails: string[];
+  notify_contact: boolean;
+  send_visitor_confirmation: boolean;
+  updated_by: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FoyertechEmailSettingsPayload {
+  enabled: boolean;
+  recipient_emails: string[];
+  notify_contact: boolean;
+  send_visitor_confirmation: boolean;
+}
+
 const CMS_ADMIN_BASE = "foyertech-cms/admin";
 const CMS_DOCUMENT_LIST_TAGS = [
   "FoyertechCmsPages",
@@ -470,6 +488,23 @@ export const foyertechCmsApi = baseApi.injectEndpoints({
         body: { to },
       }),
     }),
+
+    getFoyertechEmailSettings: builder.query<FoyertechEmailSettings, void>({
+      query: () => `${CMS_ADMIN_BASE}/email-settings/`,
+      providesTags: ["FoyertechCmsEmailSettings"],
+    }),
+    updateFoyertechEmailSettings: builder.mutation<
+      FoyertechEmailSettings,
+      FoyertechEmailSettingsPayload
+    >({
+      query: (body) => ({
+        url: `${CMS_ADMIN_BASE}/email-settings/`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: (_result, error) =>
+        error ? [] : ["FoyertechCmsEmailSettings"],
+    }),
   }),
 });
 
@@ -494,4 +529,6 @@ export const {
   useUpdateFoyertechEmailConfigMutation,
   useDeleteFoyertechEmailConfigMutation,
   useTestFoyertechEmailConfigMutation,
+  useGetFoyertechEmailSettingsQuery,
+  useUpdateFoyertechEmailSettingsMutation,
 } = foyertechCmsApi;
