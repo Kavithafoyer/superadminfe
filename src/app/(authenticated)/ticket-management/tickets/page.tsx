@@ -46,7 +46,6 @@ import {
   useUpdateTicketMutation,
   useDeleteTicketMutation,
   useGetTicketRelatedLookupsQuery,
-  useGetCRMUsersListQuery,
   TicketRecord,
 } from '@/service/api/superAdminService';
 
@@ -64,7 +63,6 @@ export default function TicketCreatedListPage() {
 
   const { data: tickets = [], isLoading, refetch, isFetching } = useGetTicketsListQuery();
   const { data: lookups = [] } = useGetTicketRelatedLookupsQuery();
-  const { data: crmUsers = [] } = useGetCRMUsersListQuery();
 
   const [createTicket, { isLoading: isCreating }] = useCreateTicketMutation();
   const [updateTicket, { isLoading: isUpdating }] = useUpdateTicketMutation();
@@ -476,11 +474,6 @@ export default function TicketCreatedListPage() {
                     onChange={(e) => setFormData({ ...formData, Assign_To: e.target.value })}
                   >
                     <option value="">Unassigned</option>
-                    {crmUsers.map((u: any) => (
-                      <option key={u.id} value={u.name || u.email || u.username || String(u.id)}>
-                        {u.name || u.email || u.username || String(u.id)}
-                      </option>
-                    ))}
                     <option value="Admin Support Team">Admin Support Team</option>
                     <option value="Technical Operations">Technical Operations</option>
                     <option value="Billing Specialist">Billing Specialist</option>

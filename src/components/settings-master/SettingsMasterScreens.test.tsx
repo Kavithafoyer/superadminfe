@@ -27,10 +27,6 @@ vi.mock('@/service/api/notificationsApi', async (importOriginal) => {
   };
 });
 
-vi.mock('@/service/api/superAdminService', () => ({
-  useGetCRMUsersListQuery: () => ({ data: [], isLoading: false }),
-}));
-
 afterEach(() => {
   cleanup();
   localStorage.clear();

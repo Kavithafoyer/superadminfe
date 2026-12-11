@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
@@ -31,6 +32,25 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleSwitch } from '@/components/integrations/IntegrationShared';
 import { SettingsMasterHeader } from './SettingsMasterShared';
+import { WorkflowTabs } from './SettingsControls';
+import {
+  useActivateWorkflowTemplateMutation,
+  useBulkSaveWorkflowStagesMutation,
+  useCreateWorkflowTemplateMutation,
+  useFilterWorkflowStagesMutation,
+  useLazyGetWorkflowTemplateByIdQuery,
+  useUpdateWorkflowTemplateMutation,
+  type WorkflowTemplateRecord,
+} from '@/service/api/workflowTemplatesApi';
+import { useGetSLAPoliciesWithoutPaginationQuery } from '@/service/api/slaEscalationsApi';
+import { useGetTaskDefaultsWithoutPaginationQuery } from '@/service/api/taskDefaultsApi';
+
+function getOrganizationId(): number {
+  if (typeof window === 'undefined') return 1;
+  const raw = localStorage.getItem('OrganizationId') || localStorage.getItem('Organization_Id') || '1';
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+}
 
 interface WorkflowStage {
   id: string;
@@ -98,7 +118,22 @@ const STAGE_TONE_CLASSES: Record<WorkflowStage['tone'], string> = {
 };
 
 export function WorkflowTemplateCreateScreen() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const editIdParam = searchParams.get('id');
+
   const [currentStep, setCurrentStep] = useState(1);
+  const [workflowTemplateId, setWorkflowTemplateId] = useState<number | null>(null);
+  const [templateCode, setTemplateCode] = useState('PUR_APPR_01');
+
+  const { data: slaPolicies = [] } = useGetSLAPoliciesWithoutPaginationQuery();
+  const { data: taskDefaults = [] } = useGetTaskDefaultsWithoutPaginationQuery();
+  const [createTemplate, { isLoading: creating }] = useCreateWorkflowTemplateMutation();
+  const [updateTemplate, { isLoading: updating }] = useUpdateWorkflowTemplateMutation();
+  const [bulkSaveStages, { isLoading: savingStages }] = useBulkSaveWorkflowStagesMutation();
+  const [activateTemplate, { isLoading: activating }] = useActivateWorkflowTemplateMutation();
+  const [filterStages] = useFilterWorkflowStagesMutation();
+  const [fetchTemplateById] = useLazyGetWorkflowTemplateByIdQuery();
 
   const [templateName, setTemplateName] = useState('Purchase Approval Workflow');
   const [businessProcess, setBusinessProcess] = useState('Procurement');
@@ -172,17 +207,151 @@ export function WorkflowTemplateCreateScreen() {
     toast.success('Workflow stage added.');
   };
 
-  const handlePrimaryStep = () => {
-    if (currentStep === 1 && !templateName.trim()) {
+  const handleNewTemplate = () => {
+    setWorkflowTemplateId(null);
+    setTemplateName('');
+    setTemplateCode('');
+    setDescription('');
+    setAppliesTo([]);
+    setTags([]);
+    setStages(INITIAL_STAGES);
+    setCurrentStep(1);
+  };
+
+  const handleEditTemplate = async (tpl: WorkflowTemplateRecord) => {
+    setWorkflowTemplateId(tpl.id);
+    setTemplateName(tpl.Template_Name);
+    setTemplateCode(tpl.Template_Code);
+    setBusinessProcess(tpl.Business_Process || 'Procurement');
+    setWorkflowType((tpl.Workflow_Type as typeof workflowType) || 'Approval Workflow');
+    setAppliesTo(Array.isArray(tpl.Applies_To) ? tpl.Applies_To : []);
+    setDescription(tpl.Description || '');
+    setIsActive(tpl.Status === 'Active');
+    setIsReusable(Boolean(tpl.Is_Reusable));
+    setVersion(`v${tpl.Version || 1}.0`);
+    setEffectiveFrom(tpl.Effective_From || '');
+    setEffectiveTo(tpl.Effective_To || '');
+    setTags(Array.isArray(tpl.Tags) ? tpl.Tags : []);
+    setCurrentStep(1);
+    try {
+      const res = await filterStages({ WorkflowTemplate_Id: tpl.id, page: 1 }).unwrap();
+      if (res.results.length > 0) {
+        setStages(
+          res.results.map((st, idx) => ({
+            id: String(st.id || `st-${idx + 1}`),
+            name: st.Stage_Name,
+            conditionLabel: '',
+            role: st.Assigned_Role || 'Approver',
+            slaDays: st.SLA_Duration || 1,
+            autoTask: Boolean(st.Is_Approval_Required),
+            tone: (['purple', 'sky', 'amber', 'indigo'] as const)[idx % 4],
+          })),
+        );
+      }
+    } catch {
+      // Keep current stages if stage filter fails
+    }
+  };
+
+  const saveDraftTemplate = async (): Promise<number | null> => {
+    if (!templateName.trim()) {
       toast.error('Template Name is required.');
+      return null;
+    }
+    const payload = {
+      Organization_Id: getOrganizationId(),
+      Template_Name: templateName.trim(),
+      Template_Code:
+        templateCode.trim() ||
+        `WF_${templateName.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 14)}`,
+      Business_Process: businessProcess,
+      Workflow_Type: workflowType,
+      Applies_To: appliesTo,
+      Description: description,
+      Is_Reusable: isReusable,
+      Version: Number(version.replace(/[^0-9]/g, '')) || 1,
+      Effective_From: effectiveFrom || undefined,
+      Effective_To: effectiveTo || undefined,
+      Tags: tags,
+      Status: 'Draft' as const,
+    };
+    try {
+      if (workflowTemplateId) {
+        await updateTemplate({ id: workflowTemplateId, ...payload }).unwrap();
+        return workflowTemplateId;
+      }
+      const created = await createTemplate(payload).unwrap();
+      if (created?.id) setWorkflowTemplateId(created.id);
+      return created?.id ?? null;
+    } catch {
+      toast.error('Failed to save workflow template.');
+      return null;
+    }
+  };
+
+  const handlePrimaryStep = async () => {
+    if (currentStep === 1) {
+      const id = await saveDraftTemplate();
+      if (!id) return;
+      toast.success('Draft workflow template saved.');
+      setCurrentStep(2);
+      return;
+    }
+    if (currentStep === 3 && workflowTemplateId) {
+      try {
+        await bulkSaveStages({
+          WorkflowTemplate_Id: workflowTemplateId,
+          stages: stages.map((s, idx) => ({
+            Stage_Name: s.name,
+            Stage_Code: s.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 16) || `STAGE_${idx + 1}`,
+            Sequence_No: idx + 1,
+            Stage_Type: idx === 0 ? 'Start' : idx === stages.length - 1 ? 'End' : 'Approval',
+            Assigned_Role: s.role,
+            Is_Approval_Required: idx > 0 && idx < stages.length - 1,
+            Can_Reject: idx > 0 && idx < stages.length - 1,
+            SLA_Duration: s.slaDays || 1,
+            SLA_Unit: 'Days',
+            Stage_Settings: {
+              sla_policy_id: slaPolicies[0]?.id ?? null,
+              task_default_id: taskDefaults[0]?.id ?? null,
+            },
+          })),
+        }).unwrap();
+        toast.success('Workflow stages saved.');
+      } catch {
+        toast.error('Failed to save workflow stages.');
+        return;
+      }
+      setCurrentStep(4);
       return;
     }
     if (currentStep < 6) {
       setCurrentStep((s) => s + 1);
+    } else if (workflowTemplateId) {
+      try {
+        await activateTemplate({ id: workflowTemplateId }).unwrap();
+        toast.success(`Workflow template "${templateName}" activated and published!`);
+        router.push('/settings-master/workflow-templates');
+      } catch {
+        toast.error('Failed to activate workflow template.');
+      }
     } else {
       toast.success(`Workflow template "${templateName}" created and published!`);
+      router.push('/settings-master/workflow-templates');
     }
   };
+
+  useEffect(() => {
+    const id = Number(editIdParam);
+    if (!id || !Number.isFinite(id)) return;
+    fetchTemplateById(id)
+      .unwrap()
+      .then((tpl) => {
+        if (tpl?.id) void handleEditTemplate(tpl);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editIdParam]);
 
   const nextStepLabel =
     currentStep < 6 ? `Next: ${STEPS[currentStep].label}` : 'Create Template';
@@ -195,6 +364,8 @@ export function WorkflowTemplateCreateScreen() {
         title="Create Workflow Template"
         subtitle="Design a reusable approval or business workflow by defining details, stages, rules, tasks and notifications."
       />
+
+      <WorkflowTabs active="workflow-templates" />
 
       {/* 6-Step Stepper */}
       <div className="bg-white rounded-2xl border border-slate-200/90 p-2.5 shadow-2xs overflow-x-auto">
@@ -1133,7 +1304,7 @@ export function WorkflowTemplateCreateScreen() {
           variant="outline"
           onClick={() => {
             if (currentStep > 1) setCurrentStep((s) => s - 1);
-            else toast.info('Template creation cancelled.');
+            else router.push('/settings-master/workflow-templates');
           }}
           className="h-9 border-slate-200 text-slate-700 text-xs"
         >
@@ -1145,7 +1316,11 @@ export function WorkflowTemplateCreateScreen() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => toast.info(`"${templateName}" saved as draft.`)}
+            disabled={creating || updating}
+            onClick={async () => {
+              const id = await saveDraftTemplate();
+              if (id) toast.info(`"${templateName}" saved as draft.`);
+            }}
             className="h-9 border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs"
           >
             <Save className="h-3.5 w-3.5 mr-1.5" />
@@ -1153,6 +1328,7 @@ export function WorkflowTemplateCreateScreen() {
           </Button>
           <Button
             type="button"
+            disabled={creating || updating || savingStages || activating}
             onClick={handlePrimaryStep}
             className="h-9 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs px-4"
           >

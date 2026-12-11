@@ -153,6 +153,31 @@ export interface CreateNotificationTemplatePayload {
   html_enabled: boolean;
 }
 
+export interface SaveNotificationWorkflowPayload {
+  event: number;
+  workflow_name: string;
+  workflow_type: "NOTIFICATION" | "APPROVAL" | string;
+  priority: number;
+  stop_after_match: boolean;
+  is_active: boolean;
+  conditions: Array<{
+    field_name: string;
+    operator: string;
+    value: string;
+    logical_operator: "AND" | "OR" | string;
+    display_order: number;
+  }>;
+  recipients: Array<{
+    user: number;
+    recipient_type: "TO" | "CC" | "BCC" | string;
+    step_number: number;
+    is_active: boolean;
+  }>;
+  subject: string;
+  body_template: string;
+  html_enabled: boolean;
+}
+
 export interface NotificationWorkflowItem {
   id: number;
   event: number;
@@ -453,6 +478,27 @@ export const notificationsApi = baseApi.injectEndpoints({
       invalidatesTags: ["NotificationEvents"],
     }),
 
+    updateNotificationEvent: builder.mutation<
+      NotificationEventItem,
+      { id: number } & Partial<CreateNotificationEventPayload>
+    >({
+      query: ({ id, ...body }) => ({
+        url: notificationEndpoint(`events/${id}/`),
+        method: "PATCH",
+        body,
+      }),
+      transformResponse: (res: any) => (res?.data ?? res) as NotificationEventItem,
+      invalidatesTags: ["NotificationEvents", "NotificationWorkflows"],
+    }),
+
+    deleteNotificationEvent: builder.mutation<any, number>({
+      query: (id) => ({
+        url: notificationEndpoint(`events/${id}/`),
+        method: "DELETE",
+      }),
+      invalidatesTags: ["NotificationEvents", "NotificationWorkflows"],
+    }),
+
     getNotificationWorkflows: builder.query<NotificationWorkflowItem[], void>({
       query: () => ({
         url: notificationEndpoint("workflows/"),
@@ -533,6 +579,46 @@ export const notificationsApi = baseApi.injectEndpoints({
           updated_at: item?.updated_at,
         })),
       providesTags: ["NotificationTemplates"],
+    }),
+
+    saveNotificationWorkflow: builder.mutation<
+      any,
+      SaveNotificationWorkflowPayload
+    >({
+      query: (body) => ({
+        url: notificationEndpoint("NotificationWorkflowSave/"),
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => res?.data ?? res,
+      invalidatesTags: [
+        "NotificationWorkflows",
+        "NotificationTemplates",
+        "NotificationConditions",
+        "NotificationRecipients",
+      ],
+    }),
+
+    updateNotificationTemplate: builder.mutation<
+      NotificationTemplateApiItem,
+      { id: number } & Partial<CreateNotificationTemplatePayload>
+    >({
+      query: ({ id, ...body }) => ({
+        url: notificationEndpoint(`templates/${id}/`),
+        method: "PATCH",
+        body,
+      }),
+      transformResponse: (res: any) =>
+        (res?.data ?? res) as NotificationTemplateApiItem,
+      invalidatesTags: ["NotificationTemplates", "NotificationWorkflows"],
+    }),
+
+    deleteNotificationTemplate: builder.mutation<any, number>({
+      query: (id) => ({
+        url: notificationEndpoint(`templates/${id}/`),
+        method: "DELETE",
+      }),
+      invalidatesTags: ["NotificationTemplates", "NotificationWorkflows"],
     }),
 
     getNotificationFeed: builder.query<
@@ -660,12 +746,17 @@ export const notificationsApi = baseApi.injectEndpoints({
 export const {
   useGetNotificationEventsQuery,
   useCreateNotificationEventMutation,
+  useUpdateNotificationEventMutation,
+  useDeleteNotificationEventMutation,
   useGetNotificationWorkflowsQuery,
   useCreateNotificationWorkflowMutation,
   useCreateNotificationConditionMutation,
   useCreateNotificationRecipientMutation,
   useCreateNotificationTemplateMutation,
   useGetNotificationTemplatesQuery,
+  useSaveNotificationWorkflowMutation,
+  useUpdateNotificationTemplateMutation,
+  useDeleteNotificationTemplateMutation,
   useGetNotificationFeedQuery,
   useMarkNotificationReadMutation,
   useMarkAllNotificationsReadMutation,

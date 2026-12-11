@@ -34,7 +34,6 @@ import {
   useUpdateTicketGroupMutation,
   useDeleteTicketGroupMutation,
   useGetTicketRelatedLookupsQuery,
-  useGetCRMUsersListQuery,
   TicketGroupRecord,
 } from '@/service/api/superAdminService';
 
@@ -52,7 +51,7 @@ export default function TicketManagementGroupsPage() {
 
   const { data: groups = [], isLoading, refetch, isFetching } = useGetTicketGroupsListQuery();
   const { data: lookups = [] } = useGetTicketRelatedLookupsQuery();
-  const { data: crmUsers = [] } = useGetCRMUsersListQuery();
+  const crmUsers: Array<{ id: string | number; name: string }> = [];
 
   const [createTicketGroup, { isLoading: isCreating }] = useCreateTicketGroupMutation();
   const [updateTicketGroup, { isLoading: isUpdating }] = useUpdateTicketGroupMutation();
