@@ -669,6 +669,18 @@ export const getMenuGroups = (): MenuSection[] => [
           { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
         ],
       },
+      {
+        icon: Layers,
+        label: 'Pegatto Website',
+        path: '/website-cms/pegatto/blog',
+        subItems: [
+          { label: 'Blog & Content', path: '/website-cms/pegatto/blog' },
+          { label: 'Landing Pages & Demos', path: '/website-cms/pegatto/landing-pages' },
+          { label: 'Media Library', path: '/website-cms/pegatto/media' },
+          { label: 'Engagement', path: '/website-cms/pegatto/engagement' },
+          { label: 'Email & SMTP', path: '/website-cms/pegatto/email' },
+        ],
+      },
     ],
   },
 ];
@@ -763,6 +775,32 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
     targetPath === '/integrations/api-keys-webhooks'
   ) {
     return currentPath === targetPath;
+  }
+
+  // Website CMS: Foyertech Content & Pages groups pages, services, and industries
+  if (targetPath === '/website-cms/foyertech/pages') {
+    return (
+      currentPath === '/website-cms/foyertech/pages' ||
+      currentPath.startsWith('/website-cms/foyertech/pages/') ||
+      currentPath === '/website-cms/foyertech/services' ||
+      currentPath.startsWith('/website-cms/foyertech/services/') ||
+      currentPath === '/website-cms/foyertech/industries' ||
+      currentPath.startsWith('/website-cms/foyertech/industries/')
+    );
+  }
+
+  // Website CMS: Pegatto Engagement groups engagement tab hub + direct alert deep-links
+  if (targetPath === '/website-cms/pegatto/engagement') {
+    return (
+      currentPath === '/website-cms/pegatto/engagement' ||
+      currentPath.startsWith('/website-cms/pegatto/engagement/') ||
+      currentPath === '/website-cms/pegatto/comments' ||
+      currentPath.startsWith('/website-cms/pegatto/comments/') ||
+      currentPath === '/website-cms/pegatto/newsletter' ||
+      currentPath.startsWith('/website-cms/pegatto/newsletter/') ||
+      currentPath === '/website-cms/pegatto/assessments' ||
+      currentPath.startsWith('/website-cms/pegatto/assessments/')
+    );
   }
 
   // Nested paths (e.g., /products/configuration/branding matches /products/configuration)

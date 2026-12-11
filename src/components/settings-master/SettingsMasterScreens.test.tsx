@@ -1,9 +1,35 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { OrganizationSettingsScreen } from './OrganizationSettingsScreen';
 import { TaskDefaultsScreen } from './TaskDefaultsScreen';
 import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import { SettingsTenantProvider, TENANTS } from './SettingsTenant';
+
+vi.mock('@/service/api/notificationsApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/service/api/notificationsApi')>();
+  return {
+    ...actual,
+    useGetNotificationEventsQuery: () => ({ data: [], isLoading: false }),
+    useCreateNotificationEventMutation: () => [vi.fn(), { isLoading: false }],
+    useGetNotificationWorkflowsQuery: () => ({ data: [], isLoading: false }),
+    useCreateNotificationWorkflowMutation: () => [vi.fn(), { isLoading: false }],
+    useCreateNotificationConditionMutation: () => [vi.fn(), { isLoading: false }],
+    useCreateNotificationRecipientMutation: () => [vi.fn(), { isLoading: false }],
+    useCreateNotificationTemplateMutation: () => [vi.fn(), { isLoading: false }],
+    useGetNotificationFeedQuery: () => ({
+      data: { items: [], unreadCount: 0 },
+      isLoading: false,
+      isFetching: false,
+      refetch: vi.fn(),
+    }),
+    useMarkNotificationReadMutation: () => [vi.fn(), { isLoading: false }],
+    useMarkAllNotificationsReadMutation: () => [vi.fn(), { isLoading: false }],
+  };
+});
+
+vi.mock('@/service/api/superAdminService', () => ({
+  useGetCRMUsersListQuery: () => ({ data: [], isLoading: false }),
+}));
 
 afterEach(() => {
   cleanup();
