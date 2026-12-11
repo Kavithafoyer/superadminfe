@@ -1,307 +1,317 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
-  BarChart3,
-  Download,
-  Settings,
-  Users,
-  Monitor,
-  Handshake,
-  Layers,
-  Target,
-  IndianRupee,
-  CheckCircle2,
-  Lightbulb,
-  Calendar,
-  TrendingUp,
-  GraduationCap,
-  Code2,
-  ShoppingBag,
-  Building2,
+  BarChart3, CheckCircle2, Download, Handshake, IndianRupee, Layers, Lightbulb, Monitor, Target, Users,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { useGetLeadProductDropdownQuery, useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
+import {
+  conversionDimensions, useConversionBreakdownQuery, useConversionComparisonQuery, useConversionExportMutation,
+  useConversionOverviewQuery, useConversionTrendQuery, type ConversionDimension, type ConversionFilters, type ConversionRow, type MetricKey,
+} from '@/service/api/conversionAnalyticsApi';
 
-const PRODUCT_ROWS = [
-  { id: 1, name: 'Pegatto Education', icon: GraduationCap, iconTone: 'text-purple-600', leads: 4850, qualified: 1310, demos: 362, proposals: 148, customers: 67, rate: '13.8%', dealValue: '₹ 2.10 Cr', trend: '+4.9 pp' },
-  { id: 2, name: 'Pegatto IT', icon: Code2, iconTone: 'text-slate-700', leads: 3120, qualified: 832, demos: 216, proposals: 94, customers: 39, rate: '12.6%', dealValue: '₹ 1.20 Cr', trend: '+3.7 pp' },
-  { id: 3, name: 'Pegatto Retail', icon: ShoppingBag, iconTone: 'text-amber-600', leads: 2340, qualified: 560, demos: 142, proposals: 56, customers: 24, rate: '10.2%', dealValue: '₹ 0.84 Cr', trend: '+3.1 pp' },
-  { id: 4, name: 'Pegatto Real Estate', icon: Building2, iconTone: 'text-slate-700', leads: 1680, qualified: 316, demos: 78, proposals: 32, customers: 15, rate: '8.9%', dealValue: '₹ 0.60 Cr', trend: '+2.4 pp' },
-  { id: 5, name: 'Pegatto People', icon: Users, iconTone: 'text-indigo-600', leads: 1490, qualified: 228, demos: 64, proposals: 26, customers: 14, rate: '9.7%', dealValue: '₹ 0.68 Cr', trend: '+2.9 pp' },
-];
+const CARD_STYLES = {
+  leads: { icon: Users, tone: 'from-blue-50 to-blue-100/70 text-blue-700' },
+  demos: { icon: Monitor, tone: 'from-emerald-50 to-emerald-100/70 text-emerald-700' },
+  proposals: { icon: Handshake, tone: 'from-amber-50 to-amber-100/70 text-amber-700' },
+  converted_customers: { icon: Layers, tone: 'from-violet-50 to-violet-100/70 text-violet-700' },
+  overall_conversion_rate: { icon: Target, tone: 'from-rose-50 to-rose-100/70 text-rose-700' },
+  converted_deal_value: { icon: IndianRupee, tone: 'from-indigo-50 to-indigo-100/70 text-indigo-700' },
+};
+const DIMENSION_LABELS: Record<ConversionDimension, string> = {
+  product: 'Product', channel: 'Channel', campaign: 'Campaign', region: 'Region', partner: 'Partner',
+};
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+const numbers = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+const shortDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fullDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const sectionClass = 'min-w-0 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs';
+
+function formatMetric(key: MetricKey, value: number, delta = false) {
+  if (key === 'converted_deal_value') return currency.format(value);
+  if (key === 'overall_conversion_rate') return `${numbers.format(value)}${delta ? ' pp' : '%'}`;
+  return numbers.format(value);
+}
+
+function formatDelta(key: MetricKey, delta: number) {
+  return `${delta > 0 ? '+' : ''}${formatMetric(key, delta, true)}`;
+}
+
+function RateBreakdown({ rows, empty }: { rows: ConversionRow[]; empty: string }) {
+  return rows.length ? (
+    <ul className="space-y-2 pt-2">
+      {rows.map((row) => (
+        <li key={row.name} className="grid grid-cols-[minmax(0,1fr)_3rem] items-center gap-x-2 text-xs">
+          <span className="truncate font-medium text-slate-700" title={row.name}>{row.name}</span>
+          <span className="text-right font-semibold text-slate-900">{numbers.format(row.conversion_rate)}%</span>
+          <div className="col-span-2 mt-1 h-1.5 rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-violet-500" style={{ width: `${Math.min(100, row.conversion_rate)}%` }} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  ) : <p className="pt-2 text-xs text-slate-500">{empty}</p>;
+}
 
 export function ConversionAnalyticsScreen() {
-  const [dimension, setDimension] = useState<'product' | 'channel' | 'campaign' | 'region' | 'partner'>('product');
+  const [selectedDimension, setDimension] = useState<ConversionDimension>();
+  const [selectedPeriod, setPeriod] = useState<string>();
+  const [appliedRange, setAppliedRange] = useState<ConversionFilters>();
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [product, setProduct] = useState('');
+  const lookups = useGetLeadsLookupsQuery().data;
+  const growthLookups = lookups?.growth;
+  const defaultDimension = conversionDimensions.find((value) => value === lookups?.defaults?.conversion_dimensions);
+  const defaultPeriod = lookups?.defaults?.conversion_periods ?? '90';
+  const dimension = selectedDimension ?? defaultDimension ?? 'product';
+  const period = selectedPeriod ?? defaultPeriod;
+  const configuredDimensions = conversionDimensions.filter((value) => growthLookups?.conversion_dimensions?.includes(value));
+  const dimensions = configuredDimensions.length ? [...new Set([dimension, ...configuredDimensions])] : conversionDimensions;
+  const configuredPeriods = growthLookups?.conversion_periods ?? ['30', '90', '180'];
+  const periods = [...new Set([...(period === 'custom' ? [] : [period]), ...configuredPeriods])].sort((a, b) => Number(a) - Number(b));
+  const products = useGetLeadProductDropdownQuery();
+  const filters = { ...(appliedRange ?? { days: Number(defaultPeriod) }), Product_Id: product ? Number(product) : undefined };
+  const breakdownFilters = { ...filters, by: dimension };
+  const overview = useConversionOverviewQuery(filters);
+  const breakdown = useConversionBreakdownQuery(breakdownFilters);
+  const trend = useConversionTrendQuery(filters);
+  const comparison = useConversionComparisonQuery(filters);
+  const [exportAnalytics, exporting] = useConversionExportMutation();
+  const data = overview.currentData;
+  const comparisonData = comparison.currentData;
+  const rows = breakdown.currentData?.results ?? [];
+  const invalidDateRange = Boolean(fromDate && toDate && fromDate > toDate);
 
-  const handleExport = () => {
-    const csv = [
-      'Product,Leads,Qualified,Demos,Proposals,Customers,Conversion Rate,Deal Value,Trend',
-      ...PRODUCT_ROWS.map((r) => `"${r.name}",${r.leads},${r.qualified},${r.demos},${r.proposals},${r.customers},"${r.rate}","${r.dealValue}","${r.trend}"`),
-    ].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'conversion-analytics.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Exported conversion analytics CSV');
-  };
+  function changePeriod(value: string) {
+    setPeriod(value);
+    if (value !== 'custom') {
+      setAppliedRange({ days: Number(value) });
+    } else if (data) {
+      setFromDate(data.date_range.fromdate);
+      setToDate(data.date_range.todate);
+    }
+  }
+
+  async function handleExport() {
+    try {
+      const csv = await exportAnalytics(breakdownFilters).unwrap();
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `conversion_analytics_${dimension}.csv`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      const payload = error && typeof error === 'object' && 'data' in error ? error.data : undefined;
+      toast.error(payload && typeof payload === 'object' && 'Error' in payload
+        ? String(payload.Error) : 'Could not export conversion analytics');
+    }
+  }
+
+  const chartData = trend.currentData?.series.map((point) => ({
+    ...point,
+    label: trend.currentData?.granularity === 'day' ? shortDate.format(new Date(point.date)) :
+      trend.currentData?.granularity === 'year' ? String(point.year) : `${point.month} ${point.year}`,
+  })) ?? [];
 
   return (
-    <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="min-h-screen space-y-4 bg-[#f8f9fc] p-4 md:p-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-100 bg-indigo-50 text-[#6222cc]">
             <BarChart3 className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-lg md:text-xl font-bold text-slate-900">Conversion Analytics</h1>
-            <p className="text-xs text-slate-500">Analyse conversion across the entire customer journey — from lead to enquiry, demo, proposal and paid customer.</p>
+            <h1 className="text-lg font-bold text-slate-900 md:text-xl">Conversion Analytics</h1>
+            <p className="text-xs text-slate-500">Compare lead, demo, proposal, and first customer win activity.</p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <Button type="button" size="sm" onClick={handleExport} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
-            <Download className="h-3.5 w-3.5" /> Export
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Analytics settings opened')} className="h-9 text-xs gap-1.5 bg-white">
-            <Settings className="h-3.5 w-3.5" /> Analytics Settings
-          </Button>
-        </div>
-      </div>
+        <Button type="button" size="sm" onClick={handleExport} disabled={exporting.isLoading} className="gap-1.5 bg-[#6222cc] text-white hover:bg-[#521cb0]">
+          <Download className="h-3.5 w-3.5" /> {exporting.isLoading ? 'Exporting…' : 'Export CSV'}
+        </Button>
+      </header>
 
-      {/* 6 KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {[
-          { label: 'Leads / Enquiries', value: '12,480', icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Demos', value: 862, icon: Monitor, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Proposals', value: 356, icon: Handshake, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Converted Customers', value: 142, icon: Layers, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Overall Conversion Rate', value: '11.4%', icon: Target, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-          { label: 'Converted Deal Value', value: '₹ 5.42 Cr', icon: IndianRupee, bg: 'from-[#eef2ff] to-[#e0e7ff]/60', iconText: 'text-[#6222cc]' },
-        ].map((k) => (
-          <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-3.5 flex items-center gap-3 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-            <div className={cn('h-10 w-10 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-              <k.icon className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-lg font-bold text-slate-900 leading-none truncate">{k.value}</div>
-              <div className="text-[11px] font-semibold text-slate-600 mt-1 truncate">{k.label}</div>
-            </div>
-          </div>
-        ))}
-      </div>
+      <form className={cn(sectionClass, 'flex flex-wrap items-center gap-3 text-xs')} onSubmit={(event) => {
+        event.preventDefault();
+        if (period === 'custom' && fromDate && toDate && !invalidDateRange) {
+          setAppliedRange({ fromdate: fromDate, todate: toDate });
+        }
+      }}>
+        <label className="flex items-center gap-2">
+          Period
+          <select value={period} onChange={(event) => changePeriod(event.target.value)} className="h-9 rounded-md border bg-white px-2">
+            {periods.map((value) => <option key={value} value={value}>Last {value} days</option>)}
+            <option value="custom">Custom range</option>
+          </select>
+        </label>
+        {period === 'custom' && <>
+          <label className="flex items-center gap-2">From <Input type="date" className="h-9 w-auto text-xs" required value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} /></label>
+          <label className="flex items-center gap-2">To <Input type="date" className="h-9 w-auto text-xs" required value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} /></label>
+          <Button type="submit" size="sm" variant="outline" disabled={!fromDate || !toDate || invalidDateRange}>Apply dates</Button>
+          {invalidDateRange && <span role="alert" className="text-red-700">End date must be on or after the start date.</span>}
+        </>}
+        <label className="flex items-center gap-2">
+          Product
+          <select value={product} onChange={(event) => setProduct(event.target.value)} className="h-9 rounded-md border bg-white px-2">
+            <option value="">All products</option>
+            {(products.data ?? []).map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        {products.isError && <span role="alert" className="text-red-700">Could not load products.</span>}
+        {data && <p className="text-slate-500">
+          {fullDate.format(new Date(data.date_range.fromdate))} – {fullDate.format(new Date(data.date_range.todate))}
+        </p>}
+      </form>
 
-      {/* Top 3 Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Lead to Customer Conversion Funnel</div>
-          <div className="space-y-1.5 pt-1">
-            {[
-              { count: '12,480', label: 'Leads / Enquiries', w: '100%', bg: 'bg-[#7c3aed] text-white' },
-              { count: '3,246', label: 'Qualified (26.0%)', w: '88%', bg: 'bg-[#3b82f6] text-white' },
-              { count: '862', label: 'Demos (6.9%)', w: '76%', bg: 'bg-[#06b6d4] text-white' },
-              { count: '356', label: 'Proposals (2.9%)', w: '64%', bg: 'bg-[#34d399] text-slate-900' },
-              { count: '142', label: 'Customers (11.4%)', w: '52%', bg: 'bg-[#86efac] text-slate-900' },
-            ].map((s) => (
-              <div key={s.label} className="mx-auto rounded-md py-1 px-3 flex items-center justify-between text-xs font-bold" style={{ width: s.w }}>
-                <span className={cn('w-full rounded-md py-1 px-3 flex items-center justify-between', s.bg)}>
-                  <span>{s.count}</span>
-                  <span className="text-[11px] font-medium">{s.label}</span>
-                </span>
+      {overview.isFetching && !data && <p role="status" className="text-xs text-slate-500">Loading conversion overview…</p>}
+      {overview.isError && <p role="alert" className="text-xs text-red-700">Could not load the conversion overview.</p>}
+      {comparison.isError && <p role="alert" className="text-xs text-red-700">Could not load the previous-period comparison.</p>}
+      {comparisonData && <p className="text-xs text-slate-500">
+        Compared with {fullDate.format(new Date(comparisonData.previous_date_range.fromdate))} – {fullDate.format(new Date(comparisonData.previous_date_range.todate))}
+      </p>}
+
+      {data && <>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {data.cards.map((card) => {
+            const style = CARD_STYLES[card.key as keyof typeof CARD_STYLES];
+            const Icon = style?.icon ?? BarChart3;
+            const delta = comparisonData?.metrics[card.key]?.delta;
+            return (
+              <div key={card.key} className={cn('rounded-2xl border border-white bg-gradient-to-br p-3 shadow-sm', style?.tone)}>
+                <div className="flex items-center gap-2"><Icon className="h-4 w-4 shrink-0" /><span className="text-[11px] font-semibold">{card.label}</span></div>
+                <div className="my-1 text-lg font-bold text-slate-900">{formatMetric(card.key, card.value)}</div>
+                {delta !== undefined && <div className={cn('text-[11px] font-semibold', delta < 0 ? 'text-red-700' : delta > 0 ? 'text-emerald-700' : 'text-slate-600')}>{formatDelta(card.key, delta)} vs previous</div>}
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
 
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-bold text-slate-900">Conversion Rate Trend</div>
-            <span className="px-2 py-0.5 rounded-md bg-[#6222cc] text-white text-[11px] font-bold">11.4%</span>
-          </div>
-          <svg viewBox="0 0 300 120" className="w-full h-32">
-            <defs>
-              <linearGradient id="convGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#7c3aed" stopOpacity="0.02" />
-              </linearGradient>
-            </defs>
-            <path d="M 25 82 L 75 74 L 125 66 L 175 56 L 225 44 L 275 30 L 275 102 L 25 102 Z" fill="url(#convGrad)" />
-            <path d="M 25 82 L 75 74 L 125 66 L 175 56 L 225 44 L 275 30" fill="none" stroke="#6d28d9" strokeWidth="2.2" />
-            {[
-              [25, 82, 'Jul', '6.8%'],
-              [75, 74, 'Aug', '7.4%'],
-              [125, 66, 'Sep', '8.1%'],
-              [175, 56, 'Oct', '9.2%'],
-              [225, 44, 'Nov', '10.5%'],
-              [275, 30, 'Dec', ''],
-            ].map(([cx, cy, m, v]) => (
-              <g key={String(m)}>
-                <circle cx={Number(cx)} cy={Number(cy)} r="3.5" fill="#ffffff" stroke="#6d28d9" strokeWidth="2" />
-                {v && <text x={Number(cx)} y={Number(cy) - 8} textAnchor="middle" fontSize="8.5" fontWeight="600" fill="#334155">{v}</text>}
-                <text x={Number(cx)} y="115" textAnchor="middle" fontSize="9" fill="#64748b">{m}</text>
-              </g>
-            ))}
-          </svg>
-        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <section className={sectionClass}>
+            <h2 className="text-sm font-bold text-slate-900">Lead to Customer Funnel</h2>
+            <p className="pt-1 text-[11px] text-slate-500">Stage totals for the selected period. Customers count at their first linked win in scope.</p>
+            <ul className="space-y-2 pt-2">
+              {data.funnel.map((stage) => (
+                <li key={stage.key} className="text-xs text-slate-700">
+                  <div className="flex justify-between gap-2"><span>{stage.label}</span><span className="font-semibold">{numbers.format(stage.count)} ({numbers.format(stage.percentage)}%)</span></div>
+                  <div className="mt-1 h-2 rounded bg-slate-100"><div className="h-full rounded bg-violet-500" style={{ width: `${Math.min(100, stage.percentage)}%` }} /></div>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2.5">
-          <div className="text-sm font-bold text-slate-900">Conversion by Product / Edition</div>
-          <div className="space-y-2.5 pt-1 text-xs">
-            {[
-              { name: 'Education', pct: '13.8%', w: '88%', color: 'bg-[#7c3aed]' },
-              { name: 'IT', pct: '12.6%', w: '80%', color: 'bg-[#3b82f6]' },
-              { name: 'Retail', pct: '10.2%', w: '66%', color: 'bg-[#06b6d4]' },
-              { name: 'Real Estate', pct: '8.9%', w: '56%', color: 'bg-[#34d399]' },
-              { name: 'People (HRMS)', pct: '9.7%', w: '62%', color: 'bg-[#84cc16]' },
-            ].map((bar) => (
-              <div key={bar.name} className="grid grid-cols-12 items-center gap-2">
-                <span className="col-span-4 font-semibold text-slate-700 truncate">{bar.name}</span>
-                <div className="col-span-6 h-3.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div className={cn('h-full rounded-full', bar.color)} style={{ width: bar.w }} />
+          <section className={sectionClass}>
+            <h2 className="text-sm font-bold text-slate-900">Conversion Rate Trend</h2>
+            {trend.isError ? <p role="alert" className="pt-2 text-xs text-red-700">Could not load the conversion trend.</p> :
+              trend.isFetching && !trend.currentData ? <p role="status" className="pt-2 text-xs text-slate-500">Loading trend…</p> :
+              chartData.some((point) => point.leads || point.customers) ? (
+                <div className="mt-2 h-44 min-w-0" aria-label="Conversion percentage over the selected period">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData} accessibilityLayer margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="#e2e8f0" />
+                      <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={18} />
+                      <YAxis tick={{ fontSize: 10 }} tickFormatter={(value) => `${value}%`} />
+                      <Tooltip formatter={(value) => [`${value}%`, 'Conversion rate']} />
+                      <Line type="linear" dataKey="conversion_rate" stroke="#6222cc" strokeWidth={2} dot={chartData.length <= 12} />
+                    </LineChart>
+                  </ResponsiveContainer>
                 </div>
-                <span className="col-span-2 text-right font-bold text-slate-800">{bar.pct}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+              ) : <p className="pt-2 text-xs text-slate-500">No conversion activity in this period.</p>}
+          </section>
 
-      {/* Middle 3 Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
-          <div className="text-sm font-bold text-slate-900">Key Conversion Metrics</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {[
-              { pct: '26.0%', label: 'Lead -> Qualified' },
-              { pct: '26.6%', label: 'Qualified -> Demo' },
-              { pct: '41.3%', label: 'Demo -> Proposal' },
-              { pct: '39.9%', label: 'Proposal -> Customer' },
-            ].map((m) => (
-              <div key={m.label} className="p-3 rounded-xl bg-slate-50 border border-slate-100 text-center">
-                <div className="text-base font-bold text-slate-900">{m.pct}</div>
-                <div className="text-[10px] font-medium text-slate-500 mt-1">{m.label}</div>
-              </div>
-            ))}
-          </div>
+          <section className={sectionClass}>
+            <h2 className="text-sm font-bold text-slate-900">Conversion by Product</h2>
+            <RateBreakdown rows={data.conversion_by_product.slice(0, 5)} empty="No product activity in this period." />
+          </section>
         </div>
 
-        <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Conversion by Channel</div>
-          <div className="flex items-center gap-3">
-            <div className="relative h-24 w-24 shrink-0">
-              <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#e2e8f0" strokeWidth="4.2" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#22c55e" strokeWidth="4.2" strokeDasharray="24 88" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#3b82f6" strokeWidth="4.2" strokeDasharray="20 88" strokeDashoffset="-24" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#f59e0b" strokeWidth="4.2" strokeDasharray="16 88" strokeDashoffset="-44" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#8b5cf6" strokeWidth="4.2" strokeDasharray="14 88" strokeDashoffset="-60" />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-sm font-bold text-slate-900">11.4%</span>
-                <span className="text-[9px] text-slate-500">Overall</span>
-              </div>
-            </div>
-            <div className="flex-1 space-y-1 text-[11px]">
-              {[
-                ['WhatsApp', '14.8%', 'bg-emerald-500'],
-                ['Website', '12.9%', 'bg-blue-500'],
-                ['Referral', '12.1%', 'bg-amber-500'],
-                ['LinkedIn', '10.6%', 'bg-violet-500'],
-                ['Email', '8.7%', 'bg-pink-500'],
-              ].map(([n, p, c]) => (
-                <div key={n} className="flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 text-slate-700"><span className={cn('h-2 w-2 rounded-full', c)} />{n}</span>
-                  <span className="font-semibold text-slate-900">{p}</span>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <section className={cn(sectionClass, 'lg:col-span-5')}>
+            <h2 className="text-sm font-bold text-slate-900">Period Activity Ratios</h2>
+            <dl className="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-4">
+              {([
+                ['Lead to Qualified', data.key_conversion_metrics.lead_to_qualified],
+                ['Qualified to Demo', data.key_conversion_metrics.qualified_to_demo],
+                ['Demo to Proposal', data.key_conversion_metrics.demo_to_proposal],
+                ['Proposal to Customer', data.key_conversion_metrics.proposal_to_customer],
+              ] as const).map(([label, percent]) => (
+                <div key={label} className="rounded-xl border border-slate-100 bg-slate-50 p-2 text-center">
+                  <dt className="text-[11px] text-slate-600">{label}</dt>
+                  <dd className="text-base font-bold">{numbers.format(percent)}%</dd>
                 </div>
               ))}
-            </div>
-          </div>
+            </dl>
+          </section>
+          <section className={cn(sectionClass, 'lg:col-span-3')}>
+            <h2 className="text-sm font-bold text-slate-900">Conversion by Channel</h2>
+            <RateBreakdown rows={data.conversion_by_channel.breakdown.slice(0, 5)} empty="No channel activity in this period." />
+          </section>
+          <section className={cn(sectionClass, 'border-amber-100 bg-amber-50/70 lg:col-span-4')}>
+            <h2 className="flex items-center gap-1.5 text-sm font-bold text-slate-900"><Lightbulb className="h-4 w-4 text-amber-600" /> Insights</h2>
+            <ul className="space-y-1.5 pt-2 text-xs text-slate-700">
+              {data.insights.map((insight) => (
+                <li key={insight} className="flex items-start gap-2"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" /> {insight}</li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </>}
+
+      <section className={cn(sectionClass, 'space-y-3')}>
+        <div aria-label="Breakdown dimension" className="flex flex-wrap items-center gap-4 border-b border-slate-100 pb-2.5 text-xs font-semibold">
+          {dimensions.map((value) => (
+            <button key={value} type="button" aria-pressed={value === dimension} onClick={() => setDimension(value)}
+              className={cn('-mb-2.5 cursor-pointer border-b-2 pb-2', value === dimension ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
+              By {DIMENSION_LABELS[value]}
+            </button>
+          ))}
         </div>
 
-        <div className="lg:col-span-4 bg-[#fffbeb]/70 rounded-2xl border border-amber-100 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <Lightbulb className="h-4 w-4 text-amber-500" /> Insights
-          </div>
-          <ul className="space-y-1.5 text-xs text-slate-700">
-            <li className="flex items-start gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" /> Overall conversion rate: <strong>11.4% (+4.6 pp MoM)</strong>.</li>
-            <li className="flex items-start gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" /> <strong>Education</strong> has the highest conversion (<strong>13.8%</strong>).</li>
-            <li className="flex items-start gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" /> Referral leads convert <strong>27% better</strong> than average.</li>
-            <li className="flex items-start gap-2"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" /> Demo &rarr; Proposal conversion can be improved (current: <strong>41.3%</strong>).</li>
-          </ul>
-        </div>
-      </div>
-
-      {/* Bottom Breakdown Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <div className="flex items-center gap-5 text-xs font-semibold">
-            {[
-              { id: 'product', label: 'By Product' },
-              { id: 'channel', label: 'By Channel' },
-              { id: 'campaign', label: 'By Campaign' },
-              { id: 'region', label: 'By Region' },
-              { id: 'partner', label: 'By Partner' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setDimension(t.id as any)}
-                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', dimension === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-          <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1.5">
-            <Calendar className="h-3.5 w-3.5" /> Last 90 Days
-          </Button>
-        </div>
+        {dimension === 'region' && <p className="text-xs text-slate-500">
+          Grouped by city. Deals use the city from a linked lead or customer account. Records without a usable city appear under Unattributed.
+        </p>}
 
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                <th className="py-2.5 px-2">#</th>
-                <th className="py-2.5 px-2">Product / Edition</th>
-                <th className="py-2.5 px-2 text-right">Leads / Enquiries</th>
-                <th className="py-2.5 px-2 text-right">Qualified</th>
-                <th className="py-2.5 px-2 text-right">Demos</th>
-                <th className="py-2.5 px-2 text-right">Proposals</th>
-                <th className="py-2.5 px-2 text-right">Customers</th>
-                <th className="py-2.5 px-2 text-center">Conversion Rate</th>
-                <th className="py-2.5 px-2 text-right">Deal Value</th>
-                <th className="py-2.5 px-2 text-right">Trend (vs. Previous 90 Days)</th>
+              <tr className="border-b text-slate-600">
+                <th scope="col" className="px-2 py-2.5 text-left">#</th>
+                <th scope="col" className="px-2 py-2.5 text-left">{DIMENSION_LABELS[dimension]}</th>
+                {['Leads / Enquiries', 'Qualified', 'Demos', 'Proposals', 'Customers', 'Conversion Rate', 'Deal Value', 'Trend vs Previous Period'].map((label) => (
+                  <th key={label} scope="col" className="px-2 py-2.5 text-right">{label}</th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {PRODUCT_ROWS.map((r) => {
-                const Icon = r.icon;
-                return (
-                  <tr key={r.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-2 text-slate-500">{r.id}</td>
-                    <td className="py-3 px-2 font-semibold text-slate-900">
-                      <span className="inline-flex items-center gap-2"><Icon className={cn('h-4 w-4', r.iconTone)} /> {r.name}</span>
-                    </td>
-                    <td className="py-3 px-2 text-right font-semibold text-slate-800">{r.leads.toLocaleString()}</td>
-                    <td className="py-3 px-2 text-right text-slate-700">{r.qualified.toLocaleString()}</td>
-                    <td className="py-3 px-2 text-right text-slate-700">{r.demos}</td>
-                    <td className="py-3 px-2 text-right text-slate-700">{r.proposals}</td>
-                    <td className="py-3 px-2 text-right font-semibold text-slate-800">{r.customers}</td>
-                    <td className="py-3 px-2 text-center"><span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">{r.rate}</span></td>
-                    <td className="py-3 px-2 text-right font-bold text-slate-900">{r.dealValue}</td>
-                    <td className="py-3 px-2 text-right text-emerald-600 font-semibold">
-                      <span className="inline-flex items-center gap-1"><TrendingUp className="h-3.5 w-3.5" /> {r.trend}</span>
-                    </td>
-                  </tr>
-                );
-              })}
+              {(breakdown.isError || (breakdown.isFetching && !breakdown.currentData) || !rows.length) && (
+                <tr><td colSpan={10} role="status" className="p-4 text-center text-slate-500">
+                  {breakdown.isError ? 'Could not load the breakdown.' : breakdown.isFetching ? 'Loading breakdown…' : 'No results for this period.'}
+                </td></tr>
+              )}
+              {rows.map((row) => (
+                <tr key={row.name} className="text-right hover:bg-slate-50/70">
+                  <td className="px-2 py-3 text-left text-slate-500">{row.rank}</td>
+                  <th scope="row" className="px-2 py-3 text-left font-semibold text-slate-900">{row.name}</th>
+                  {[row.leads, row.qualified, row.demos, row.proposals, row.customers].map((value, index) => (
+                    <td key={index} className="px-2 py-3 text-slate-700">{numbers.format(value)}</td>
+                  ))}
+                  <td className="px-2 py-3 font-semibold">{numbers.format(row.conversion_rate)}%</td>
+                  <td className="whitespace-nowrap px-2 py-3 font-semibold">{currency.format(row.deal_value)}</td>
+                  <td className={cn('whitespace-nowrap px-2 py-3 font-semibold', row.trend_pp > 0 && 'text-emerald-700', row.trend_pp < 0 && 'text-red-700')}>
+                    {formatDelta('overall_conversion_rate', row.trend_pp)}
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

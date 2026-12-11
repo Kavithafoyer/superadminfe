@@ -1,1000 +1,427 @@
-'use client';
+﻿'use client';
 
-import React, { useMemo, useState } from 'react';
-import {
-  CheckCircle2,
-  Coins,
-  Globe,
-  Link2,
-  Pencil,
-  Plus,
-  Search,
-  Settings,
-  Trash2,
-  TrendingUp,
-  Users,
-  X,
-} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
+import { Download, Eye, Globe, MoreVertical, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Card } from '@/components/ui/card';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { StatusPill, ToggleSwitch } from '@/components/integrations/IntegrationShared';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
 import {
-  MasterKpiCard,
-  SettingsMasterFooter,
-  SettingsMasterHeader,
-} from './SettingsMasterShared';
+  exportCountryCurrency, useCountryCurrencyDetailQuery, useCountryCurrencyListQuery,
+  useCountryCurrencyOptionsQuery, useDeleteCountryCurrencyMutation, useSaveCountryCurrencyMutation,
+  type CountryCurrencyRecord, type CountryCurrencyResource, type CountryCurrencyValues,
+} from '@/service/api/countryCurrencyApi';
+import { SettingsMasterHeader } from './SettingsMasterShared';
 
-type CcMainTab = 'countries' | 'currencies' | 'exchange-rates' | 'mapping' | 'settings';
+type Field = {
+  key: string;
+  label: string;
+  type?: 'number' | 'date' | 'boolean';
+  lookup?: 'Country' | 'Currency';
+  lookupByCode?: boolean;
+  choices?: readonly string[];
+  optional?: boolean;
+  defaultValue?: string | boolean;
+  maxLength?: number;
+};
 
-interface CountryRecord {
-  id: string;
-  name: string;
-  isoCode: string;
-  region: string;
-  defaultCurrency: string;
-  active: boolean;
+const statusField: Field = { key: 'Status', label: 'Status', choices: ['Active', 'Inactive'], defaultValue: 'Active' };
+const regionField: Field = {
+  key: 'Region', label: 'Region', optional: true,
+  choices: ['Africa', 'Asia', 'Europe', 'Middle East', 'North America', 'Oceania', 'South America'],
+};
+
+const resources: { resource: CountryCurrencyResource; label: string; singular: string; fields: Field[]; filters: string[] }[] = [
+  {
+    resource: 'Country', label: 'Countries', singular: 'Country', filters: ['Status', 'Region'],
+    fields: [
+      { key: 'Country_Name', label: 'Country Name' },
+      { key: 'ISO_Code', label: 'ISO Code', maxLength: 2 },
+      regionField,
+      { key: 'Default_Currency_Code', label: 'Default Currency', lookup: 'Currency', lookupByCode: true, optional: true },
+      statusField,
+    ],
+  },
+  {
+    resource: 'Currency', label: 'Currencies', singular: 'Currency', filters: ['Status'],
+    fields: [
+      { key: 'Currency_Name', label: 'Currency Name' },
+      { key: 'Currency_Code', label: 'Currency Code', maxLength: 3 },
+      { key: 'Symbol', label: 'Symbol', optional: true },
+      { key: 'Decimal_Places', label: 'Decimal Places', type: 'number', defaultValue: '2' },
+      statusField,
+    ],
+  },
+  {
+    resource: 'ExchangeRate', label: 'Exchange Rates', singular: 'Exchange Rate', filters: ['From_Currency_Id', 'To_Currency_Id', 'Status'],
+    fields: [
+      { key: 'From_Currency_Id', label: 'Base Currency', lookup: 'Currency' },
+      { key: 'To_Currency_Id', label: 'Target Currency', lookup: 'Currency' },
+      { key: 'Rate', label: 'Exchange Rate', type: 'number' },
+      { key: 'Effective_Date', label: 'Effective Date', type: 'date', optional: true },
+      { key: 'Source', label: 'Source', optional: true },
+      statusField,
+    ],
+  },
+  {
+    resource: 'CountryCurrencyMapping', label: 'Country-Currency Mapping', singular: 'Mapping', filters: ['Country_Id', 'Currency_Id', 'Status'],
+    fields: [
+      { key: 'Country_Id', label: 'Country', lookup: 'Country' },
+      { key: 'Currency_Id', label: 'Currency', lookup: 'Currency' },
+      { key: 'Is_Default', label: 'Default Currency', type: 'boolean', defaultValue: true },
+      statusField,
+    ],
+  },
+  {
+    resource: 'CountryCurrencySettings', label: 'Settings', singular: 'Settings Record', filters: ['Status'],
+    fields: [
+      { key: 'Default_Country_Id', label: 'Default Country', lookup: 'Country', optional: true },
+      { key: 'Default_Currency_Id', label: 'Default Currency', lookup: 'Currency', optional: true },
+      { key: 'Exchange_Rate_Source', label: 'Exchange Rate Source', choices: ['Manual', 'Open Exchange Rates', 'European Central Bank'], defaultValue: 'Manual' },
+      { key: 'Auto_Update_Rates', label: 'Auto Update Exchange Rates', type: 'boolean', defaultValue: false },
+      { key: 'Status', label: 'Status', choices: ['Draft', 'Published'], defaultValue: 'Published' },
+    ],
+  },
+];
+
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs';
+const pageSize = 10;
+
+function errorMessage(error: unknown) {
+  if (error && typeof error === 'object' && 'data' in error) {
+    const data = error.data;
+    const message = typeof data === 'string' ? data : data && typeof data === 'object' && 'Error' in data ? data.Error : '';
+    if (typeof message === 'string' && /relation ["'](?:Country|Currency|ExchangeRate|CountryCurrencyMapping|CountryCurrencySettings)["'] does not exist/i.test(message)) {
+      return 'The Country & Currency database tables are missing.';
+    }
+  }
+  if (error && typeof error === 'object' && 'data' in error && error.data && typeof error.data === 'object') {
+    const detail = error.data as Record<string, unknown>;
+    return Object.entries(detail).map(([field, value]) => {
+      const message = Array.isArray(value) ? value.join(' ') : String(value);
+      return ['Error', 'error', 'detail'].includes(field) ? message : `${field.replaceAll('_', ' ')}: ${message}`;
+    }).join(' ') || 'The request failed. Try again.';
+  }
+  return 'The request failed. Try again.';
 }
 
-interface CurrencyRecord {
-  id: string;
-  name: string;
-  code: string;
-  symbol: string;
-  decimal: number;
-  active: boolean;
-  rateToInr: string;
+function lookupId(value: unknown) {
+  if (typeof value === 'object' && value !== null && 'id' in value) return String(value.id);
+  return value == null ? '' : String(value);
 }
 
-const INITIAL_COUNTRIES: CountryRecord[] = [
-  { id: 'c-in', name: 'India', isoCode: 'IN', region: 'Asia', defaultCurrency: 'INR (₹)', active: true },
-  { id: 'c-us', name: 'United States', isoCode: 'US', region: 'North America', defaultCurrency: 'USD ($)', active: true },
-  { id: 'c-gb', name: 'United Kingdom', isoCode: 'GB', region: 'Europe', defaultCurrency: 'GBP (£)', active: true },
-  { id: 'c-sg', name: 'Singapore', isoCode: 'SG', region: 'Asia', defaultCurrency: 'SGD (S$)', active: true },
-  { id: 'c-au', name: 'Australia', isoCode: 'AU', region: 'Oceania', defaultCurrency: 'AUD (A$)', active: true },
-];
+function optionLabel(record: CountryCurrencyRecord, resource: 'Country' | 'Currency') {
+  const name = resource === 'Country' ? record.Country_Name : record.Currency_Name;
+  const code = resource === 'Country' ? record.ISO_Code : record.Currency_Code;
+  return [name, code].filter(Boolean).join(' · ') || String(record.id);
+}
 
-const INITIAL_CURRENCIES: CurrencyRecord[] = [
-  { id: 'cur-inr', name: 'Indian Rupee', code: 'INR', symbol: '₹', decimal: 2, active: true, rateToInr: '1.00' },
-  { id: 'cur-usd', name: 'US Dollar', code: 'USD', symbol: '$', decimal: 2, active: true, rateToInr: '84.50' },
-  { id: 'cur-gbp', name: 'British Pound', code: 'GBP', symbol: '£', decimal: 2, active: true, rateToInr: '107.20' },
-  { id: 'cur-eur', name: 'Euro', code: 'EUR', symbol: '€', decimal: 2, active: true, rateToInr: '91.40' },
-  { id: 'cur-sgd', name: 'Singapore Dollar', code: 'SGD', symbol: 'S$', decimal: 2, active: true, rateToInr: '63.10' },
-];
+type Lookups = Record<'Country' | 'Currency', CountryCurrencyRecord[]>;
 
-const TABS: Array<{ id: CcMainTab; label: string }> = [
-  { id: 'countries', label: 'Countries' },
-  { id: 'currencies', label: 'Currencies' },
-  { id: 'exchange-rates', label: 'Exchange Rates' },
-  { id: 'mapping', label: 'Country-Currency Mapping' },
-  { id: 'settings', label: 'Settings' },
-];
+function optionValue(record: CountryCurrencyRecord, field: Field) {
+  return field.lookupByCode ? String(record.Currency_Code ?? '') : String(record.id);
+}
 
-const REGIONS = ['Asia', 'North America', 'Europe', 'Oceania', 'Middle East', 'Africa'];
+function displayValue(record: CountryCurrencyRecord, field: Field, lookups: Lookups) {
+  const value = record[field.key];
+  if (value == null || value === '') return '—';
+  if (field.lookup) {
+    const match = lookups[field.lookup].find((option) => optionValue(option, field) === lookupId(value));
+    if (match) return optionLabel(match, field.lookup);
+    if (typeof value === 'object' && 'id' in value) return optionLabel(value as CountryCurrencyRecord, field.lookup);
+    return lookupId(value);
+  }
+  return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
+}
+
+function rowTitle(record: CountryCurrencyRecord, fields: Field[], lookups: Lookups) {
+  return displayValue(record, fields[0], lookups);
+}
+
+function Options({ field, lookups, current }: { field: Field; lookups: Lookups; current: string }) {
+  if (field.lookup) {
+    const resource = field.lookup;
+    const options = lookups[resource].filter((option) => optionValue(option, field));
+    return <>
+      {current && !options.some((option) => optionValue(option, field) === current) && <option value={current}>{current}</option>}
+      {options.map((option) => <option key={option.id} value={optionValue(option, field)}>{optionLabel(option, resource)}</option>)}
+    </>;
+  }
+  const choices = field.choices ?? [];
+  return <>
+    {current && !choices.includes(current) && <option value={current}>{current}</option>}
+    {choices.map((choice) => <option key={choice}>{choice}</option>)}
+  </>;
+}
+
+function Editor({
+  resource, fields, record, lookups, saving, close, save,
+}: {
+  resource: CountryCurrencyResource;
+  fields: Field[];
+  record?: CountryCurrencyRecord;
+  lookups: Lookups;
+  saving: boolean;
+  close: () => void;
+  save: (values: CountryCurrencyValues) => Promise<void>;
+}) {
+  const [error, setError] = useState('');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const values: CountryCurrencyValues = {};
+    for (const field of fields) {
+      const value = String(data.get(field.key) ?? '').trim();
+      if (field.type === 'boolean') values[field.key] = data.has(field.key);
+      else if (!value && !field.optional) {
+        setError(`Enter ${field.label.toLowerCase()}.`);
+        return;
+      } else if (field.lookupByCode) values[field.key] = value || null;
+      else if (field.lookup) {
+        const option = lookups[field.lookup].find((item) => String(item.id) === value);
+        values[field.key] = option?.id ?? (value || null);
+      } else if (field.type === 'number' && field.key === 'Decimal_Places') values[field.key] = Number(value);
+      else if (field.key === 'ISO_Code' || field.key === 'Currency_Code') values[field.key] = value.toUpperCase();
+      else values[field.key] = field.type === 'date' && !value ? null : value;
+    }
+    if (values.Status === 'Active' || values.Status === 'Inactive') values.Is_Active = values.Status === 'Active';
+    if (resource === 'ExchangeRate' && values.From_Currency_Id === values.To_Currency_Id) {
+      setError('Choose different base and target currencies.');
+      return;
+    }
+    setError('');
+    try {
+      await save(values);
+    } catch (reason) {
+      setError(errorMessage(reason));
+    }
+  }
+
+  return <form className="space-y-4" onSubmit={submit}>
+    {error && <p role="alert" className="rounded-md bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200">{error}</p>}
+    <fieldset disabled={saving} className="grid min-w-0 gap-4 sm:grid-cols-2">
+      {fields.map((field) => {
+        const initial = record?.[field.key] ?? field.defaultValue;
+        const value = field.lookup ? lookupId(initial) : String(initial ?? '');
+        return <label key={field.key} className="grid min-w-0 gap-1.5 text-xs font-medium">
+          <span>{field.label}</span>
+          {field.type === 'boolean' ? (
+            <input type="checkbox" name={field.key} defaultChecked={initial === true} className="size-4 accent-violet-700" />
+          ) : field.lookup || field.choices ? (
+            <select name={field.key} required={!field.optional} defaultValue={value} className={selectClass}>
+              <option value="">{field.optional ? 'None' : 'Select…'}</option>
+              <Options field={field} lookups={lookups} current={value} />
+            </select>
+          ) : (
+            <Input name={field.key} type={field.type ?? 'text'} required={!field.optional} defaultValue={value}
+              maxLength={field.maxLength} minLength={field.maxLength}
+              step={field.key === 'Rate' ? '0.000001' : undefined}
+              min={field.type === 'number' ? 0 : undefined} className="h-9 text-xs" />
+          )}
+        </label>;
+      })}
+    </fieldset>
+    <div className="flex justify-end gap-2 border-t pt-4">
+      <Button type="button" variant="outline" size="sm" disabled={saving} onClick={close}>Cancel</Button>
+      <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+    </div>
+  </form>;
+}
+
+type Panel = { mode: 'create' } | { mode: 'view' | 'edit'; id: CountryCurrencyRecord['id'] };
+
+function ResourcePanel({ config }: { config: typeof resources[number] }) {
+  const { resource, label, singular, fields } = config;
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [panel, setPanel] = useState<Panel>();
+  const [deleteTarget, setDeleteTarget] = useState<CountryCurrencyRecord>();
+  const [exporting, setExporting] = useState(false);
+  const term = search.trim();
+  const filtersByField = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
+  const criteria = { ...filtersByField, search: term || undefined };
+  const mode = Object.keys(filtersByField).length ? 'filter' : term ? 'search' : 'list';
+  const list = useCountryCurrencyListQuery({ resource, mode, params: { ...criteria, page } });
+  const usesLookup = (kind: 'Country' | 'Currency') => fields.some((field) => field.lookup === kind);
+  const countries = useCountryCurrencyOptionsQuery(usesLookup('Country') ? 'Country' : skipToken);
+  const currencies = useCountryCurrencyOptionsQuery(usesLookup('Currency') ? 'Currency' : skipToken);
+  const lookups: Lookups = { Country: countries.currentData ?? [], Currency: currencies.currentData ?? [] };
+  const detail = useCountryCurrencyDetailQuery(panel && panel.mode !== 'create' ? { resource, id: panel.id } : skipToken);
+  const [save, saving] = useSaveCountryCurrencyMutation();
+  const [remove, removing] = useDeleteCountryCurrencyMutation();
+  const data = list.currentData;
+  const rows = data?.results ?? [];
+  const hasNext = data?.next === undefined ? page * pageSize < (data?.count ?? 0) : !!data.next;
+  const close = () => setPanel(undefined);
+
+  async function download() {
+    setExporting(true);
+    try {
+      const downloaded = await exportCountryCurrency(resource, {});
+      if (!downloaded) toast.error('Export failed. Try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return <>
+    <Card className="gap-0 overflow-hidden border-slate-200 py-0 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <h2 className="text-sm font-semibold">{label}</h2>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" size="sm" disabled={exporting} onClick={download}>
+            <Download /> {exporting ? 'Exporting…' : 'Export all'}
+          </Button>
+          <Button type="button" size="sm" onClick={() => setPanel({ mode: 'create' })}>
+            <Plus /> Add {singular}
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-2 border-t px-4 py-3 sm:grid-cols-2 lg:flex lg:items-end">
+        <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-medium">
+          <span>Search</span>
+          <div className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+            <Input type="search" value={search} onChange={(event) => {
+              setSearch(event.target.value);
+              if (event.target.value.trim() && Object.keys(filtersByField).length) setFilters({});
+              setPage(1);
+            }}
+              placeholder={`Search ${label.toLowerCase()}`} className="h-9 pl-8 text-xs" />
+          </div>
+        </label>
+        {fields.filter((field) => config.filters.includes(field.key)).map((field) => (
+          <label key={field.key} className="grid gap-1.5 text-xs font-medium">
+            <span>{field.label}</span>
+            <select className={selectClass} value={filters[field.key] ?? ''} onChange={(event) => {
+              setFilters((current) => ({ ...current, [field.key]: event.target.value }));
+              if (event.target.value) setSearch('');
+              setPage(1);
+            }}>
+              <option value="">All</option>
+              <Options field={field} lookups={lookups} current={filters[field.key] ?? ''} />
+            </select>
+          </label>
+        ))}
+        <Button variant="ghost" size="sm" disabled={!term && !Object.keys(filtersByField).length}
+          onClick={() => { setFilters({}); setSearch(''); setPage(1); }}>Clear filters</Button>
+      </div>
+      {(countries.isError || currencies.isError) && (
+        <p role="alert" className="px-4 pb-3 text-xs text-rose-700 dark:text-rose-300">Some country or currency choices could not be loaded.</p>
+      )}
+      <div className="overflow-x-auto border-y">
+        <table className="w-full text-left text-xs">
+          <thead className="bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
+            <tr>{fields.map((field) => <th key={field.key} scope="col" className="whitespace-nowrap px-4 py-2.5 font-semibold">{field.label}</th>)}
+              <th scope="col" className="px-4 py-2.5">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {list.isError || list.isFetching || !rows.length ? (
+              <tr><td colSpan={fields.length + 1} className="px-4 py-6 text-center text-muted-foreground">
+                {list.isError ? <div className="space-y-2">
+                  <p role="alert">Could not load {label.toLowerCase()}. {errorMessage(list.error)}</p>
+                  <Button type="button" variant="outline" size="sm" onClick={() => list.refetch()}>Retry</Button>
+                </div> : <span role="status">{list.isFetching ? 'Loading records…' : 'No matching records.'}</span>}
+              </td></tr>
+            ) : rows.map((row) => (
+              <tr key={row.id}>
+                {fields.map((field, index) => index === 0 ? (
+                  <th key={field.key} scope="row" className="px-4 py-2.5 font-medium">
+                    <button type="button" className="text-violet-700 hover:underline dark:text-violet-300"
+                      onClick={() => setPanel({ mode: 'view', id: row.id })}>{displayValue(row, field, lookups)}</button>
+                  </th>
+                ) : <td key={field.key} className="whitespace-nowrap px-4 py-2.5">{displayValue(row, field, lookups)}</td>)}
+                <td className="px-4 py-2">
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger type="button" aria-label={`Actions for ${rowTitle(row, fields, lookups)}`}
+                      className="rounded p-1 hover:bg-muted"><MoreVertical className="size-4" /></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => setPanel({ mode: 'view', id: row.id })}><Eye /> Details</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setPanel({ mode: 'edit', id: row.id })}><Pencil /> Edit</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" disabled={removing.isLoading} onClick={() => setDeleteTarget(row)}><Trash2 /> Delete</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
+        <span>Page {page}{data ? ` · ${data.count} records` : ''}</span>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={page <= 1 || list.isFetching} onClick={() => setPage(page - 1)}>Previous</Button>
+          <Button variant="outline" size="sm" disabled={!hasNext || list.isFetching || list.isError} onClick={() => setPage(page + 1)}>Next</Button>
+        </div>
+      </div>
+    </Card>
+
+    {panel && <Sheet open onOpenChange={(open) => { if (!open && !saving.isLoading) close(); }}>
+      <SheetContent side="right" className="w-full gap-0 data-[side=right]:sm:max-w-lg">
+        <SheetHeader className="border-b pr-12">
+          <SheetTitle>{panel.mode === 'create' ? `Add ${singular}` : panel.mode === 'edit' ? `Edit ${singular}` : `${singular} Details`}</SheetTitle>
+        </SheetHeader>
+        <div className="overflow-y-auto p-4">
+          {panel.mode !== 'create' && !detail.currentData ? (
+            detail.isError ? <p role="alert" className="text-sm text-rose-700">{errorMessage(detail.error)}</p>
+              : <p role="status" className="text-sm text-muted-foreground">Loading details…</p>
+          ) : panel.mode === 'view' && detail.currentData ? (
+            <dl className="grid gap-4 sm:grid-cols-2">
+              {fields.map((field) => <div key={field.key}>
+                <dt className="text-xs text-muted-foreground">{field.label}</dt>
+                <dd className="mt-1 text-sm font-medium">{displayValue(detail.currentData!, field, lookups)}</dd>
+              </div>)}
+            </dl>
+          ) : (
+            <Editor key={panel.mode === 'create' ? 'new' : panel.id} resource={resource} fields={fields}
+              record={panel.mode === 'edit' ? detail.currentData : undefined} lookups={lookups} saving={saving.isLoading} close={close}
+              save={async (values) => {
+                await save({ resource, values, id: panel.mode === 'edit' ? panel.id : undefined }).unwrap();
+                if (panel.mode === 'create') setPage(1);
+                toast.success(`${singular} saved.`);
+                close();
+              }} />
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>}
+
+    <ConfirmDeleteDialog isOpen={!!deleteTarget} loading={removing.isLoading}
+      description={deleteTarget ? `Delete “${rowTitle(deleteTarget, fields, lookups)}”?` : undefined}
+      onClose={() => setDeleteTarget(undefined)}
+      onConfirm={async () => {
+        if (!deleteTarget) return;
+        try {
+          await remove({ resource, id: deleteTarget.id }).unwrap();
+          if (page > 1 && rows.length === 1) setPage(page - 1);
+          toast.success(`${singular} deleted.`);
+        } catch (error) {
+          toast.error(errorMessage(error));
+        }
+      }} />
+  </>;
+}
 
 export function CountryCurrencyScreen() {
-  const [activeTab, setActiveTab] = useState<CcMainTab>('countries');
-  const [countries, setCountries] = useState<CountryRecord[]>(INITIAL_COUNTRIES);
-  const [currencies, setCurrencies] = useState<CurrencyRecord[]>(INITIAL_CURRENCIES);
-
-  // Countries Filters & Right Panel Form State
-  const [countrySearch, setCountrySearch] = useState('');
-  const [countryStatus, setCountryStatus] = useState('All');
-  const [countryRegion, setCountryRegion] = useState('All');
-  const [editingCountryId, setEditingCountryId] = useState<string | null>(null);
-  const [countryForm, setCountryForm] = useState({
-    name: '',
-    isoCode: '',
-    region: 'Asia',
-    defaultCurrency: 'INR (₹)',
-    active: true,
-  });
-
-  // Currencies Filters & Right Panel Form State
-  const [currencySearch, setCurrencySearch] = useState('');
-  const [currencyStatus, setCurrencyStatus] = useState('All');
-  const [editingCurrencyId, setEditingCurrencyId] = useState<string | null>(null);
-  const [currencyForm, setCurrencyForm] = useState({
-    name: '',
-    code: '',
-    symbol: '',
-    decimal: 2,
-    rateToInr: '1.00',
-    active: true,
-  });
-
-  // Default Settings State
-  const [defaultCountry, setDefaultCountry] = useState('India (IN)');
-  const [defaultCurrency, setDefaultCurrency] = useState('INR (₹)');
-  const [exchangeSource, setExchangeSource] = useState('Open Exchange Rates');
-  const [autoUpdate, setAutoUpdate] = useState(true);
-
-  const filteredCountries = useMemo(() => {
-    const q = countrySearch.trim().toLowerCase();
-    return countries.filter((c) => {
-      const matchSearch =
-        !q || c.name.toLowerCase().includes(q) || c.isoCode.toLowerCase().includes(q);
-      const matchStatus =
-        countryStatus === 'All' ||
-        (countryStatus === 'Active' ? c.active : !c.active);
-      const matchRegion = countryRegion === 'All' || c.region === countryRegion;
-      return matchSearch && matchStatus && matchRegion;
-    });
-  }, [countries, countrySearch, countryStatus, countryRegion]);
-
-  const filteredCurrencies = useMemo(() => {
-    const q = currencySearch.trim().toLowerCase();
-    return currencies.filter((c) => {
-      const matchSearch =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        c.symbol.toLowerCase().includes(q);
-      const matchStatus =
-        currencyStatus === 'All' ||
-        (currencyStatus === 'Active' ? c.active : !c.active);
-      return matchSearch && matchStatus;
-    });
-  }, [currencies, currencySearch, currencyStatus]);
-
-  const resetCountryForm = () => {
-    setEditingCountryId(null);
-    setCountryForm({
-      name: '',
-      isoCode: '',
-      region: 'Asia',
-      defaultCurrency: 'INR (₹)',
-      active: true,
-    });
-  };
-
-  const startEditCountry = (c: CountryRecord) => {
-    setEditingCountryId(c.id);
-    setCountryForm({
-      name: c.name,
-      isoCode: c.isoCode,
-      region: c.region,
-      defaultCurrency: c.defaultCurrency,
-      active: c.active,
-    });
-  };
-
-  const handleSaveCountry = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!countryForm.name.trim() || !countryForm.isoCode.trim()) {
-      toast.error('Country Name and ISO Code are required.');
-      return;
-    }
-    const iso = countryForm.isoCode.trim().toUpperCase().slice(0, 2);
-    if (editingCountryId) {
-      setCountries((prev) =>
-        prev.map((c) =>
-          c.id === editingCountryId
-            ? { ...c, ...countryForm, name: countryForm.name.trim(), isoCode: iso }
-            : c
-        )
-      );
-      toast.success(`Country "${countryForm.name.trim()}" updated.`);
-    } else {
-      setCountries((prev) => [
-        {
-          id: `c-${Date.now()}`,
-          name: countryForm.name.trim(),
-          isoCode: iso,
-          region: countryForm.region,
-          defaultCurrency: countryForm.defaultCurrency,
-          active: countryForm.active,
-        },
-        ...prev,
-      ]);
-      toast.success(`Country "${countryForm.name.trim()}" added.`);
-    }
-    resetCountryForm();
-  };
-
-  const resetCurrencyForm = () => {
-    setEditingCurrencyId(null);
-    setCurrencyForm({
-      name: '',
-      code: '',
-      symbol: '',
-      decimal: 2,
-      rateToInr: '1.00',
-      active: true,
-    });
-  };
-
-  const startEditCurrency = (cur: CurrencyRecord) => {
-    setEditingCurrencyId(cur.id);
-    setCurrencyForm({
-      name: cur.name,
-      code: cur.code,
-      symbol: cur.symbol,
-      decimal: cur.decimal,
-      rateToInr: cur.rateToInr,
-      active: cur.active,
-    });
-  };
-
-  const handleSaveCurrency = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currencyForm.name.trim() || !currencyForm.code.trim() || !currencyForm.symbol.trim()) {
-      toast.error('Currency Name, Code, and Symbol are required.');
-      return;
-    }
-    const code = currencyForm.code.trim().toUpperCase().slice(0, 3);
-    if (editingCurrencyId) {
-      setCurrencies((prev) =>
-        prev.map((cur) =>
-          cur.id === editingCurrencyId
-            ? {
-                ...cur,
-                ...currencyForm,
-                name: currencyForm.name.trim(),
-                code,
-                symbol: currencyForm.symbol.trim(),
-              }
-            : cur
-        )
-      );
-      toast.success(`Currency "${currencyForm.name.trim()}" updated.`);
-    } else {
-      setCurrencies((prev) => [
-        {
-          id: `cur-${Date.now()}`,
-          name: currencyForm.name.trim(),
-          code,
-          symbol: currencyForm.symbol.trim(),
-          decimal: Number(currencyForm.decimal) || 2,
-          rateToInr: currencyForm.rateToInr || '1.00',
-          active: currencyForm.active,
-        },
-        ...prev,
-      ]);
-      toast.success(`Currency "${currencyForm.name.trim()}" added.`);
-    }
-    resetCurrencyForm();
-  };
-
-  return (
-    <div className="space-y-5 pb-8">
-      {/* Header Row with Top-Right Primary Action (Purchase & Activation standard) */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div className="flex-1">
-          <SettingsMasterHeader
-            breadcrumbs={['Country & Currency']}
-            icon={Globe}
-            title="Country & Currency"
-            subtitle="Manage supported countries, currencies and their defaults for tenants, billing and localization."
-          />
-        </div>
-        {activeTab === 'countries' && (
-          <Button
-            type="button"
-            onClick={resetCountryForm}
-            className="h-9 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold self-start sm:self-end"
-          >
-            <Plus className="h-3.5 w-3.5 mr-1.5" />
-            Add Country
-          </Button>
-        )}
-        {activeTab === 'currencies' && (
-          <Button
-            type="button"
-            onClick={resetCurrencyForm}
-            className="h-9 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold self-start sm:self-end"
-          >
-            <Plus className="h-3.5 w-3.5 mr-1.5" />
-            Add Currency
-          </Button>
-        )}
-      </div>
-
-      {/* 5 Pastel KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-        <MasterKpiCard icon={Globe} value={238} label="Total Countries" tone="purple" />
-        <MasterKpiCard icon={Coins} value={180} label="Total Currencies" tone="green" />
-        <MasterKpiCard icon={CheckCircle2} value={32} label="Active Countries" tone="amber" />
-        <MasterKpiCard icon={Coins} value={12} label="Active Currencies" tone="sky" />
-        <MasterKpiCard icon={Users} value={36} label="Tenant Mappings" tone="indigo" />
-      </div>
-
-      {/* Underline Navigation Tabs (Purchase & Activation standard) */}
-      <div className="flex items-center gap-6 border-b border-slate-200 overflow-x-auto">
-        {TABS.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(
-                'pb-2.5 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer',
-                active
-                  ? 'border-[#6222cc] text-[#6222cc]'
-                  : 'border-transparent text-slate-500 hover:text-slate-900'
-              )}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 1: COUNTRIES (Left = List, Right = Create / Edit Form) */}
-      {activeTab === 'countries' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Left Side: Countries List */}
-          <Card className="xl:col-span-8 border-slate-200/90 shadow-xs">
-            <CardHeader className="pb-3 space-y-3">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                  <Globe className="h-4 w-4 text-[#6222cc]" />
-                  Countries ({filteredCountries.length})
-                </CardTitle>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={countrySearch}
-                    onChange={(e) => setCountrySearch(e.target.value)}
-                    placeholder="Search by country name, code..."
-                    className="pl-8 h-8 text-xs"
-                  />
-                </div>
-                <select
-                  value={countryStatus}
-                  onChange={(e) => setCountryStatus(e.target.value)}
-                  className="h-8 rounded-md border border-input bg-white px-2.5 text-xs"
-                >
-                  <option value="All">Status: All</option>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-                <select
-                  value={countryRegion}
-                  onChange={(e) => setCountryRegion(e.target.value)}
-                  className="h-8 rounded-md border border-input bg-white px-2.5 text-xs"
-                >
-                  <option value="All">Region: All</option>
-                  {REGIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </CardHeader>
-
-            <CardContent className="space-y-3">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                      <th className="py-2 px-2 w-7">
-                        <Checkbox />
-                      </th>
-                      <th className="py-2 px-2">Country Name</th>
-                      <th className="py-2 px-2">Code (ISO)</th>
-                      <th className="py-2 px-2">Region</th>
-                      <th className="py-2 px-2">Default Currency</th>
-                      <th className="py-2 px-2">Status</th>
-                      <th className="py-2 px-2 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredCountries.map((c) => {
-                      const isEditing = editingCountryId === c.id;
-                      return (
-                        <tr
-                          key={c.id}
-                          onClick={() => startEditCountry(c)}
-                          className={cn(
-                            'cursor-pointer transition-colors',
-                            isEditing ? 'bg-purple-50/70' : 'hover:bg-slate-50/70'
-                          )}
-                        >
-                          <td className="py-2.5 px-2" onClick={(e) => e.stopPropagation()}>
-                            <Checkbox />
-                          </td>
-                          <td className="py-2.5 px-2 font-semibold text-slate-900 whitespace-nowrap">
-                            <span className="inline-flex items-center gap-2">
-                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-700">
-                                {c.isoCode}
-                              </span>
-                              {c.name}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-700">{c.isoCode}</td>
-                          <td className="py-2.5 px-2 text-slate-600">{c.region}</td>
-                          <td className="py-2.5 px-2 text-slate-700">{c.defaultCurrency}</td>
-                          <td className="py-2.5 px-2">
-                            <StatusPill
-                              active={c.active}
-                              activeLabel="Active"
-                              inactiveLabel="Inactive"
-                            />
-                          </td>
-                          <td
-                            className="py-2.5 px-2 text-right"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => startEditCountry(c)}
-                                className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
-                                aria-label={`Edit ${c.name}`}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCountries((prev) =>
-                                    prev.filter((item) => item.id !== c.id)
-                                  );
-                                  if (editingCountryId === c.id) resetCountryForm();
-                                  toast.success(`${c.name} removed.`);
-                                }}
-                                className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
-                                aria-label={`Delete ${c.name}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="text-[11px] text-slate-500 pt-1">
-                Showing 1-{filteredCountries.length} of 238 countries
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Right Side: Add / Edit Country Panel */}
-          <Card className="xl:col-span-4 border-slate-200/90 shadow-xs">
-            <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-              <div className="flex items-start gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-purple-50 text-[#6222cc] flex items-center justify-center shrink-0">
-                  <Globe className="h-4 w-4" />
-                </div>
-                <div>
-                  <CardTitle className="text-sm font-bold text-slate-900">
-                    {editingCountryId ? 'Edit Country' : 'Add Country'}
-                  </CardTitle>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {editingCountryId
-                      ? 'Update country details and default currency'
-                      : 'Add a new supported country for tenants & billing'}
-                  </p>
-                </div>
-              </div>
-              {editingCountryId && (
-                <button
-                  type="button"
-                  onClick={resetCountryForm}
-                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Clear edit mode"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </CardHeader>
-
-            <CardContent>
-              <form onSubmit={handleSaveCountry} className="space-y-3.5 text-xs">
-                <div className="space-y-1">
-                  <Label className="font-semibold text-slate-700">
-                    Country Name <span className="text-rose-500">*</span>
-                  </Label>
-                  <Input
-                    value={countryForm.name}
-                    onChange={(e) =>
-                      setCountryForm((prev) => ({ ...prev, name: e.target.value }))
-                    }
-                    placeholder="e.g. United Arab Emirates"
-                    className="h-9 text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="font-semibold text-slate-700">
-                      Code (ISO) <span className="text-rose-500">*</span>
-                    </Label>
-                    <Input
-                      value={countryForm.isoCode}
-                      onChange={(e) =>
-                        setCountryForm((prev) => ({ ...prev, isoCode: e.target.value }))
-                      }
-                      placeholder="AE"
-                      maxLength={2}
-                      className="h-9 text-xs uppercase"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="font-semibold text-slate-700">Region</Label>
-                    <select
-                      value={countryForm.region}
-                      onChange={(e) =>
-                        setCountryForm((prev) => ({ ...prev, region: e.target.value }))
-                      }
-                      className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-                    >
-                      {REGIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="font-semibold text-slate-700">
-                    Default Currency
-                  </Label>
-                  <select
-                    value={countryForm.defaultCurrency}
-                    onChange={(e) =>
-                      setCountryForm((prev) => ({
-                        ...prev,
-                        defaultCurrency: e.target.value,
-                      }))
-                    }
-                    className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-                  >
-                    {currencies.map((cur) => (
-                      <option key={cur.id} value={`${cur.code} (${cur.symbol})`}>
-                        {cur.code} ({cur.symbol}) - {cur.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 p-2.5">
-                  <span className="font-semibold text-slate-700">Status</span>
-                  <div className="flex items-center gap-2">
-                    <ToggleSwitch
-                      checked={countryForm.active}
-                      onChange={(val) =>
-                        setCountryForm((prev) => ({ ...prev, active: val }))
-                      }
-                      ariaLabel="Country Active Status"
-                    />
-                    <span className="font-medium text-slate-700">
-                      {countryForm.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={resetCountryForm}
-                    className="h-8 text-xs"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="h-8 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs"
-                  >
-                    {editingCountryId ? 'Update Country' : 'Save Country'}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* TAB 2: CURRENCIES (Left = List, Right = Create / Edit Form) */}
-      {activeTab === 'currencies' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Left Side: Currencies List */}
-          <Card className="xl:col-span-8 border-slate-200/90 shadow-xs">
-            <CardHeader className="pb-3 space-y-3">
-              <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Coins className="h-4 w-4 text-[#6222cc]" />
-                Currencies ({filteredCurrencies.length})
-              </CardTitle>
-              <div className="flex flex-wrap gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={currencySearch}
-                    onChange={(e) => setCurrencySearch(e.target.value)}
-                    placeholder="Search by currency name, code or symbol..."
-                    className="pl-8 h-8 text-xs"
-                  />
-                </div>
-                <select
-                  value={currencyStatus}
-                  onChange={(e) => setCurrencyStatus(e.target.value)}
-                  className="h-8 rounded-md border border-input bg-white px-2.5 text-xs"
-                >
-                  <option value="All">Status: All</option>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-              </div>
-            </CardHeader>
-
-            <CardContent className="space-y-3">
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs text-left">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                      <th className="py-2 px-2 w-7">
-                        <Checkbox />
-                      </th>
-                      <th className="py-2 px-2">Currency Name</th>
-                      <th className="py-2 px-2">Code</th>
-                      <th className="py-2 px-2">Symbol</th>
-                      <th className="py-2 px-2">Decimal</th>
-                      <th className="py-2 px-2">Status</th>
-                      <th className="py-2 px-2 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredCurrencies.map((cur) => {
-                      const isEditing = editingCurrencyId === cur.id;
-                      return (
-                        <tr
-                          key={cur.id}
-                          onClick={() => startEditCurrency(cur)}
-                          className={cn(
-                            'cursor-pointer transition-colors',
-                            isEditing ? 'bg-purple-50/70' : 'hover:bg-slate-50/70'
-                          )}
-                        >
-                          <td className="py-2.5 px-2" onClick={(e) => e.stopPropagation()}>
-                            <Checkbox />
-                          </td>
-                          <td className="py-2.5 px-2 font-semibold text-slate-900">
-                            {cur.name}
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-700">{cur.code}</td>
-                          <td className="py-2.5 px-2 font-semibold text-slate-800">
-                            {cur.symbol}
-                          </td>
-                          <td className="py-2.5 px-2 text-slate-600">{cur.decimal}</td>
-                          <td className="py-2.5 px-2">
-                            <StatusPill
-                              active={cur.active}
-                              activeLabel="Active"
-                              inactiveLabel="Inactive"
-                            />
-                          </td>
-                          <td
-                            className="py-2.5 px-2 text-right"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => startEditCurrency(cur)}
-                                className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
-                                aria-label={`Edit ${cur.name}`}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCurrencies((prev) =>
-                                    prev.filter((item) => item.id !== cur.id)
-                                  );
-                                  if (editingCurrencyId === cur.id) resetCurrencyForm();
-                                  toast.success(`${cur.name} removed.`);
-                                }}
-                                className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"
-                                aria-label={`Delete ${cur.name}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="text-[11px] text-slate-500 pt-1">
-                Showing 1-{filteredCurrencies.length} of 180 currencies
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Right Side: Add / Edit Currency Panel */}
-          <Card className="xl:col-span-4 border-slate-200/90 shadow-xs">
-            <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-              <div className="flex items-start gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-purple-50 text-[#6222cc] flex items-center justify-center shrink-0">
-                  <Coins className="h-4 w-4" />
-                </div>
-                <div>
-                  <CardTitle className="text-sm font-bold text-slate-900">
-                    {editingCurrencyId ? 'Edit Currency' : 'Add Currency'}
-                  </CardTitle>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {editingCurrencyId
-                      ? 'Update currency formatting and status'
-                      : 'Register a new billing currency for subscriptions'}
-                  </p>
-                </div>
-              </div>
-              {editingCurrencyId && (
-                <button
-                  type="button"
-                  onClick={resetCurrencyForm}
-                  className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Clear currency edit mode"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </CardHeader>
-
-            <CardContent>
-              <form onSubmit={handleSaveCurrency} className="space-y-3.5 text-xs">
-                <div className="space-y-1">
-                  <Label className="font-semibold text-slate-700">
-                    Currency Name <span className="text-rose-500">*</span>
-                  </Label>
-                  <Input
-                    value={currencyForm.name}
-                    onChange={(e) =>
-                      setCurrencyForm((prev) => ({ ...prev, name: e.target.value }))
-                    }
-                    placeholder="e.g. UAE Dirham"
-                    className="h-9 text-xs"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="font-semibold text-slate-700">
-                      Code <span className="text-rose-500">*</span>
-                    </Label>
-                    <Input
-                      value={currencyForm.code}
-                      onChange={(e) =>
-                        setCurrencyForm((prev) => ({ ...prev, code: e.target.value }))
-                      }
-                      placeholder="AED"
-                      maxLength={3}
-                      className="h-9 text-xs uppercase"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="font-semibold text-slate-700">
-                      Symbol <span className="text-rose-500">*</span>
-                    </Label>
-                    <Input
-                      value={currencyForm.symbol}
-                      onChange={(e) =>
-                        setCurrencyForm((prev) => ({ ...prev, symbol: e.target.value }))
-                      }
-                      placeholder="₹ / $"
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label className="font-semibold text-slate-700">Decimal Places</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={4}
-                      value={currencyForm.decimal}
-                      onChange={(e) =>
-                        setCurrencyForm((prev) => ({
-                          ...prev,
-                          decimal: Number(e.target.value) || 0,
-                        }))
-                      }
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="font-semibold text-slate-700">Rate to INR</Label>
-                    <Input
-                      value={currencyForm.rateToInr}
-                      onChange={(e) =>
-                        setCurrencyForm((prev) => ({ ...prev, rateToInr: e.target.value }))
-                      }
-                      className="h-9 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between rounded-lg border border-slate-200 p-2.5">
-                  <span className="font-semibold text-slate-700">Status</span>
-                  <div className="flex items-center gap-2">
-                    <ToggleSwitch
-                      checked={currencyForm.active}
-                      onChange={(val) =>
-                        setCurrencyForm((prev) => ({ ...prev, active: val }))
-                      }
-                      ariaLabel="Currency Active Status"
-                    />
-                    <span className="font-medium text-slate-700">
-                      {currencyForm.active ? 'Active' : 'Inactive'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={resetCurrencyForm}
-                    className="h-8 text-xs"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    className="h-8 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs"
-                  >
-                    {editingCurrencyId ? 'Update Currency' : 'Save Currency'}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {activeTab === 'exchange-rates' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-[#6222cc]" />
-              Live Exchange Rates (Base: INR)
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-2 px-3">Currency</th>
-                  <th className="py-2 px-3">Code</th>
-                  <th className="py-2 px-3">Rate to INR</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {currencies.map((cur) => (
-                  <tr key={cur.id}>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{cur.name}</td>
-                    <td className="py-2.5 px-3">{cur.code}</td>
-                    <td className="py-2.5 px-3 font-mono">&#8377;{cur.rateToInr}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-      )}
-
-      {activeTab === 'mapping' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Link2 className="h-4 w-4 text-[#6222cc]" />
-              Country to Default Currency Mapping
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-2 px-3">Country</th>
-                  <th className="py-2 px-3">ISO</th>
-                  <th className="py-2 px-3">Default Currency</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {countries.map((c) => (
-                  <tr key={c.id}>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">{c.name}</td>
-                    <td className="py-2.5 px-3">{c.isoCode}</td>
-                    <td className="py-2.5 px-3">{c.defaultCurrency}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-      )}
-
-      {activeTab === 'settings' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Settings className="h-4 w-4 text-[#6222cc]" />
-              Default Settings
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center text-xs">
-            <div className="md:col-span-3 space-y-1">
-              <Label className="text-[11px] font-semibold text-slate-700">
-                Default Country <span className="text-rose-500">*</span>
-              </Label>
-              <select
-                value={defaultCountry}
-                onChange={(e) => setDefaultCountry(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-              >
-                {countries.map((c) => (
-                  <option key={c.id} value={`${c.name} (${c.isoCode})`}>
-                    {c.name} ({c.isoCode})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="md:col-span-3 space-y-1">
-              <Label className="text-[11px] font-semibold text-slate-700">
-                Default Currency <span className="text-rose-500">*</span>
-              </Label>
-              <select
-                value={defaultCurrency}
-                onChange={(e) => setDefaultCurrency(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-              >
-                {currencies.map((c) => (
-                  <option key={c.id} value={`${c.code} (${c.symbol})`}>
-                    {c.code} ({c.symbol})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="md:col-span-4 space-y-1">
-              <Label className="text-[11px] font-semibold text-slate-700">
-                Exchange Rate Source
-              </Label>
-              <select
-                value={exchangeSource}
-                onChange={(e) => setExchangeSource(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-              >
-                <option value="Open Exchange Rates">Open Exchange Rates</option>
-                <option value="European Central Bank">European Central Bank</option>
-                <option value="Manual Override">Manual Override</option>
-              </select>
-            </div>
-            <div className="md:col-span-2 flex items-center justify-between md:justify-end gap-2 pt-4 md:pt-0">
-              <span className="text-[11px] font-semibold text-slate-700">Auto Update</span>
-              <ToggleSwitch
-                checked={autoUpdate}
-                onChange={setAutoUpdate}
-                ariaLabel="Auto Update Exchange Rates"
-              />
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      <SettingsMasterFooter
-        primaryLabel="Save & Publish"
-        onPrimary={() => toast.success('Country & Currency defaults published.')}
-      />
-    </div>
-  );
+  const [resource, setResource] = useState<CountryCurrencyResource>('Country');
+  const config = resources.find((item) => item.resource === resource) ?? resources[0];
+  return <div className="space-y-5 pb-8">
+    <SettingsMasterHeader breadcrumbs={['Country & Currency']} icon={Globe} title="Country & Currency"
+      subtitle="Manage countries, currencies, exchange rates, and billing defaults." />
+    <nav aria-label="Country & Currency sections" className="flex flex-wrap gap-2">
+      {resources.map((item) => (
+        <Button key={item.resource} type="button" size="sm" variant={resource === item.resource ? 'default' : 'outline'}
+          aria-current={resource === item.resource ? 'page' : undefined} className={cn(resource === item.resource && 'bg-violet-700 text-white hover:bg-violet-800')}
+          onClick={() => setResource(item.resource)}>{item.label}</Button>
+      ))}
+    </nav>
+    <ResourcePanel key={resource} config={config} />
+  </div>;
 }

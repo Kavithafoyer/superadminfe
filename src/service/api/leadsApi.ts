@@ -1,4 +1,6 @@
 import { baseApi, getTenantName, normalizeApiUrl } from '../baseApi';
+import type { DemoRequestMutationPayload, DemoRequestRecord } from './demoRequestsApi';
+import type { Deal, DealPayload } from './salesPipelineApi';
 
 export interface LeadRecord {
   id: number;
@@ -18,6 +20,7 @@ export interface LeadRecord {
   LeadScore?: number | null;
   Lead_Stage?: string | null;
   Lead_Status?: string | null;
+  Callconnected?: boolean | null;
   LeadDescription?: string | null;
   LeadQualifyStatus?: boolean | null;
   Lead_Owner?: string | null;
@@ -77,6 +80,7 @@ export interface LeadsChartsResponse {
 
 export interface PaginatedLeadsResponse {
   count: number;
+  page?: number;
   next: string | null;
   previous: string | null;
   results: LeadRecord[];
@@ -85,6 +89,8 @@ export interface PaginatedLeadsResponse {
 export interface LeadsFilterPayload {
   Lead_Status?: string;
   Lead_Stage?: string;
+  Lead_Industry?: string;
+  Product_Name?: string;
   Partner_Or_Customer_Leads?: string;
   LeadType?: string;
   LeadSource?: string;
@@ -92,6 +98,7 @@ export interface LeadsFilterPayload {
   Partner_Id?: number | string;
   Lead_Owner_Id?: number | string;
   LeadQualifyStatus?: boolean;
+  Unassigned?: boolean;
   Organization_Id?: number | string;
   fromdate?: string;
   todate?: string;
@@ -99,16 +106,124 @@ export interface LeadsFilterPayload {
   search?: string;
 }
 
-export interface LeadLookupGroup {
-  id?: number;
+interface UserLookupRow {
   Lookupname?: string;
-  Values?: Array<string | { id?: string | number; value?: string; label?: string; name?: string }>;
+  Values?: unknown;
+  Defaultvalue?: string | null;
+  Is_Deleted?: boolean;
 }
 
 export interface LeadDropdownOption {
   id?: number | string;
   label: string;
   value: string;
+}
+
+export interface GrowthLookupValues {
+  lead_sources: string[];
+  lead_stages: string[];
+  lead_statuses: string[];
+  lead_industries: string[];
+  request_sources: string[];
+  demo_modes: string[];
+  demo_statuses: string[];
+  demo_slots: string[];
+  campaign_channels: string[];
+  campaign_objectives: string[];
+  campaign_statuses: string[];
+  referrer_types: string[];
+  referral_statuses: string[];
+  pipeline_stages: string[];
+  deal_owners: string[];
+  conversion_dimensions: string[];
+  conversion_periods: string[];
+}
+
+type GrowthLookupKey = keyof GrowthLookupValues;
+
+export interface LeadsLookupsResponse {
+  growth: Partial<GrowthLookupValues>;
+  defaults: Partial<Record<GrowthLookupKey, string>>;
+  statuses: string[];
+  stages: string[];
+  sources: string[];
+  industries: string[];
+}
+
+const lookupNames: Record<GrowthLookupKey, string[]> = {
+  lead_sources: ['Lead Source', 'Lead Sources'],
+  lead_stages: ['Lead Stage', 'Lead Stages'],
+  lead_statuses: ['Lead Status', 'Lead Statuses'],
+  lead_industries: ['Lead Industry', 'Lead Industries', 'Industry'],
+  request_sources: ['Request Source', 'Demo Request Source', 'Demo Source'],
+  demo_modes: ['Demo Mode', 'Demo Modes'],
+  demo_statuses: ['Demo Request Status', 'Demo Status'],
+  demo_slots: ['Demo Time Slot', 'Preferred Time Slot', 'Demo Time Slots'],
+  campaign_channels: ['Campaign Channel', 'Campaign Channels', 'Marketing Channel'],
+  campaign_objectives: ['Campaign Objective', 'Campaign Objectives'],
+  campaign_statuses: ['Campaign Status', 'Campaign Statuses'],
+  referrer_types: ['Referrer Type', 'Referral Source', 'Referrer Types'],
+  referral_statuses: ['Referral Status', 'Referral Tracking Status'],
+  pipeline_stages: ['Pipeline Stage', 'Deal Stage', 'Pipeline Stages', 'Sales Pipeline Stage'],
+  deal_owners: ['Deal Owner', 'Deal Owners', 'Sales Deal Owner'],
+  conversion_dimensions: ['Conversion Breakdown Dimension', 'Conversion Dimensions'],
+  conversion_periods: ['Conversion Reporting Period', 'Conversion Reporting Periods'],
+};
+
+const fixedChoices: Partial<GrowthLookupValues> = {
+  demo_statuses: ['New', 'Scheduled', 'Completed', 'Converted', 'Cancelled / No-show'],
+  campaign_statuses: ['Draft', 'Scheduled', 'Running', 'Completed'],
+  referrer_types: ['Partner', 'Customer', 'Employee', 'Other'],
+  referral_statuses: ['Submitted', 'Contacted', 'Qualified', 'Demo Scheduled', 'Proposal Sent', 'Converted', 'Rejected', 'Expired'],
+  conversion_dimensions: ['product', 'channel', 'campaign', 'region', 'partner'],
+  conversion_periods: ['30', '90', '180'],
+};
+
+function normalizeLookupName(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function lookupOption(raw: unknown) {
+  if (typeof raw === 'string' || typeof raw === 'number') return String(raw).trim();
+  if (!raw || typeof raw !== 'object') return '';
+  const candidate = raw as { value?: unknown; label?: unknown; name?: unknown };
+  const value = [candidate.value, candidate.label, candidate.name]
+    .find((entry) => typeof entry === 'number' || (typeof entry === 'string' && entry.trim()));
+  return value === undefined ? '' : String(value).trim();
+}
+
+function normalizeUserLookups(response: UserLookupRow[]): LeadsLookupsResponse {
+  const rows = new Map<string, UserLookupRow>();
+  for (const row of Array.isArray(response) ? response : []) {
+    if (!row?.Is_Deleted && typeof row?.Lookupname === 'string') {
+      const name = normalizeLookupName(row.Lookupname);
+      if (!rows.has(name)) rows.set(name, row);
+    }
+  }
+  const growth: Partial<GrowthLookupValues> = {};
+  const defaults: LeadsLookupsResponse['defaults'] = {};
+  for (const key of Object.keys(lookupNames) as GrowthLookupKey[]) {
+    const row = lookupNames[key].map((name) => rows.get(normalizeLookupName(name))).find(Boolean);
+    if (!row || !Array.isArray(row.Values)) continue;
+    const allowed = fixedChoices[key];
+    const values = row.Values.map(lookupOption).filter(Boolean);
+    const canonical = allowed ? values.flatMap((value) =>
+      allowed.filter((candidate) => candidate.toLowerCase() === value.toLowerCase())) : values;
+    if (canonical.length) {
+      growth[key] = [...new Set(canonical)];
+      const configured = typeof row.Defaultvalue === 'string' ? row.Defaultvalue.trim().toLowerCase() : '';
+      const selected = growth[key]?.find((value) => value.toLowerCase() === configured);
+      if (selected) defaults[key] = selected;
+    }
+  }
+  return {
+    growth,
+    defaults,
+    statuses: growth.lead_statuses ?? [],
+    stages: growth.lead_stages ?? [],
+    sources: growth.lead_sources ?? [],
+    industries: growth.lead_industries ?? [],
+  };
 }
 
 export interface LeadMutationPayload {
@@ -120,26 +235,27 @@ export interface LeadMutationPayload {
   PhoneNo?: string;
   Mobile_No?: string;
   Lead_Industry?: string;
-  Product_Name?: string;
-  Product_Id?: number;
+  Product_Name?: string | null;
+  Product_Id?: number | null;
   LeadSource?: string;
-  Lead_Owner?: string;
-  Lead_Owner_Id?: number;
+  Lead_Owner?: string | null;
+  Lead_Owner_Id?: number | null;
   Lead_Status?: string;
   Lead_Stage?: string;
   LeadScore?: number;
   LeadQualifyStatus?: boolean;
+  Callconnected?: boolean;
   Deal_Created?: boolean;
   Next_Followup_Date?: string | null;
-  LeadDescription?: string;
-  Notes?: string;
+  LeadDescription?: string | null;
+  Notes?: string | null;
   Partner_Or_Customer_Leads?: string;
   LeadType?: string;
 }
 
 function normalizePaginatedLeads(res: any): PaginatedLeadsResponse {
   if (Array.isArray(res)) {
-    return { count: res.length, next: null, previous: null, results: res };
+    return { count: res.length, page: 1, next: null, previous: null, results: res };
   }
   const results = Array.isArray(res?.results)
     ? res.results
@@ -148,13 +264,14 @@ function normalizePaginatedLeads(res: any): PaginatedLeadsResponse {
       : [];
   return {
     count: typeof res?.count === 'number' ? res.count : results.length,
+    page: typeof res?.page === 'number' ? res.page : undefined,
     next: res?.next ?? null,
     previous: res?.previous ?? null,
     results,
   };
 }
 
-export const leadsApi = baseApi.injectEndpoints({
+export const leadsApi = baseApi.enhanceEndpoints({ addTagTypes: ['PipelineDeals'] }).injectEndpoints({
   endpoints: (builder) => ({
     getLeadsKPI: builder.query<LeadsKPIResponse, LeadsFilterPayload | void>({
       query: (params) => ({
@@ -177,6 +294,26 @@ export const leadsApi = baseApi.injectEndpoints({
     getLeadsPaginated: builder.query<PaginatedLeadsResponse, { page?: number; page_size?: number } | void>({
       query: (params) => ({
         url: 'superadmin/LeadsListwithPagination/',
+        method: 'GET',
+        params: params || undefined,
+      }),
+      transformResponse: normalizePaginatedLeads,
+      providesTags: [{ type: 'Leads', id: 'LIST' }],
+    }),
+
+    getPartnerLeadsPaginated: builder.query<PaginatedLeadsResponse, { page?: number; page_size?: number } | void>({
+      query: (params) => ({
+        url: 'superadmin/PartnerLeadsListwithPagination/',
+        method: 'GET',
+        params: params || undefined,
+      }),
+      transformResponse: normalizePaginatedLeads,
+      providesTags: [{ type: 'Leads', id: 'LIST' }],
+    }),
+
+    getSuperAdminLeadsPaginated: builder.query<PaginatedLeadsResponse, { page?: number; page_size?: number } | void>({
+      query: (params) => ({
+        url: 'superadmin/SuperAdminLeadsListwithPagination/',
         method: 'GET',
         params: params || undefined,
       }),
@@ -267,24 +404,30 @@ export const leadsApi = baseApi.injectEndpoints({
       ],
     }),
 
-    createDemoFromLead: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: 'superadmin/DemoRequestCRUD/',
+    createDemoFromLead: builder.mutation<DemoRequestRecord, Pick<DemoRequestMutationPayload,
+      'Contact_Email' | 'Phone_Number' | 'Demo_Mode' | 'Preferred_Demo_Date' | 'Preferred_Time_Slot' | 'Demo_Notes'> & { leadId: number }>({
+      query: ({ leadId, ...body }) => ({
+        url: `superadmin/Leads/${leadId}/ScheduleDemo/`,
         method: 'POST',
         body,
       }),
+      invalidatesTags: (_result, error, { leadId }) => error ? [] : [
+        { type: 'Leads', id: leadId }, { type: 'Leads', id: 'LIST' },
+        { type: 'Leads', id: 'KPI' }, { type: 'Leads', id: 'CHARTS' },
+        { type: 'DemoRequests', id: 'LIST' }, { type: 'DemoRequests', id: 'KPI' },
+      ],
     }),
 
-    createDealFromLead: builder.mutation<any, Record<string, any>>({
-      query: (body) => ({
-        url: 'superadmin/DealCRUD/',
+    createDealFromLead: builder.mutation<Deal, Pick<DealPayload, 'Deal_Name' | 'Deal_Stage' | 'Amount'> & { leadId: number }>({
+      query: ({ leadId, ...body }) => ({
+        url: `superadmin/Leads/${leadId}/ConvertDeal/`,
         method: 'POST',
         body,
       }),
-      invalidatesTags: [
-        { type: 'Leads', id: 'LIST' },
-        { type: 'Leads', id: 'KPI' },
-        { type: 'Leads', id: 'CHARTS' },
+      invalidatesTags: (_result, error, { leadId }) => error ? [] : [
+        { type: 'Leads', id: leadId }, { type: 'Leads', id: 'LIST' },
+        { type: 'Leads', id: 'KPI' }, { type: 'Leads', id: 'CHARTS' },
+        { type: 'PipelineDeals', id: 'LIST' },
       ],
     }),
 
@@ -325,17 +468,10 @@ export const leadsApi = baseApi.injectEndpoints({
       },
     }),
 
-    getLeadUserLookups: builder.query<LeadLookupGroup[], void>({
-      query: () => ({
-        url: 'useradmin/Userlookuplist/',
-        method: 'GET',
-      }),
-      transformResponse: (res: any): LeadLookupGroup[] => {
-        if (Array.isArray(res)) return res;
-        if (Array.isArray(res?.results)) return res.results;
-        if (Array.isArray(res?.data)) return res.data;
-        return [];
-      },
+    getGrowthUserLookups: builder.query<LeadsLookupsResponse, void>({
+      query: () => ({ url: 'useradmin/Userlookuplist/', method: 'GET' }),
+      transformResponse: normalizeUserLookups,
+      providesTags: [{ type: 'Leads', id: 'LOOKUPS' }],
     }),
   }),
   overrideExisting: false,
@@ -377,6 +513,8 @@ export const {
   useGetLeadsKPIQuery,
   useGetLeadsChartsQuery,
   useGetLeadsPaginatedQuery,
+  useGetPartnerLeadsPaginatedQuery,
+  useGetSuperAdminLeadsPaginatedQuery,
   useGetLeadsListWithoutPaginationQuery,
   useSearchLeadsQuery,
   useFilterLeadsQuery,
@@ -388,5 +526,5 @@ export const {
   useCreateDealFromLeadMutation,
   useGetLeadProductDropdownQuery,
   useGetLeadOwnersDropdownQuery,
-  useGetLeadUserLookupsQuery,
+  useGetGrowthUserLookupsQuery: useGetLeadsLookupsQuery,
 } = leadsApi;

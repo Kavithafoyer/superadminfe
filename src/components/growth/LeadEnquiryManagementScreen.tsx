@@ -8,13 +8,10 @@ import {
   Handshake,
   Plus,
   Download,
-  Settings,
   Search,
   Eye,
   Trash2,
   Edit3,
-  Zap,
-  FileText,
   UserPlus,
   CalendarPlus,
   GraduationCap,
@@ -28,15 +25,32 @@ import {
   RefreshCw,
   X,
   Briefcase,
+  MoreVertical,
+  PhoneCall,
+  Send,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from './ActionTooltip';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkAssignmentBar, useBulkAssignment } from './BulkAssignment';
+import { useBulkAssignGrowthRecordsMutation } from '@/service/api/growthBulkAssignmentApi';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import {
   useGetLeadsKPIQuery,
   useGetLeadsChartsQuery,
   useGetLeadsPaginatedQuery,
+  useGetPartnerLeadsPaginatedQuery,
+  useGetLeadsListWithoutPaginationQuery,
   useSearchLeadsQuery,
   useFilterLeadsQuery,
   useGetLeadByIdQuery,
@@ -47,11 +61,10 @@ import {
   useCreateDealFromLeadMutation,
   useGetLeadProductDropdownQuery,
   useGetLeadOwnersDropdownQuery,
-  useGetLeadUserLookupsQuery,
+  useGetLeadsLookupsQuery,
   downloadLeadsExportCsv,
   type LeadRecord,
   type LeadsFilterPayload,
-  type LeadLookupGroup,
 } from '@/service/api/leadsApi';
 
 type PanelMode = 'closed' | 'capture' | 'view' | 'edit' | 'assign' | 'demo' | 'deal';
@@ -133,27 +146,17 @@ const EMPTY_FORM = {
   notes: '',
 };
 
-function extractLookupValues(groups: LeadLookupGroup[], matcher: (name: string) => boolean): string[] {
-  const values: string[] = [];
-  for (const g of groups) {
-    const name = String(g.Lookupname || '').toLowerCase();
-    if (!matcher(name) || !Array.isArray(g.Values)) continue;
-    for (const v of g.Values) {
-      const label = typeof v === 'string' ? v : String(v?.value ?? v?.label ?? v?.name ?? '');
-      if (label.trim()) values.push(label.trim());
-    }
-  }
-  return Array.from(new Set(values));
-}
-
 export function LeadEnquiryManagementScreen() {
   const [activeTab, setActiveTab] = useState('All Leads');
+  const [recordToDelete, setRecordToDelete] = useState<LeadRecord>();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [productFilter, setProductFilter] = useState('All');
   const [industryFilter, setIndustryFilter] = useState('All');
   const [sourceFilter, setSourceFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   const [panelMode, setPanelMode] = useState<PanelMode>('closed');
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
@@ -161,38 +164,64 @@ export function LeadEnquiryManagementScreen() {
 
   // Quick action forms
   const [assignOwner, setAssignOwner] = useState('');
-  const [demoForm, setDemoForm] = useState({ date: '', time: '', mode: 'Online Video Call', notes: '' });
+  const [demoForm, setDemoForm] = useState({ date: '', time: '', mode: 'Online Video Call', notes: '', email: '', phone: '' });
   const [dealForm, setDealForm] = useState({ dealName: '', amount: '', stage: '' });
   const [isExporting, setIsExporting] = useState(false);
 
-  const filterPayload: LeadsFilterPayload = useMemo(() => {
-    const payload: LeadsFilterPayload = { page };
-    if (sourceFilter !== 'All') payload.LeadSource = sourceFilter;
-    if (statusFilter !== 'All') payload.Lead_Status = statusFilter;
-    if (activeTab === 'Qualified') payload.LeadQualifyStatus = true;
-    if (activeTab === 'Converted') payload.Lead_Stage = 'Converted';
-    if (activeTab === 'Partner Leads') payload.Partner_Or_Customer_Leads = 'Partner';
-    return payload;
-  }, [page, sourceFilter, statusFilter, activeTab]);
-
-  const hasSearch = search.trim().length > 0;
-  const hasFilter =
-    sourceFilter !== 'All' ||
-    statusFilter !== 'All' ||
-    activeTab === 'Qualified' ||
-    activeTab === 'Converted' ||
-    activeTab === 'Partner Leads';
-
-  // Backend Queries
-  const kpiQuery = useGetLeadsKPIQuery();
-  const chartsQuery = useGetLeadsChartsQuery();
+  // Backend Dropdown Queries (needed before building filterPayload with Product_Id)
   const productDropdownQuery = useGetLeadProductDropdownQuery();
   const ownersDropdownQuery = useGetLeadOwnersDropdownQuery();
-  const userLookupsQuery = useGetLeadUserLookupsQuery();
-  const paginatedQuery = useGetLeadsPaginatedQuery({ page }, { skip: hasSearch || hasFilter });
-  const searchQuery = useSearchLeadsQuery({ search: search.trim(), page }, { skip: !hasSearch });
-  const filterQuery = useFilterLeadsQuery(filterPayload, { skip: hasSearch || !hasFilter });
-  const detailQuery = useGetLeadByIdQuery(selectedLeadId!, { skip: !selectedLeadId || panelMode !== 'view' });
+  const leadsLookupsQuery = useGetLeadsLookupsQuery();
+  const growthLookups = leadsLookupsQuery.data?.growth;
+  const lookupDefaults = leadsLookupsQuery.data?.defaults;
+  const demoModes = growthLookups?.demo_modes ?? ['Online Video Call', 'On-Site Visit', 'Recorded Walkthrough'];
+  const demoSlots = growthLookups?.demo_slots ?? ['10:00 AM', '11:00 AM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM'];
+  const openPipelineStages = (growthLookups?.pipeline_stages ?? ['Qualified', 'Proposal', 'Negotiation'])
+    .filter((stage) => !['won', 'lost'].includes(stage.toLowerCase()));
+
+  const allLeadsForOptionsQuery = useGetLeadsListWithoutPaginationQuery();
+
+  const dropdownFilterParams: LeadsFilterPayload | undefined = useMemo(() => {
+    const payload: LeadsFilterPayload = {};
+    if (productFilter !== 'All') {
+      const matchedProduct = (productDropdownQuery.data ?? []).find((p) => p.label === productFilter);
+      if (matchedProduct?.id) payload.Product_Id = matchedProduct.id;
+      else payload.Product_Name = productFilter;
+    }
+    if (industryFilter !== 'All') payload.Lead_Industry = industryFilter;
+    if (sourceFilter !== 'All') payload.LeadSource = sourceFilter;
+    if (statusFilter !== 'All') payload.Lead_Status = statusFilter;
+    if (fromDate && toDate) {
+      payload.fromdate = fromDate;
+      payload.todate = toDate;
+    }
+    return Object.keys(payload).length > 0 ? payload : undefined;
+  }, [productFilter, productDropdownQuery.data, industryFilter, sourceFilter, statusFilter, fromDate, toDate]);
+
+  const filterPayload: LeadsFilterPayload = useMemo(() => {
+    const payload: LeadsFilterPayload = { page, ...(dropdownFilterParams || {}) };
+    if (activeTab === 'Qualified') payload.LeadQualifyStatus = true;
+    if (activeTab === 'Unassigned') payload.Unassigned = true;
+    if (activeTab === 'Converted') payload.Lead_Stage = 'Converted';
+    if (activeTab === 'Partner Leads') payload.Partner_Or_Customer_Leads = 'Partner';
+    if (search.trim()) payload.search = search.trim();
+    return payload;
+  }, [page, dropdownFilterParams, activeTab, search]);
+
+  const hasSearch = search.trim().length > 0;
+  const hasDropdownFilter = Boolean(dropdownFilterParams);
+  const usePartnerPaginatedApi = !hasSearch && !hasDropdownFilter && activeTab === 'Partner Leads';
+  const useFilterApi = !usePartnerPaginatedApi && (hasDropdownFilter || activeTab !== 'All Leads');
+  const useSearchApi = hasSearch && !useFilterApi;
+
+  // Backend Queries
+  const kpiQuery = useGetLeadsKPIQuery(dropdownFilterParams);
+  const chartsQuery = useGetLeadsChartsQuery(dropdownFilterParams);
+  const paginatedQuery = useGetLeadsPaginatedQuery({ page }, { skip: hasSearch || useFilterApi || usePartnerPaginatedApi });
+  const partnerPaginatedQuery = useGetPartnerLeadsPaginatedQuery({ page }, { skip: !usePartnerPaginatedApi });
+  const searchQuery = useSearchLeadsQuery({ search: search.trim(), page }, { skip: !useSearchApi });
+  const filterQuery = useFilterLeadsQuery(filterPayload, { skip: !useFilterApi });
+  const detailQuery = useGetLeadByIdQuery(selectedLeadId!, { skip: !selectedLeadId || panelMode === 'closed' || panelMode === 'capture' });
 
   // Backend Mutations
   const [createLead, { isLoading: isCreating }] = useCreateLeadMutation();
@@ -201,10 +230,23 @@ export function LeadEnquiryManagementScreen() {
   const [createDemoFromLead, { isLoading: isSchedulingDemo }] = useCreateDemoFromLeadMutation();
   const [createDealFromLead, { isLoading: isConvertingDeal }] = useCreateDealFromLeadMutation();
 
-  const activeListQuery = hasSearch ? searchQuery : hasFilter ? filterQuery : paginatedQuery;
-  const rawLeads: LeadRecord[] = activeListQuery.data?.results ?? [];
-  const totalCount = activeListQuery.data?.count ?? rawLeads.length;
-  const lookupGroups = userLookupsQuery.data ?? [];
+  const activeListQuery = useSearchApi
+    ? searchQuery
+    : useFilterApi
+      ? filterQuery
+      : usePartnerPaginatedApi
+        ? partnerPaginatedQuery
+        : paginatedQuery;
+
+  const unassignedCount = useMemo(
+    () => (allLeadsForOptionsQuery.data ?? []).filter((l) => !l.Lead_Owner && !l.Lead_Owner_Id).length,
+    [allLeadsForOptionsQuery.data]
+  );
+
+  const rawLeads: LeadRecord[] = activeListQuery.currentData?.results ?? [];
+
+  const totalCount = activeListQuery.currentData?.count ?? rawLeads.length;
+  const optionLeads = allLeadsForOptionsQuery.data ?? rawLeads;
 
   const productOptions = useMemo(() => {
     const apiProducts = productDropdownQuery.data ?? [];
@@ -212,27 +254,27 @@ export function LeadEnquiryManagementScreen() {
     for (const p of apiProducts) {
       seen.set(p.label, typeof p.id === 'number' ? p.id : undefined);
     }
-    for (const l of rawLeads) {
+    for (const l of optionLeads) {
       const name = l.Product_Name || (typeof l.Product_Id === 'object' ? l.Product_Id?.Product_Name : undefined);
       if (name && !seen.has(name)) {
         seen.set(name, typeof l.Product_Id === 'number' ? l.Product_Id : l.Product_Id?.id);
       }
     }
     return Array.from(seen.entries()).map(([label, id]) => ({ label, id }));
-  }, [productDropdownQuery.data, rawLeads]);
+  }, [productDropdownQuery.data, optionLeads]);
 
   const industryOptions = useMemo(() => {
-    const fromLookup = extractLookupValues(lookupGroups, (n) => n.includes('industry'));
-    const fromLeads = rawLeads.map((l) => l.Lead_Industry).filter(Boolean) as string[];
-    return Array.from(new Set([...fromLookup, ...fromLeads]));
-  }, [lookupGroups, rawLeads]);
+    const fromLeadsLookups = leadsLookupsQuery.data?.industries ?? [];
+    const fromLeads = optionLeads.map((l) => l.Lead_Industry).filter(Boolean) as string[];
+    return Array.from(new Set([...fromLeadsLookups, ...fromLeads]));
+  }, [leadsLookupsQuery.data, optionLeads]);
 
   const sourceOptions = useMemo(() => {
-    const fromLookup = extractLookupValues(lookupGroups, (n) => n.includes('source'));
+    const fromLeadsLookups = leadsLookupsQuery.data?.sources ?? [];
     const fromCharts = (chartsQuery.data?.leads_by_source ?? []).map((s) => s.source).filter((s) => s && s !== 'Other');
-    const fromLeads = rawLeads.map((l) => l.LeadSource).filter(Boolean) as string[];
-    return Array.from(new Set([...fromLookup, ...fromCharts, ...fromLeads, 'Website', 'Partner', 'Advertisement', 'Expo']));
-  }, [lookupGroups, chartsQuery.data, rawLeads]);
+    const fromLeads = optionLeads.map((l) => l.LeadSource).filter(Boolean) as string[];
+    return Array.from(new Set([...fromLeadsLookups, ...fromCharts, ...fromLeads]));
+  }, [leadsLookupsQuery.data, chartsQuery.data, optionLeads]);
 
   const ownerOptions = useMemo(() => {
     const apiOwners = ownersDropdownQuery.data ?? [];
@@ -240,42 +282,35 @@ export function LeadEnquiryManagementScreen() {
     for (const o of apiOwners) {
       seen.set(o.label, typeof o.id === 'number' ? o.id : undefined);
     }
-    for (const l of rawLeads) {
+    for (const l of optionLeads) {
       if (l.Lead_Owner && !seen.has(l.Lead_Owner)) {
         seen.set(l.Lead_Owner, typeof l.Lead_Owner_Id === 'number' ? l.Lead_Owner_Id : l.Lead_Owner_Id?.id);
       }
     }
     return Array.from(seen.entries()).map(([label, id]) => ({ label, id }));
-  }, [ownersDropdownQuery.data, rawLeads]);
+  }, [ownersDropdownQuery.data, optionLeads]);
 
   const stageOptions = useMemo(() => {
-    const fromLookup = extractLookupValues(lookupGroups, (n) => n.includes('stage'));
+    const fromLeadsLookups = leadsLookupsQuery.data?.stages ?? [];
     const fromCharts = (chartsQuery.data?.stage_counts ?? []).map((s) => s.stage).filter((s) => s && s !== 'Unspecified');
-    const fromLeads = rawLeads.map((l) => l.Lead_Stage).filter(Boolean) as string[];
-    return Array.from(new Set([...fromLookup, ...fromCharts, ...fromLeads]));
-  }, [lookupGroups, chartsQuery.data, rawLeads]);
+    const fromLeads = optionLeads.map((l) => l.Lead_Stage).filter(Boolean) as string[];
+    return Array.from(new Set([...fromLeadsLookups, ...fromCharts, ...fromLeads]));
+  }, [leadsLookupsQuery.data, chartsQuery.data, optionLeads]);
 
   const statusOptions = useMemo(() => {
-    const fromLookup = extractLookupValues(lookupGroups, (n) => n.includes('lead') && n.includes('status'));
-    const fromLeads = rawLeads.map((l) => l.Lead_Status).filter(Boolean) as string[];
-    return Array.from(new Set([...fromLookup, ...fromLeads]));
-  }, [lookupGroups, rawLeads]);
+    const fromLeadsLookups = leadsLookupsQuery.data?.statuses ?? [];
+    const fromLeads = optionLeads.map((l) => l.Lead_Status).filter(Boolean) as string[];
+    return Array.from(new Set([...fromLeadsLookups, ...fromLeads]));
+  }, [leadsLookupsQuery.data, optionLeads]);
 
-  // Apply client-side filter for Product & Industry since backend LeadsFilter matches Product_Id/LeadSource/Lead_Status
-  const filteredLeads = useMemo(() => {
-    return rawLeads.filter((l) => {
-      const prod = getProductName(l);
-      if (productFilter !== 'All' && prod !== productFilter) return false;
-      if (industryFilter !== 'All' && (l.Lead_Industry || 'General') !== industryFilter) return false;
-      if (activeTab === 'Unassigned' && l.Lead_Owner) return false;
-      return true;
-    });
-  }, [rawLeads, productFilter, industryFilter, activeTab]);
+  const hasNextPage = Boolean(activeListQuery.currentData?.next) || (rawLeads.length > 0 && page * 10 < totalCount);
 
-  const selectedLead = useMemo(
-    () => detailQuery.data || rawLeads.find((l) => l.id === selectedLeadId) || filteredLeads[0] || null,
-    [detailQuery.data, rawLeads, selectedLeadId, filteredLeads]
-  );
+  const filteredLeads = rawLeads;
+  const [bulkAssign, { isLoading: assigning }] = useBulkAssignGrowthRecordsMutation();
+  const bulkLoading = activeListQuery.isFetching || activeListQuery.isError;
+  const bulkSelection = useBulkAssignment(filteredLeads.map((record) => record.id),
+    JSON.stringify([page, activeTab, filterPayload]), bulkLoading || assigning);
+  const selectedLead = detailQuery.currentData ?? rawLeads.find((lead) => lead.id === selectedLeadId) ?? null;
 
   const kpi = kpiQuery.data;
   const funnelItems = chartsQuery.data?.lead_funnel ?? kpi?.lead_funnel ?? [];
@@ -298,14 +333,14 @@ export function LeadEnquiryManagementScreen() {
   const openCapturePanel = () => {
     setForm({
       ...EMPTY_FORM,
-      industry: industryOptions[0] || '',
+      industry: lookupDefaults?.lead_industries ?? industryOptions[0] ?? '',
       product: productOptions[0]?.label || '',
       productId: productOptions[0]?.id,
-      source: sourceOptions[0] || '',
-      ownerName: ownerOptions[0]?.label || '',
-      ownerId: ownerOptions[0]?.id,
-      stage: stageOptions[0] || '',
-      status: statusOptions[0] || 'open',
+      source: lookupDefaults?.lead_sources ?? sourceOptions[0] ?? '',
+      ownerName: '',
+      ownerId: undefined,
+      stage: lookupDefaults?.lead_stages ?? stageOptions[0] ?? '',
+      status: lookupDefaults?.lead_statuses ?? statusOptions[0] ?? 'open',
     });
     setPanelMode('capture');
   };
@@ -341,16 +376,19 @@ export function LeadEnquiryManagementScreen() {
     setPanelMode('edit');
   };
 
-  const openQuickAction = (mode: 'assign' | 'demo' | 'deal') => {
-    const target = selectedLead || filteredLeads[0];
+  const openQuickAction = (mode: 'assign' | 'demo' | 'deal', lead?: LeadRecord) => {
+    const target = lead || selectedLead || filteredLeads[0];
     if (!target) return toast.error('Select or create a lead first');
     setSelectedLeadId(target.id);
+    if (mode === 'demo') {
+      setDemoForm({ date: '', time: lookupDefaults?.demo_slots ?? '', mode: lookupDefaults?.demo_modes ?? demoModes[0] ?? '', notes: '', email: target.EmailId || '', phone: target.Mobile_No || target.PhoneNo || '' });
+    }
     if (mode === 'assign') setAssignOwner(target.Lead_Owner || ownerOptions[0]?.label || '');
     if (mode === 'deal') {
       setDealForm({
         dealName: `${target.CompanyName || getLeadName(target)} - ${getProductName(target)}`,
         amount: '',
-        stage: stageOptions[0] || 'Qualified',
+        stage: openPipelineStages.find((stage) => stage === lookupDefaults?.pipeline_stages) ?? openPipelineStages[0] ?? 'Qualified',
       });
     }
     setPanelMode(mode);
@@ -367,6 +405,17 @@ export function LeadEnquiryManagementScreen() {
     try {
       const matchedProduct = productOptions.find((p) => p.label === form.product);
       const matchedOwner = ownerOptions.find((o) => o.label === form.ownerName);
+      const stageLower = form.stage.toLowerCase();
+      const isContactedOrBeyond =
+        stageLower.includes('contact') ||
+        stageLower.includes('qualif') ||
+        stageLower.includes('demo') ||
+        stageLower.includes('proposal') ||
+        stageLower.includes('convert');
+      const isQualifiedOrBeyond =
+        stageLower.includes('qualif') ||
+        stageLower.includes('proposal') ||
+        stageLower.includes('convert');
       const payload = {
         CompanyName: form.company.trim() || undefined,
         LeadFirstName: form.firstName.trim() || undefined,
@@ -375,19 +424,20 @@ export function LeadEnquiryManagementScreen() {
         PhoneNo: form.phone.trim() || undefined,
         Mobile_No: form.phone.trim() || undefined,
         Lead_Industry: form.industry || undefined,
-        Product_Name: form.product || undefined,
-        Product_Id: form.productId ?? matchedProduct?.id,
+        Product_Name: form.product || null,
+        Product_Id: form.productId ?? matchedProduct?.id ?? null,
         LeadSource: form.source || undefined,
-        Lead_Owner: form.ownerName || undefined,
-        Lead_Owner_Id: form.ownerId ?? matchedOwner?.id,
+        Lead_Owner: form.ownerName || null,
+        Lead_Owner_Id: form.ownerId ?? matchedOwner?.id ?? null,
         Lead_Status: form.status || undefined,
         Lead_Stage: form.stage || undefined,
-        LeadQualifyStatus: form.stage.toLowerCase().includes('qualif') || form.stage.toLowerCase().includes('proposal'),
+        Callconnected: isContactedOrBeyond,
+        LeadQualifyStatus: isQualifiedOrBeyond,
         LeadScore: form.score ? Number(form.score) : undefined,
         Next_Followup_Date: form.followUp || null,
-        LeadDescription: form.notes.trim() || undefined,
-        Notes: form.notes.trim() || undefined,
-        Partner_Or_Customer_Leads: 'Lead',
+        LeadDescription: form.notes.trim() || null,
+        Notes: form.notes.trim() || null,
+        Partner_Or_Customer_Leads: panelMode === 'capture' ? 'Lead' : undefined,
       };
 
       if (panelMode === 'edit' && selectedLeadId) {
@@ -405,6 +455,53 @@ export function LeadEnquiryManagementScreen() {
     }
   };
 
+  const handleQuickStageUpdate = async (
+    lead: LeadRecord,
+    stage: 'Contacted' | 'Qualified' | 'Proposal Sent'
+  ) => {
+    try {
+      const updates: Record<string, any> = {
+        id: lead.id,
+        Lead_Stage: stage,
+        Callconnected: true,
+      };
+      if (stage === 'Contacted') {
+        updates.Lead_Status = 'Contacted';
+      } else if (stage === 'Qualified') {
+        updates.Lead_Status = 'Qualified';
+        updates.LeadQualifyStatus = true;
+      } else if (stage === 'Proposal Sent') {
+        updates.Lead_Status = 'Proposal';
+        updates.LeadQualifyStatus = true;
+      }
+      await updateLead(updates as any).unwrap();
+      toast.success(`${getLeadName(lead)} moved to "${stage}"`);
+    } catch {
+      toast.error(`Failed to update lead stage to ${stage}`);
+    }
+  };
+
+  const handleFunnelClick = (key: string) => {
+    setPage(1);
+    setStatusFilter('All');
+    if (key === 'total_leads' || key === 'total') {
+      setActiveTab('All Leads');
+    } else if (key === 'new') {
+      setActiveTab('All Leads');
+      setStatusFilter('open');
+    } else if (key === 'contacted') {
+      setActiveTab('All Leads');
+      setStatusFilter('Contacted');
+    } else if (key === 'qualified') {
+      setActiveTab('Qualified');
+    } else if (key === 'proposal_sent' || key === 'proposal') {
+      setActiveTab('All Leads');
+      setStatusFilter('Proposal');
+    } else if (key === 'converted') {
+      setActiveTab('Converted');
+    }
+  };
+
   const handleAssignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLead) return;
@@ -412,8 +509,8 @@ export function LeadEnquiryManagementScreen() {
       const matchedOwner = ownerOptions.find((o) => o.label === assignOwner);
       await updateLead({
         id: selectedLead.id,
-        Lead_Owner: assignOwner || undefined,
-        Lead_Owner_Id: matchedOwner?.id,
+        Lead_Owner: assignOwner || null,
+        Lead_Owner_Id: matchedOwner?.id ?? null,
       }).unwrap();
       toast.success(`Assigned ${getLeadName(selectedLead)} to ${assignOwner}`);
       setPanelMode('closed');
@@ -427,21 +524,15 @@ export function LeadEnquiryManagementScreen() {
     if (!selectedLead) return;
     try {
       await createDemoFromLead({
-        Company_Name: selectedLead.CompanyName || getLeadName(selectedLead),
-        City: selectedLead.City || 'Chennai',
-        Contact_Name: getLeadName(selectedLead),
-        Contact_Email: selectedLead.EmailId || 'contact@company.com',
-        Phone_Number: selectedLead.Mobile_No || selectedLead.PhoneNo || '+91 98400 00000',
-        Product: getProductName(selectedLead),
-        Request_Source: selectedLead.LeadSource || 'Website',
+        leadId: selectedLead.id,
+        Contact_Email: demoForm.email.trim(),
+        Phone_Number: demoForm.phone.trim(),
         Demo_Mode: demoForm.mode,
         Preferred_Demo_Date: demoForm.date,
         Preferred_Time_Slot: demoForm.time,
-        Status: 'Scheduled',
-        Demo_Notes: demoForm.notes || `Scheduled from Lead ${selectedLead.LeadId || selectedLead.id}`,
+        Demo_Notes: demoForm.notes || undefined,
       }).unwrap();
-      await updateLead({ id: selectedLead.id, Lead_Stage: 'Demo Scheduled', Lead_Status: 'Demo Scheduled' }).unwrap();
-      toast.success('Demo scheduled via DemoRequestCRUD API');
+      toast.success('Demo scheduled');
       setPanelMode('closed');
     } catch (err: any) {
       toast.error(err?.data ? JSON.stringify(err.data) : 'Failed to schedule demo');
@@ -452,22 +543,17 @@ export function LeadEnquiryManagementScreen() {
     e.preventDefault();
     if (!selectedLead || !dealForm.dealName.trim()) return toast.error('Deal name is required');
     try {
+      const amount = Number(dealForm.amount);
+      if (!Number.isInteger(amount) || amount < 0 || amount > 2147483647) {
+        return toast.error('Enter a whole deal amount between 0 and 2,147,483,647');
+      }
       await createDealFromLead({
+        leadId: selectedLead.id,
         Deal_Name: dealForm.dealName.trim(),
-        Account_Name: selectedLead.CompanyName || getLeadName(selectedLead),
-        Lead_Name: getLeadName(selectedLead),
-        Contact_Person: getLeadName(selectedLead),
-        Contact_Email: selectedLead.EmailId || undefined,
-        Phoene: selectedLead.Mobile_No || selectedLead.PhoneNo || undefined,
-        Product_Name: getProductName(selectedLead),
-        Lead_Source: selectedLead.LeadSource || 'Website',
-        Deal_Owner: selectedLead.Lead_Owner || 'S. Karthik',
         Deal_Stage: dealForm.stage,
-        Amount: Number(dealForm.amount) || 0,
-        Current_Status: 'Open',
+        Amount: amount,
       }).unwrap();
-      await updateLead({ id: selectedLead.id, Deal_Created: true, Lead_Stage: 'Converted' }).unwrap();
-      toast.success('Lead converted to Deal via DealCRUD API');
+      toast.success('Lead converted to a deal');
       setPanelMode('closed');
     } catch (err: any) {
       toast.error(err?.data ? JSON.stringify(err.data) : 'Failed to convert to deal');
@@ -479,6 +565,7 @@ export function LeadEnquiryManagementScreen() {
       await deleteLead(lead.id).unwrap();
       toast.success(`Deleted ${lead.LeadId || getLeadName(lead)}`);
       if (selectedLeadId === lead.id) setPanelMode('closed');
+      if (rawLeads.length === 1 && page > 1) setPage(page - 1);
     } catch {
       toast.error('Failed to delete lead');
     }
@@ -529,9 +616,6 @@ export function LeadEnquiryManagementScreen() {
           <Button type="button" variant="outline" size="sm" onClick={handleRefreshAll} className="h-9 text-xs gap-1.5 bg-white">
             <RefreshCw className={cn('h-3.5 w-3.5', activeListQuery.isFetching && 'animate-spin')} /> Refresh
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Lead scoring & assignment settings')} className="h-9 text-xs gap-1.5 bg-white">
-            <Settings className="h-3.5 w-3.5" /> Lead Settings
-          </Button>
         </div>
       </div>
 
@@ -558,20 +642,30 @@ export function LeadEnquiryManagementScreen() {
         ))}
       </div>
 
-      {/* Middle 3 Cards: Live Funnel (LeadsChartsAPI) + Live Donut + Quick Actions */}
+      {/* Middle 2 Cards: Live Funnel (LeadsChartsAPI) + Live Donut */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Lead Funnel</div>
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="text-sm font-bold text-slate-900">Lead Funnel</div>
+            <span className="text-[11px] text-slate-400">Click a stage to filter</span>
+          </div>
           <div className="space-y-1.5 pt-1">
             {(funnelItems.length ? funnelItems : [
-              { key: 'total', label: 'Total Leads', count: 0, percentage: 100 },
+              { key: 'total_leads', label: 'Total Leads', count: 0, percentage: 100 },
+              { key: 'new', label: 'New / Open', count: 0, percentage: 0 },
+              { key: 'contacted', label: 'Contacted', count: 0, percentage: 0 },
               { key: 'qualified', label: 'Qualified', count: 0, percentage: 0 },
-              { key: 'proposal', label: 'Proposal Sent', count: 0, percentage: 0 },
-              { key: 'converted', label: 'Converted', count: 0, percentage: 0 },
-            ]).slice(0, 5).map((s, idx) => {
-              const widthPct = Math.max(38, Math.min(100, s.percentage || (100 - idx * 14)));
+              { key: 'proposal_sent', label: 'Proposal Sent', count: 0, percentage: 0 },
+              { key: 'converted', label: 'Converted / Deal Created', count: 0, percentage: 0 },
+            ]).map((s, idx) => {
+              const widthPct = Math.max(32, Math.min(100, s.percentage || (100 - idx * 12)));
               return (
-                <div key={s.key} className="flex items-center gap-2">
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => handleFunnelClick(s.key)}
+                  className="w-full flex items-center gap-2 rounded-lg hover:bg-slate-50 p-0.5 text-left transition-colors cursor-pointer"
+                >
                   <div
                     className={cn('h-7 rounded-md flex items-center justify-center text-xs font-bold shrink-0 mx-auto', FUNNEL_COLORS[idx % FUNNEL_COLORS.length])}
                     style={{ width: `${widthPct}%`, maxWidth: '140px' }}
@@ -581,13 +675,13 @@ export function LeadEnquiryManagementScreen() {
                   <span className="flex items-center gap-1.5 text-xs text-slate-700 font-medium flex-1 truncate">
                     {s.label} ({s.percentage}%)
                   </span>
-                </div>
+                </button>
               );
             })}
           </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900">Leads by Source</div>
           <div className="flex items-center gap-4 pt-1">
             <div
@@ -612,26 +706,6 @@ export function LeadEnquiryManagementScreen() {
             </div>
           </div>
         </div>
-
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2.5">
-          <div className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-            <Zap className="h-4 w-4 text-[#6222cc]" /> Quick Actions
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button type="button" onClick={openCapturePanel} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-indigo-50/60 flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-              <FileText className="h-4 w-4 text-purple-600" /> Add Enquiry
-            </button>
-            <button type="button" onClick={() => openQuickAction('assign')} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-indigo-50/60 flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-              <UserPlus className="h-4 w-4 text-blue-600" /> Assign Lead
-            </button>
-            <button type="button" onClick={() => openQuickAction('demo')} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-indigo-50/60 flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-              <CalendarPlus className="h-4 w-4 text-indigo-600" /> Schedule Demo
-            </button>
-            <button type="button" onClick={() => openQuickAction('deal')} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 hover:bg-emerald-50/60 flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Convert to Deal
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* Table Card + Right Side Panel */}
@@ -641,7 +715,7 @@ export function LeadEnquiryManagementScreen() {
             {[
               { key: 'All Leads', label: `All Leads (${kpi?.total_leads ?? totalCount})` },
               { key: 'Qualified', label: `Qualified (${kpi?.qualified_leads ?? 0})` },
-              { key: 'Unassigned', label: 'Unassigned' },
+              { key: 'Unassigned', label: `Unassigned (${unassignedCount})` },
               { key: 'Partner Leads', label: `Partner Leads (${kpi?.partner_leads ?? 0})` },
               { key: 'Converted', label: `Converted (${kpi?.deal_created ?? 0})` },
             ].map((t) => (
@@ -666,11 +740,11 @@ export function LeadEnquiryManagementScreen() {
                 className="pl-8 h-9 text-xs bg-slate-50/70"
               />
             </div>
-            <select value={productFilter} onChange={(e) => setProductFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <select value={productFilter} onChange={(e) => { setProductFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
               <option value="All">Product: All</option>
               {productOptions.map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
             </select>
-            <select value={industryFilter} onChange={(e) => setIndustryFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <select value={industryFilter} onChange={(e) => { setIndustryFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
               <option value="All">Industry: All</option>
               {industryOptions.map((i) => <option key={i} value={i}>{i}</option>)}
             </select>
@@ -682,12 +756,38 @@ export function LeadEnquiryManagementScreen() {
               <option value="All">Status: All</option>
               {statusOptions.map((st) => <option key={st} value={st}>{st}</option>)}
             </select>
+            <Input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1); }} title="From date" className="h-9 w-36 text-xs bg-white" />
+            <Input type="date" value={toDate} onChange={(e) => { setToDate(e.target.value); setPage(1); }} title="To date" className="h-9 w-36 text-xs bg-white" />
+            {(hasDropdownFilter || hasSearch || activeTab !== 'All Leads') && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSearch('');
+                  setProductFilter('All');
+                  setIndustryFilter('All');
+                  setSourceFilter('All');
+                  setStatusFilter('All');
+                  setFromDate('');
+                  setToDate('');
+                  setActiveTab('All Leads');
+                  setPage(1);
+                }}
+                className="h-9 text-xs"
+              >
+                Reset
+              </Button>
+            )}
           </div>
+
+          <BulkAssignmentBar resource="leads" assigneeLabel="Lead owner" selection={bulkSelection} assign={bulkAssign} pending={assigning} disabled={bulkLoading} />
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
+                  <th scope="col" className="px-2"><Checkbox {...bulkSelection.all} /></th>
                   <th className="py-2.5 px-2">#</th>
                   <th className="py-2.5 px-2">Lead ID</th>
                   <th className="py-2.5 px-2">Lead / Organization</th>
@@ -704,11 +804,11 @@ export function LeadEnquiryManagementScreen() {
               <tbody className="divide-y divide-slate-100">
                 {activeListQuery.isLoading ? (
                   <tr>
-                    <td colSpan={11} className="py-8 text-center text-slate-500">Loading leads from backend...</td>
+                    <td colSpan={12} className="py-8 text-center text-slate-500">Loading leads from backend...</td>
                   </tr>
                 ) : filteredLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-8 text-center text-slate-500">
+                    <td colSpan={12} className="py-8 text-center text-slate-500">
                       {activeListQuery.isError ? 'Unable to load leads. Check backend connection/auth.' : 'No leads found matching current filters.'}
                     </td>
                   </tr>
@@ -727,6 +827,7 @@ export function LeadEnquiryManagementScreen() {
                         onClick={() => openViewPanel(l)}
                         className={cn('hover:bg-slate-50/70 cursor-pointer', selectedLeadId === l.id && panelMode !== 'closed' && 'bg-purple-50/60')}
                       >
+                        <td className="px-2" onClick={(event) => event.stopPropagation()}><Checkbox {...bulkSelection.row(l.id, l.LeadId || getLeadName(l))} /></td>
                         <td className="py-3 px-2 text-slate-500">{idx + 1}</td>
                         <td className="py-3 px-2 font-semibold text-[#521cb0] whitespace-nowrap">{l.LeadId || `LD-${l.id}`}</td>
                         <td className="py-3 px-2">
@@ -772,9 +873,52 @@ export function LeadEnquiryManagementScreen() {
                         </td>
                         <td className="py-3 px-2 text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
-                            <button type="button" onClick={() => openViewPanel(l)} title="View" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
-                            <button type="button" onClick={() => openEditPanel(l)} title="Edit" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Edit3 className="h-3.5 w-3.5" /></button>
-                            <button type="button" onClick={() => handleDelete(l)} disabled={isDeleting} title="Delete" className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <ActionTooltip label="View Lead">
+                              <button type="button" onClick={() => openViewPanel(l)} aria-label="View Lead" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                            </ActionTooltip>
+                            <ActionTooltip label="Edit Lead">
+                              <button type="button" onClick={() => openEditPanel(l)} aria-label="Edit Lead" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Edit3 className="h-3.5 w-3.5" /></button>
+                            </ActionTooltip>
+                            <DropdownMenu>
+                              <ActionTooltip label="Quick Actions">
+                                <DropdownMenuTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      aria-label="Quick Actions"
+                                      className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer rounded"
+                                    />
+                                  }
+                                >
+                                  <MoreVertical className="h-3.5 w-3.5" />
+                                </DropdownMenuTrigger>
+                              </ActionTooltip>
+                              <DropdownMenuContent align="end" className="w-48 text-xs">
+                                <DropdownMenuItem onClick={() => handleQuickStageUpdate(l, 'Contacted')} disabled={isUpdating} className="cursor-pointer gap-2">
+                                  <PhoneCall className="h-3.5 w-3.5 text-sky-600" /> Mark Contacted
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleQuickStageUpdate(l, 'Qualified')} disabled={isUpdating} className="cursor-pointer gap-2">
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Mark Qualified
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleQuickStageUpdate(l, 'Proposal Sent')} disabled={isUpdating} className="cursor-pointer gap-2">
+                                  <Send className="h-3.5 w-3.5 text-amber-600" /> Mark Proposal Sent
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => openQuickAction('assign', l)} className="cursor-pointer gap-2">
+                                  <UserPlus className="h-3.5 w-3.5 text-blue-600" /> Assign Lead
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => openQuickAction('demo', l)} className="cursor-pointer gap-2">
+                                  <CalendarPlus className="h-3.5 w-3.5 text-indigo-600" /> Schedule Demo
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => openQuickAction('deal', l)} className="cursor-pointer gap-2">
+                                  <Handshake className="h-3.5 w-3.5 text-purple-600" /> Convert to Deal
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem onClick={() => setRecordToDelete(l)} disabled={isDeleting} className="cursor-pointer gap-2 text-rose-600 focus:text-rose-600">
+                                  <Trash2 className="h-3.5 w-3.5" /> Delete Lead
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
                         </td>
                       </tr>
@@ -791,7 +935,7 @@ export function LeadEnquiryManagementScreen() {
               <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="h-7 text-xs px-2.5">
                 Prev
               </Button>
-              <Button type="button" variant="outline" size="sm" disabled={!activeListQuery.data?.next} onClick={() => setPage((p) => p + 1)} className="h-7 text-xs px-2.5">
+              <Button type="button" variant="outline" size="sm" disabled={!hasNextPage} onClick={() => setPage((p) => p + 1)} className="h-7 text-xs px-2.5">
                 Next
               </Button>
             </div>
@@ -817,7 +961,7 @@ export function LeadEnquiryManagementScreen() {
                   {panelMode === 'view' && `${selectedLead?.LeadId || ''} • Details & Quick Actions`}
                   {panelMode === 'assign' && `Assign owner for ${selectedLead?.LeadId || ''}`}
                   {panelMode === 'demo' && 'Creates a scheduled demo via DemoRequestCRUD/'}
-                  {panelMode === 'deal' && 'Creates a deal via DealCRUD/ and marks lead converted'}
+                  {panelMode === 'deal' && 'Creates a deal and marks the lead converted'}
                 </p>
               </div>
               <button type="button" onClick={() => setPanelMode('closed')} aria-label="Close panel" className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer">
@@ -882,7 +1026,7 @@ export function LeadEnquiryManagementScreen() {
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Lead Source</label>
                     <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option value="">{userLookupsQuery.isLoading ? 'Loading sources...' : 'Select source'}</option>
+                      <option value="">{leadsLookupsQuery.isLoading ? 'Loading sources...' : 'Select source'}</option>
                       {Array.from(new Set([...sourceOptions, form.source].filter(Boolean))).map((src) => (
                         <option key={src} value={src}>{src}</option>
                       ))}
@@ -907,7 +1051,7 @@ export function LeadEnquiryManagementScreen() {
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Lead Stage</label>
                     <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option value="">{userLookupsQuery.isLoading ? 'Loading stages...' : 'Select stage'}</option>
+                      <option value="">{leadsLookupsQuery.isLoading ? 'Loading stages...' : 'Select stage'}</option>
                       {Array.from(new Set([...stageOptions, form.stage].filter(Boolean))).map((stg) => (
                         <option key={stg} value={stg}>{stg}</option>
                       ))}
@@ -955,6 +1099,9 @@ export function LeadEnquiryManagementScreen() {
                 </div>
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button size="sm" variant="outline" onClick={() => openEditPanel(selectedLead)} className="text-xs border-purple-200 text-[#6222cc]">Edit Lead</Button>
+                  <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => handleQuickStageUpdate(selectedLead, 'Contacted')} className="text-xs">Mark Contacted</Button>
+                  <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => handleQuickStageUpdate(selectedLead, 'Qualified')} className="text-xs">Mark Qualified</Button>
+                  <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => handleQuickStageUpdate(selectedLead, 'Proposal Sent')} className="text-xs">Mark Proposal Sent</Button>
                   <Button size="sm" variant="outline" onClick={() => openQuickAction('assign')} className="text-xs">Assign</Button>
                   <Button size="sm" variant="outline" onClick={() => openQuickAction('demo')} className="text-xs">Schedule Demo</Button>
                   <Button size="sm" onClick={() => openQuickAction('deal')} className="text-xs bg-[#6222cc] text-white">Convert to Deal</Button>
@@ -982,6 +1129,14 @@ export function LeadEnquiryManagementScreen() {
 
             {panelMode === 'demo' && selectedLead && (
               <form onSubmit={handleDemoSubmit} className="p-4 space-y-3 text-xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 font-semibold">Contact email
+                    <Input type="email" required value={demoForm.email} onChange={(e) => setDemoForm({ ...demoForm, email: e.target.value })} className="h-9 text-xs" />
+                  </label>
+                  <label className="space-y-1 font-semibold">Contact phone
+                    <Input type="tel" required value={demoForm.phone} onChange={(e) => setDemoForm({ ...demoForm, phone: e.target.value })} className="h-9 text-xs" />
+                  </label>
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Preferred Date *</label>
@@ -989,22 +1144,16 @@ export function LeadEnquiryManagementScreen() {
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Time Slot *</label>
-                    <select value={demoForm.time} onChange={(e) => setDemoForm({ ...demoForm, time: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option>10:00 AM</option>
-                      <option>11:00 AM</option>
-                      <option>02:00 PM</option>
-                      <option>03:00 PM</option>
-                      <option>04:00 PM</option>
-                    </select>
+                    <select required value={demoForm.time} onChange={(e) => setDemoForm({ ...demoForm, time: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                      {demoSlots.map((value) => <option key={value} value={value}>{value}</option>)}
+</select>
                   </div>
                 </div>
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Demo Mode</label>
                   <select value={demoForm.mode} onChange={(e) => setDemoForm({ ...demoForm, mode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                    <option>Online Video Call</option>
-                    <option>On-Site Visit</option>
-                    <option>Recorded Walkthrough</option>
-                  </select>
+                    {[...new Set([...demoModes, demoForm.mode].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
+</select>
                 </div>
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Demo Notes</label>
@@ -1031,10 +1180,8 @@ export function LeadEnquiryManagementScreen() {
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Initial Stage</label>
                     <select value={dealForm.stage} onChange={(e) => setDealForm({ ...dealForm, stage: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option>Qualified</option>
-                      <option>Proposal</option>
-                      <option>Negotiation</option>
-                    </select>
+                      {[...new Set([...openPipelineStages, dealForm.stage].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
+</select>
                   </div>
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -1046,6 +1193,14 @@ export function LeadEnquiryManagementScreen() {
           </div>
         )}
       </div>
+      <ConfirmDeleteDialog
+        isOpen={Boolean(recordToDelete)}
+        onClose={() => setRecordToDelete(undefined)}
+        onConfirm={() => { if (recordToDelete) void handleDelete(recordToDelete); }}
+        loading={isDeleting}
+        title="Delete Lead"
+        description={recordToDelete ? `Are you sure you want to delete lead "${recordToDelete.LeadId || getLeadName(recordToDelete)}"? This action cannot be undone.` : undefined}
+      />
     </div>
   );
 }
