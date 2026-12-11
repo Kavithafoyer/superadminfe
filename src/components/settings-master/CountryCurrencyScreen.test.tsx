@@ -49,7 +49,7 @@ it('paginates the Countries table and resets to page one for searches and filter
 it('saves the Country form with the selected currency code', async () => {
   render(<CountryCurrencyScreen />);
   fireEvent.click(screen.getByRole('button', { name: 'Add Country' }));
-  const editor = within(await screen.findByRole('dialog', { name: 'Add Country' }));
+  const editor = within(await screen.findByRole('region', { name: 'Add Country' }));
   fireEvent.change(editor.getByLabelText('Country Name'), { target: { value: 'Canada' } });
   fireEvent.change(editor.getByLabelText('ISO Code'), { target: { value: 'ca' } });
   fireEvent.change(editor.getByLabelText('Default Currency'), { target: { value: 'USD' } });

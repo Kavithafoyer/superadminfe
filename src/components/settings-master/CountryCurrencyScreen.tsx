@@ -1,15 +1,14 @@
-﻿'use client';
+'use client';
 
 import { useState, type FormEvent } from 'react';
 import { skipToken } from '@reduxjs/toolkit/query';
-import { Download, Eye, Globe, MoreVertical, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, Eye, Globe, MoreVertical, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import {
   exportCountryCurrency, useCountryCurrencyDetailQuery, useCountryCurrencyListQuery,
@@ -21,6 +20,7 @@ import { SettingsMasterHeader } from './SettingsMasterShared';
 type Field = {
   key: string;
   label: string;
+  placeholder?: string;
   type?: 'number' | 'date' | 'boolean';
   lookup?: 'Country' | 'Currency';
   lookupByCode?: boolean;
@@ -40,8 +40,8 @@ const resources: { resource: CountryCurrencyResource; label: string; singular: s
   {
     resource: 'Country', label: 'Countries', singular: 'Country', filters: ['Status', 'Region'],
     fields: [
-      { key: 'Country_Name', label: 'Country Name' },
-      { key: 'ISO_Code', label: 'ISO Code', maxLength: 2 },
+      { key: 'Country_Name', label: 'Country Name', placeholder: 'e.g. India' },
+      { key: 'ISO_Code', label: 'ISO Code', placeholder: 'e.g. IN', maxLength: 2 },
       regionField,
       { key: 'Default_Currency_Code', label: 'Default Currency', lookup: 'Currency', lookupByCode: true, optional: true },
       statusField,
@@ -50,10 +50,10 @@ const resources: { resource: CountryCurrencyResource; label: string; singular: s
   {
     resource: 'Currency', label: 'Currencies', singular: 'Currency', filters: ['Status'],
     fields: [
-      { key: 'Currency_Name', label: 'Currency Name' },
-      { key: 'Currency_Code', label: 'Currency Code', maxLength: 3 },
-      { key: 'Symbol', label: 'Symbol', optional: true },
-      { key: 'Decimal_Places', label: 'Decimal Places', type: 'number', defaultValue: '2' },
+      { key: 'Currency_Name', label: 'Currency Name', placeholder: 'e.g. Indian Rupee' },
+      { key: 'Currency_Code', label: 'Currency Code', placeholder: 'e.g. INR', maxLength: 3 },
+      { key: 'Symbol', label: 'Symbol', placeholder: 'e.g. ₹', optional: true },
+      { key: 'Decimal_Places', label: 'Decimal Places', placeholder: 'e.g. 2', type: 'number', defaultValue: '2' },
       statusField,
     ],
   },
@@ -62,9 +62,9 @@ const resources: { resource: CountryCurrencyResource; label: string; singular: s
     fields: [
       { key: 'From_Currency_Id', label: 'Base Currency', lookup: 'Currency' },
       { key: 'To_Currency_Id', label: 'Target Currency', lookup: 'Currency' },
-      { key: 'Rate', label: 'Exchange Rate', type: 'number' },
+      { key: 'Rate', label: 'Exchange Rate', placeholder: 'e.g. 83.50', type: 'number' },
       { key: 'Effective_Date', label: 'Effective Date', type: 'date', optional: true },
-      { key: 'Source', label: 'Source', optional: true },
+      { key: 'Source', label: 'Source', placeholder: 'e.g. Manual, ECB, Open Exchange Rates', optional: true },
       statusField,
     ],
   },
@@ -89,7 +89,8 @@ const resources: { resource: CountryCurrencyResource; label: string; singular: s
   },
 ];
 
-const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs';
+const selectClass = 'min-h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none transition focus:border-[#6222cc] focus:ring-2 focus:ring-purple-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+const primaryClass = 'rounded-xl bg-[#6222cc] text-white shadow-xs hover:bg-[#521cb0]';
 const pageSize = 10;
 
 function errorMessage(error: unknown) {
@@ -185,9 +186,33 @@ function Editor({
       else if (field.lookup) {
         const option = lookups[field.lookup].find((item) => String(item.id) === value);
         values[field.key] = option?.id ?? (value || null);
-      } else if (field.type === 'number' && field.key === 'Decimal_Places') values[field.key] = Number(value);
-      else if (field.key === 'ISO_Code' || field.key === 'Currency_Code') values[field.key] = value.toUpperCase();
-      else values[field.key] = field.type === 'date' && !value ? null : value;
+      } else if (field.type === 'number' && field.key === 'Decimal_Places') {
+        const num = Number(value);
+        if (!Number.isInteger(num) || num < 0 || num > 6) {
+          setError('Decimal places must be a whole number between 0 and 6.');
+          return;
+        }
+        values[field.key] = num;
+      } else if (field.key === 'Rate') {
+        const rate = Number(value);
+        if (!Number.isFinite(rate) || rate <= 0) {
+          setError('Exchange rate must be greater than 0.');
+          return;
+        }
+        values[field.key] = value;
+      } else if (field.key === 'ISO_Code') {
+        if (!/^[A-Za-z]{2}$/.test(value)) {
+          setError('ISO Code must be a 2-letter code (e.g. IN, US).');
+          return;
+        }
+        values[field.key] = value.toUpperCase();
+      } else if (field.key === 'Currency_Code') {
+        if (!/^[A-Za-z]{3}$/.test(value)) {
+          setError('Currency Code must be a 3-letter code (e.g. INR, USD).');
+          return;
+        }
+        values[field.key] = value.toUpperCase();
+      } else values[field.key] = field.type === 'date' && !value ? null : value;
     }
     if (values.Status === 'Active' || values.Status === 'Inactive') values.Is_Active = values.Status === 'Active';
     if (resource === 'ExchangeRate' && values.From_Currency_Id === values.To_Currency_Id) {
@@ -208,10 +233,15 @@ function Editor({
       {fields.map((field) => {
         const initial = record?.[field.key] ?? field.defaultValue;
         const value = field.lookup ? lookupId(initial) : String(initial ?? '');
-        return <label key={field.key} className="grid min-w-0 gap-1.5 text-xs font-medium">
-          <span>{field.label}</span>
+        return <label key={field.key} className="grid min-w-0 gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+          <span className={cn(!field.optional && field.type !== 'boolean' && "after:ml-0.5 after:text-rose-500 after:content-['*']")}>
+            {field.label}
+          </span>
           {field.type === 'boolean' ? (
-            <input type="checkbox" name={field.key} defaultChecked={initial === true} className="size-4 accent-violet-700" />
+            <div className="flex min-h-9 items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 dark:border-slate-700 dark:bg-slate-900">
+              <input type="checkbox" name={field.key} defaultChecked={initial === true} className="size-4 rounded accent-[#6222cc]" />
+              <span className="text-xs font-normal text-slate-600 dark:text-slate-300">Enabled</span>
+            </div>
           ) : field.lookup || field.choices ? (
             <select name={field.key} required={!field.optional} defaultValue={value} className={selectClass}>
               <option value="">{field.optional ? 'None' : 'Select…'}</option>
@@ -219,16 +249,19 @@ function Editor({
             </select>
           ) : (
             <Input name={field.key} type={field.type ?? 'text'} required={!field.optional} defaultValue={value}
+              placeholder={field.placeholder}
               maxLength={field.maxLength} minLength={field.maxLength}
               step={field.key === 'Rate' ? '0.000001' : undefined}
-              min={field.type === 'number' ? 0 : undefined} className="h-9 text-xs" />
+              max={field.key === 'Decimal_Places' ? 6 : undefined}
+              min={field.key === 'Rate' ? '0.000001' : field.type === 'number' ? 0 : undefined}
+              className="h-9 rounded-xl text-xs" />
           )}
         </label>;
       })}
     </fieldset>
-    <div className="flex justify-end gap-2 border-t pt-4">
-      <Button type="button" variant="outline" size="sm" disabled={saving} onClick={close}>Cancel</Button>
-      <Button type="submit" size="sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+    <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+      <Button type="button" variant="outline" size="sm" className="rounded-xl" disabled={saving} onClick={close}>Cancel</Button>
+      <Button type="submit" size="sm" className={primaryClass} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
     </div>
   </form>;
 }
@@ -270,19 +303,32 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
     }
   }
 
+  const panelTitle = panel
+    ? panel.mode === 'create'
+      ? `Add ${singular}`
+      : panel.mode === 'edit'
+        ? `Edit ${singular}`
+        : `${singular} Details`
+    : '';
+  const panelStatus = panel?.mode === 'create'
+    ? (resource === 'CountryCurrencySettings' ? 'Published' : 'Active')
+    : String(detail.currentData?.Status ?? 'Active');
+
   return <>
-    <Card className="gap-0 overflow-hidden border-slate-200 py-0 dark:border-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <h2 className="text-sm font-semibold">{label}</h2>
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={exporting} onClick={download}>
-            <Download /> {exporting ? 'Exporting…' : 'Export all'}
-          </Button>
-          <Button type="button" size="sm" onClick={() => setPanel({ mode: 'create' })}>
-            <Plus /> Add {singular}
-          </Button>
-        </div>
-      </div>
+    <div className={cn('grid items-start gap-4', panel && 'lg:grid-cols-12')}>
+      <div className={cn('min-w-0', panel ? 'lg:col-span-7' : 'lg:col-span-12')}>
+        <Card className="gap-0 overflow-hidden rounded-2xl border-slate-200/90 py-0 shadow-xs dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <h2 className="text-sm font-semibold">{label}</h2>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" size="sm" className="rounded-xl" disabled={exporting} onClick={download}>
+                <Download /> {exporting ? 'Exporting…' : 'Export all'}
+              </Button>
+              <Button type="button" size="sm" className={primaryClass} onClick={() => setPanel({ mode: 'create' })}>
+                <Plus /> Add {singular}
+              </Button>
+            </div>
+          </div>
       <div className="grid gap-2 border-t px-4 py-3 sm:grid-cols-2 lg:flex lg:items-end">
         <label className="grid min-w-0 flex-1 gap-1.5 text-xs font-medium">
           <span>Search</span>
@@ -362,36 +408,74 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
         </div>
       </div>
     </Card>
+      </div>
 
-    {panel && <Sheet open onOpenChange={(open) => { if (!open && !saving.isLoading) close(); }}>
-      <SheetContent side="right" className="w-full gap-0 data-[side=right]:sm:max-w-lg">
-        <SheetHeader className="border-b pr-12">
-          <SheetTitle>{panel.mode === 'create' ? `Add ${singular}` : panel.mode === 'edit' ? `Edit ${singular}` : `${singular} Details`}</SheetTitle>
-        </SheetHeader>
-        <div className="overflow-y-auto p-4">
-          {panel.mode !== 'create' && !detail.currentData ? (
-            detail.isError ? <p role="alert" className="text-sm text-rose-700">{errorMessage(detail.error)}</p>
-              : <p role="status" className="text-sm text-muted-foreground">Loading details…</p>
-          ) : panel.mode === 'view' && detail.currentData ? (
-            <dl className="grid gap-4 sm:grid-cols-2">
-              {fields.map((field) => <div key={field.key}>
-                <dt className="text-xs text-muted-foreground">{field.label}</dt>
-                <dd className="mt-1 text-sm font-medium">{displayValue(detail.currentData!, field, lookups)}</dd>
-              </div>)}
-            </dl>
-          ) : (
-            <Editor key={panel.mode === 'create' ? 'new' : panel.id} resource={resource} fields={fields}
-              record={panel.mode === 'edit' ? detail.currentData : undefined} lookups={lookups} saving={saving.isLoading} close={close}
-              save={async (values) => {
-                await save({ resource, values, id: panel.mode === 'edit' ? panel.id : undefined }).unwrap();
-                if (panel.mode === 'create') setPage(1);
-                toast.success(`${singular} saved.`);
-                close();
-              }} />
-          )}
-        </div>
-      </SheetContent>
-    </Sheet>}
+      {panel && (
+        <section aria-labelledby="cc-panel-title" className="order-first min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:order-none lg:col-span-5">
+          <header className="flex items-start justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] px-4 py-3.5 dark:border-purple-900 dark:bg-purple-950/60">
+            <div>
+              <h2 id="cc-panel-title" className="text-base font-bold text-slate-900 dark:text-slate-100">{panelTitle}</h2>
+              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {panel.mode === 'create'
+                  ? `Fill in details to add a new ${singular.toLowerCase()}.`
+                  : panel.mode === 'edit'
+                    ? `Update ${singular.toLowerCase()} details and save changes.`
+                    : `View ${singular.toLowerCase()} configuration details.`}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={cn(
+                'whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+                ['Active', 'Published'].includes(panelStatus)
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200',
+              )}>
+                {panelStatus}
+              </span>
+              <button
+                type="button"
+                onClick={close}
+                disabled={saving.isLoading}
+                aria-label="Close panel"
+                className="rounded-lg p-1 text-slate-500 transition hover:bg-purple-100 hover:text-slate-900 dark:hover:bg-purple-900 dark:hover:text-white"
+              >
+                <X className="size-4" />
+              </button>
+            </div>
+          </header>
+          <div className="p-4">
+            {panel.mode !== 'create' && !detail.currentData ? (
+              detail.isError ? <p role="alert" className="text-sm text-rose-700">{errorMessage(detail.error)}</p>
+                : <p role="status" className="text-sm text-muted-foreground">Loading details…</p>
+            ) : panel.mode === 'view' && detail.currentData ? (
+              <div className="space-y-4">
+                <dl className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 sm:grid-cols-2 dark:border-slate-800 dark:bg-slate-950/40">
+                  {fields.map((field) => <div key={field.key}>
+                    <dt className="text-[11px] text-slate-400">{field.label}</dt>
+                    <dd className="mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-100">{displayValue(detail.currentData!, field, lookups)}</dd>
+                  </div>)}
+                </dl>
+                <div className="flex justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <Button type="button" variant="outline" size="sm" className="rounded-xl" onClick={close}>Close</Button>
+                  <Button type="button" size="sm" className={primaryClass} onClick={() => setPanel({ mode: 'edit', id: panel.id })}>
+                    <Pencil className="size-3.5" /> Edit
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Editor key={panel.mode === 'create' ? 'new' : panel.id} resource={resource} fields={fields}
+                record={panel.mode === 'edit' ? detail.currentData : undefined} lookups={lookups} saving={saving.isLoading} close={close}
+                save={async (values) => {
+                  await save({ resource, values, id: panel.mode === 'edit' ? panel.id : undefined }).unwrap();
+                  if (panel.mode === 'create') setPage(1);
+                  toast.success(`${singular} saved.`);
+                  close();
+                }} />
+            )}
+          </div>
+        </section>
+      )}
+    </div>
 
     <ConfirmDeleteDialog isOpen={!!deleteTarget} loading={removing.isLoading}
       description={deleteTarget ? `Delete “${rowTitle(deleteTarget, fields, lookups)}”?` : undefined}
@@ -412,13 +496,14 @@ function ResourcePanel({ config }: { config: typeof resources[number] }) {
 export function CountryCurrencyScreen() {
   const [resource, setResource] = useState<CountryCurrencyResource>('Country');
   const config = resources.find((item) => item.resource === resource) ?? resources[0];
-  return <div className="space-y-5 pb-8">
+  return <div className="min-h-screen space-y-5 bg-[#f8f9fc] p-4 pb-8 md:p-6 dark:bg-slate-950">
     <SettingsMasterHeader breadcrumbs={['Country & Currency']} icon={Globe} title="Country & Currency"
       subtitle="Manage countries, currencies, exchange rates, and billing defaults." />
     <nav aria-label="Country & Currency sections" className="flex flex-wrap gap-2">
       {resources.map((item) => (
         <Button key={item.resource} type="button" size="sm" variant={resource === item.resource ? 'default' : 'outline'}
-          aria-current={resource === item.resource ? 'page' : undefined} className={cn(resource === item.resource && 'bg-violet-700 text-white hover:bg-violet-800')}
+          aria-current={resource === item.resource ? 'page' : undefined}
+          className={cn('rounded-xl', resource === item.resource ? 'bg-[#6222cc] text-white hover:bg-[#521cb0]' : 'bg-white')}
           onClick={() => setResource(item.resource)}>{item.label}</Button>
       ))}
     </nav>
