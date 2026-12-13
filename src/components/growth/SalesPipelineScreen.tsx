@@ -22,10 +22,10 @@ import {
   ShoppingBag,
   Building2,
   Users,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -72,7 +72,20 @@ export function SalesPipelineScreen() {
   const [productFilter, setProductFilter] = useState('All');
   const [stageFilter, setStageFilter] = useState('All');
   const [newOpen, setNewOpen] = useState(false);
-  const [form, setForm] = useState({ company: '', product: 'Pegatto Education', value: '₹ 24.00 L', prob: '60%', stage: 'Qualified' as StageKey });
+  const [form, setForm] = useState({
+    dealTitle: '',
+    company: '',
+    contactName: '',
+    contactEmail: '',
+    product: 'Pegatto Education',
+    stage: 'Qualified' as StageKey,
+    value: '₹ 24.00 L',
+    prob: '60',
+    closeDate: '2026-12-20',
+    owner: 'S. Karthik',
+    source: 'Website',
+    notes: '',
+  });
 
   const filtered = useMemo(() => {
     return deals.filter((d) => {
@@ -87,22 +100,43 @@ export function SalesPipelineScreen() {
   const handleNewDeal = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.company.trim()) return toast.error('Company name is required');
+    if (!form.value.trim()) return toast.error('Deal value is required');
+    if (form.contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim())) {
+      return toast.error('Please enter a valid contact email address');
+    }
+    const probNum = Number(String(form.prob).replace('%', '').trim());
+    if (Number.isNaN(probNum) || probNum < 0 || probNum > 100) {
+      return toast.error('Win probability must be between 0 and 100');
+    }
     setDeals((prev) => [
       {
         id: `d-${Date.now()}`,
         company: form.company.trim(),
         product: form.product,
         productTone: 'bg-indigo-100 text-indigo-700',
-        value: form.value,
-        prob: form.prob,
+        value: form.value.trim(),
+        prob: `${probNum}%`,
         stage: form.stage,
-        owner: 'S. Karthik',
+        owner: form.owner,
         icon: Building2,
       },
       ...prev,
     ]);
     setNewOpen(false);
-    setForm({ company: '', product: 'Pegatto Education', value: '₹ 24.00 L', prob: '60%', stage: 'Qualified' });
+    setForm({
+      dealTitle: '',
+      company: '',
+      contactName: '',
+      contactEmail: '',
+      product: 'Pegatto Education',
+      stage: 'Qualified',
+      value: '₹ 24.00 L',
+      prob: '60',
+      closeDate: '2026-12-20',
+      owner: 'S. Karthik',
+      source: 'Website',
+      notes: '',
+    });
     toast.success('Deal added to pipeline');
   };
 
@@ -227,7 +261,8 @@ export function SalesPipelineScreen() {
       </div>
 
       {/* Bottom Kanban / List Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
+      <div className={cn(newOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', newOpen && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-5 text-xs font-semibold">
             {['All Deals (68)', 'My Deals (24)', 'Open (56)', 'Won (12)', 'Lost (8)'].map((t) => {
@@ -332,31 +367,179 @@ export function SalesPipelineScreen() {
         )}
       </div>
 
-      <Dialog open={newOpen} onOpenChange={setNewOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Create New Deal</DialogTitle></DialogHeader>
-          <form onSubmit={handleNewDeal} className="space-y-3 text-xs">
-            <div><label className="font-semibold text-slate-700 block mb-1">Company *</label><Input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="e.g. ABC Public School" className="h-9 text-xs" /></div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Product</label><Input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} className="h-9 text-xs" /></div>
+      {newOpen && (
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Create New Deal</h2>
+              <p className="text-xs text-slate-500">Enter deal details, stage, value and forecast probability</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
+                {form.stage}
+              </span>
+              <button
+                type="button"
+                onClick={() => setNewOpen(false)}
+                aria-label="Close create deal panel"
+                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={handleNewDeal} className="p-4 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Deal / Opportunity Title</label>
+                <Input
+                  value={form.dealTitle}
+                  onChange={(e) => setForm({ ...form, dealTitle: e.target.value })}
+                  placeholder="e.g. Annual Campus Suite License"
+                  className="h-9 text-xs"
+                />
+              </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Stage</label>
-                <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value as StageKey })} className="w-full h-9 rounded-lg border border-slate-200 px-2 text-xs">
-                  {STAGES.map((s) => <option key={s.key} value={s.key}>{s.key}</option>)}
+                <label className="font-semibold text-slate-700 block mb-1">Company / Account *</label>
+                <Input
+                  required
+                  value={form.company}
+                  onChange={(e) => setForm({ ...form, company: e.target.value })}
+                  placeholder="e.g. ABC Public School"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Person</label>
+                <Input
+                  value={form.contactName}
+                  onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                  placeholder="e.g. Ms. Priya Sharma"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Email</label>
+                <Input
+                  type="email"
+                  value={form.contactEmail}
+                  onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                  placeholder="priya@abcschool.in"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Product *</label>
+                <select
+                  value={form.product}
+                  onChange={(e) => setForm({ ...form, product: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Pegatto Education</option>
+                  <option>Pegatto IT</option>
+                  <option>Pegatto Retail</option>
+                  <option>Pegatto Real Estate</option>
+                  <option>Pegatto People</option>
+                  <option>Pegatto CRM</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Pipeline Stage *</label>
+                <select
+                  value={form.stage}
+                  onChange={(e) => setForm({ ...form, stage: e.target.value as StageKey })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  {STAGES.map((s) => (
+                    <option key={s.key} value={s.key}>
+                      {s.key}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Deal Value *</label>
+                <Input
+                  required
+                  value={form.value}
+                  onChange={(e) => setForm({ ...form, value: e.target.value })}
+                  placeholder="₹ 24.00 L"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Win Probability (%)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={form.prob}
+                  onChange={(e) => setForm({ ...form, prob: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Expected Close Date</label>
+                <Input
+                  type="date"
+                  value={form.closeDate}
+                  onChange={(e) => setForm({ ...form, closeDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Deal Owner *</label>
+                <select
+                  value={form.owner}
+                  onChange={(e) => setForm({ ...form, owner: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>S. Karthik</option>
+                  <option>R. Vivek</option>
+                  <option>A. Priya</option>
+                  <option>M. Kumar</option>
+                  <option>D. Sneha</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Lead Source</label>
+                <select
+                  value={form.source}
+                  onChange={(e) => setForm({ ...form, source: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Website</option>
+                  <option>Referral</option>
+                  <option>Partner</option>
+                  <option>Campaign</option>
+                  <option>Outbound</option>
                 </select>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Value</label><Input value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">Probability</label><Input value={form.prob} onChange={(e) => setForm({ ...form, prob: e.target.value })} className="h-9 text-xs" /></div>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Deal Notes / Next Steps</label>
+              <textarea
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                placeholder="Key decision criteria, next meeting, pricing terms..."
+                className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
+              />
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setNewOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Create Deal</Button>
-            </DialogFooter>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setNewOpen(false)} className="border-purple-200 text-[#6222cc]">
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                <Plus className="h-3.5 w-3.5 mr-1" /> Create Deal
+              </Button>
+            </div>
           </form>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
+      </div>
     </div>
   );
 }

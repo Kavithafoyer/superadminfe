@@ -43,6 +43,7 @@ import {
 } from '@/service/api/superAdminService';
 
 interface LivePaymentTxnRecord extends PaymentTxnRecord {
+  editData?: React.ComponentProps<typeof CreatePaymentTransactionModal>['editRow'];
   currency?: string;
   backendId?: number;
   productName?: string;
@@ -77,6 +78,7 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
 
   return {
     backendId: Number(row.id),
+    editData: row,
     id: row.Transaction_Id || row.Transaction_Code || row.Transaction_No || `TXN-${row.id}`,
     orderId: row.Order_Id || row.purchase_code || `ORD-${row.id}`,
     customerTenant: row.customer_name || row.Customer_Name || 'Unknown',
@@ -109,6 +111,15 @@ function mapBackendToPaymentTxn(row: any): LivePaymentTxnRecord {
 
 export function PaymentTransactionsScreen() {
   const [selectedTxn, setSelectedTxn] = useState<LivePaymentTxnRecord | null>(null);
+  const [editing, setEditing] = useState<LivePaymentTxnRecord | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const openEditor = (record: LivePaymentTxnRecord) => {
+    setSelectedTxn(record);
+    const canEdit = Boolean(record.backendId && record.editData);
+    setEditing(canEdit ? record : null);
+    setFormKey((key) => key + 1);
+    setIsCreateOpen(canEdit);
+  };
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isCreateOpen, setIsCreateOpen] = useState(true);
   const [isColumnsOpen, setIsColumnsOpen] = useState(false);
@@ -346,7 +357,7 @@ export function PaymentTransactionsScreen() {
             <span>Export Transactions</span>
           </Button>
           <Button
-            onClick={() => setIsCreateOpen(true)}
+            onClick={() => { setEditing(null); setFormKey((key) => key + 1); setIsCreateOpen(true); }}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 py-2.5 rounded-lg flex items-center gap-2 shadow-xs transition-all cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
@@ -697,17 +708,14 @@ export function PaymentTransactionsScreen() {
                   </tr>
                 ) : (
                   transactions.map((txn) => {
-                    const isSelected = !isCreateOpen && selectedTxn?.id === txn.id;
+                    const isSelected = (Boolean(editing) || !isCreateOpen) && selectedTxn?.id === txn.id;
                     const isChecked = selectedIds.includes(txn.id);
                     const prodName = txn.productName || txn.productPlan.split('–')[0]?.trim() || txn.productPlan;
 
                     return (
                       <tr
                         key={txn.id}
-                        onClick={() => {
-                          setSelectedTxn(txn);
-                          setIsCreateOpen(false);
-                        }}
+                        onClick={() => openEditor(txn)}
                         className={cn(
                           'hover:bg-purple-50/30 dark:hover:bg-purple-950/20 transition-colors cursor-pointer',
                           isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/40'
@@ -729,7 +737,10 @@ export function PaymentTransactionsScreen() {
                         </td>
                         {visibleCols.txnId && (
                           <td className="p-3.5 font-bold text-[#6222cc] underline underline-offset-2 whitespace-nowrap">
-                            {txn.id}
+                            <button type="button" aria-label={`Edit ${txn.id}`} className="cursor-pointer underline"
+                              onClick={(event) => { event.stopPropagation(); openEditor(txn); }}>
+                              {txn.id}
+                            </button>
                           </td>
                         )}
                         {visibleCols.orderId && (
@@ -790,6 +801,7 @@ export function PaymentTransactionsScreen() {
                               type="button"
                               onClick={() => {
                                 setSelectedTxn(txn);
+                                setEditing(null);
                                 setIsCreateOpen(false);
                               }}
                               title="View Details"
@@ -979,9 +991,11 @@ export function PaymentTransactionsScreen() {
         <div className="lg:col-span-4">
           {isCreateOpen ? (
             <CreatePaymentTransactionModal
+              key={formKey}
+              editRow={editing?.editData}
               inline
               isOpen={isCreateOpen}
-              onClose={() => setIsCreateOpen(false)}
+              onClose={() => { setEditing(null); setIsCreateOpen(false); }}
               onSuccess={(created) => {
                 if (created) setSelectedTxn(mapBackendToPaymentTxn(created));
                 refetchAll();

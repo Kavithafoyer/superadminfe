@@ -7,30 +7,69 @@ import { Input } from '@/components/ui/input';
 import { PurchaseSubscriptionFields, usePurchaseSubscription } from './PurchaseSubscriptionFields';
 import { toast } from 'sonner';
 import { ActivationRecord, ProductType, PlanEdition } from './purchaseActivationTypes';
-import { useCreateActivationRecordMutation } from '@/service/api/superAdminService';
+import { useCreateActivationRecordMutation, useUpdateActivationRecordMutation } from '@/service/api/superAdminService';
+
+interface ActivationEditRow {
+  id: number;
+  Activation_Id?: string;
+  Customer_Id?: number;
+  Customer_Name?: string;
+  customer_name?: string;
+  Subscription_Id?: number;
+  subscription_code?: string;
+  Assigned_Users?: number;
+  Entitled_Users?: number;
+  License_Key?: string;
+  Core_Modules?: string;
+  Status?: string;
+  Notes?: string;
+}
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (newActivation: ActivationRecord) => void;
   inline?: boolean;
+  editRow?: ActivationEditRow;
+  onUpdated?: (row: unknown) => void;
 }
 
-export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = false }: Props) {
-  const flow = usePurchaseSubscription(isOpen);
+export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = false, editRow, onUpdated }: Props) {
+  const flow = usePurchaseSubscription(isOpen, editRow ? {
+    customerId: editRow.Customer_Id, subscriptionId: editRow.Subscription_Id,
+  } : undefined);
   const { selection } = flow;
-  const [createActivationRecord, { isLoading: isSaving }] = useCreateActivationRecordMutation();
-  const [assignedUsers, setAssignedUsers] = useState('0');
-  const [licenseKey, setLicenseKey] = useState('');
-  const [coreModules, setCoreModules] = useState('Standard Core Suite');
-  const [status, setStatus] = useState<'Active' | 'Pending' | 'Failed'>('Active');
-  const [notes, setNotes] = useState('');
+  const [createActivationRecord, { isLoading: isCreating }] = useCreateActivationRecordMutation();
+  const [updateActivation, { isLoading: isUpdating }] = useUpdateActivationRecordMutation();
+  const isSaving = isCreating || isUpdating;
+  const [assignedUsers, setAssignedUsers] = useState(String(editRow?.Assigned_Users ?? 0));
+  const [licenseKey, setLicenseKey] = useState(editRow?.License_Key || '');
+  const [coreModules, setCoreModules] = useState(editRow ? editRow.Core_Modules || '' : 'Standard Core Suite');
+  const [status, setStatus] = useState(editRow?.Status || 'Active');
+  const [notes, setNotes] = useState(editRow?.Notes || '');
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selection || isSaving) return;
+    if (isSaving) return;
+    if (editRow) {
+      try {
+        const result = await updateActivation({
+          id: editRow.id,
+          Assigned_Users: Number(assignedUsers),
+          Core_Modules: coreModules.trim() || null,
+          Notes: notes.trim() || null,
+        }).unwrap();
+        onUpdated?.(result?.data || result);
+        toast.success('Activation updated.');
+        onClose();
+      } catch (error: any) {
+        toast.error(error?.data?.Error || error?.data?.Assigned_Users?.[0] || 'Failed to update activation.');
+      }
+      return;
+    }
+    if (!selection) return;
 
     try {
       const assignedCount = Number(assignedUsers) || 0;
@@ -101,8 +140,8 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
             <Key className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">Activate License</h3>
-            <p className="text-xs text-slate-500">Provision and issue a new software license key</p>
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">{editRow ? 'Edit Activation' : 'Activate License'}</h3>
+            <p className="text-xs text-slate-500">{editRow?.Activation_Id || 'Provision and issue a new software license key'}</p>
           </div>
         </div>
         <button
@@ -115,14 +154,21 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
       </div>
 
       <form onSubmit={handleSubmit} className="p-5 space-y-4">
-        <PurchaseSubscriptionFields flow={flow} />
+        <PurchaseSubscriptionFields
+          flow={flow}
+          locked={Boolean(editRow)}
+          saved={editRow ? {
+            customerTenant: editRow.customer_name || editRow.Customer_Name || '',
+            subscriptionCode: editRow.subscription_code,
+          } : undefined}
+        />
 
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           Assigned Users
           <Input
             type="number"
             min="0"
-            max={selection?.users}
+            max={editRow ? editRow.Entitled_Users ?? undefined : selection?.users}
             value={assignedUsers}
             onChange={(e) => setAssignedUsers(e.target.value)}
             className="mt-1 text-xs h-9"
@@ -135,6 +181,7 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
               License Key
             </label>
             <Input
+              disabled={Boolean(editRow)}
               value={licenseKey}
               onChange={(e) => setLicenseKey(e.target.value)}
               placeholder="Auto or enter custom key"
@@ -146,10 +193,12 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
               Status
             </label>
             <select
+              disabled={Boolean(editRow)}
               value={status}
               onChange={(e) => setStatus(e.target.value as 'Active' | 'Pending' | 'Failed')}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
             >
+              {editRow && !['Active', 'Pending', 'Failed'].includes(status) && <option value={status}>{status}</option>}
               <option value="Active">Active</option>
               <option value="Pending">Pending</option>
               <option value="Failed">Failed</option>
@@ -187,16 +236,16 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
           </Button>
           <Button
             type="submit"
-            disabled={isSaving || !selection}
+            disabled={isSaving || (!editRow && !selection)}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 cursor-pointer"
           >
             {isSaving ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                Activating...
+                {editRow ? 'Saving...' : 'Activating...'}
               </>
             ) : (
-              'Issue & Activate License'
+              editRow ? 'Save Changes' : 'Issue & Activate License'
             )}
           </Button>
         </div>

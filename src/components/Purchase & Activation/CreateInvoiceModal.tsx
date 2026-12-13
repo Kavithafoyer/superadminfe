@@ -25,7 +25,7 @@ interface Props {
   onSuccess: (newInvoice: InvoiceRecord) => void;
   inline?: boolean;
   canClose?: boolean;
-  draft?: InvoiceRecord;
+  editInvoice?: InvoiceRecord;
 }
 
 export function CreateInvoiceModal({
@@ -34,7 +34,7 @@ export function CreateInvoiceModal({
   onSuccess,
   inline = false,
   canClose = true,
-  draft,
+  editInvoice,
 }: Props) {
   const { data: companyDetails } = useGetCompanyDetailsQuery();
   const [createPurchaseInvoice, { isLoading: isCreating }] = useCreatePurchaseInvoiceMutation();
@@ -42,18 +42,25 @@ export function CreateInvoiceModal({
   const isSaving = isCreating || isUpdating;
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
-  const [customerId, setCustomerId] = useState(() => draft?.customerId ? String(draft.customerId) : '');
-  const [purchaseId, setPurchaseId] = useState(() => draft?.purchaseId ? String(draft.purchaseId) : '');
-  const [invoiceDate, setInvoiceDate] = useState(() => draft?.invoiceDate || new Date().toISOString().slice(0, 10));
-  const [dueDate, setDueDate] = useState(() => draft?.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
-  const [paymentMethod, setPaymentMethod] = useState(draft?.paymentInfo?.method || 'Online Gateway');
-  const [paymentRefNo, setPaymentRefNo] = useState(draft?.paymentInfo?.transactionId === '-' ? '' : draft?.paymentInfo?.transactionId || '');
-  const [notes, setNotes] = useState(draft?.notes || '');
-  const [status, setStatus] = useState<'Pending' | 'Draft'>(draft ? 'Draft' : 'Pending');
+  const [customerId, setCustomerId] = useState(() => editInvoice?.customerId ? String(editInvoice.customerId) : '');
+  const [purchaseId, setPurchaseId] = useState(() => editInvoice?.purchaseId ? String(editInvoice.purchaseId) : '');
+  const [invoiceDate, setInvoiceDate] = useState(() => editInvoice?.invoiceDate || new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState(() => editInvoice?.dueDate || new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10));
+  const [paymentMethod, setPaymentMethod] = useState(editInvoice?.paymentInfo?.method || 'Online Gateway');
+  const [paymentRefNo, setPaymentRefNo] = useState(editInvoice?.paymentInfo?.transactionId === '-' ? '' : editInvoice?.paymentInfo?.transactionId || '');
+  const [notes, setNotes] = useState(editInvoice?.notes || '');
+  const [status, setStatus] = useState<InvoiceRecord['status']>(editInvoice?.status ?? 'Pending');
+
+  const canChangePurchase = !editInvoice || editInvoice.status === 'Draft';
+  const purchaseChanged = Boolean(editInvoice && (
+    purchaseId !== String(editInvoice.purchaseId ?? '') || customerId !== String(editInvoice.customerId ?? '')
+  ));
+  const useSavedBilling = editInvoice && !purchaseChanged;
+  const settlementLocked = Boolean(editInvoice && !['Draft', 'Pending', 'Overdue'].includes(editInvoice.status));
 
   const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen });
   const purchases = useGetPurchaseActivationListWithoutPaginationQuery(
-    isOpen && customerId ? { Customer_Id: customerId } : skipToken,
+    isOpen && canChangePurchase && customerId ? { Customer_Id: customerId } : skipToken,
     { refetchOnMountOrArgChange: true }
   );
   const customerPurchases = purchases.currentData?.filter((row) => String(row.Customer_Id) === customerId) ?? [];
@@ -74,20 +81,20 @@ export function CreateInvoiceModal({
     : undefined;
   const customer = customers.currentData?.find((account) => String(account.id) === customerId);
   const customerTenant = purchase?.customer_name || purchase?.Customer_Name ||
-    customer?.Organization_Name || customer?.Contact_Name || customer?.Account_Id;
+    customer?.Organization_Name || customer?.Contact_Name || customer?.Account_Id || editInvoice?.customerTenant;
   const productName = purchase?.product_name || purchase?.Product_Name;
   const planName = purchase?.plan_edition_display || purchase?.Plan_Edition_Name || purchase?.plan_name;
   const addons: { id: number; Addon_Name?: string; Addon_Code?: string }[] = purchase?.allocated_addons_details ?? [];
   const addonNames = addons.map((addon) => addon.Addon_Name || addon.Addon_Code || `#${addon.id}`);
-  const totalAmt = purchase?.Amount == null || purchase.Amount === '' ? NaN : Number(purchase.Amount);
-  const currency = String(purchase?.Currency || 'INR').toUpperCase();
+  const totalAmt = useSavedBilling?.amount ?? (purchase?.Amount == null || purchase.Amount === '' ? NaN : Number(purchase.Amount));
+  const currency = String(useSavedBilling?.currency || purchase?.Currency || 'INR').toUpperCase();
   const currencySymbol = new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: /^[A-Z]{3}$/.test(currency) ? currency : 'INR',
   }).formatToParts(0).find((part) => part.type === 'currency')?.value;
-  const taxRate = Number(subscription?.TaxPercentage ?? 0);
-  const exclTax = Number((totalAmt / (1 + taxRate / 100)).toFixed(2));
-  const gstAmt = Number((totalAmt - exclTax).toFixed(2));
+  const taxRate = Number(useSavedBilling?.taxPercentage ?? subscription?.TaxPercentage ?? 0);
+  const exclTax = useSavedBilling?.amountExclTax ?? Number((totalAmt / (1 + taxRate / 100)).toFixed(2));
+  const gstAmt = useSavedBilling?.gst18 ?? Number((totalAmt - exclTax).toFixed(2));
   const failedQuery = [customers, purchases, purchaseDetails, subscriptionDetails].find((query) => query.isError);
   const isLoadingDetails = purchaseDetails.isFetching || subscriptionDetails.isFetching;
   const canInvoice = Boolean(purchase && customer && customerTenant && Number.isFinite(totalAmt) && totalAmt >= 0 &&
@@ -95,21 +102,23 @@ export function CreateInvoiceModal({
     (!subscriptionId || subscription) &&
     !failedQuery && !isLoadingDetails && !purchases.isFetching);
 
+  const canSave = editInvoice ? Boolean(editInvoice.backendId && (!purchaseChanged || (canChangePurchase && canInvoice))) : canInvoice;
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canInvoice || !purchase || isSaving) return;
+    if (!canSave || isSaving || (!editInvoice && !purchase)) return;
 
     try {
       const payload = {
-        Purchase_Id: purchase.id,
+        Purchase_Id: purchase?.id,
         Customer_Id: Number(customerId),
         Customer_Name: customerTenant,
-        Product_Id: purchase.Product_Id || undefined,
+        Product_Id: purchase?.Product_Id || undefined,
         Product_Name: productName,
-        Plan_Id: purchase.Plan_Id || undefined,
-        Edition_Id: purchase.Edition_Id || undefined,
+        Plan_Id: purchase?.Plan_Id || undefined,
+        Edition_Id: purchase?.Edition_Id || undefined,
         Plan_Edition_Name: planName,
         Invoice_Date: invoiceDate || undefined,
         Due_Date: dueDate || undefined,
@@ -124,15 +133,26 @@ export function CreateInvoiceModal({
         Payment_Ref_No: paymentRefNo.trim() || null,
         Notes: notes.trim() || null,
       };
-      const res = await (draft?.backendId
-        ? updatePurchaseInvoice({ ...payload, id: draft.backendId })
+      const res = await (editInvoice?.backendId
+        ? updatePurchaseInvoice({
+            id: editInvoice.backendId,
+            ...(purchaseChanged ? payload : {}),
+            Notes: payload.Notes,
+            ...(!settlementLocked ? {
+              Invoice_Date: payload.Invoice_Date,
+              Due_Date: payload.Due_Date,
+              Payment_Method: payload.Payment_Method,
+              Payment_Ref_No: payload.Payment_Ref_No,
+            } : {}),
+            ...(editInvoice.status === 'Draft' && status === 'Pending' ? { Status: 'Pending' } : {}),
+          })
         : createPurchaseInvoice(payload)).unwrap();
 
       const created = res?.data || res;
       const newInvoice: InvoiceRecord = {
         backendId: Number(created?.id),
         id: created?.Invoice_No || created?.Invoice_Code || `INV-${created?.id || 'NEW'}`,
-        customerTenant: created?.Customer_Name || customerTenant,
+        customerTenant: created?.Customer_Name || customerTenant || 'Unknown',
         productPlan: `${created?.Product_Name || productName} – ${created?.Plan_Edition_Name || planName}`,
         invoiceDate: created?.Invoice_Date || invoiceDate,
         dueDate: created?.Due_Date || dueDate,
@@ -140,9 +160,9 @@ export function CreateInvoiceModal({
         currency: created?.Currency || currency,
         customerId: Number(created?.Customer_Id || customerId),
         notes: created?.Notes || undefined,
-        purchaseId: Number(created?.Purchase_Id || purchase.id),
+        purchaseId: Number(created?.Purchase_Id || purchase?.id) || undefined,
         outstandingAmount: Number(created?.Outstanding_Amount ?? totalAmt),
-        purchaseCode: created?.purchase_code || purchase.Purchase_Id || purchase.Purchase_Code,
+        purchaseCode: created?.purchase_code || purchase?.Purchase_Id || purchase?.Purchase_Code || editInvoice?.purchaseCode,
         taxPercentage: Number(created?.Tax_Percentage ?? taxRate),
         status: created?.Status || status,
         amountExclTax: Number(created?.Amount_Excl_Tax ?? exclTax),
@@ -163,7 +183,7 @@ export function CreateInvoiceModal({
       onSuccess(newInvoice);
       onClose();
     } catch (err: any) {
-      toast.error(err?.data?.Error || err?.data?.detail || 'Failed to create invoice');
+      toast.error(err?.data?.Error || err?.data?.detail || (editInvoice ? 'Failed to update invoice' : 'Failed to create invoice'));
     }
   };
 
@@ -181,8 +201,8 @@ export function CreateInvoiceModal({
             <Receipt className="h-5 w-5" />
           </div>
           <div>
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">{draft ? 'Edit Draft Invoice' : 'Create Invoice'}</h3>
-            <p className="text-xs text-slate-500">Generate an invoice from a customer purchase</p>
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-base">{editInvoice ? 'Edit Invoice' : 'Create Invoice'}</h3>
+            <p className="text-xs text-slate-500">{editInvoice?.id || 'Generate an invoice from a customer purchase'}</p>
           </div>
         </div>
         {canClose && (
@@ -202,7 +222,7 @@ export function CreateInvoiceModal({
           <select
             required
             value={customerId}
-            disabled={Boolean(draft)}
+            disabled={!canChangePurchase}
             onChange={(e) => {
               setCustomerId(e.target.value);
               setPurchaseId('');
@@ -210,6 +230,7 @@ export function CreateInvoiceModal({
             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
           >
             <option value="">{customers.isFetching ? 'Loading customers...' : 'Select a customer'}</option>
+            {editInvoice && customerId && !customer && <option value={customerId}>{editInvoice.customerTenant}</option>}
             {customers.currentData?.map((account) => (
               <option key={account.id} value={account.id}>
                 {account.Organization_Name || account.Contact_Name || account.Account_Id}
@@ -224,10 +245,13 @@ export function CreateInvoiceModal({
             required
             value={purchaseId}
             onChange={(e) => setPurchaseId(e.target.value)}
-            disabled={Boolean(draft) || !customerId || purchases.isFetching}
+            disabled={!canChangePurchase || !customerId || purchases.isFetching}
             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
           >
             <option value="">{purchases.isFetching ? 'Loading purchases...' : 'Select a purchase'}</option>
+            {editInvoice && purchaseId && !customerPurchases.some((item) => String(item.id) === purchaseId) && (
+              <option value={purchaseId}>{editInvoice.purchaseCode || purchase?.Purchase_Id || purchaseId}</option>
+            )}
             {customerPurchases.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.Purchase_Id || item.Purchase_Code || item.id}
@@ -237,6 +261,9 @@ export function CreateInvoiceModal({
             ))}
           </select>
         </label>
+        {editInvoice && !canChangePurchase && (
+          <p className="text-xs text-slate-500">Customer and purchase are locked after the invoice is issued.</p>
+        )}
         {failedQuery ? (
           <div role="alert" className="flex items-center gap-2 text-xs text-rose-600">
             Could not load invoice details.
@@ -249,7 +276,7 @@ export function CreateInvoiceModal({
         ) : purchaseId && !canInvoice ? (
           <p role="status" className="text-xs text-slate-500">This purchase is missing valid invoice details.</p>
         ) : null}
-        {canInvoice && purchase && (
+        {(canInvoice || editInvoice) && purchase && (
           <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
             <div><dt>Purchase date</dt><dd className="font-semibold">{purchase.Purchase_Date || '—'}</dd></div>
             <div><dt>Purchase payment status</dt><dd className="font-semibold">{purchase.Payment_Status || '—'}</dd></div>
@@ -275,6 +302,7 @@ export function CreateInvoiceModal({
             </label>
             <Input
               type="date"
+              disabled={settlementLocked}
               value={invoiceDate}
               onChange={(e) => setInvoiceDate(e.target.value)}
               className="text-xs h-9"
@@ -286,6 +314,7 @@ export function CreateInvoiceModal({
             </label>
             <Input
               type="date"
+              disabled={settlementLocked}
               min={invoiceDate || undefined}
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
@@ -300,10 +329,14 @@ export function CreateInvoiceModal({
               Invoice Status
             </label>
             <select
+              disabled={Boolean(editInvoice && editInvoice.status !== 'Draft')}
               value={status}
               onChange={(e) => setStatus(e.target.value as typeof status)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] h-9"
             >
+              {editInvoice && !['Draft', 'Pending'].includes(editInvoice.status) && (
+                <option value={editInvoice.status}>{editInvoice.status}</option>
+              )}
               <option value="Pending">Issue invoice (Pending payment)</option>
               <option value="Draft">Draft</option>
             </select>
@@ -313,10 +346,14 @@ export function CreateInvoiceModal({
               Payment Method
             </label>
             <select
+              disabled={settlementLocked}
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc] h-9"
             >
+              {!['Online Gateway', 'UPI', 'Bank Transfer', 'Credit Card'].includes(paymentMethod) && (
+                <option value={paymentMethod}>{paymentMethod}</option>
+              )}
               <option value="Online Gateway">Online Gateway</option>
               <option value="UPI">UPI</option>
               <option value="Bank Transfer">Bank Transfer</option>
@@ -330,6 +367,7 @@ export function CreateInvoiceModal({
             Payment Ref No.
           </label>
           <Input
+            disabled={settlementLocked}
             maxLength={150}
             value={paymentRefNo}
             onChange={(e) => setPaymentRefNo(e.target.value)}
@@ -366,7 +404,7 @@ export function CreateInvoiceModal({
           </Button>
           <Button
             type="submit"
-            disabled={isSaving || !canInvoice}
+            disabled={isSaving || !canSave}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 cursor-pointer"
           >
             {isSaving ? (
@@ -375,7 +413,7 @@ export function CreateInvoiceModal({
                 Creating...
               </>
             ) : (
-              draft ? 'Save Invoice' : 'Generate Invoice'
+              editInvoice ? 'Save Invoice' : 'Generate Invoice'
             )}
           </Button>
         </div>

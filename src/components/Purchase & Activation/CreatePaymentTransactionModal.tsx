@@ -9,16 +9,36 @@ import { toast } from 'sonner';
 import { formatPurchaseAmount } from './PurchaseSubscriptionFields';
 import {
   useCreatePurchasePaymentTransactionMutation,
+  useUpdatePurchasePaymentTransactionMutation,
   useGetAccountFullListQuery,
   useGetPurchaseInvoiceCRUDQuery,
   useGetPurchaseInvoiceListWithoutPaginationQuery,
 } from '@/service/api/superAdminService';
+
+interface PaymentEditRow {
+  id: number;
+  Transaction_Id?: string;
+  Customer_Id?: number;
+  Customer_Name?: string;
+  customer_name?: string;
+  Invoice_Id?: number;
+  invoice_no?: string;
+  Amount?: string | number;
+  Currency?: string;
+  Transaction_Type?: string;
+  Payment_Method?: string;
+  Payment_Ref_No?: string;
+  Order_Id?: string;
+  Status?: string;
+  Notes?: string;
+}
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (createdRow?: any) => void;
   inline?: boolean;
+  editRow?: PaymentEditRow;
 }
 
 export function CreatePaymentTransactionModal({
@@ -26,23 +46,26 @@ export function CreatePaymentTransactionModal({
   onClose,
   onSuccess,
   inline = false,
+  editRow,
 }: Props) {
-  const [createPaymentTxn, { isLoading: isSaving }] = useCreatePurchasePaymentTransactionMutation();
+  const [createPaymentTxn, { isLoading: isCreating }] = useCreatePurchasePaymentTransactionMutation();
+  const [updatePaymentTxn, { isLoading: isUpdating }] = useUpdatePurchasePaymentTransactionMutation();
+  const isSaving = isCreating || isUpdating;
 
-  const [customerId, setCustomerId] = useState('');
-  const [invoiceId, setInvoiceId] = useState('');
+  const [customerId, setCustomerId] = useState(editRow?.Customer_Id ? String(editRow.Customer_Id) : '');
+  const [invoiceId, setInvoiceId] = useState(editRow?.Invoice_Id ? String(editRow.Invoice_Id) : '');
   const [requestKey, setRequestKey] = useState('');
   const [amountOverride, setAmountOverride] = useState<string | null>(null);
-  const [transactionType, setTransactionType] = useState('Purchase');
-  const [paymentMethod, setPaymentMethod] = useState('Razorpay (UPI)');
-  const [status, setStatus] = useState<'Success' | 'Pending' | 'Failed'>('Success');
-  const [orderId, setOrderId] = useState('');
-  const [paymentRefNo, setPaymentRefNo] = useState('');
-  const [notes, setNotes] = useState('');
+  const [transactionType, setTransactionType] = useState(editRow?.Transaction_Type || 'Purchase');
+  const [paymentMethod, setPaymentMethod] = useState(editRow?.Payment_Method || 'Razorpay (UPI)');
+  const [status, setStatus] = useState(editRow?.Status || 'Success');
+  const [orderId, setOrderId] = useState(editRow?.Order_Id || '');
+  const [paymentRefNo, setPaymentRefNo] = useState(editRow?.Payment_Ref_No || '');
+  const [notes, setNotes] = useState(editRow?.Notes || '');
 
-  const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen });
+  const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen || Boolean(editRow) });
   const invoices = useGetPurchaseInvoiceListWithoutPaginationQuery(
-    isOpen && customerId ? { Customer_Id: customerId } : skipToken,
+    isOpen && !editRow && customerId ? { Customer_Id: customerId } : skipToken,
     { refetchOnMountOrArgChange: true }
   );
   const invoiceDetails = useGetPurchaseInvoiceCRUDQuery(
@@ -81,7 +104,19 @@ export function CreatePaymentTransactionModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSubmit || !invoice || isSaving) return;
+    if (isSaving) return;
+    if (editRow) {
+      try {
+        const result = await updatePaymentTxn({ id: editRow.id, Notes: notes.trim() || null }).unwrap();
+        onSuccess(result?.data || result);
+        toast.success('Payment notes updated.');
+        onClose();
+      } catch (error: any) {
+        toast.error(error?.data?.Error || 'Failed to update payment.');
+      }
+      return;
+    }
+    if (!canSubmit || !invoice) return;
 
     try {
       const currencySymbol = new Intl.NumberFormat('en-IN', { style: 'currency', currency })
@@ -131,8 +166,8 @@ export function CreatePaymentTransactionModal({
             <CreditCard className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Create Payment</h2>
-            <p className="text-[11px] text-slate-500">Record a new payment transaction</p>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">{editRow ? 'Edit Payment' : 'Create Payment'}</h2>
+            <p className="text-[11px] text-slate-500">{editRow?.Transaction_Id || 'Record a new payment transaction'}</p>
           </div>
         </div>
         <button
@@ -149,6 +184,7 @@ export function CreatePaymentTransactionModal({
           Customer / Tenant
           <select
             required
+            disabled={Boolean(editRow)}
             value={customerId}
             onChange={(e) => {
               setCustomerId(e.target.value);
@@ -157,6 +193,7 @@ export function CreatePaymentTransactionModal({
             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
           >
             <option value="">{customers.isFetching ? 'Loading customers...' : 'Select a customer'}</option>
+            {editRow && customerId && <option value={customerId}>{editRow.customer_name || editRow.Customer_Name || customerId}</option>}
             {customers.currentData?.map((account) => (
               <option key={account.id} value={account.id}>
                 {account.Organization_Name || account.Contact_Name || account.Account_Id}
@@ -170,11 +207,12 @@ export function CreatePaymentTransactionModal({
           <select
             required
             value={invoiceId}
-            disabled={!customerId || invoices.isFetching}
+            disabled={Boolean(editRow) || !customerId || invoices.isFetching}
             onChange={(e) => selectInvoice(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900"
           >
             <option value="">{invoices.isFetching ? 'Loading invoices...' : 'Select an invoice'}</option>
+            {editRow && invoiceId && <option value={invoiceId}>{editRow.invoice_no || invoiceId}</option>}
             {customerInvoices.map((item) => (
               <option key={item.id} value={item.id}>
                 {[item.Invoice_No || item.Invoice_Code || item.id, item.Invoice_Date, item.product_name || item.Product_Name]
@@ -183,7 +221,7 @@ export function CreatePaymentTransactionModal({
             ))}
           </select>
         </label>
-        {failedQuery ? (
+        {!editRow && (failedQuery ? (
           <div role="alert" className="flex items-center gap-2 text-xs text-rose-600">
             Could not load payment details.
             <Button type="button" variant="outline" size="sm" onClick={() => failedQuery.refetch()}>Retry</Button>
@@ -194,7 +232,7 @@ export function CreatePaymentTransactionModal({
           <p role="status" className="text-xs text-slate-500">Loading invoice details...</p>
         ) : invoiceId && !invoiceReady && !invoices.isFetching ? (
           <p role="status" className="text-xs text-slate-500">This invoice is missing valid payment details.</p>
-        ) : null}
+        ) : null)}
         {invoiceReady && invoice && (
           <dl className="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 p-3 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
             <div><dt>Invoice date</dt><dd className="font-semibold">{invoice.Invoice_Date || '-'}</dd></div>
@@ -217,9 +255,9 @@ export function CreatePaymentTransactionModal({
             min="0.01"
             max={isPayable ? outstanding : undefined}
             step="0.01"
-            value={invoiceReady ? amount : ''}
+            value={editRow ? editRow.Amount ?? '' : invoiceReady ? amount : ''}
             onChange={(e) => setAmountOverride(e.target.value)}
-            disabled={!invoiceReady || !isPayable}
+            disabled={Boolean(editRow) || !invoiceReady || !isPayable}
             className="mt-1 text-xs h-9"
             required
           />
@@ -231,10 +269,12 @@ export function CreatePaymentTransactionModal({
               Transaction Type
             </label>
             <select
+              disabled={Boolean(editRow)}
               value={transactionType}
               onChange={(e) => setTransactionType(e.target.value)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
             >
+              {editRow && !['Purchase', 'Renewal', 'Add-on', 'Upgrade'].includes(transactionType) && <option value={transactionType}>{transactionType}</option>}
               <option value="Purchase">Purchase</option>
               <option value="Renewal">Renewal</option>
               <option value="Add-on">Add-on</option>
@@ -246,10 +286,12 @@ export function CreatePaymentTransactionModal({
               Payment Method
             </label>
             <select
+              disabled={Boolean(editRow)}
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
             >
+              {editRow && !['Razorpay (UPI)', 'Credit Card', 'Net Banking', 'UPI', 'Bank Transfer'].includes(paymentMethod) && <option value={paymentMethod}>{paymentMethod}</option>}
               <option value="Razorpay (UPI)">Razorpay (UPI)</option>
               <option value="Credit Card">Credit Card</option>
               <option value="Net Banking">Net Banking</option>
@@ -265,10 +307,12 @@ export function CreatePaymentTransactionModal({
               Status
             </label>
             <select
+              disabled={Boolean(editRow)}
               value={status}
               onChange={(e) => setStatus(e.target.value as any)}
               className="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 outline-hidden focus:ring-2 focus:ring-[#6222cc]"
             >
+              {editRow && !['Success', 'Pending', 'Failed'].includes(status) && <option value={status}>{status}</option>}
               <option value="Success">Success</option>
               <option value="Pending">Pending</option>
               <option value="Failed">Failed</option>
@@ -279,6 +323,7 @@ export function CreatePaymentTransactionModal({
               Payment Ref No.
             </label>
             <Input
+              disabled={Boolean(editRow)}
               value={paymentRefNo}
               onChange={(e) => setPaymentRefNo(e.target.value)}
               placeholder="e.g. RZP8FZ7K9A2"
@@ -293,6 +338,7 @@ export function CreatePaymentTransactionModal({
               Order ID
             </label>
             <Input
+              disabled={Boolean(editRow)}
               value={orderId}
               onChange={(e) => setOrderId(e.target.value)}
               placeholder="Auto-generated if blank"
@@ -318,7 +364,7 @@ export function CreatePaymentTransactionModal({
           </Button>
           <Button
             type="submit"
-            disabled={isSaving || !canSubmit}
+            disabled={isSaving || (!editRow && !canSubmit)}
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 cursor-pointer"
           >
             {isSaving ? (
@@ -327,7 +373,7 @@ export function CreatePaymentTransactionModal({
                 Saving...
               </>
             ) : (
-              'Create Payment'
+              editRow ? 'Save Changes' : 'Create Payment'
             )}
           </Button>
         </div>

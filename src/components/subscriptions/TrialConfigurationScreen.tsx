@@ -192,6 +192,7 @@ interface TrialPlansDirectoryProps {
   pageSize: number;
   selectedTrialId: string | number | null;
   isCreateMode: boolean;
+  isPanelOpen: boolean;
   isListLoading: boolean;
   isListFetching: boolean;
   searchQuery: string;
@@ -220,6 +221,7 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
   pageSize,
   selectedTrialId,
   isCreateMode,
+  isPanelOpen,
   isListLoading,
   isListFetching,
   searchQuery,
@@ -240,7 +242,7 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
   onCreateNewClick,
 }: TrialPlansDirectoryProps) {
   return (
-    <div className="lg:col-span-6 space-y-3">
+    <div className={cn(isPanelOpen ? 'lg:col-span-6' : 'lg:col-span-12', 'space-y-3')}>
       <div className="flex items-center justify-between pb-1">
         <h3 className="text-base font-bold text-slate-900">
           Trial Plans ({totalCount})
@@ -614,17 +616,7 @@ export function TrialConfigurationScreen() {
   const [updateTrialMutation, { isLoading: isUpdating }] = useUpdateTrialConfigurationMutation();
   const [deleteTrialMutation, { isLoading: isDeleting }] = useDeleteTrialConfigurationMutation();
 
-  // Auto-select first item on initial load only (never wipes out active form typing)
-  const hasInitializedRef = useRef(false);
-  useEffect(() => {
-    if (isCreateMode) return;
-    if (trialList.length > 0 && !hasInitializedRef.current) {
-      const first = trialList[0];
-      setSelectedTrialId(first.Trial_Id || first.id || null);
-      setFormData({ ...first });
-      hasInitializedRef.current = true;
-    }
-  }, [trialList, isCreateMode]);
+  const isPanelOpen = isCreateMode || selectedTrialId !== null;
 
   // Stable Memoized Handlers (Prevents table re-renders on form typing)
   const handleSelectRow = useCallback((trial: TrialConfigurationRecord) => {
@@ -934,6 +926,7 @@ export function TrialConfigurationScreen() {
           pageSize={pageSize}
           selectedTrialId={selectedTrialId}
           isCreateMode={isCreateMode}
+          isPanelOpen={isPanelOpen}
           isListLoading={isListLoading}
           isListFetching={isListFetching}
           searchQuery={searchQuery}
@@ -955,6 +948,7 @@ export function TrialConfigurationScreen() {
         />
 
         {/* RIGHT COLUMN: CONFIGURATION FORM (6 COLS) */}
+        {isPanelOpen && (
         <div className="lg:col-span-6">
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -982,6 +976,19 @@ export function TrialConfigurationScreen() {
                   <p className="text-[11px] text-slate-400">Define plan parameters, feature scopes, conversion rules & alerts</p>
                 )}
               </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close trial configuration"
+                onClick={() => {
+                  setIsCreateMode(false);
+                  setSelectedTrialId(null);
+                }}
+                className="h-7 w-7 text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </Button>
 
               {isCreateMode ? (
                 <span className="text-xs font-semibold text-[#6222cc] bg-purple-50 border border-purple-100 px-2.5 py-1 rounded-lg">
@@ -1725,6 +1732,7 @@ export function TrialConfigurationScreen() {
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Delete Confirmation Dialog */}

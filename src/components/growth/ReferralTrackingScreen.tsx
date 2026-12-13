@@ -21,10 +21,10 @@ import {
   Monitor,
   ShoppingBag,
   Building2,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
@@ -71,7 +71,20 @@ export function ReferralTrackingScreen() {
   const [sourceFilter, setSourceFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({ company: '', contact: '', product: 'Pegatto Education', referrer: '', source: 'Partner', dealValue: '₹ 15.00 L' });
+  const [form, setForm] = useState({
+    company: '',
+    contact: '',
+    contactEmail: '',
+    contactPhone: '',
+    product: 'Pegatto Education',
+    referrer: '',
+    source: 'Partner',
+    date: '2026-12-09',
+    status: 'Qualified' as RefStatus,
+    dealValue: '₹ 15.00 L',
+    reward: '₹ 6,000',
+    notes: '',
+  });
 
   const filtered = useMemo(() => {
     return referrals.filter((r) => {
@@ -102,7 +115,15 @@ export function ReferralTrackingScreen() {
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.company.trim() || !form.referrer.trim()) return toast.error('Company and referrer are required');
+    if (!form.company.trim() || !form.contact.trim() || !form.referrer.trim()) {
+      return toast.error('Referred company, contact person, and referrer are required');
+    }
+    if (form.contactEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.contactEmail.trim())) {
+      return toast.error('Please enter a valid contact email address');
+    }
+    if (form.contactPhone.trim() && form.contactPhone.replace(/\D/g, '').length < 10) {
+      return toast.error('Please enter a valid phone number (at least 10 digits)');
+    }
     const nextNum = 287 + (referrals.length - INITIAL_REFERRALS.length);
     setReferrals((prev) => [
       {
@@ -110,21 +131,34 @@ export function ReferralTrackingScreen() {
         referralId: `REF-2026-0${nextNum}`,
         company: form.company.trim(),
         orgIcon: Building2,
-        contact: form.contact.trim() || 'Contact Person',
+        contact: form.contact.trim(),
         product: form.product,
         productTone: 'bg-indigo-100 text-indigo-700',
         referrer: form.referrer.trim(),
         source: form.source,
         sourceTone: 'bg-purple-100 text-purple-700',
-        date: '07 Dec 2026',
-        status: 'Qualified',
-        dealValue: form.dealValue,
-        reward: '—',
+        date: form.date || '09 Dec 2026',
+        status: form.status,
+        dealValue: form.dealValue.trim() || '₹ 15.00 L',
+        reward: form.status === 'Converted' ? (form.reward.trim() || '₹ 6,000') : '—',
       },
       ...prev,
     ]);
     setAddOpen(false);
-    setForm({ company: '', contact: '', product: 'Pegatto Education', referrer: '', source: 'Partner', dealValue: '₹ 15.00 L' });
+    setForm({
+      company: '',
+      contact: '',
+      contactEmail: '',
+      contactPhone: '',
+      product: 'Pegatto Education',
+      referrer: '',
+      source: 'Partner',
+      date: '2026-12-09',
+      status: 'Qualified',
+      dealValue: '₹ 15.00 L',
+      reward: '₹ 6,000',
+      notes: '',
+    });
     toast.success('Referral added');
   };
 
@@ -262,8 +296,9 @@ export function ReferralTrackingScreen() {
         </div>
       </div>
 
-      {/* Table Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3">
+      {/* Table Card + Optional Right Side Panel */}
+      <div className={cn(addOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', addOpen && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
           {[
             { id: 'All', label: 'All Referrals (286)' },
@@ -372,26 +407,173 @@ export function ReferralTrackingScreen() {
         </div>
       </div>
 
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Add Referral</DialogTitle></DialogHeader>
-          <form onSubmit={handleAdd} className="space-y-3 text-xs">
-            <div><label className="font-semibold text-slate-700 block mb-1">Referred Company *</label><Input value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="e.g. ABC Public School" className="h-9 text-xs" /></div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Referrer *</label><Input value={form.referrer} onChange={(e) => setForm({ ...form, referrer: e.target.value })} placeholder="K. Suresh" className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">Source</label><Input value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 text-xs" /></div>
+      {addOpen && (
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Add Referral</h2>
+              <p className="text-xs text-slate-500">Register a new partner, customer or employee referral</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="font-semibold text-slate-700 block mb-1">Product</label><Input value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })} className="h-9 text-xs" /></div>
-              <div><label className="font-semibold text-slate-700 block mb-1">Deal Value</label><Input value={form.dealValue} onChange={(e) => setForm({ ...form, dealValue: e.target.value })} className="h-9 text-xs" /></div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
+                {form.status}
+              </span>
+              <button
+                type="button"
+                onClick={() => setAddOpen(false)}
+                aria-label="Close add referral panel"
+                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] text-white">Add Referral</Button>
-            </DialogFooter>
+          </div>
+
+          <form onSubmit={handleAdd} className="p-4 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Referred Company *</label>
+                <Input
+                  required
+                  value={form.company}
+                  onChange={(e) => setForm({ ...form, company: e.target.value })}
+                  placeholder="e.g. ABC Public School"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Person *</label>
+                <Input
+                  required
+                  value={form.contact}
+                  onChange={(e) => setForm({ ...form, contact: e.target.value })}
+                  placeholder="e.g. Ms. Priya Sharma"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Email</label>
+                <Input
+                  type="email"
+                  value={form.contactEmail}
+                  onChange={(e) => setForm({ ...form, contactEmail: e.target.value })}
+                  placeholder="priya@abcschool.in"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Contact Phone</label>
+                <Input
+                  type="tel"
+                  value={form.contactPhone}
+                  onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                  placeholder="+91 98400 12345"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Referrer Name *</label>
+                <Input
+                  required
+                  value={form.referrer}
+                  onChange={(e) => setForm({ ...form, referrer: e.target.value })}
+                  placeholder="e.g. K. Suresh"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Referral Source</label>
+                <select
+                  value={form.source}
+                  onChange={(e) => setForm({ ...form, source: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Partner</option>
+                  <option>Customer</option>
+                  <option>BNI</option>
+                  <option>Employee</option>
+                  <option>Campaign</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Product / Edition</label>
+                <select
+                  value={form.product}
+                  onChange={(e) => setForm({ ...form, product: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option>Pegatto Education</option>
+                  <option>Pegatto IT</option>
+                  <option>Pegatto Retail</option>
+                  <option>Pegatto Real Estate</option>
+                  <option>Pegatto People</option>
+                  <option>Pegatto CRM</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Referral Date</label>
+                <Input
+                  type="date"
+                  value={form.date}
+                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Stage / Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value as RefStatus })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option value="Qualified">Qualified</option>
+                  <option value="Demo">Demo</option>
+                  <option value="Proposal">Proposal</option>
+                  <option value="Converted">Converted</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Expected Deal Value</label>
+                <Input
+                  value={form.dealValue}
+                  onChange={(e) => setForm({ ...form, dealValue: e.target.value })}
+                  placeholder="₹ 15.00 L"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Reward / Payout (on Conversion)</label>
+                <Input
+                  value={form.reward}
+                  onChange={(e) => setForm({ ...form, reward: e.target.value })}
+                  placeholder="₹ 6,000"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Referral Notes</label>
+              <textarea
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                placeholder="Context about the referral, introduction notes, payout terms..."
+                className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(false)} className="border-purple-200 text-[#6222cc]">
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                <Plus className="h-3.5 w-3.5 mr-1" /> Add Referral
+              </Button>
+            </div>
           </form>
-        </DialogContent>
-      </Dialog>
+        </div>
+      )}
+      </div>
     </div>
   );
 }

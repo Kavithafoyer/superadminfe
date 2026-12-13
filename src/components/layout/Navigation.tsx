@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Table,
   FileText,
+  BookOpen,
   User,
   Settings,
   Shield,
@@ -60,6 +61,8 @@ import {
   Mail,
   MessageSquare,
   KeyRound,
+  Headphones,
+  Globe,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { cn } from '@/lib/utils';
@@ -115,6 +118,26 @@ export const getMenuGroups = (): MenuSection[] => [
         icon: TrendingUp,
         label: 'Financial & Operations Analytics',
         path: '/dashboard/financial-operations-analytics',
+      },
+      {
+        icon: Headphones,
+        label: 'Customer Support Dashboard',
+        path: '/dashboard/customer-support',
+      },
+      {
+        icon: Users,
+        label: 'Partner Support Dashboard',
+        path: '/dashboard/partner-support',
+      },
+      {
+        icon: BarChart3,
+        label: 'Revenue Reports',
+        path: '/dashboard/revenue-reports',
+      },
+      {
+        icon: Activity,
+        label: 'Support Performance',
+        path: '/dashboard/support-performance',
       },
     ],
   },
@@ -323,6 +346,55 @@ export const getMenuGroups = (): MenuSection[] => [
   },
 
   {
+    title: 'Integration Management',
+    items: [
+      {
+        icon: Plug,
+        label: 'Integration Management',
+        path: '/integrations/registry',
+        subItems: [
+          {
+            label: 'Integration Registry',
+            path: '/integrations/registry',
+          },
+          {
+            label: 'WhatsApp & Email Dashboard',
+            path: '/integrations/whatsapp-email',
+          },
+          {
+            label: 'WhatsApp & Email Messaging Interface',
+            path: '/integrations/whatsapp-email/messaging',
+          },
+          {
+            label: 'Payment Gateway Configuration',
+            path: '/integrations/payment-gateways',
+          },
+          {
+            label: 'SMS Providers Configuration',
+            path: '/integrations/sms-providers',
+          },
+          {
+            label: 'Connector Management',
+            path: '/integrations/third-party-connectors',
+          },
+          {
+            label: 'API Keys & Webhooks',
+            path: '/integrations/api-keys-webhooks',
+          },
+          {
+            label: 'API Key Creation Panel',
+            path: '/integrations/api-keys-webhooks/create',
+          },
+          {
+            label: 'Integration Logs',
+            path: '/integrations/logs',
+          },
+        ],
+      },
+    ],
+  },
+
+  {
     title: 'Sales Module',
     items: [
       {
@@ -372,209 +444,65 @@ export const getMenuGroups = (): MenuSection[] => [
         ],
       },
       {
-        icon: ShoppingCart,
-        label: 'Orders & Payments',
+        icon: Users,
+        label: 'User & Access Management',
+        path: '/user-access/internal-users',
+        subItems: [
+          { label: 'Internal Users', path: '/user-access/internal-users' },
+          { label: 'Roles & Permissions', path: '/user-access/roles-permissions' },
+          { label: 'Product Admin Access', path: '/user-access/product-admin-access' },
+          { label: 'Partner Admin Access', path: '/user-access/partner-admin-access' },
+          { label: 'Access Groups', path: '/user-access/access-groups' },
+          { label: 'Approval Workflows', path: '/user-access/approval-workflows' },
+          { label: 'Login & Security', path: '/user-access/login-security' },
+          { label: 'MFA & SSO Policies', path: '/user-access/mfa-sso-policies' },
+          { label: 'Access Reviews', path: '/user-access/access-reviews' },
+          { label: 'Admin Activity Logs', path: '/user-access/admin-activity-logs' },
+        ],
+      },
+      {
+        icon: Megaphone,
+        label: 'Sales & Marketing',
+        path: '/growth/lead-enquiry-management',
+        subItems: [
+          { label: 'Lead & Enquiry Management', path: '/growth/lead-enquiry-management' },
+          { label: 'Demo Requests', path: '/growth/demo-requests' },
+          { label: 'Campaign Management', path: '/growth/campaign-management' },
+          { label: 'Partner Recruitment', path: '/growth/partner-recruitment' },
+          { label: 'Referral Tracking', path: '/growth/referral-tracking' },
+          { label: 'Sales Pipeline', path: '/growth/sales-pipeline' },
+          { label: 'Conversion Analytics', path: '/growth/conversion-analytics' },
+        ],
+      },
+      {
+        icon: CreditCard,
+        label: 'Billing & Finance',
         path: '/finance/orders-payments',
-      },
-      {
-        icon: FileText,
-        label: 'Invoices & Credit Notes',
-        path: '/finance/invoices-credit-notes',
-      },
-      {
-        icon: Receipt,
-        label: 'Tax & GST Configuration',
-        path: '/finance/tax-gst-configuration',
-      },
-      {
-        icon: TrendingUp,
-        label: 'Refunds',
-        path: '/finance/refunds',
+        subItems: [
+          { label: 'Orders & Payments', path: '/finance/orders-payments' },
+          { label: 'Invoices & Credit Notes', path: '/finance/invoices-credit-notes' },
+          { label: 'Tax & GST Configuration', path: '/finance/tax-gst-configuration' },
+          { label: 'Refunds', path: '/finance/refunds' },
+          { label: 'Refund Settings', path: '/finance/refund-settings' },
+          { label: 'Partner Commissions', path: '/finance/partner-commissions' },
+          { label: 'Commission Settlements', path: '/finance/commission-settlements' },
+          { label: 'Revenue Reports', path: '/finance/revenue-reports' },
+        ],
       },
       {
         icon: Settings,
-        label: 'Refund Settings',
-        path: '/finance/refund-settings',
-      },
-      {
-        icon: Users,
-        label: 'Partner Commissions',
-        path: '/finance/partner-commissions',
-      },
-      {
-        icon: CreditCard,
-        label: 'Commission Settlements',
-        path: '/finance/commission-settlements',
-      },
-      {
-        icon: BarChart3,
-        label: 'Revenue Reports',
-        path: '/finance/revenue-reports',
-      },
-      {
-        icon: Plug,
-        label: 'Integration Registry',
-        path: '/integrations/registry',
-      },
-      {
-        icon: Mail,
-        label: 'WhatsApp & Email',
-        path: '/integrations/whatsapp-email',
-      },
-      {
-        icon: CreditCard,
-        label: 'Payment Gateways',
-        path: '/integrations/payment-gateways',
-      },
-      {
-        icon: MessageSquare,
-        label: 'SMS Providers',
-        path: '/integrations/sms-providers',
-      },
-      {
-        icon: Puzzle,
-        label: 'Third-party Connectors',
-        path: '/integrations/third-party-connectors',
-      },
-      {
-        icon: KeyRound,
-        label: 'API Keys & Webhooks',
-        path: '/integrations/api-keys-webhooks',
-      },
-      {
-        icon: Layers,
-        label: 'Plans Management',
-        path: '/sales/plans',
-      },
-      {
-        icon: CreditCard,
-        label: 'Subscriptions',
-        path: '/sales/subscriptions',
-      },
-      {
-        icon: Receipt,
-        label: 'Sales Invoices',
-        path: '/sales/invoices',
-      },
-      {
-        icon: DollarSign,
-        label: 'Payments',
-        path: '/sales/payments',
-      },
-      {
-        icon: Server,
-        label: 'Instance Requests',
-        path: '/sales/instance-requests',
-      },
-      {
-        icon: Cpu,
-        label: 'Instance Creation',
-        path: '/sales/instance-creation',
-      },
-    ],
-  },
-  {
-    title: 'License & Operations',
-    items: [
-      {
-        icon: Building2,
-        label: 'Customer Accounts',
-        path: '/accounts',
-      },
-      {
-        icon: UserPlus,
-        label: 'Additional License',
-        path: '/customer/additional-license',
-      },
-      {
-        icon: HardDrive,
-        label: 'Additional Storage',
-        path: '/customer/additional-storage',
-      },
-      {
-        icon: CalendarClock,
-        label: 'Renewal Due',
-        path: '/customer/renewal-due',
-      },
-      {
-        icon: UserMinus,
-        label: 'Cancel Plan',
-        path: '/customer/cancel-plan',
-      },
-    ],
-  },
-  {
-    title: 'Task Management',
-    items: [
-      {
-        icon: CheckSquare,
-        label: 'List Task',
-        path: '/task-management/tasks',
-      },
-      {
-        icon: Kanban,
-        label: 'Task Status',
-        path: '/task-management/status',
-      },
-      {
-        icon: BarChart2,
-        label: 'Task Gantt Chart',
-        path: '/task-management/gantt',
-      },
-      {
-        icon: Calendar,
-        label: 'Task Calendar',
-        path: '/task-management/calendar',
-      },
-    ],
-  },
-  {
-    title: 'Ticket Management',
-    items: [
-      {
-        icon: Users,
-        label: 'Ticket Groups',
-        path: '/ticket-management/groups',
-      },
-      {
-        icon: Ticket,
-        label: 'Ticket Created List',
-        path: '/ticket-management/tickets',
-      },
-    ],
-  },
-  {
-    title: 'Settings Module',
-    items: [
-      {
-        icon: Menu,
-        label: 'Product Menu Setup',
-        path: '/settings/product-menu',
-      },
-      {
-        icon: Building2,
-        label: 'Company Details',
-        path: '/settings/company-details',
-      },
-      {
-        icon: Users,
-        label: 'Roles & Users',
-        path: '/settings/roles-users',
-      },
-      {
-        icon: HardDrive,
-        label: 'Storage Master',
-        path: '/settings/storage',
-      },
-      {
-        icon: UserCheck,
-        label: 'User Master',
-        path: '/settings/user-master',
-      },
-      {
-        icon: Sliders,
-        label: 'System Preference',
-        path: '/settings/preferences',
+        label: 'System Administration',
+        path: '/system-admin/tenant-management',
+        subItems: [
+          { label: 'Tenant Management', path: '/system-admin/tenant-management' },
+          { label: 'Create Tenant', path: '/system-admin/create-tenant' },
+          { label: 'Audit & Logs', path: '/system-admin/audit-logs' },
+          { label: 'Deployment & Release Control', path: '/system-admin/deployment-release-control' },
+          { label: 'Database & Storage Monitoring', path: '/system-admin/database-storage-monitoring' },
+          { label: 'Backup & Restore', path: '/system-admin/backup-restore' },
+          { label: 'Incident Management', path: '/system-admin/incident-management' },
+          { label: 'Security & Compliance', path: '/system-admin/security-compliance' },
+        ],
       },
     ],
   },
@@ -619,94 +547,127 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
-    title: 'User & Access Management',
+    title: 'Settings & Master',
     items: [
       {
-        icon: Users,
-        label: 'User & Access Management',
-        path: '/user-access/internal-users',
+        icon: Settings,
+        label: 'Settings & Master',
+        path: '/settings-master/country-currency',
         subItems: [
           {
-            label: 'Internal Users',
-            path: '/user-access/internal-users',
+            label: 'Organization Settings',
+            path: '/settings-master/organization-settings',
           },
           {
-            label: 'Roles & Permissions',
-            path: '/user-access/roles-permissions',
+            label: 'Country & Currency',
+            path: '/settings-master/country-currency',
           },
           {
-            label: 'Product Admin Access',
-            path: '/user-access/product-admin-access',
+            label: 'Tax Masters',
+            path: '/settings-master/tax-masters',
           },
           {
-            label: 'Partner Admin Access',
-            path: '/user-access/partner-admin-access',
+            label: 'Workflow Defaults',
+            path: '/settings-master/workflow-defaults',
           },
           {
-            label: 'Access Groups',
-            path: '/user-access/access-groups',
+            label: 'Approval Rules',
+            path: '/settings-master/approval-rules',
           },
           {
-            label: 'Approval Workflows',
-            path: '/user-access/approval-workflows',
+            label: 'Task Defaults',
+            path: '/settings-master/task-defaults',
           },
           {
-            label: 'Login & Security',
-            path: '/user-access/login-security',
+            label: 'Assignment Rules',
+            path: '/settings-master/assignment-rules',
           },
           {
-            label: 'MFA & SSO Policies',
-            path: '/user-access/mfa-sso-policies',
+            label: 'Notifications',
+            path: '/settings-master/notifications',
           },
           {
-            label: 'Access Reviews',
-            path: '/user-access/access-reviews',
+            label: 'SLAs & Escalations',
+            path: '/settings-master/slas-escalations',
           },
           {
-            label: 'Admin Activity Logs',
-            path: '/user-access/admin-activity-logs',
+            label: 'Workflow Templates',
+            path: '/settings-master/workflow-templates',
+          },
+          {
+            label: 'Data Retention Policies',
+            path: '/settings-master/data-retention',
+          },
+          {
+            label: 'Global Feature Flags',
+            path: '/settings-master/feature-flags',
+          },
+          {
+            label: 'Create Feature Flag',
+            path: '/settings-master/feature-flags/create',
           },
         ],
       },
     ],
   },
   {
-    title: 'Growth & Marketing',
+    title: 'SLA Configuration',
     items: [
       {
+        icon: Settings,
+        label: 'SLA Configuration',
+        path: '/sla-configuration',
+      },
+    ],
+  },
+  {
+    title: 'Knowledge Base',
+    items: [
+      {
+        icon: BookOpen,
+        label: 'Knowledge Base',
+        path: '/knowledge-base',
+      },
+    ],
+  },
+  {
+    title: 'Ticket Management',
+    items: [
+      {
+        icon: Headphones,
+        label: 'Central Ticket Management',
+        path: '/ticket-management/central',
+      },
+      {
+        icon: UserCheck,
+        label: 'Customer Support',
+        path: '/ticket-management/customer-support',
+      },
+      {
         icon: Users,
-        label: 'Lead & Enquiry Management',
-        path: '/growth/lead-enquiry-management',
+        label: 'Partner Support',
+        path: '/ticket-management/partner-support',
       },
       {
-        icon: Calendar,
-        label: 'Demo Requests',
-        path: '/growth/demo-requests',
+        icon: Sliders,
+        label: 'Ticket Assignment & Escalation',
+        path: '/ticket-management/assignment-escalation',
       },
+    ],
+  },
+  {
+    title: 'Website CMS',
+    items: [
       {
-        icon: Megaphone,
-        label: 'Campaign Management',
-        path: '/growth/campaign-management',
-      },
-      {
-        icon: UserPlus,
-        label: 'Partner Recruitment',
-        path: '/growth/partner-recruitment',
-      },
-      {
-        icon: ArrowRight,
-        label: 'Referral Tracking',
-        path: '/growth/referral-tracking',
-      },
-      {
-        icon: TrendingUp,
-        label: 'Sales Pipeline',
-        path: '/growth/sales-pipeline',
-      },
-      {
-        icon: BarChart3,
-        label: 'Conversion Analytics',
-        path: '/growth/conversion-analytics',
+        icon: Globe,
+        label: 'Foyertech Website',
+        path: '/website-cms/foyertech/pages',
+        subItems: [
+          { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
+          { label: 'Media Library', path: '/website-cms/foyertech/media' },
+          { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
+          { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
+        ],
       },
     ],
   },
@@ -794,6 +755,14 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
   // Usage module aliases
   if (targetPath === '/usage') {
     return currentPath === '/usage' || currentPath === '/subscriptions/usage';
+  }
+
+  // Integration Management exact sub-routes
+  if (
+    targetPath === '/integrations/whatsapp-email' ||
+    targetPath === '/integrations/api-keys-webhooks'
+  ) {
+    return currentPath === targetPath;
   }
 
   // Nested paths (e.g., /products/configuration/branding matches /products/configuration)

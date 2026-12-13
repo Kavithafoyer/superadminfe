@@ -1,0 +1,58 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { OrganizationSettingsScreen } from './OrganizationSettingsScreen';
+import { TaskDefaultsScreen } from './TaskDefaultsScreen';
+import { NotificationSettingsScreen } from './NotificationSettingsScreen';
+import { SettingsTenantProvider, TENANTS } from './SettingsTenant';
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+it('restores organization drafts per tenant and keeps the communication address linked', () => {
+  render(<SettingsTenantProvider><OrganizationSettingsScreen /></SettingsTenantProvider>);
+  const alias = () => screen.getByRole<HTMLInputElement>('textbox', { name: /Short Name/ });
+  fireEvent.change(alias(), { target: { value: 'Updated alias' } });
+  fireEvent.change(screen.getByLabelText('Registered address'), { target: { value: 'Updated address' } });
+  expect(screen.getByLabelText<HTMLTextAreaElement>('Communication address').value).toBe('Updated address');
+  fireEvent.click(screen.getByText('Save as Draft'));
+  fireEvent.change(screen.getByLabelText('Select Tenant'), { target: { value: TENANTS[1] } });
+  expect(alias().value).toBe(TENANTS[1]);
+  fireEvent.change(screen.getByLabelText('Select Tenant'), { target: { value: TENANTS[0] } });
+  expect(alias().value).toBe('Updated alias');
+  fireEvent.change(alias(), { target: { value: 'Unsaved' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(alias().value).toBe('Updated alias');
+});
+
+it('edits an existing task type and restores the published record on revisit', async () => {
+  const view = render(<TaskDefaultsScreen />);
+  expect(screen.getByRole('link', { name: 'Notifications' }).getAttribute('href')).toBe('/settings-master/notifications');
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Approval Task' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  fireEvent.change(dialog.getByDisplayValue('Approval Task'), { target: { value: 'Contract approval' } });
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply Changes' }));
+  fireEvent.click(screen.getByText('Save & Publish'));
+  view.unmount();
+  render(<TaskDefaultsScreen />);
+  expect(screen.getByRole('cell', { name: 'Contract approval' })).toBeTruthy();
+  expect(screen.queryByRole('cell', { name: 'Approval Task' })).toBeNull();
+});
+
+it('filters notification templates and preserves draft edits separately from publication', () => {
+  render(<NotificationSettingsScreen />);
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter by Status' }), { target: { value: 'Draft' } });
+  expect(screen.getByRole('cell', { name: 'SLA Breach Alert' })).toBeTruthy();
+  expect(screen.queryByRole('cell', { name: 'Lead Created Notification' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Edit SLA Breach Alert' }));
+  const subject = screen.getByRole<HTMLInputElement>('textbox', { name: /Subject/ });
+  fireEvent.change(subject, { target: { value: 'Published subject' } });
+  fireEvent.click(screen.getByText('Save & Publish'));
+  fireEvent.change(subject, { target: { value: 'Draft subject' } });
+  fireEvent.click(screen.getByText('Save as Draft'));
+  const stored = JSON.parse(localStorage.getItem(`settings-master:v1:${TENANTS[0]}:notifications`)!);
+  expect(stored.published.templates[3].subject).toBe('Published subject');
+  expect(stored.draft.templates[3].subject).toBe('Draft subject');
+});
