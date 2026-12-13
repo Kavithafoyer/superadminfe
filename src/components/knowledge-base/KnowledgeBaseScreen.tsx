@@ -1,1588 +1,985 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
+import { useDispatch } from 'react-redux';
 import {
-  ArrowLeft,
-  BookOpen,
-  FileText,
-  Folder,
-  HelpCircle,
-  Layers,
-  History,
-  CheckCircle2,
-  Settings,
-  Plus,
-  Search,
-  MoreVertical,
-  Eye,
-  SquarePen,
-  ChevronDown,
-  ChevronRight,
-  Calendar,
-  Link2,
-  Trash2,
+  BookOpen, Calendar, CheckCircle2, ChevronDown, ChevronRight,
+  Eye, FileText, Folder, HelpCircle, History, Layers, Link2, MoreVertical, Pencil, Plus, Power, Search, Trash2,
+  SlidersHorizontal, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import { CategoryIcon } from '@/components/addons/categories/categoryIcons';
+import { cn } from '@/lib/utils';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+  KB_PAGE_SIZE, knowledgeBaseApi, useKbCategoryTreeQuery, useKbCompareQuery, useKbDeleteRecordMutation,
+  useKbLookupsQuery, useKbSaveRecordMutation, useKbSettingsQuery, useKbWorkflowMutation,
+  type CategoryNode, type ContentKind, type KbParams, type WorkflowAction,
+} from '@/service/api/knowledgeBaseApi';
+import { useGetApprovalInboxQuery, useSubmitApprovalActionMutation, type ApprovalRequestItem } from '@/service/api/notificationsApi';
+import { useGetLeadOwnersDropdownQuery, useGetLeadProductDropdownQuery } from '@/service/api/leadsApi';
+import { useGetStatusLookupQuery } from '@/service/api/superAdminService';
+import {
+  cardClass, errorText, Field, FormButtons, primaryClass, Problem, RecordEditor, selectClass,
+  SidePanel, Status, useRecord, useRecords,
+} from './KnowledgeBaseEditors';
 
-type KbTab =
-  | 'Articles'
-  | 'Categories'
-  | 'FAQs'
-  | 'Content Types'
-  | 'Versions'
-  | 'Approvals'
-  | 'Settings';
+const tabs = [
+  { name: 'Categories', icon: Folder }, { name: 'Content Types', icon: Layers },
+  { name: 'FAQs', icon: HelpCircle }, { name: 'Articles', icon: FileText },
+  { name: 'Versions', icon: History }, { name: 'Approvals', icon: CheckCircle2 },
+] as const;
 
-interface KbCategory {
-  id: string;
-  name: string;
-  code?: string;
-  children?: KbCategory[];
+type Tab = typeof tabs[number]['name'];
+type Editable = 'Article' | 'Category' | 'ContentType';
+type Panel =
+  | { mode: 'edit'; resource: Editable; id?: number; kind?: ContentKind; parent?: number; sourceVersion?: number }
+  | { mode: 'preview'; resource: Editable | 'Version' | 'Approval'; id: number }
+  | { mode: 'workflow'; article: number; action: Exclude<WorkflowAction, 'restore'>; version?: number };
+
+const articleStatuses = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Published', 'Archived'];
+const masterStatuses = ['Active', 'Inactive'];
+
+function shortDate(value?: string | null) {
+  return value ? new Date(value).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
 }
 
-const STATUSES = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Published', 'Archived'] as const;
-type KbStatus = (typeof STATUSES)[number];
-type WorkflowAction = 'Submit for approval' | 'Approve' | 'Reject' | 'Publish' | 'Archive';
-
-type ContentKind = 'article' | 'faq';
-type MasterStatus = 'Active' | 'Inactive';
-
-interface ContentTypeFields {
-  ContentType_Name: string;
-  ContentType_Code: string;
-  Content_Kind: ContentKind;
-  Description: string;
-  Display_Order: number;
-  Status: MasterStatus;
-}
-
-interface ContentTypeRecord extends ContentTypeFields {
-  id: string;
-}
-
-const EMPTY_CONTENT_TYPE: ContentTypeFields = {
-  ContentType_Name: '',
-  ContentType_Code: '',
-  Content_Kind: 'article',
-  Description: '',
-  Display_Order: 0,
-  Status: 'Active',
-};
-
-const INITIAL_CONTENT_TYPES: ContentTypeRecord[] = [
-  ['how-to', 'How-To Guide', 'HOW_TO'],
-  ['user-guide', 'User Guide', 'USER_GUIDE'],
-  ['troubleshooting', 'Troubleshooting', 'TROUBLESHOOTING'],
-  ['release-notes', 'Release Notes', 'RELEASE_NOTES'],
-  ['faq', 'FAQ', 'FAQ'],
-].map(([id, name, code], index) => ({
-  ...EMPTY_CONTENT_TYPE,
-  id,
-  ContentType_Name: name,
-  ContentType_Code: code,
-  Content_Kind: id === 'faq' ? 'faq' : 'article',
-  Display_Order: index,
-}));
-const VISIBILITIES = ['Internal', 'Public', 'All Customers', 'Product Customers', 'Selected Tenants'] as const;
-type Visibility = (typeof VISIBILITIES)[number];
-const SELECT_CLASS = 'w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs';
-
-function nextVersion(version: string) {
-  return `1.${Number(version.split('.')[1] ?? 0) + 1}`;
-}
-
-function statusClass(status: KbStatus) {
-  if (status === 'Published' || status === 'Approved') return 'bg-emerald-100 text-emerald-700';
-  if (status === 'Rejected') return 'bg-rose-100 text-rose-700';
-  if (status === 'Archived') return 'bg-slate-100 text-slate-700';
-  return 'bg-amber-100 text-amber-700';
-}
-
-interface KbArticle {
-  id: string;
-  title: string;
-  category: string;
-  parentGroup: string;
-  status: KbStatus;
-  kind?: 'article' | 'faq';
-  contentTypeId?: string;
-  visibility?: Visibility;
-  product?: string;
-  tenant?: string;
-  tags?: string;
-  publishedVersion?: string;
-  archivedDraft?: boolean;
-  reviewer?: string;
-  remarks?: string;
-  decision?: 'Approved' | 'Rejected';
-  version: string;
-  updatedOn: string;
-  intro: string;
-  steps: string[];
-  relatedTitles: string[];
-}
-
-const INITIAL_CATEGORIES: KbCategory[] = [
-  {
-    id: 'cat-1',
-    name: 'Getting Started',
-    children: [
-      { id: 'cat-1a', name: 'Account Setup' },
-      { id: 'cat-1b', name: 'User Management' },
-    ],
-  },
-  {
-    id: 'cat-2',
-    name: 'Product Guides',
-    children: [
-      { id: 'cat-2a', name: 'Pegatto Education' },
-      { id: 'cat-2b', name: 'Pegatto IT' },
-      { id: 'cat-2c', name: 'Pegatto People' },
-      { id: 'cat-2d', name: 'Pegatto Retail' },
-      { id: 'cat-2e', name: 'Pegatto Real Estate' },
-    ],
-  },
-  { id: 'cat-3', name: 'How To' },
-  { id: 'cat-4', name: 'Troubleshooting' },
-  { id: 'cat-5', name: 'FAQs' },
-  { id: 'cat-6', name: 'Release Notes' },
-];
-
-const INITIAL_ARTICLES: KbArticle[] = [
-  {
-    id: 'art-1',
-    title: 'How to Create a Tenant',
-    category: 'Getting Started',
-    parentGroup: 'Getting Started',
-    status: 'Published',
-    version: '1.2',
-    updatedOn: '30 Nov 2026',
-    intro: 'Follow these steps to create a new tenant in Pegatto.',
-    steps: [
-      'Go to Tenant Management.',
-      'Click Create Tenant.',
-      'Enter tenant details (Name, Domain, Admin User, Plan).',
-      'Select the required products and modules.',
-      'Click Save to activate the tenant.',
-    ],
-    relatedTitles: ['Add and Manage Users', 'Role and Access Control', 'Configure Basic Settings'],
-  },
-  {
-    id: 'art-2',
-    title: 'Add and Manage Users',
-    category: 'User Management',
-    parentGroup: 'Getting Started',
-    status: 'Published',
-    version: '1.4',
-    updatedOn: '29 Nov 2026',
-    intro: 'Learn how to invite internal administrators, assign roles, and manage access.',
-    steps: [
-      'Navigate to User & Access Management → Internal Users.',
-      'Click Add User and fill in the user email and role.',
-      'Choose product-level or partner-level permissions.',
-      'Send the activation invite and confirm MFA policy.',
-    ],
-    relatedTitles: ['Role and Access Control', 'Reset User Password', 'How to Create a Tenant'],
-  },
-  {
-    id: 'art-3',
-    title: 'Configure Basic Settings',
-    category: 'Account Setup',
-    parentGroup: 'Getting Started',
-    status: 'Draft',
-    version: '0.9',
-    updatedOn: '28 Nov 2026',
-    intro: 'Configure organization profile, branding, timezone, and default currency.',
-    steps: [
-      'Open Settings Module → Company Details.',
-      'Upload the organization logo and enter GST / tax registration details.',
-      'Select default timezone and currency format.',
-      'Save changes to apply across all tenant portals.',
-    ],
-    relatedTitles: ['How to Create a Tenant', 'Tenant Activation Guide'],
-  },
-  {
-    id: 'art-4',
-    title: 'Reset User Password',
-    category: 'User Management',
-    parentGroup: 'Getting Started',
-    status: 'Published',
-    version: '1.1',
-    updatedOn: '27 Nov 2026',
-    intro: 'Trigger a secure password reset link for locked-out tenant or internal users.',
-    steps: [
-      'Locate the user in Internal Users or Customer Accounts.',
-      'Click Actions → Send Password Reset Email.',
-      'Verify the user completes MFA verification on next sign-in.',
-    ],
-    relatedTitles: ['Add and Manage Users', 'Role and Access Control'],
-  },
-  {
-    id: 'art-5',
-    title: 'Role and Access Control',
-    category: 'Account Setup',
-    parentGroup: 'Getting Started',
-    status: 'Published',
-    version: '2.0',
-    updatedOn: '26 Nov 2026',
-    intro: 'Define granular RBAC roles and approval workflows for SuperAdmin teams.',
-    steps: [
-      'Go to User & Access Management → Roles & Permissions.',
-      'Create or select a role template.',
-      'Toggle module-level view, create, edit, and approve permissions.',
-      'Assign the role to an Access Group.',
-    ],
-    relatedTitles: ['Add and Manage Users', 'How to Create a Tenant'],
-  },
-  {
-    id: 'art-6',
-    title: 'Tenant Activation Guide',
-    category: 'Getting Started',
-    parentGroup: 'Getting Started',
-    status: 'Published',
-    version: '1.3',
-    updatedOn: '25 Nov 2026',
-    intro: 'Verify payment confirmation, provision database instances, and issue license keys.',
-    steps: [
-      'Open Purchase & Activation → Activation Queue.',
-      'Review pending activation request and verify payment status.',
-      'Click Approve & Provision to generate the live tenant workspace.',
-    ],
-    relatedTitles: ['How to Create a Tenant', 'Configure Basic Settings'],
-  },
-];
-
-const FAQS_LIST = [
-  { q: 'How do I provision a new tenant instance?', a: 'Use Tenant Management → Create Tenant or approve a request in Purchase & Activation → Activation Queue.' },
-  { q: 'How are SLA escalation timers calculated?', a: 'SLA timers follow the Business Hours and Holidays configured under SLA Configuration.' },
-  { q: 'Can partners access Knowledge Base guides?', a: 'Yes, published guides under Product Guides and Partner Support are visible in the Partner Portal.' },
-];
-
-const INITIAL_FAQS: KbArticle[] = FAQS_LIST.map((faq, index) => ({
-  id: `faq-${index + 1}`,
-  kind: 'faq',
-  title: faq.q,
-  category: 'FAQs',
-  parentGroup: 'FAQs',
-  status: 'Published',
-  version: '1.0',
-  publishedVersion: '1.0',
-  updatedOn: '30 Nov 2026',
-  intro: '',
-  contentTypeId: 'faq',
-  steps: [faq.a],
-  relatedTitles: [],
-}));
-
-const WORKFLOW_STATUS: Record<WorkflowAction, KbStatus> = {
-  'Submit for approval': 'Pending Approval',
-  Approve: 'Approved',
-  Reject: 'Rejected',
-  Publish: 'Published',
-  Archive: 'Archived',
-};
-
-export function KnowledgeBaseScreen() {
-  const [activeTab, setActiveTab] = useState<KbTab>('Articles');
-  const [categories, setCategories] = useState<KbCategory[]>(INITIAL_CATEGORIES);
-  const [articles, setArticles] = useState<KbArticle[]>([
-    ...INITIAL_ARTICLES.map((article) => ({
-      ...article,
-      contentTypeId: 'how-to',
-      publishedVersion: article.status === 'Published' ? article.version : undefined,
-    })),
-    ...INITIAL_FAQS,
-  ]);
-
-  const [expandedCats, setExpandedCats] = useState<string[]>(['cat-1', 'cat-2']);
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | KbStatus>('All');
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [selectedArticleId, setSelectedArticleId] = useState<string>(INITIAL_ARTICLES[0].id);
-
-  // Modals
-  const [previewArticle, setPreviewArticle] = useState<KbArticle | null>(null);
-  const [versionHistory, setVersionHistory] = useState<KbArticle[]>([]);
-  const [comparison, setComparison] = useState<{ before: KbArticle; after: KbArticle } | null>(null);
-  const [contentTypes, setContentTypes] = useState(INITIAL_CONTENT_TYPES);
-  const [contentTypeEditor, setContentTypeEditor] = useState<(ContentTypeFields & { id?: string }) | null>(null);
-  const [contentTypeFilter, setContentTypeFilter] = useState<'all' | ContentKind>('all');
-  const [contentTypeSearch, setContentTypeSearch] = useState('');
-  const [contentTypeError, setContentTypeError] = useState('');
-  const [workflowTarget, setWorkflowTarget] = useState<{ item: KbArticle; action: WorkflowAction } | null>(null);
-  const [workflowText, setWorkflowText] = useState('');
-  const [settings, setSettings] = useState({
-    enabled: true,
-    articleApproval: true,
-    faqApproval: true,
-    autoPublish: false,
-    customerSearch: true,
-    relatedArticles: true,
-  });
-  const [defaultVisibility, setDefaultVisibility] = useState<Visibility>('Internal');
-  const [formKind, setFormKind] = useState<'article' | 'faq'>('article');
-  const [articleFormOpen, setArticleFormOpen] = useState(false);
-  const [versionPickerOpen, setVersionPickerOpen] = useState(false);
-  const [versionTargetId, setVersionTargetId] = useState('');
-  const [editingArticle, setEditingArticle] = useState<KbArticle | null>(null);
-  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
-  const [newCategoryCode, setNewCategoryCode] = useState('');
-  const [newCategoryParent, setNewCategoryParent] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState<KbArticle | null>(null);
-
-  const [articleForm, setArticleForm] = useState({
-    title: '',
-    category: 'Getting Started',
-    contentTypeId: '',
-    visibility: 'Internal' as Visibility,
-    product: '',
-    tenant: '',
-    tags: '',
-    intro: '',
-    stepsText: '',
-  });
-
-  const filteredArticles = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return articles.filter((a) => {
-      if (a.kind === 'faq') return false;
-      if (
-        selectedCategoryFilter &&
-        a.category !== selectedCategoryFilter &&
-        a.parentGroup !== selectedCategoryFilter
-      ) {
-        return false;
-      }
-      if (statusFilter !== 'All' && a.status !== statusFilter) return false;
-      if (q && ![a.title, a.category, a.intro, a.tags ?? '', ...a.steps].some((value) => value.toLowerCase().includes(q))) {
-        return false;
-      }
-      return true;
-    });
-  }, [articles, selectedCategoryFilter, statusFilter, searchQuery]);
-
-  const activeArticle = filteredArticles.find((article) => article.id === selectedArticleId) || filteredArticles[0];
-  const faqs = articles.filter((article) => article.kind === 'faq');
-  const categoryOptions = categories.flatMap((category) => [
-    { name: category.name, group: category.name },
-    ...(category.children ?? []).map((child) => ({ name: child.name, group: category.name })),
-  ]);
-
-  const openCreateArticle = (kind: 'article' | 'faq' = 'article') => {
-    setEditingArticle(null);
-    setFormKind(kind);
-    setArticleForm({
-      title: '',
-      category: kind === 'faq' ? 'FAQs' : 'Getting Started',
-      contentTypeId: contentTypes.find((type) => type.Content_Kind === kind && type.Status === 'Active')?.id ?? '',
-      visibility: defaultVisibility,
-      product: '',
-      tenant: '',
-      tags: '',
-      intro: '',
-      stepsText: '',
-    });
-    setArticleFormOpen(true);
-  };
-
-  const openEditArticle = (art: KbArticle) => {
-    if (art.status === 'Pending Approval') return;
-    setEditingArticle(art);
-    setFormKind(art.kind ?? 'article');
-    setArticleForm({
-      title: art.title,
-      category: art.category,
-      contentTypeId: art.contentTypeId ?? '',
-      visibility: art.visibility ?? defaultVisibility,
-      product: art.product ?? '',
-      tenant: art.tenant ?? '',
-      tags: art.tags ?? '',
-      intro: art.intro,
-      stepsText: art.steps.join('\n'),
-    });
-    setArticleFormOpen(true);
-  };
-
-  const hasEditableDraft = (item: KbArticle) =>
-    item.status === 'Draft' || (item.status === 'Archived' && item.archivedDraft === true);
-
-  const handleSaveArticle = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const title = articleForm.title.trim();
-    const steps = articleForm.stepsText.split('\n').map((line) => line.trim()).filter(Boolean);
-    const category = categoryOptions.find((option) => option.name === articleForm.category);
-    const contentType = contentTypes.find((type) =>
-      type.id === articleForm.contentTypeId && type.Content_Kind === formKind && type.Status === 'Active');
-    if (!title || !steps.length || !category || !contentType) {
-      toast.error('Enter a title, category, content type and content.');
-      return;
-    }
-    const newRevision = editingArticle && !hasEditableDraft(editingArticle);
-    const saved: KbArticle = {
-      ...editingArticle,
-      id: editingArticle?.id ?? crypto.randomUUID(),
-      kind: formKind,
-      title,
-      category: category.name,
-      parentGroup: category.group,
-      status: 'Draft',
-      archivedDraft: undefined,
-      version: newRevision ? nextVersion(editingArticle.version) : editingArticle?.version ?? '1.0',
-      updatedOn: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-      contentTypeId: contentType.id,
-      visibility: articleForm.visibility,
-      product: articleForm.product.trim(),
-      tenant: articleForm.visibility === 'Selected Tenants' ? articleForm.tenant : '',
-      tags: articleForm.tags.trim(),
-      intro: articleForm.intro.trim(),
-      steps,
-      relatedTitles: editingArticle?.relatedTitles ?? [],
-      reviewer: undefined,
-      remarks: undefined,
-      decision: undefined,
-    };
-    if (newRevision) setVersionHistory((history) => [...history, editingArticle]);
-    setArticles((items) => editingArticle ? items.map((item) => item.id === saved.id ? saved : item) : [saved, ...items]);
-    setSelectedArticleId(saved.id);
-    setArticleFormOpen(false);
-    toast.success('Draft saved locally.');
-  };
-
-  const activeContentTypes = contentTypes.filter((type) => type.Content_Kind === formKind && type.Status === 'Active')
-    .sort((first, second) => first.Display_Order - second.Display_Order);
-  const visibleContentTypes = contentTypes.filter((type) => {
-    const query = contentTypeSearch.trim().toLowerCase();
-    return (contentTypeFilter === 'all' || type.Content_Kind === contentTypeFilter)
-      && [type.ContentType_Name, type.ContentType_Code].some((value) => value.toLowerCase().includes(query));
-  }).sort((first, second) => first.Display_Order - second.Display_Order);
-
-  const openContentTypeEditor = (type?: ContentTypeRecord) => {
-    setContentTypeError('');
-    setContentTypeEditor(type ? { ...type } : { ...EMPTY_CONTENT_TYPE });
-  };
-
-  const saveContentType = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!contentTypeEditor) return;
-    const name = contentTypeEditor.ContentType_Name.trim();
-    const code = contentTypeEditor.ContentType_Code.trim();
-    const existing = contentTypes.find((type) => type.id === contentTypeEditor.id);
-    if (!name || !code) {
-      setContentTypeError('Enter a content type name and code.');
-      return;
-    }
-    if (contentTypes.some((type) => type.id !== existing?.id && type.ContentType_Code === code)) {
-      setContentTypeError('This code is already in use.');
-      return;
-    }
-    if (existing && existing.Content_Kind !== contentTypeEditor.Content_Kind
-      && articles.some((article) => article.contentTypeId === existing.id)) {
-      setContentTypeError('This content type is assigned to existing content.');
-      return;
-    }
-    const saved = { ...contentTypeEditor, ContentType_Name: name, ContentType_Code: code, id: existing?.id ?? crypto.randomUUID() };
-    setContentTypes((types) => existing ? types.map((type) => type.id === saved.id ? saved : type) : [...types, saved]);
-    setContentTypeEditor(null);
-    toast.success('Content type saved locally.');
-  };
-
-  const approvalRequired = (article: KbArticle) => article.kind === 'faq' ? settings.faqApproval : settings.articleApproval;
-
-  const workflowActions = (item: KbArticle): WorkflowAction[] => {
-    if (item.status === 'Archived' || item.status === 'Pending Approval') return [];
-    if (item.status === 'Draft') {
-      return approvalRequired(item) ? ['Submit for approval', 'Archive'] : ['Submit for approval', 'Publish', 'Archive'];
-    }
-    return item.status === 'Approved' ? ['Publish', 'Archive'] : ['Archive'];
-  };
-
-  const openWorkflow = (item: KbArticle, action: WorkflowAction) => {
-    setWorkflowText('');
-    setWorkflowTarget({ item, action });
-  };
-
-  const applyWorkflow = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!workflowTarget) return;
-    const { item, action } = workflowTarget;
-    const text = workflowText.trim();
-    if ((action === 'Submit for approval' || action === 'Reject') && !text) return;
-    const status = action === 'Approve' && settings.autoPublish ? 'Published' : WORKFLOW_STATUS[action];
-    setArticles((items) => items.map((record) => record.id === item.id && record.version === item.version
-      ? {
-        ...record,
-        status,
-        archivedDraft: action === 'Archive' && record.status === 'Draft',
-        publishedVersion: status === 'Published' ? record.version : status === 'Archived' ? undefined : record.publishedVersion,
-        reviewer: action === 'Submit for approval' ? text : record.reviewer,
-        decision: action === 'Approve' ? 'Approved' : action === 'Reject' ? 'Rejected' : record.decision,
-        remarks: action === 'Reject' ? text : record.remarks,
-      }
-      : record));
-    setWorkflowTarget(null);
-  };
-
-  const restoreVersion = (snapshot: KbArticle) => {
-    const current = articles.find((item) => item.id === snapshot.id);
-    if (!current || current.status === 'Pending Approval') return;
-    setVersionHistory((history) => [...history, current]);
-    setArticles((items) => items.map((item) => item.id === current.id ? {
-      ...snapshot,
-      version: nextVersion(current.version),
-      status: 'Draft',
-      archivedDraft: undefined,
-      publishedVersion: current.publishedVersion,
-      reviewer: undefined,
-      remarks: undefined,
-      decision: undefined,
-    } : item));
-    toast.success('Version restored as a new local draft.');
-  };
-
-  const moveFaq = (index: number, direction: -1 | 1) => {
-    const item = faqs[index];
-    const neighbor = faqs[index + direction];
-    if (!item || !neighbor) return;
-    setArticles((items) => items.map((entry) =>
-      entry.id === item.id ? neighbor : entry.id === neighbor.id ? item : entry));
-  };
-
-  const articleCount = (category: string) =>
-    articles.filter((item) => item.kind !== 'faq' && (item.category === category || item.parentGroup === category)).length;
-
-  const handleAddCategory = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const name = newCategoryName.trim();
-    const code = newCategoryCode.trim();
-    if (!name || !code) {
-      toast.error('Enter a category name and code.');
-      return;
-    }
-    if (categoryOptions.some((category) => category.name.toLowerCase() === name.toLowerCase())) {
-      toast.error('This category already exists.');
-      return;
-    }
-    if (categories.flatMap((category) => [category, ...(category.children ?? [])]).some((category) => category.code === code)) {
-      toast.error('This category code is already in use.');
-      return;
-    }
-    const created = { id: crypto.randomUUID(), name, code };
-    setCategories((items) => newCategoryParent
-      ? items.map((item) => item.id === newCategoryParent ? { ...item, children: [...(item.children ?? []), created] } : item)
-      : [...items, created]);
-    if (newCategoryParent) setExpandedCats((items) => items.includes(newCategoryParent) ? items : [...items, newCategoryParent]);
-    setNewCategoryName('');
-    setNewCategoryCode('');
-    setNewCategoryParent('');
-    setCategoryModalOpen(false);
-    toast.success(`Added category "${name}" locally.`);
-  };
-
-  const toggleCatExpand = (id: string) => {
-    setExpandedCats((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const allSelected =
-    filteredArticles.length > 0 && filteredArticles.every((a) => selectedIds.includes(a.id));
-
-  const versionTarget = articles.find((article) => article.id === versionTargetId);
-
-  if (articleFormOpen) {
-    const kindLabel = formKind === 'faq' ? 'FAQ' : 'Article';
-    const editingDraft = editingArticle ? hasEditableDraft(editingArticle) : false;
-    const draftVersion = editingArticle ? (editingDraft ? editingArticle.version : nextVersion(editingArticle.version)) : '1.0';
-    const editorTitle = !editingArticle ? `Create ${kindLabel}` : editingDraft ? `Edit ${kindLabel} Draft` : 'Create Draft Revision';
-    const closeEditor = () => setArticleFormOpen(false);
-
-    return (
-      <div className="flex w-full flex-col gap-6 pb-12">
-        <header className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800 sm:flex-row sm:items-center">
-          <div>
-            <button type="button" onClick={closeEditor} className="mb-1 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:underline">
-              <ArrowLeft className="h-3.5 w-3.5" /> Knowledge Base / {activeTab}
-            </button>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{editorTitle}</h1>
-            {editingArticle && <p className="mt-1 text-sm text-slate-500">{editingArticle.title}</p>}
-          </div>
-          <div className="flex items-center gap-2.5">
-            <Button type="button" variant="outline" onClick={closeEditor}>Cancel</Button>
-            <Button type="submit" form="kb-content-editor" className="bg-[#6222cc] text-white hover:bg-[#5219b0]">Save Draft</Button>
-          </div>
-        </header>
-        <section aria-label="Version details" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm dark:border-slate-800 dark:bg-slate-900 sm:grid-cols-3">
-          <div>
-            <p className="text-xs text-slate-500">Draft version</p>
-            <p className="font-semibold">{draftVersion}</p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500">Published version</p>
-            <p className="font-semibold">{editingArticle?.publishedVersion ?? 'None'}</p>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500">On save</p>
-            <p className="font-semibold">{editingDraft ? 'Update draft' : 'Create draft version'}</p>
-          </div>
-        </section>
-        <form id="kb-content-editor" onSubmit={handleSaveArticle} className="space-y-5">
-          <section className="space-y-4 rounded-xl border border-slate-200/90 bg-white p-5 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <h2 className="border-b border-slate-100 pb-2 text-sm font-bold dark:border-slate-800">Classification</h2>
-            <div>
-              <label htmlFor="kb-title" className="block font-semibold mb-1">{formKind === 'faq' ? 'Question' : 'Article title'} *</label>
-              <Input
-                id="kb-title"
-                maxLength={250}
-                value={articleForm.title}
-                onChange={(e) => setArticleForm((f) => ({ ...f, title: e.target.value }))}
-                required
-                className="h-9 text-xs"
-              />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block space-y-1 font-semibold">
-                <span>Category *</span>
-                <select required className={SELECT_CLASS} value={articleForm.category} onChange={(event) => setArticleForm({ ...articleForm, category: event.target.value })}>
-                  {categoryOptions.map((category) => (
-                    <option key={category.name} value={category.name}>{category.name === category.group ? category.name : `${category.group} / ${category.name}`}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1 font-semibold">
-                <span>Content type *</span>
-                <select required className={SELECT_CLASS} value={articleForm.contentTypeId} onChange={(event) => setArticleForm({ ...articleForm, contentTypeId: event.target.value })}>
-                  <option value="">Select a content type</option>
-                  {articleForm.contentTypeId && !activeContentTypes.some((type) => type.id === articleForm.contentTypeId) && (
-                    <option disabled value={articleForm.contentTypeId}>Assigned type is inactive</option>
-                  )}
-                  {activeContentTypes.map((type) => <option key={type.id} value={type.id}>{type.ContentType_Name}</option>)}
-                </select>
-                {!activeContentTypes.length && (
-                  <span className="block font-normal text-slate-500">Activate a matching type in Content Types.</span>
-                )}
-              </label>
-              <label className="block space-y-1 font-semibold">
-                <span>Visibility</span>
-                <select className={SELECT_CLASS} value={articleForm.visibility} onChange={(event) => setArticleForm({ ...articleForm, visibility: event.target.value as Visibility })}>
-                  {VISIBILITIES.map((visibility) => <option key={visibility}>{visibility}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block space-y-1 font-semibold">
-                <span>Product{articleForm.visibility === 'Product Customers' ? ' *' : ''}</span>
-                <select className={SELECT_CLASS} required={articleForm.visibility === 'Product Customers'} value={articleForm.product} onChange={(event) => setArticleForm({ ...articleForm, product: event.target.value })}>
-                  <option value="">Select a product</option>
-                  {(INITIAL_CATEGORIES[1].children ?? []).map((product) => <option key={product.id}>{product.name}</option>)}
-                </select>
-              </label>
-              {articleForm.visibility === 'Selected Tenants' && (
-                <label className="block space-y-1 font-semibold">
-                  <span>Tenant *</span>
-                  <select required className={SELECT_CLASS} value={articleForm.tenant} onChange={(event) => setArticleForm({ ...articleForm, tenant: event.target.value })}>
-                    <option value="">Select a tenant</option>
-                    <option>Demo tenant</option>
-                    <option>Training tenant</option>
-                  </select>
-                </label>
-              )}
-            </div>
-          </section>
-          <section className="space-y-4 rounded-xl border border-slate-200/90 bg-white p-5 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
-            <h2 className="border-b border-slate-100 pb-2 text-sm font-bold dark:border-slate-800">Content</h2>
-            <div>
-              <label htmlFor="kb-summary" className="block font-semibold mb-1">Summary</label>
-              <Input
-                id="kb-summary"
-                value={articleForm.intro}
-                onChange={(e) => setArticleForm((f) => ({ ...f, intro: e.target.value }))}
-                className="h-9 text-xs"
-              />
-            </div>
-            <div>
-              <label htmlFor="kb-content" className="block font-semibold mb-1">{formKind === 'faq' ? 'Answer *' : 'Content (one step per line) *'}</label>
-              <textarea
-                id="kb-content"
-                required
-                rows={4}
-                value={articleForm.stepsText}
-                onChange={(e) => setArticleForm((f) => ({ ...f, stepsText: e.target.value }))}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs"
-              />
-            </div>
-            <label className="block space-y-1 font-semibold">
-              <span>Tags</span>
-              <Input value={articleForm.tags} placeholder="Separate tags with commas" onChange={(event) => setArticleForm({ ...articleForm, tags: event.target.value })} />
-            </label>
-          </section>
-        </form>
-      </div>
-    );
+function flattenCategoryMap(nodes: CategoryNode[], map: Record<number, string> = {}): Record<number, string> {
+  for (const node of nodes) {
+    map[node.id] = node.Category_Name;
+    if (node.Children?.length) flattenCategoryMap(node.Children, map);
   }
+  return map;
+}
 
-  return (
-    <div
-      className="flex flex-col gap-4 w-full pb-8"
-    >
-      {/* 1. Header */}
-      <div className="flex items-start gap-3">
-        <div className="w-10 h-10 rounded-xl bg-[#f3e8ff] dark:bg-purple-950/60 text-[#6222cc] flex items-center justify-center shrink-0">
-          <BookOpen className="h-5 w-5 stroke-[2.2]" />
-        </div>
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Knowledge Base
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Manage help articles and FAQs. Changes are local to this preview.
-          </p>
-        </div>
+function Table({ headings, children, loading, error, empty, count, page, setPage, embedded }: {
+  headings: string[];
+  children: ReactNode;
+  loading: boolean;
+  error?: unknown;
+  empty: boolean;
+  count?: number;
+  page?: number;
+  setPage?: (page: number) => void;
+  embedded?: boolean;
+}) {
+  const start = count && page ? (page - 1) * KB_PAGE_SIZE + 1 : 0;
+  const end = count && page ? Math.min(page * KB_PAGE_SIZE, count) : 0;
+  return <div className={embedded ? 'min-w-0' : cn(cardClass, 'min-w-0 overflow-hidden p-0')}>
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-xs">
+        <thead className="border-y border-slate-200/80 bg-slate-50/80 text-[11px] font-semibold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200">
+          <tr>{headings.map((heading) => <th scope="col" key={heading} className="whitespace-nowrap px-3.5 py-2.5 font-semibold">{heading}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {error || loading || empty ? <tr><td colSpan={headings.length} className="p-6 text-center text-slate-500">
+            {error ? <Problem error={errorText(error)} /> : <span role="status">{loading ? 'Loading records…' : 'No matching records.'}</span>}
+          </td></tr> : children}
+        </tbody>
+      </table>
+    </div>
+    {page !== undefined && setPage && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-xs text-slate-500 dark:border-slate-800">
+      <span>{count ? `Showing ${start} – ${end} of ${count} records` : '0 records'}</span>
+      <div className="flex items-center gap-1.5">
+        <Button type="button" size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-xs" disabled={loading || page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+        <Button type="button" size="sm" variant="outline" className="h-7 rounded-lg px-2.5 text-xs" disabled={loading || page * KB_PAGE_SIZE >= (count ?? 0)} onClick={() => setPage(page + 1)}>Next</Button>
       </div>
+    </div>}
+  </div>;
+}
 
-      {/* 2. Tabs Strip */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-0">
-        {(
-          [
-            { key: 'Articles', icon: <FileText className="h-4 w-4 text-[#6222cc]" /> },
-            { key: 'Categories', icon: <Folder className="h-4 w-4 text-slate-600" /> },
-            { key: 'FAQs', icon: <HelpCircle className="h-4 w-4 text-slate-600" /> },
-            { key: 'Content Types', icon: <Layers className="h-4 w-4 text-slate-600" /> },
-            { key: 'Versions', icon: <History className="h-4 w-4 text-slate-600" /> },
-            { key: 'Approvals', icon: <CheckCircle2 className="h-4 w-4 text-slate-600" /> },
-            { key: 'Settings', icon: <Settings className="h-4 w-4 text-slate-600" /> },
-          ] as const
-        ).map((tab) => {
-          const isActive = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={cn(
-                'flex items-center gap-2 px-4 py-2.5 text-xs rounded-t-lg border border-b-0 transition-all cursor-pointer whitespace-nowrap',
-                isActive
-                  ? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-[#6222cc] font-bold border-b-2 border-b-[#6222cc] -mb-px shadow-2xs'
-                  : 'bg-slate-50/80 dark:bg-slate-900/50 border-slate-200/70 dark:border-slate-800/80 text-slate-700 dark:text-slate-300 font-semibold hover:bg-white'
-              )}
-            >
-              {tab.icon}
-              <span>{tab.key}</span>
+function CategoryTree({ nodes, selected, choose }: { nodes: CategoryNode[]; selected?: number; choose: (id?: number) => void }) {
+  const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
+  return <ul className="grid gap-1">
+    {nodes.map((node) => {
+      const hasChildren = !!node.Children?.length;
+      const isCollapsed = !!collapsed[node.id];
+      return <li key={node.id}>
+        <div className={cn(
+          'flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition hover:bg-[#f3eafa]/70 dark:hover:bg-purple-950/40',
+          selected === node.id && 'bg-[#f3eafa] font-semibold text-[#6222cc] dark:bg-purple-950/50 dark:text-purple-200',
+        )}>
+          {hasChildren ? (
+            <button type="button" aria-label={isCollapsed ? 'Expand category' : 'Collapse category'}
+              onClick={() => setCollapsed((prev) => ({ ...prev, [node.id]: !prev[node.id] }))}
+              className="rounded p-0.5 text-slate-400 hover:text-slate-700">
+              {isCollapsed ? <ChevronRight className="size-3.5" /> : <ChevronDown className="size-3.5" />}
             </button>
-          );
-        })}
-      </div>
-
-      {/* 3. Articles Tab (3-column layout) */}
-      {activeTab === 'Articles' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Column 1: Categories Tree (3 cols) */}
-          <div className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-[#6222cc]" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Categories
-                </h2>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setCategoryModalOpen(true)}
-                className="h-7 px-2.5 text-[11px] font-semibold border-[#6222cc]/40 text-[#6222cc] hover:bg-purple-50 cursor-pointer"
-              >
-                + Add Category
-              </Button>
-            </div>
-
-            <div className="space-y-1 text-xs">
-              {categories.map((cat) => {
-                const isExpanded = expandedCats.includes(cat.id);
-                const hasChildren = Boolean(cat.children && cat.children.length > 0);
-                const isCatActive =
-                  selectedCategoryFilter === cat.name ||
-                  (!selectedCategoryFilter && cat.name === 'Getting Started');
-
-                return (
-                  <div key={cat.id} className="space-y-0.5">
-                    <div
-                      onClick={() =>
-                        setSelectedCategoryFilter((prev) => (prev === cat.name ? null : cat.name))
-                      }
-                      className={cn(
-                        'flex items-center gap-1.5 px-2.5 py-2 rounded-lg cursor-pointer transition-colors',
-                        isCatActive
-                          ? 'bg-[#f3e8ff]/70 text-[#6222cc] font-bold'
-                          : 'text-slate-800 dark:text-slate-200 font-semibold hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                      )}
-                    >
-                      {hasChildren ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleCatExpand(cat.id);
-                          }}
-                          className="p-0.5 text-slate-500 cursor-pointer"
-                        >
-                          {isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                      )}
-                      <Folder
-                        className={cn(
-                          'h-4 w-4 shrink-0',
-                          isCatActive ? 'text-[#6222cc]' : 'text-slate-500'
-                        )}
-                      />
-                      <span className="truncate">
-                        {cat.name} ({articleCount(cat.name)})
-                      </span>
-                    </div>
-
-                    {hasChildren && isExpanded && (
-                      <div className="pl-6 space-y-0.5">
-                        {cat.children!.map((sub) => {
-                          const isSubActive = selectedCategoryFilter === sub.name;
-                          return (
-                            <div
-                              key={sub.id}
-                              onClick={() =>
-                                setSelectedCategoryFilter((prev) =>
-                                  prev === sub.name ? null : sub.name
-                                )
-                              }
-                              className={cn(
-                                'flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer text-xs',
-                                isSubActive
-                                  ? 'bg-[#f3e8ff]/70 text-[#6222cc] font-bold'
-                                  : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                              )}
-                            >
-                              <Folder className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate">
-                                {sub.name} ({articleCount(sub.name)})
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Column 2: Articles Table (5 cols) */}
-          <div className="lg:col-span-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-[#6222cc]" />
-                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Articles ({filteredArticles.length})
-                </h2>
-              </div>
-              <Button
-                type="button"
-                onClick={() => openCreateArticle()}
-                className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs px-3 h-8 rounded-lg flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Create Article
-              </Button>
-            </div>
-
-            <div className="p-3 border-b border-slate-100 dark:border-slate-800 flex items-center gap-2">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search articles..."
-                  className="pl-8 h-8 text-xs rounded-lg"
-                />
-              </div>
-              <select
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value as 'All' | KbStatus)}
-                className={cn(SELECT_CLASS, 'w-auto h-8')}
-              >
-                <option value="All">All statuses</option>
-                {STATUSES.map((status) => <option key={status}>{status}</option>)}
-              </select>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 font-bold">
-                  <tr>
-                    <th className="p-3 w-8 text-center">
-                      <input
-                        type="checkbox"
-                        aria-label="Select all visible articles"
-                        checked={allSelected}
-                        onChange={(e) =>
-                          setSelectedIds(
-                            e.target.checked ? filteredArticles.map((a) => a.id) : []
-                          )
-                        }
-                        className="rounded border-slate-300 text-[#6222cc] cursor-pointer"
-                      />
-                    </th>
-                    <th className="p-3 font-bold">Article Title</th>
-                    <th className="p-3 font-bold">Category</th>
-                    <th className="p-3 font-bold">Status</th>
-                    <th className="p-3 font-bold whitespace-nowrap">Updated On</th>
-                    <th className="p-3 w-8" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {!filteredArticles.length && (
-                    <tr><td colSpan={6} className="p-6 text-center text-slate-500">No articles match the current filters.</td></tr>
-                  )}
-                  {filteredArticles.map((art) => {
-                    const isSelected = activeArticle?.id === art.id;
-                    const isChecked = selectedIds.includes(art.id);
-                    return (
-                      <tr
-                        key={art.id}
-                        onClick={() => setSelectedArticleId(art.id)}
-                        className={cn(
-                          'hover:bg-purple-50/30 cursor-pointer transition-colors',
-                          isSelected && 'bg-[#f6f2fe] dark:bg-purple-950/30'
-                        )}
-                      >
-                        <td className="p-3 text-center" onClick={(event) => event.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${art.title}`}
-                            checked={isChecked}
-                            onChange={(event) => {
-                              const checked = event.target.checked;
-                              setSelectedIds((previous) => checked
-                                ? [...previous, art.id]
-                                : previous.filter((id) => id !== art.id));
-                            }}
-                            className="rounded border-slate-300 text-[#6222cc] cursor-pointer"
-                          />
-                        </td>
-                        <td className="p-3 font-bold text-[#6222cc]">{art.title}</td>
-                        <td className="p-3 whitespace-nowrap">
-                          <span
-                            className={cn(
-                              'px-2 py-0.5 rounded-full text-[10px] font-semibold',
-                              art.category === 'Getting Started'
-                                ? 'bg-purple-100 text-[#6222cc]'
-                                : 'bg-blue-100 text-blue-700'
-                            )}
-                          >
-                            {art.category}
-                          </span>
-                        </td>
-                        <td className="p-3 whitespace-nowrap">
-                          <span
-                            className={cn(
-                              'px-2 py-0.5 rounded-full text-[10px] font-semibold',
-                              statusClass(art.status)
-                            )}
-                          >
-                            {art.status}
-                          </span>
-                        </td>
-                        <td className="p-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                          {art.updatedOn}
-                        </td>
-                        <td
-                          className="p-3 text-center relative"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              aria-label={`Actions for ${art.title}`}
-                              className="p-1 text-slate-900 dark:text-slate-100 hover:text-[#6222cc] cursor-pointer"
-                            >
-                              <MoreVertical className="h-4 w-4 stroke-[2.2]" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              {art.status !== 'Pending Approval' && (
-                                <DropdownMenuItem onClick={() => openEditArticle(art)}>Edit Article</DropdownMenuItem>
-                              )}
-                              {art.status === 'Pending Approval' && (
-                                <DropdownMenuItem onClick={() => setActiveTab('Approvals')}>View approval</DropdownMenuItem>
-                              )}
-                              {workflowActions(art).map((action) => (
-                                <DropdownMenuItem key={action} onClick={() => openWorkflow(art, action)}>{action}</DropdownMenuItem>
-                              ))}
-                              {art.status === 'Draft' && !art.publishedVersion && !art.reviewer && !versionHistory.some((version) => version.id === art.id) && (
-                                <DropdownMenuItem variant="destructive" onClick={() => setDeleteTarget(art)}>
-                                  <Trash2 className="h-3 w-3" /> Delete
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-400">
-              Showing {filteredArticles.length === 0 ? 0 : 1} – {filteredArticles.length} of{' '}
-              {articles.length - faqs.length} articles
-            </div>
-          </div>
-
-          {/* Column 3: Article Details (4 cols) */}
-          {activeArticle && (
-            <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs p-4 space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <SquarePen className="h-4 w-4 text-[#6222cc]" />
-                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Article Details
-                  </h2>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPreviewArticle(activeArticle)}
-                    className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    Preview
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => openEditArticle(activeArticle)}
-                    disabled={activeArticle.status === 'Pending Approval'}
-                    className="h-7 px-2.5 text-xs bg-[#6222cc] hover:bg-[#5219b0] text-white gap-1 cursor-pointer"
-                  >
-                    <SquarePen className="h-3.5 w-3.5" />
-                    Edit
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                    {activeArticle.title}
-                  </h3>
-                  <span
-                    className={cn(
-                      'px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0',
-                      statusClass(activeArticle.status)
-                    )}
-                  >
-                    {activeArticle.status}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
-                  <span className="inline-flex items-center gap-1">
-                    <Folder className="h-3.5 w-3.5" />
-                    {activeArticle.category}
-                  </span>
-                  <span>|</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Layers className="h-3.5 w-3.5" />
-                    Current version {activeArticle.version}
-                    {activeArticle.publishedVersion && activeArticle.publishedVersion !== activeArticle.version
-                      ? ` ? Published version ${activeArticle.publishedVersion}` : ''}
-                  </span>
-                  <span>|</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5" />
-                    Updated: {activeArticle.updatedOn}
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="px-3 py-1.5 rounded-lg bg-[#f5f2ff] dark:bg-purple-950/40 text-xs font-bold text-slate-900 dark:text-slate-100">
-                  Article Content
-                </div>
-                <p className="text-xs text-slate-700 dark:text-slate-300">{activeArticle.intro}</p>
-                <div className="space-y-2">
-                  {activeArticle.steps.map((step, i) => (
-                    <div key={i} className="flex items-start gap-2.5 text-xs">
-                      <span className="w-5 h-5 rounded-full bg-[#6222cc] text-white font-bold flex items-center justify-center text-[11px] shrink-0">
-                        {i + 1}
-                      </span>
-                      <span className="text-slate-800 dark:text-slate-200 leading-relaxed">
-                        {step}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {settings.relatedArticles && activeArticle.relatedTitles.length > 0 && <div className="space-y-2 pt-1">
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#f5f2ff] dark:bg-purple-950/40 text-xs font-bold text-slate-900 dark:text-slate-100">
-                  <Link2 className="h-3.5 w-3.5 text-[#6222cc]" />
-                  <span>Related Articles</span>
-                </div>
-                <ul className="space-y-1.5 pl-4 list-disc text-xs text-[#6222cc]">
-                  {activeArticle.relatedTitles.filter((title) => articles.some((article) => article.title === title)).map((rel) => (
-                    <li key={rel}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const found = articles.find((a) => a.title === rel);
-                          if (found) {
-                            setSelectedCategoryFilter(null);
-                            setSearchQuery('');
-                            setStatusFilter('All');
-                            setSelectedArticleId(found.id);
-                          }
-                        }}
-                        className="hover:underline font-medium cursor-pointer text-left"
-                      >
-                        {rel}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>}
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'Categories' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Knowledge Base Categories</h2>
-            <Button size="sm" onClick={() => setCategoryModalOpen(true)} className="bg-[#6222cc] text-white text-xs h-8">
-              + Add Category
-            </Button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-            {categories.map((c) => (
-              <div key={c.id} className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-slate-100">
-                  <Folder className="h-4 w-4 text-[#6222cc]" />
-                  {c.name}
-                </div>
-                <span className="px-2 py-0.5 rounded-full bg-purple-100 text-[#6222cc] font-semibold">
-                  {articleCount(c.name)} articles
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'FAQs' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold">Frequently Asked Questions</h2>
-            <Button size="sm" onClick={() => openCreateArticle('faq')} className="bg-[#6222cc] text-white text-xs h-8">
-              <Plus className="h-3.5 w-3.5" /> Create FAQ
-            </Button>
-          </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-            {faqs.map((faq, index) => (
-              <div key={faq.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-bold">{faq.title}</p>
-                    <span className={cn('px-2 py-0.5 rounded-full text-[10px] font-semibold', statusClass(faq.status))}>{faq.status}</span>
-                  </div>
-                  <p className="text-slate-600 dark:text-slate-400">{faq.steps.join(' ')}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => setPreviewArticle(faq)}>Preview</Button>
-                  <Button size="sm" variant="outline" disabled={faq.status === 'Pending Approval'} onClick={() => openEditArticle(faq)}>Edit</Button>
-                  {workflowActions(faq).map((action) => (
-                    <Button key={action} size="sm" variant="outline" onClick={() => openWorkflow(faq, action)}>{action}</Button>
-                  ))}
-                  <Button size="sm" variant="ghost" aria-label={`Move ${faq.title} up`} disabled={index === 0} onClick={() => moveFaq(index, -1)}>?</Button>
-                  <Button size="sm" variant="ghost" aria-label={`Move ${faq.title} down`} disabled={index === faqs.length - 1} onClick={() => moveFaq(index, 1)}>?</Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'Content Types' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold">Content Types</h2>
-            <Button size="sm" onClick={() => openContentTypeEditor()} className="bg-[#6222cc] text-white text-xs h-8">
-              <Plus className="h-3.5 w-3.5" /> Add Content Type
-            </Button>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Input aria-label="Search content types" className="h-9 max-w-xs" placeholder="Search name or code" value={contentTypeSearch} onChange={(event) => setContentTypeSearch(event.target.value)} />
-            <select aria-label="Filter content types by kind" className={cn(SELECT_CLASS, 'w-auto')} value={contentTypeFilter} onChange={(event) => setContentTypeFilter(event.target.value as 'all' | ContentKind)}>
-              <option value="all">All content kinds</option><option value="article">Article</option><option value="faq">FAQ</option>
-            </select>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead className="border-b border-slate-200 dark:border-slate-800">
-                <tr><th className="py-2">Name</th><th className="py-2">Code</th><th className="py-2">Content kind</th><th className="py-2">Status</th><th className="sr-only">Actions</th></tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {visibleContentTypes.map((type) => (
-                  <tr key={type.id}>
-                    <td className="py-3 pr-2 font-semibold">{type.ContentType_Name}</td><td className="pr-2">{type.ContentType_Code}</td>
-                    <td className="pr-2">{type.Content_Kind === 'faq' ? 'FAQ' : 'Article'}</td><td className="pr-2">{type.Status}</td>
-                    <td className="text-right">
-                      <Button size="sm" variant="ghost" aria-label={`Edit ${type.ContentType_Name}`} onClick={() => openContentTypeEditor(type)}>Edit</Button>
-                    </td>
-                  </tr>
-                ))}
-                {!visibleContentTypes.length && <tr><td colSpan={5} className="py-5 text-center text-slate-500">No matching content types.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'Versions' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold">Version History</h2>
-            <Button
-              size="sm"
-              disabled={!articles.some((article) => article.status !== 'Pending Approval')}
-              onClick={() => { setVersionTargetId(''); setVersionPickerOpen(true); }}
-              className="h-8 bg-[#6222cc] text-xs text-white"
-            >
-              <Plus className="h-3.5 w-3.5" /> Create Draft Revision
-            </Button>
-          </div>
-          {articles.length === 0 && <p className="py-3 text-slate-500">Create an article or FAQ to start its version history.</p>}
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {[...articles, ...versionHistory].map((version) => {
-              const current = articles.find((item) => item.id === version.id);
-              if (!current) return null;
-              const isCurrent = current.version === version.version;
-              return (
-                <div key={`${version.id}-${version.version}`} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <div>
-                    <p className="font-semibold">{version.title}</p>
-                    <p className="text-slate-600 dark:text-slate-400">
-                      {version.version} ? {current.publishedVersion === version.version ? 'Published' : version.status === 'Published' ? 'Retired' : version.status}
-                      {isCurrent && ' ? Current'}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setPreviewArticle(version)}>Preview</Button>
-                    {isCurrent && current.status !== 'Pending Approval' && (
-                      <Button size="sm" variant="outline" onClick={() => openEditArticle(current)}>
-                        {hasEditableDraft(current) ? 'Edit draft' : 'Create revision'}
-                      </Button>
-                    )}
-                    {!isCurrent && (
-                      <>
-                        <Button size="sm" variant="outline" onClick={() => setComparison({ before: version, after: current })}>Compare to current</Button>
-                        <Button size="sm" variant="outline" disabled={current.status === 'Pending Approval'} onClick={() => restoreVersion(version)}>Restore as draft</Button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'Approvals' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
-          <h2 className="text-sm font-bold">Approvals</h2>
-          {![...articles, ...versionHistory].some((item) => item.reviewer) && (
-            <p className="text-slate-600 dark:text-slate-400">No review requests. Submit a draft from Articles or FAQs.</p>
-          )}
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {[...articles, ...versionHistory].filter((item) => item.reviewer).map((item) => (
-              <div key={`${item.id}-${item.version}`} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                <div className="space-y-1">
-                  <p className="font-semibold">{item.title} ? {item.version}</p>
-                  <p className="text-slate-600 dark:text-slate-400">Reviewer {item.reviewer} ? {item.decision ?? item.status}</p>
-                  {item.remarks && <p className="text-rose-600">{item.remarks}</p>}
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setPreviewArticle(item)}>Preview</Button>
-                  {item.status === 'Pending Approval' && (
-                    <>
-                      <Button size="sm" variant="outline" onClick={() => openWorkflow(item, 'Approve')}>Approve</Button>
-                      <Button size="sm" variant="outline" onClick={() => openWorkflow(item, 'Reject')}>Reject</Button>
-                    </>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'Settings' && (
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-5 shadow-xs space-y-3 text-xs">
-          <h2 className="text-sm font-bold">Knowledge Base Settings</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {([
-              ['enabled', 'Enable Knowledge Base'],
-              ['articleApproval', 'Require article approval'],
-              ['faqApproval', 'Require FAQ approval'],
-              ['autoPublish', 'Auto-publish after approval'],
-              ['customerSearch', 'Enable customer search'],
-              ['relatedArticles', 'Show related articles'],
-            ] as const).map(([key, label]) => (
-              <label key={key} className="flex items-center gap-2">
-                <input type="checkbox" className="accent-[#6222cc]" checked={settings[key]}
-                  onChange={(event) => setSettings({ ...settings, [key]: event.target.checked })} />
-                {label}
-              </label>
-            ))}
-          </div>
-          <label className="block max-w-64 space-y-1 font-semibold">
-            <span>Default visibility</span>
-            <select className={SELECT_CLASS} value={defaultVisibility} onChange={(event) => setDefaultVisibility(event.target.value as Visibility)}>
-              {VISIBILITIES.map((visibility) => <option key={visibility}>{visibility}</option>)}
-            </select>
-          </label>
-        </div>
-      )}
-
-      <Dialog open={Boolean(contentTypeEditor)} onOpenChange={(open) => { if (!open) setContentTypeEditor(null); }}>
-        {contentTypeEditor && (
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>{contentTypeEditor.id ? 'Edit Content Type' : 'Add Content Type'}</DialogTitle>
-              <DialogDescription>Choose where this type appears in article and FAQ forms.</DialogDescription>
-            </DialogHeader>
-            <form onSubmit={saveContentType} className="space-y-3 text-xs">
-              <label className="block space-y-1 font-semibold">
-                <span>Name *</span>
-                <Input required maxLength={150} value={contentTypeEditor.ContentType_Name} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, ContentType_Name: event.target.value })} />
-              </label>
-              <label className="block space-y-1 font-semibold">
-                <span>Code *</span>
-                <Input required maxLength={50} value={contentTypeEditor.ContentType_Code} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, ContentType_Code: event.target.value })} />
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1 font-semibold">
-                  <span>Content kind</span>
-                  <select className={SELECT_CLASS} value={contentTypeEditor.Content_Kind} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Content_Kind: event.target.value as ContentKind })}>
-                    <option value="article">Article</option><option value="faq">FAQ</option>
-                  </select>
-                </label>
-                <label className="block space-y-1 font-semibold">
-                  <span>Status</span>
-                  <select className={SELECT_CLASS} value={contentTypeEditor.Status} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Status: event.target.value as MasterStatus })}>
-                    <option>Active</option><option>Inactive</option>
-                  </select>
-                </label>
-              </div>
-              <label className="block space-y-1 font-semibold">
-                <span>Display order</span>
-                <Input required type="number" min={0} max={2147483647} value={contentTypeEditor.Display_Order} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Display_Order: event.target.valueAsNumber })} />
-              </label>
-              <label className="block space-y-1 font-semibold">
-                <span>Description</span>
-                <Input value={contentTypeEditor.Description} onChange={(event) => setContentTypeEditor({ ...contentTypeEditor, Description: event.target.value })} />
-              </label>
-              {contentTypeError && <p role="alert" className="text-rose-600">{contentTypeError}</p>}
-              <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setContentTypeEditor(null)}>Cancel</Button>
-                <Button type="submit" className="bg-[#6222cc] text-white">Save content type</Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        )}
-      </Dialog>
-
-      <Dialog open={versionPickerOpen} onOpenChange={setVersionPickerOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Create Draft Revision</DialogTitle>
-            <DialogDescription>Select an article or FAQ. If it already has a draft, you can continue editing it.</DialogDescription>
-          </DialogHeader>
-          <form className="space-y-3" onSubmit={(event) => {
-            event.preventDefault();
-            if (!versionTarget || versionTarget.status === 'Pending Approval') return;
-            setVersionPickerOpen(false);
-            openEditArticle(versionTarget);
-          }}>
-            <label className="block space-y-1 text-xs font-semibold">
-              <span>Article or FAQ</span>
-              <select required className={SELECT_CLASS} value={versionTargetId} onChange={(event) => setVersionTargetId(event.target.value)}>
-                <option value="">Select content</option>
-                {articles.map((article) => (
-                  <option key={article.id} value={article.id} disabled={article.status === 'Pending Approval'}>
-                    {article.title} ({article.status})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setVersionPickerOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={!versionTarget} className="bg-[#6222cc] text-white">
-                {versionTarget && hasEditableDraft(versionTarget) ? 'Continue Draft' : 'Open Revision Editor'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={Boolean(comparison)} onOpenChange={(open) => { if (!open) setComparison(null); }}>
-        {comparison && (
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Compare versions</DialogTitle>
-              <DialogDescription>{comparison.after.title}</DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {[comparison.before, comparison.after].map((version) => (
-                <section key={version.version} className="space-y-2 rounded-lg border p-3 text-xs">
-                  <h3 className="font-semibold">Version {version.version} ? {version.status}</h3>
-                  <p className="font-semibold">{version.title}</p>
-                  <p>{version.category} ? {version.visibility ?? 'Internal'}</p>
-                  {version.intro && <p>{version.intro}</p>}
-                  <p className="whitespace-pre-line">{version.steps.join('\n')}</p>
-                  {version.tags && <p>{version.tags}</p>}
-                </section>
-              ))}
-            </div>
-          </DialogContent>
-        )}
-      </Dialog>
-
-      <Dialog open={Boolean(workflowTarget)} onOpenChange={(open) => { if (!open) setWorkflowTarget(null); }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{workflowTarget?.action}</DialogTitle>
-            <DialogDescription>{workflowTarget?.item.title} ? Version {workflowTarget?.item.version}</DialogDescription>
-          </DialogHeader>
-          <form className="space-y-3" onSubmit={applyWorkflow}>
-            {(workflowTarget?.action === 'Submit for approval' || workflowTarget?.action === 'Reject') && (
-              <label className="block space-y-1 text-xs font-semibold">
-                <span>{workflowTarget.action === 'Submit for approval' ? 'Reviewer name' : 'Rejection reason'}</span>
-                <Input required value={workflowText} onChange={(event) => setWorkflowText(event.target.value)} />
-              </label>
+          ) : <span className="w-4 shrink-0" />}
+          <button type="button" aria-pressed={selected === node.id} onClick={() => choose(selected === node.id ? undefined : node.id)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left">
+            {node.Category_Icon
+              ? <CategoryIcon value={node.Category_Icon} className="size-3.5 shrink-0 text-[#6222cc] dark:text-purple-300" />
+              : <Folder className={cn('size-3.5 shrink-0', selected === node.id ? 'text-[#6222cc]' : 'text-slate-500')} />}
+            <span className="min-w-0 flex-1 truncate">{node.Category_Name}</span>
+            {hasChildren && (
+              <span aria-label={`${node.Children.length} child ${node.Children.length === 1 ? 'category' : 'categories'}`}
+                className="text-[11px] text-slate-400">
+                ({node.Children.length})
+              </span>
             )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setWorkflowTarget(null)}>Cancel</Button>
-              <Button type="submit" className="bg-[#6222cc] text-white">{workflowTarget?.action}</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Preview Modal */}
-      <Dialog open={Boolean(previewArticle)} onOpenChange={(open) => { if (!open) setPreviewArticle(null); }}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">{previewArticle?.title}</DialogTitle>
-            <DialogDescription className="text-xs">
-              {previewArticle?.category} • Version {previewArticle?.version} • Updated {previewArticle?.updatedOn}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3 text-xs">
-            <p className="text-slate-700 dark:text-slate-300">{previewArticle?.intro}</p>
-            <ol className={cn('space-y-1.5 text-slate-800 dark:text-slate-200', previewArticle?.kind !== 'faq' && 'list-decimal pl-5')}>
-              {previewArticle?.steps.map((s, idx) => (
-                <li key={idx}>{s}</li>
-              ))}
-            </ol>
+          </button>
+        </div>
+        {hasChildren && !isCollapsed && (
+          <div className="ml-4 mt-0.5 border-l border-slate-200/80 pl-2 dark:border-slate-700">
+            <CategoryTree nodes={node.Children} selected={selected} choose={choose} />
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPreviewArticle(null)} className="text-xs h-9">
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        )}
+      </li>;
+    })}
+  </ul>;
+}
 
-      {/* Add Category Modal */}
-      <Dialog open={categoryModalOpen} onOpenChange={setCategoryModalOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">Add Category</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleAddCategory} className="space-y-3 text-xs">
-            <div>
-              <label htmlFor="kb-category-name" className="block font-semibold mb-1">Category Name *</label>
-              <Input
-                id="kb-category-name"
-                maxLength={250}
-                value={newCategoryName}
-                onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="e.g. API Integration Guides"
-                className="h-9 text-xs"
-                required
-              />
+function RowAction({ children, onClick, destructive, disabled }: { children: ReactNode; onClick: () => void; destructive?: boolean; disabled?: boolean }) {
+  return <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={onClick}
+    className={cn('h-7 px-2 text-xs', destructive ? 'text-rose-700 dark:text-rose-300' : 'text-[#6222cc] dark:text-purple-300')}>{children}</Button>;
+}
+
+function RowActions({ name, children }: { name: string; children: ReactNode }) {
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger type="button" aria-label={`Actions for ${name}`}
+      className="inline-flex size-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-ring dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100">
+      <MoreVertical aria-hidden="true" className="size-4" />
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="min-w-40">{children}</DropdownMenuContent>
+  </DropdownMenu>;
+}
+
+function Preview({ panel, close, open, showVersions, categoryNames }: {
+  panel: Extract<Panel, { mode: 'preview' }>;
+  close: () => void;
+  open: (panel: Panel) => void;
+  showVersions: (id: number, kind: ContentKind) => void;
+  categoryNames: Record<number, string>;
+}) {
+  const { resource, id } = panel;
+  const detail = useRecord(resource, id);
+  const config = useKbSettingsQuery(undefined, { skip: resource !== 'Article' });
+  const productDropdown = useGetLeadProductDropdownQuery(undefined, { skip: resource !== 'Article' && resource !== 'Category' });
+  const productMap = Object.fromEntries(
+    (productDropdown.currentData ?? []).flatMap((option) =>
+      typeof option.id === 'number' ? [[option.id, option.label] as const] : [],
+    ),
+  );
+  const [compareId, setCompareId] = useState<number>();
+  const [compare, setCompare] = useState<number>();
+  const articleId = detail.record && 'Version_Number' in detail.record ? detail.record.Article : undefined;
+  const versionOptions = useRecords('Version', 'all', { Article: articleId }, !!articleId);
+  const diff = useKbCompareQuery(compare ? { id, compare_id: compare } : skipToken);
+  const visibleDifferences = Object.entries(diff.currentData ?? {}).filter(([field]) =>
+    field.replaceAll('_', '').toLowerCase() !== 'displayorder',
+  );
+  const item = detail.record;
+  const article = item && 'Article_Id' in item ? item : undefined;
+  const currentVersion = useRecord('Version', article?.Current_Version ?? undefined);
+  const contentType = useRecord('ContentType', article?.Content_Type ?? undefined);
+  const approvalRequired = config.currentData && item && 'Content_Kind' in item
+    ? item.Content_Kind === 'faq' ? config.currentData.FAQ_Approval_Required : config.currentData.Article_Approval_Required
+    : undefined;
+  const titleText = resource === 'ContentType' ? 'Content Type Details' : `${resource} Details`;
+
+  const body = detail.isError ? <Problem error={errorText(detail.error)} /> : !item ? <p role="status" className="text-xs text-slate-500">Loading details…</p> : (
+    <div className="space-y-4">
+      {'Article_Id' in item ? <>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{item.Article_Title}</h3>
+          <Status value={item.Status} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+          <span className="inline-flex items-center gap-1"><Folder className="size-3.5 text-slate-400" /> {item.Article_Id}{item.Category ? ` · ${categoryNames[item.Category] ?? `Category #${item.Category}`}` : ''}</span>
+          {currentVersion.record?.Version_Number && <span className="inline-flex items-center gap-1"><Layers className="size-3.5 text-slate-400" /> Version: {currentVersion.record.Version_Number}</span>}
+          <span className="inline-flex items-center gap-1"><Calendar className="size-3.5 text-slate-400" /> Updated: {shortDate(item.Updated_Date)}</span>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/40">
+          <div><dt className="text-[11px] text-slate-400">Code</dt><dd className="font-mono font-medium text-slate-700 dark:text-slate-200">{item.Article_Code || item.Article_Id}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Visibility</dt><dd className="font-medium text-slate-700 dark:text-slate-200">{item.Visibility || '—'}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Kind</dt><dd className="font-medium capitalize text-slate-700 dark:text-slate-200">{item.Content_Kind}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Content Type</dt><dd className="font-medium text-slate-700 dark:text-slate-200">
+            {contentType.record?.ContentType_Name ?? (contentType.isFetching ? 'Loading…' : '—')}
+          </dd></div>
+          <div className="col-span-2">
+            <dt className="text-[11px] text-slate-400">Products</dt>
+            <dd className="mt-1 flex flex-wrap gap-1">
+              {item.Products?.length
+                ? item.Products.map((pid) => <span key={pid} className="rounded-md bg-[#f3eafa] px-2 py-0.5 text-[11px] font-medium text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">{productMap[pid] ?? `Product #${pid}`}</span>)
+                : <span className="text-slate-500">—</span>}
+            </dd>
+          </div>
+          {!!item.Tenants?.length && (
+            <div className="col-span-2"><dt className="text-[11px] text-slate-400">Tenants</dt><dd className="font-medium text-slate-700 dark:text-slate-200">{item.Tenants.join(', ')}</dd></div>
+          )}
+        </dl>
+        {item.Summary && <p className="text-xs text-slate-500">{item.Summary}</p>}
+        <div className="space-y-2.5">
+          <div className="rounded-lg bg-[#f3eafa] px-3 py-2 text-xs font-semibold text-[#4c1d95] dark:bg-purple-950/60 dark:text-purple-200">
+            {item.Content_Kind === 'faq' ? 'Answer' : 'Article Content'}
+          </div>
+          <div className="whitespace-pre-wrap break-words px-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">{item.Article_Content}</div>
+        </div>
+        {!!item.Tags?.length && (
+          <div className="flex flex-wrap gap-1.5">
+            {item.Tags.map((tag) => <span key={tag} className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{tag}</span>)}
+          </div>
+        )}
+        <div className="space-y-2 rounded-xl border border-slate-200/80 p-3 dark:border-slate-800">
+          <div className="flex items-center gap-1.5 rounded-lg bg-[#f3eafa] px-2.5 py-1.5 text-xs font-semibold text-[#4c1d95] dark:bg-purple-950/60 dark:text-purple-200">
+            <Link2 className="size-3.5" /> Quick Actions
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {item.Status === 'Draft' &&
+              <RowAction onClick={() => open({ mode: 'edit', resource: 'Article', id, kind: item.Content_Kind })}>Edit Draft</RowAction>}
+            {item.Current_Version && item.Status !== 'Pending Approval' &&
+              <RowAction onClick={() => open({ mode: 'edit', resource: 'Article', id, kind: item.Content_Kind, sourceVersion: item.Current_Version ?? undefined })}>Create Version</RowAction>}
+            <RowAction onClick={() => showVersions(id, item.Content_Kind)}>Version History</RowAction>
+            {item.Current_Version && item.Status === 'Draft' && approvalRequired === true &&
+              <RowAction onClick={() => open({ mode: 'workflow', article: id, action: 'submit', version: item.Current_Version ?? undefined })}>Submit for Approval</RowAction>}
+            {item.Current_Version && (item.Status === 'Approved' || (item.Status === 'Draft' && approvalRequired === false)) &&
+              <RowAction onClick={() => open({ mode: 'workflow', article: id, action: 'publish', version: item.Current_Version ?? undefined })}>Publish</RowAction>}
+            {item.Status !== 'Archived' && item.Status !== 'Pending Approval' &&
+              <RowAction destructive onClick={() => open({ mode: 'workflow', article: id, action: 'archive' })}>Archive</RowAction>}
+          </div>
+          {item.Status === 'Draft' && config.isError && <Problem error={errorText(config.error)} />}
+        </div>
+      </> : 'Version_Number' in item ? <>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-bold">{item.Article_Title} · {item.Version_Number}</h3>
+          <Status value={item.Status} />
+        </div>
+        {item.Change_Description && <p className="text-xs text-slate-500">{item.Change_Description}</p>}
+        {item.Summary && <p className="text-xs text-slate-500">{item.Summary}</p>}
+        <div className="space-y-2">
+          <div className="rounded-lg bg-[#f3eafa] px-3 py-2 text-xs font-semibold text-[#4c1d95] dark:bg-purple-950/60 dark:text-purple-200">Version Content</div>
+          <div className="whitespace-pre-wrap break-words text-xs leading-relaxed">{item.Article_Content}</div>
+        </div>
+        <div className="flex flex-wrap items-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+          <Field label="Compare with version"><select className={selectClass} value={compareId ?? ''}
+            onChange={(event) => { setCompareId(Number(event.target.value) || undefined); setCompare(undefined); }}>
+            <option value="">Select version</option>
+            {(versionOptions.records ?? []).filter((version) => version.id !== id).map((version) => (
+              <option key={version.id} value={version.id}>{version.Version_Number} · {version.Status}</option>
+            ))}
+          </select></Field>
+          <Button type="button" size="sm" variant="outline" className="rounded-xl" disabled={!compareId || diff.isFetching} onClick={() => setCompare(compareId)}>Compare</Button>
+        </div>
+        <Problem error={versionOptions.isError ? errorText(versionOptions.error) : diff.isError ? errorText(diff.error) : undefined} />
+        {diff.isFetching && <p role="status" className="text-xs text-slate-500">Loading differences…</p>}
+        {diff.currentData && (visibleDifferences.length ? <div className="grid gap-2">
+          {visibleDifferences.map(([field, value]) => <div key={field} className={cardClass}>
+            <h4 className="mb-2 text-xs font-semibold">{field.replaceAll('_', ' ')}</h4>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(['before', 'after'] as const).map((direction) => <div key={direction} className="rounded-md bg-slate-50 p-2 dark:bg-slate-800">
+                <p className="text-xs font-bold">
+                  {direction === 'before'
+                    ? `Version ${item.Version_Number}`
+                    : `Version ${versionOptions.records?.find((version) => version.id === compare)?.Version_Number ?? compare}`}
+                </p>
+                <pre className="mt-1 whitespace-pre-wrap break-words text-xs">{typeof value[direction] === 'string'
+                  ? String(value[direction]) : JSON.stringify(value[direction], null, 2) ?? '—'}</pre>
+              </div>)}
             </div>
-            <label className="block space-y-1 font-semibold">
-              <span>Category code *</span>
-              <Input required maxLength={50} value={newCategoryCode} onChange={(event) => setNewCategoryCode(event.target.value)} />
-            </label>
-            <label className="block space-y-1 font-semibold">
-              <span>Parent category</span>
-              <select className={SELECT_CLASS} value={newCategoryParent} onChange={(event) => setNewCategoryParent(event.target.value)}>
-                <option value="">Top-level category</option>
-                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </select>
-            </label>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCategoryModalOpen(false)} className="text-xs h-9">
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs h-9 font-semibold">
-                Add
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      <ConfirmDeleteDialog
-        isOpen={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (!deleteTarget) return;
-          setArticles((prev) => prev.filter((x) => x.id !== deleteTarget.id));
-          toast.success(`Deleted "${deleteTarget.title}"`);
-          setDeleteTarget(null);
-        }}
-        title="Delete Article"
-        description={`Remove the local draft "${deleteTarget?.title}"?`}
-      />
+          </div>)}
+        </div> : <p className="text-xs text-slate-500">These versions have identical content.</p>)}
+      </> : 'Approval_Id' in item ? <>
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="text-base font-bold">{item.Approval_Id}</h3>
+          <Status value={item.Status} />
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
+          <dt className="text-slate-500">Version</dt><dd>#{item.Version}</dd>
+          <dt className="text-slate-500">Reviewer</dt><dd>{item.Reviewer ?? '—'}</dd>
+          <dt className="text-slate-500">Submitted on</dt><dd>{shortDate(item.Submitted_Date)}</dd>
+          <dt className="text-slate-500">Reviewed on</dt><dd>{shortDate(item.Reviewed_Date)}</dd>
+          <dt className="text-slate-500">Submission remarks</dt><dd>{item.Submission_Remarks || '—'}</dd>
+          <dt className="text-slate-500">Review remarks</dt><dd>{item.Review_Remarks || '—'}</dd>
+        </dl>
+      </> : 'Category_Name' in item ? <>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#f3eafa] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+              {item.Category_Icon ? <CategoryIcon value={item.Category_Icon} /> : <Folder className="size-4" />}
+            </span>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{item.Category_Name}</h3>
+          </div>
+          <Status value={item.Status} />
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/40">
+          <div><dt className="text-[11px] text-slate-400">Category ID</dt><dd className="font-mono font-medium text-slate-700 dark:text-slate-200">{item.Category_Id}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Code</dt><dd className="font-mono font-medium text-slate-700 dark:text-slate-200">{item.Category_Code}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Parent Category</dt><dd className="font-medium text-slate-700 dark:text-slate-200">{item.Parent_Category ? (categoryNames[item.Parent_Category] ?? `Category #${item.Parent_Category}`) : 'Root Category'}</dd></div>
+          <div className="col-span-2">
+            <dt className="text-[11px] text-slate-400">Products</dt>
+            <dd className="mt-1 flex flex-wrap gap-1">
+              {item.Products?.length
+                ? item.Products.map((pid) => <span key={pid} className="rounded-md bg-[#f3eafa] px-2 py-0.5 text-[11px] font-medium text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">{productMap[pid] ?? `Product #${pid}`}</span>)
+                : <span className="text-slate-500">—</span>}
+            </dd>
+          </div>
+        </dl>
+        <div className="space-y-2">
+          <div className="rounded-lg bg-[#f3eafa] px-3 py-2 text-xs font-semibold text-[#4c1d95] dark:bg-purple-950/60 dark:text-purple-200">Description</div>
+          <p className="whitespace-pre-wrap break-words text-xs text-slate-700 dark:text-slate-200">{item.Description || '—'}</p>
+        </div>
+      </> : <>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#f3eafa] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+              {item.ContentType_Icon ? <CategoryIcon value={item.ContentType_Icon} /> : <Layers className="size-4" />}
+            </span>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{item.ContentType_Name}</h3>
+          </div>
+          <Status value={item.Status} />
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-100 bg-slate-50/60 p-3 text-xs dark:border-slate-800 dark:bg-slate-950/40">
+          <div><dt className="text-[11px] text-slate-400">Content Type ID</dt><dd className="font-mono font-medium text-slate-700 dark:text-slate-200">{item.ContentType_Id}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Code</dt><dd className="font-mono font-medium text-slate-700 dark:text-slate-200">{item.ContentType_Code}</dd></div>
+          <div><dt className="text-[11px] text-slate-400">Content Kind</dt><dd className="font-medium capitalize text-slate-700 dark:text-slate-200">{item.Content_Kind}</dd></div>
+        </dl>
+        <div className="space-y-2">
+          <div className="rounded-lg bg-[#f3eafa] px-3 py-2 text-xs font-semibold text-[#4c1d95] dark:bg-purple-950/60 dark:text-purple-200">Description</div>
+          <p className="whitespace-pre-wrap break-words text-xs text-slate-700 dark:text-slate-200">{item.Description || '—'}</p>
+        </div>
+      </>}
     </div>
   );
+
+  const canEdit = item && ('Article_Id' in item ? item.Status === 'Draft' : 'Category_Name' in item || 'ContentType_Name' in item);
+  const editTarget = () => {
+    if (!item) return;
+    if ('Article_Id' in item) open({ mode: 'edit', resource: 'Article', id, kind: item.Content_Kind });
+    else if ('Category_Name' in item) open({ mode: 'edit', id, resource: 'Category' });
+    else if ('ContentType_Name' in item) open({ mode: 'edit', id, resource: 'ContentType' });
+  };
+
+  return (
+    <section aria-label={titleText} className="order-first min-w-0 overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:order-none">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+        <div className="flex items-center gap-2">
+          <Pencil className="size-4 text-[#6222cc]" />
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">{titleText}</h2>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {canEdit && (
+            <Button type="button" size="sm" className={cn(primaryClass, 'h-7 rounded-lg px-2.5 text-xs')} onClick={editTarget}>
+              <Pencil className="size-3" /> Edit
+            </Button>
+          )}
+          <button type="button" onClick={close} aria-label="Close details"
+            className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800">
+            <X className="size-4" />
+          </button>
+        </div>
+      </header>
+      <div className="p-4">{body}</div>
+    </section>
+  );
+}
+
+const workflowNames = { submit: 'Submit for Approval', publish: 'Publish', archive: 'Archive' };
+
+function WorkflowPanel({ panel, close, done }: { panel: Extract<Panel, { mode: 'workflow' }>; close: () => void; done: () => void }) {
+  const [workflow, busy] = useKbWorkflowMutation();
+  const [error, setError] = useState('');
+  const title = workflowNames[panel.action];
+  return <SidePanel title={title} close={busy.isLoading ? () => {} : close}>
+    <form className="space-y-4" onSubmit={async (event) => {
+      event.preventDefault();
+      const remarks = String(new FormData(event.currentTarget).get('remarks') ?? '').trim();
+      setError('');
+      try {
+        await workflow({ id: panel.article, Action: panel.action, Version: panel.version, Remarks: remarks }).unwrap();
+        toast.success('Workflow updated');
+        done();
+      } catch (reason) { setError(errorText(reason)); }
+    }}>
+      <Problem error={error} />
+      {panel.action === 'submit' && /matching Knowledge Base approval workflow/i.test(error) && (
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Ask your administrator to configure the Knowledge Base approval workflow with another active Superadmin as a reviewer, then submit the draft again.
+        </p>
+      )}
+      {panel.action === 'archive' && <p className="text-sm text-slate-600 dark:text-slate-300">Archiving removes this content from the customer Knowledge Base.</p>}
+      <Field label="Remarks"><textarea name="remarks" rows={3} maxLength={4000} className={selectClass} /></Field>
+      <FormButtons close={close} saving={busy.isLoading} label={title} />
+    </form>
+  </SidePanel>;
+}
+
+function ApprovalInbox({ open }: { open: (panel: Panel) => void }) {
+  const [all, setAll] = useState(false);
+  const [decision, setDecision] = useState<{ request: ApprovalRequestItem; action: 'APPROVE' | 'REJECT' }>();
+  const [error, setError] = useState('');
+  const dispatch = useDispatch();
+  const query = useGetApprovalInboxQuery({
+    event_code: 'knowledge_base.approval_submitted', status: all ? 'ALL' : 'PENDING', scope: all ? 'all' : 'mine',
+  });
+  const [submit, saving] = useSubmitApprovalActionMutation();
+  const rows = query.currentData ?? [];
+
+  return <div className={cn(cardClass, 'overflow-hidden p-0')}>
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3">
+      <div className="flex items-center gap-2">
+        <CheckCircle2 className="size-4 text-[#6222cc]" />
+        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Review Inbox ({rows.length})</h2>
+      </div>
+      <div className="w-56">
+        <select aria-label="Approval scope" className={selectClass} value={all ? 'all' : 'mine'} onChange={(event) => setAll(event.target.value === 'all')}>
+          <option value="mine">My pending reviews</option><option value="all">All Knowledge Base requests</option>
+        </select>
+      </div>
+    </div>
+    <Table embedded headings={['Request', 'Status', 'Step', 'Created', 'Actions']} loading={query.isFetching} error={query.error} empty={!rows.length}>
+      {rows.map((request) => {
+        const articleId = Number(request.extra_data?.article_id);
+        const recordId = Number(request.object_id);
+        return <tr key={request.id} className="transition-colors hover:bg-purple-50/40 dark:hover:bg-purple-950/20">
+          <th scope="row" className="px-3.5 py-2.5 text-left font-semibold text-[#4338ca] dark:text-purple-300">
+            {articleId > 0 ? (
+              <button type="button" onClick={() => open({ mode: 'preview', resource: 'Article', id: articleId })} className="text-left hover:underline">
+                {String(request.extra_data?.article_title || request.workflow_name || `Request #${request.id}`)}
+              </button>
+            ) : String(request.extra_data?.article_title || request.workflow_name || `Request #${request.id}`)}
+          </th>
+          <td className="px-3.5 py-2.5"><Status value={request.status} /></td><td className="px-3.5 py-2.5">{request.current_step}</td>
+          <td className="px-3.5 py-2.5 text-slate-500">{shortDate(request.created_at)}</td>
+          <td className="whitespace-nowrap px-3.5 py-2.5">
+            <RowActions name={String(request.extra_data?.article_title || request.workflow_name || `Request #${request.id}`)}>
+              {articleId > 0 && <DropdownMenuItem onClick={() => open({ mode: 'preview', resource: 'Article', id: articleId })}><FileText aria-hidden="true" /> Article</DropdownMenuItem>}
+              {recordId > 0 && <DropdownMenuItem onClick={() => open({ mode: 'preview', resource: 'Approval', id: recordId })}><Eye aria-hidden="true" /> Details</DropdownMenuItem>}
+              {!all && request.status === 'PENDING' && <>
+                <DropdownMenuItem onClick={() => { setError(''); setDecision({ request, action: 'APPROVE' }); }}><CheckCircle2 aria-hidden="true" /> Approve</DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onClick={() => { setError(''); setDecision({ request, action: 'REJECT' }); }}><X aria-hidden="true" /> Reject</DropdownMenuItem>
+              </>}
+            </RowActions>
+          </td>
+        </tr>;
+      })}
+    </Table>
+    {decision && <SidePanel title={decision.action === 'APPROVE' ? 'Approve Request' : 'Reject Request'} close={() => setDecision(undefined)}>
+      <form className="space-y-4" onSubmit={async (event) => {
+        event.preventDefault();
+        const comments = String(new FormData(event.currentTarget).get('comments') ?? '').trim();
+        if (decision.action === 'REJECT' && !comments) { setError('Enter a rejection reason.'); return; }
+        setError('');
+        try {
+          await submit({ request_id: decision.request.id, action: decision.action, comments }).unwrap();
+          dispatch(knowledgeBaseApi.util.invalidateTags(['KnowledgeBase']));
+          toast.success('Review saved');
+          setDecision(undefined);
+        } catch (reason) { setError(errorText(reason)); }
+      }}>
+        <Problem error={error} />
+        <Field label={decision.action === 'REJECT' ? 'Rejection reason' : 'Comments'}>
+          <textarea name="comments" rows={3} required={decision.action === 'REJECT'} className={selectClass} />
+        </Field>
+        <FormButtons close={() => setDecision(undefined)} saving={saving.isLoading}
+          label={decision.action === 'APPROVE' ? 'Approve' : 'Reject'} />
+      </form>
+    </SidePanel>}
+  </div>;
+}
+
+export function KnowledgeBaseScreen() {
+  const [tab, setTab] = useState<Tab>(tabs[0].name);
+  const [panel, setPanel] = useState<Panel>();
+  const [dismissed, setDismissed] = useState(false);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [kindFilter, setKindFilter] = useState('');
+  const [category, setCategory] = useState<number>();
+  const [article, setArticle] = useState<number>();
+  const [selectedVersion, setSelectedVersion] = useState<number>();
+  const [versionKind, setVersionKind] = useState<ContentKind>('article');
+  const [advanced, setAdvanced] = useState(false);
+  const [product, setProduct] = useState<number>();
+  const [contentType, setContentType] = useState<number>();
+  const [createdBy, setCreatedBy] = useState<number>();
+  const [reviewer, setReviewer] = useState<number>();
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [approvalMode, setApprovalMode] = useState<'inbox' | 'history'>('inbox');
+  const [deleteTarget, setDeleteTarget] = useState<{ resource: Editable; id: number; name: string }>();
+  const [remove, deleting] = useKbDeleteRecordMutation();
+  const [updateType, updatingType] = useKbSaveRecordMutation();
+
+  const isArticle = tab === 'Articles' || tab === 'FAQs';
+  const kind: ContentKind = tab === 'FAQs' ? 'faq' : 'article';
+  const isHistory = tab === 'Approvals' && approvalMode === 'history';
+  const showTree = isArticle || tab === 'Categories';
+  const showFilters = tab !== 'Approvals' || isHistory;
+  const term = search.trim();
+  const badDateRange = !!(fromDate && toDate && fromDate > toDate);
+  const dates = fromDate && toDate && !badDateRange ? { fromdate: fromDate, todate: toDate } : {};
+  const hasAdvanced = Boolean(status || kindFilter || category || product || contentType || reviewer || createdBy || (isHistory && article) || (fromDate && toDate && !badDateRange));
+  const mode = hasAdvanced ? 'filter' : term ? 'search' : 'list';
+  const listParams: KbParams = { page, search: term || undefined };
+  const activityParams = { Created_By: createdBy, ...dates };
+
+  const tree = useKbCategoryTreeQuery(undefined, { skip: !showTree });
+  const articles = useRecords('Article', mode, {
+    ...listParams, ...activityParams, Content_Kind: kind, Status: status || undefined,
+    Category: category, Products: product, Content_Type: contentType,
+  }, isArticle);
+  const categories = useRecords('Category', mode, {
+    ...listParams, ...activityParams, Status: status || undefined, Parent_Category: category, Products: product,
+  }, tab === 'Categories');
+  const types = useRecords('ContentType', mode, {
+    ...listParams, ...activityParams, Status: status || undefined, Content_Kind: kindFilter || undefined,
+  }, tab === 'Content Types');
+  const versions = useRecords('Version', mode, {
+    ...listParams,
+    ...activityParams,
+    Article: article,
+    Content_Kind: versionKind,
+    Status: status || undefined,
+  }, tab === 'Versions');
+  const approvals = useRecords('Approval', mode, {
+    ...listParams, ...activityParams, Version__Article: article, Reviewer: reviewer, Status: status || undefined,
+  }, isHistory);
+  const articleOptions = useRecords('Article', 'all',
+    tab === 'Versions' ? { Content_Kind: versionKind } : undefined, tab === 'Versions' || isHistory);
+  const visibleArticleOptions = (articleOptions.records ?? []).filter((item) =>
+    tab !== 'Versions' || item.Content_Kind === versionKind,
+  );
+  const allowedArticleIds = new Set(visibleArticleOptions.map((item) => item.id));
+  const versionOptions = useRecords('Version', 'all', { Article: article, Content_Kind: versionKind }, tab === 'Versions');
+  const visibleVersionOptions = (versionOptions.records ?? []).filter((version) =>
+    (!article || version.Article === article) &&
+    (!articleOptions.records || allowedArticleIds.has(version.Article)),
+  );
+  const visibleVersions = (versions.records ?? []).filter((version) =>
+    (!article || version.Article === article) &&
+    (!articleOptions.records || allowedArticleIds.has(version.Article)) &&
+    (!selectedVersion || version.id === selectedVersion),
+  );
+  const typeOptions = useRecords('ContentType', 'all', { Status: 'Active', Content_Kind: kind }, isArticle && advanced);
+  const productOptions = useGetLeadProductDropdownQuery(undefined, { skip: !advanced || !showTree });
+  const userOptions = useGetLeadOwnersDropdownQuery(undefined, { skip: !advanced || !showFilters });
+  const statusLookup = useGetStatusLookupQuery(undefined, { skip: !advanced || isArticle || tab === 'Versions' || isHistory });
+  const kbLookups = useKbLookupsQuery(undefined, { skip: !advanced });
+  const masterStatusValues = (statusLookup.currentData ?? []).map((item) => item.value);
+  const articleStatusValues = kbLookups.currentData?.articleStatuses?.length
+    ? kbLookups.currentData.articleStatuses
+    : articleStatuses;
+  const users = (userOptions.currentData ?? []).filter((option) => Number.isSafeInteger(Number(option.id)) && Number(option.id) > 0);
+
+  function changeTab(next: Tab) {
+    if (tab === next) return;
+    setTab(next);
+    setPanel(undefined);
+    setDismissed(false);
+    setPage(1);
+    setSearch('');
+    setStatus('');
+    setKindFilter('');
+    setCategory(undefined);
+    setArticle(undefined);
+    setSelectedVersion(undefined);
+    setProduct(undefined);
+    setContentType(undefined);
+    setReviewer(undefined);
+    setCreatedBy(undefined);
+    setFromDate('');
+    setToDate('');
+    setAdvanced(false);
+  }
+
+  function showVersions(id: number, contentKind: ContentKind) {
+    changeTab('Versions');
+    setVersionKind(contentKind);
+    setArticle(id);
+    setSelectedVersion(undefined);
+    setPage(1);
+    setPanel(undefined);
+  }
+
+  const paging = { page, setPage };
+  const read = (resource: Editable | 'Version' | 'Approval', id: number) => {
+    setDismissed(false);
+    setPanel({ mode: 'preview', resource, id });
+  };
+  const closePanel = () => {
+    setPanel(undefined);
+    setDismissed(true);
+  };
+  const currentStatuses = isArticle || tab === 'Versions' ? articleStatusValues.concat(tab === 'Versions' ? ['Retired'] : []) :
+    isHistory ? ['Pending Approval', 'Approved', 'Rejected'] : masterStatusValues;
+
+  const activeCount = isArticle
+    ? articles.currentData?.count
+    : tab === 'Categories'
+      ? categories.currentData?.count
+      : tab === 'Content Types'
+        ? types.currentData?.count
+        : tab === 'Versions'
+          ? (selectedVersion ? visibleVersions.length : versions.currentData?.count)
+          : isHistory
+            ? approvals.currentData?.count
+            : undefined;
+  const createLabel = isArticle ? (kind === 'faq' ? 'Create FAQ' : 'Create Article')
+    : tab === 'Categories' ? 'Create Category'
+      : tab === 'Content Types' ? 'Create Content Type'
+        : null;
+  const openCreate = () => {
+    setDismissed(false);
+    if (isArticle) setPanel({ mode: 'edit', resource: 'Article', kind, parent: category });
+    else if (tab === 'Categories') setPanel({ mode: 'edit', resource: 'Category', parent: category });
+    else if (tab === 'Content Types') setPanel({ mode: 'edit', resource: 'ContentType' });
+  };
+
+  const categoryNames = flattenCategoryMap(tree.currentData ?? []);
+  const defaultPreview: Panel | undefined = !panel && !dismissed
+    ? isArticle && articles.records?.[0]
+      ? { mode: 'preview', resource: 'Article', id: articles.records[0].id }
+      : tab === 'Categories' && categories.records?.[0]
+        ? { mode: 'preview', resource: 'Category', id: categories.records[0].id }
+        : tab === 'Content Types' && types.records?.[0]
+          ? { mode: 'preview', resource: 'ContentType', id: types.records[0].id }
+          : undefined
+    : undefined;
+  const activePanel = panel ?? defaultPreview;
+  const hasRightPanel = activePanel?.mode === 'edit' || activePanel?.mode === 'preview';
+  const ActiveTabIcon = tabs.find((item) => item.name === tab)?.icon ?? FileText;
+
+  return <div className="min-h-screen w-full space-y-4 bg-[#f8f9fc] p-4 pb-10 md:p-6 dark:bg-slate-950">
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <BookOpen className="size-7 shrink-0 text-[#6222cc]" />
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">Knowledge Base</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Create, organize and manage help articles, guides, FAQs and how-to documents.</p>
+        </div>
+      </div>
+    </header>
+
+    <nav aria-label="Knowledge Base sections" className="flex flex-wrap items-center gap-2">
+      {tabs.map(({ name, icon: Icon }) => <button key={name} type="button" aria-current={tab === name ? 'page' : undefined}
+        onClick={() => changeTab(name)} className={cn('flex items-center gap-2 rounded-lg border px-4 py-2 text-xs transition',
+          tab === name
+            ? 'border-slate-200/90 border-b-2 border-b-[#6222cc] bg-white font-semibold text-[#6222cc] shadow-xs dark:border-slate-700 dark:border-b-purple-400 dark:bg-slate-900 dark:text-purple-300'
+            : 'border-slate-200/80 bg-white/80 font-medium text-slate-600 shadow-2xs hover:bg-white hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300')}>
+        <Icon className="size-3.5" />{name}
+      </button>)}
+    </nav>
+
+    <div className={cn('grid items-start gap-4', hasRightPanel && 'lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_400px]')}>
+      <div className={cn('grid min-w-0 items-start gap-4', showTree && 'lg:grid-cols-[240px_minmax(0,1fr)]')}>
+        {showTree && <aside className={cn(cardClass, 'space-y-3')}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <FileText className="size-4 text-[#6222cc]" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">Categories</h2>
+            </div>
+            <Button type="button" variant="outline" size="sm"
+              className="h-7 rounded-lg border-[#6222cc]/40 px-2.5 text-[11px] font-medium text-[#6222cc] hover:bg-purple-50"
+              onClick={() => setPanel({ mode: 'edit', resource: 'Category', parent: category })}>
+              <Plus className="size-3" /> Add Category
+            </Button>
+          </div>
+          <button type="button" onClick={() => { setCategory(undefined); setPage(1); }}
+            className={cn('flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition',
+              category === undefined ? 'bg-[#f3eafa] font-semibold text-[#6222cc]' : 'text-slate-600 hover:bg-slate-50')}>
+            <Folder className="size-3.5" /> All Categories
+          </button>
+          {tree.isError ? <Problem error={errorText(tree.error)} /> : tree.isFetching && !tree.currentData ? <p role="status" className="text-xs text-slate-500">Loading categories…</p> :
+            <CategoryTree nodes={tree.currentData ?? []} selected={category}
+              choose={(id) => { setCategory(id); setPage(1); }} />}
+        </aside>}
+        <main className="min-w-0 space-y-3">
+          {tab === 'Approvals' && <div className="flex gap-2">
+            <Button type="button" size="sm" className={approvalMode === 'inbox' ? primaryClass : 'rounded-lg bg-white'} variant={approvalMode === 'inbox' ? 'default' : 'outline'} onClick={() => setApprovalMode('inbox')}>Review Inbox</Button>
+            <Button type="button" size="sm" className={approvalMode === 'history' ? primaryClass : 'rounded-lg bg-white'} variant={approvalMode === 'history' ? 'default' : 'outline'} onClick={() => { setApprovalMode('history'); setPage(1); }}>Approval History</Button>
+          </div>}
+
+          {(tab === 'Versions' || isHistory) && <div className={cn(cardClass, 'grid gap-3', tab === 'Versions' ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+            {tab === 'Versions' && (
+              <Field label="Content kind">
+                <select className={selectClass} value={versionKind} onChange={(event) => {
+                  setVersionKind(event.target.value === 'faq' ? 'faq' : 'article');
+                  setArticle(undefined);
+                  setSelectedVersion(undefined);
+                  setPage(1);
+                  setPanel(undefined);
+                }}>
+                  <option value="article">Articles</option>
+                  <option value="faq">FAQs</option>
+                </select>
+              </Field>
+            )}
+            <Field label={isHistory ? 'Article or FAQ' : versionKind === 'faq' ? 'FAQ' : 'Article'}>
+              <select value={article ?? ''} className={selectClass} onChange={(event) => { setArticle(Number(event.target.value) || undefined); setSelectedVersion(undefined); setPage(1); }}>
+                <option value="">{isHistory ? 'All content' : articleOptions.isFetching ? 'Loading content…'
+                  : versionKind === 'faq' ? 'All FAQs' : 'All articles'}</option>
+                {visibleArticleOptions.map((item) => <option key={item.id} value={item.id}>{item.Article_Title} ({item.Article_Id})</option>)}
+              </select>
+            </Field>
+            {tab === 'Versions' && <Field label="Version">
+              <select className={selectClass} value={selectedVersion ?? ''} onChange={(event) => { setSelectedVersion(Number(event.target.value) || undefined); setPage(1); }}>
+                <option value="">{versionOptions.isFetching ? 'Loading versions…' : 'All versions'}</option>
+                {visibleVersionOptions.map((version) => <option key={version.id} value={version.id}>{version.Version_Number} · {version.Article_Title} ({version.Status})</option>)}
+              </select>
+            </Field>}
+            <Problem error={articleOptions.isError ? errorText(articleOptions.error) : versionOptions.isError ? errorText(versionOptions.error) : undefined} />
+          </div>}
+
+          {showFilters && (
+            <div className={cn(cardClass, 'overflow-hidden p-0')}>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3">
+                <div className="flex items-center gap-2">
+                  <ActiveTabIcon className="size-4 text-[#6222cc]" />
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {tab}{activeCount !== undefined ? ` (${activeCount})` : ''}
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {createLabel && (
+                    <Button type="button" size="sm" className={cn(primaryClass, 'h-8 rounded-lg px-3 text-xs')} onClick={openCreate}>
+                      <Plus className="size-3.5" /> {createLabel}
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {showFilters && <div className="space-y-3 px-4 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-400" />
+                    <Input aria-label={`Search ${tab}`} placeholder={tab === 'Versions' ? 'Search version number...' : isHistory ? 'Search approval status...' : `Search ${tab.toLowerCase()}...`}
+                      value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} className="h-9 rounded-lg pl-9 text-xs" />
+                  </div>
+                  <Button type="button" size="sm" variant="outline" aria-expanded={advanced} aria-label="Toggle advanced filters"
+                    onClick={() => setAdvanced(!advanced)}
+                    className={cn('h-9 rounded-lg border-purple-200 px-2.5 text-[#6222cc] hover:bg-purple-100', advanced ? 'bg-[#6222cc] text-white hover:bg-[#521cb0]' : 'bg-[#f3eafa]')}>
+                    <SlidersHorizontal className="size-4" />
+                  </Button>
+                </div>
+                {advanced && <div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 sm:grid-cols-2 xl:grid-cols-3 dark:border-slate-800 dark:bg-slate-950/40">
+                  <Field label="Status"><select value={status} className={selectClass} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+                    <option value="">All statuses</option>{currentStatuses.map((value) => <option key={value}>{value}</option>)}
+                  </select></Field>
+                  {tab === 'Content Types' && <Field label="Content kind"><select value={kindFilter} className={selectClass} onChange={(event) => { setKindFilter(event.target.value); setPage(1); }}>
+                    <option value="">All kinds</option><option value="article">Article</option><option value="faq">FAQ</option>
+                  </select></Field>}
+                  {isArticle && <Field label="Content type"><select value={contentType ?? ''} className={selectClass}
+                    onChange={(event) => { setContentType(Number(event.target.value) || undefined); setPage(1); }}>
+                    <option value="">All content types</option>{(typeOptions.records ?? []).map((option) => <option key={option.id} value={option.id}>{option.ContentType_Name}</option>)}
+                  </select></Field>}
+                  {showTree && <Field label="Product">
+                    <select className={selectClass} value={product ?? ''} onChange={(event) => { setProduct(Number(event.target.value) || undefined); setPage(1); }}>
+                      <option value="">{productOptions.isFetching ? 'Loading products…' : 'All products'}</option>
+                      {(productOptions.currentData ?? []).filter((option) => Number.isSafeInteger(Number(option.id)) && Number(option.id) > 0)
+                        .map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                    </select>
+                  </Field>}
+                  {isHistory && <Field label="Reviewer">
+                    <select className={selectClass} value={reviewer ?? ''} onChange={(event) => { setReviewer(Number(event.target.value) || undefined); setPage(1); }}>
+                      <option value="">{userOptions.isFetching ? 'Loading users…' : 'All reviewers'}</option>
+                      {users.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                    </select>
+                  </Field>}
+                  <Field label="Created by">
+                    <select className={selectClass} value={createdBy ?? ''} onChange={(event) => { setCreatedBy(Number(event.target.value) || undefined); setPage(1); }}>
+                      <option value="">{userOptions.isFetching ? 'Loading users…' : 'All creators'}</option>
+                      {users.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Created from"><Input type="date" className="rounded-xl bg-white" value={fromDate} max={toDate || undefined} onChange={(event) => { setFromDate(event.target.value); setPage(1); }} /></Field>
+                  <Field label="Created to"><Input type="date" className="rounded-xl bg-white" value={toDate} min={fromDate || undefined} onChange={(event) => { setToDate(event.target.value); setPage(1); }} /></Field>
+                  <div className="flex items-end"><Button type="button" size="sm" variant="outline" className="rounded-lg bg-white" onClick={() => {
+                    setStatus(''); setKindFilter(''); setCategory(undefined); setProduct(undefined); setContentType(undefined);
+                    setReviewer(undefined); setCreatedBy(undefined); setFromDate(''); setToDate(''); setPage(1);
+                  }}>Clear Filters</Button></div>
+                </div>}
+                {advanced && <Problem error={productOptions.isError ? 'Could not load products.' : userOptions.isError ? 'Could not load users.' : typeOptions.isError ? 'Could not load content types.' : undefined} />}
+                {advanced && Boolean(fromDate) !== Boolean(toDate) &&
+                  <p role="status" className="text-xs text-slate-500">Select both dates to apply the date range.</p>}
+                <Problem error={badDateRange ? 'Use an end date on or after the start date.' : undefined} />
+              </div>}
+
+              {isArticle && <Table embedded headings={['Code', kind === 'faq' ? 'Question' : 'Article Title', 'Category', 'Status', 'Updated On', '']}
+                loading={articles.isFetching} error={articles.error} empty={!articles.records?.length} count={articles.currentData?.count} {...paging}>
+                {articles.records?.map((item) => {
+                  const isActiveRow = activePanel?.mode === 'preview' && activePanel.resource === 'Article' && activePanel.id === item.id;
+                  const catName = item.Category ? (categoryNames[item.Category] ?? `Category #${item.Category}`) : '—';
+                  return <tr key={item.id} className={cn('transition-colors hover:bg-purple-50/40 dark:hover:bg-purple-950/20', isActiveRow && 'bg-[#f3eafa]/40 dark:bg-purple-950/30')}>
+                    <td className="whitespace-nowrap px-3.5 py-2.5">
+                      <button type="button" onClick={() => read('Article', item.id)} className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-[#6222cc] hover:underline dark:bg-slate-800 dark:text-purple-300">
+                        {item.Article_Id}
+                      </button>
+                    </td>
+                    <th scope="row" className="px-3.5 py-2.5 text-left">
+                      <button type="button" onClick={() => read('Article', item.id)} className="flex items-center gap-2.5 text-left">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#f3eafa] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+                          {item.Content_Kind === 'faq' ? <HelpCircle className="size-3.5" /> : <FileText className="size-3.5" />}
+                        </span>
+                        <span className="font-medium text-[#4338ca] hover:underline dark:text-purple-300">
+                          {item.Article_Title || item.Article_Id}
+                        </span>
+                      </button>
+                    </th>
+                    <td className="px-3.5 py-2.5">
+                      <span className="inline-block whitespace-nowrap rounded-full bg-[#f3eafa] px-2.5 py-0.5 text-[11px] font-medium text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+                        {catName}
+                      </span>
+                    </td>
+                    <td className="px-3.5 py-2.5"><Status value={item.Status} /></td>
+                    <td className="whitespace-nowrap px-3.5 py-2.5 text-slate-500">{shortDate(item.Updated_Date)}</td>
+                    <td className="whitespace-nowrap px-2 py-2.5 text-right">
+                      <RowActions name={item.Article_Title || item.Article_Id}>
+                        <DropdownMenuItem onClick={() => read('Article', item.id)}><Eye aria-hidden="true" /> Details</DropdownMenuItem>
+                        <DropdownMenuItem disabled={item.Status !== 'Draft'} onClick={() => setPanel({ mode: 'edit', resource: 'Article', id: item.id, kind })}><Pencil aria-hidden="true" /> Edit</DropdownMenuItem>
+                        <DropdownMenuItem disabled={!item.Current_Version || item.Status === 'Pending Approval'}
+                          onClick={() => setPanel({ mode: 'edit', resource: 'Article', id: item.id, kind, sourceVersion: item.Current_Version ?? undefined })}>
+                          <Plus aria-hidden="true" /> Create Version
+                        </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => showVersions(item.id, item.Content_Kind)}><History aria-hidden="true" /> Versions</DropdownMenuItem>
+                        <DropdownMenuItem variant="destructive" disabled={deleting.isLoading} onClick={() => setDeleteTarget({ resource: 'Article', id: item.id, name: item.Article_Title || item.Article_Id })}><Trash2 aria-hidden="true" /> Delete</DropdownMenuItem>
+                      </RowActions>
+                    </td>
+                  </tr>;
+                })}
+              </Table>}
+
+              {tab === 'Categories' && <Table embedded headings={['Code', 'Category', 'Status', 'Actions']}
+                loading={categories.isFetching} error={categories.error} empty={!categories.records?.length} count={categories.currentData?.count} {...paging}>
+                {categories.records?.map((item) => <tr key={item.id} className="transition-colors hover:bg-purple-50/40 dark:hover:bg-purple-950/20">
+                  <td className="whitespace-nowrap px-3.5 py-2.5">
+                    <button type="button" onClick={() => read('Category', item.id)} className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-[#6222cc] hover:underline dark:bg-slate-800 dark:text-purple-300">
+                      {item.Category_Code}
+                    </button>
+                  </td>
+                  <th scope="row" className="px-3.5 py-2.5 text-left">
+                    <button type="button" onClick={() => read('Category', item.id)} className="inline-flex items-center gap-2 font-semibold text-[#4338ca] hover:underline dark:text-purple-300">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#f3eafa] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+                        {item.Category_Icon ? <CategoryIcon value={item.Category_Icon} /> : <Folder className="size-3.5" />}
+                      </span>
+                      <span>{item.Category_Name}</span>
+                    </button>
+                  </th>
+                  <td className="px-3.5 py-2.5"><Status value={item.Status} /></td>
+                  <td className="whitespace-nowrap px-3.5 py-2.5">
+                    <RowActions name={item.Category_Name}>
+                      <DropdownMenuItem onClick={() => read('Category', item.id)}><Eye aria-hidden="true" /> Details</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setPanel({ mode: 'edit', resource: 'Category', id: item.id })}><Pencil aria-hidden="true" /> Edit</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" disabled={deleting.isLoading} onClick={() => setDeleteTarget({ resource: 'Category', id: item.id, name: item.Category_Name })}><Trash2 aria-hidden="true" /> Delete</DropdownMenuItem>
+                    </RowActions>
+                  </td>
+                </tr>)}
+              </Table>}
+
+              {tab === 'Content Types' && <Table embedded headings={['Code', 'Content Type', 'Kind', 'Status', 'Actions']}
+                loading={types.isFetching} error={types.error} empty={!types.records?.length} count={types.currentData?.count} {...paging}>
+                {types.records?.map((item) => <tr key={item.id} className="transition-colors hover:bg-purple-50/40 dark:hover:bg-purple-950/20">
+                  <td className="whitespace-nowrap px-3.5 py-2.5">
+                    <button type="button" onClick={() => read('ContentType', item.id)} className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-medium text-[#6222cc] hover:underline dark:bg-slate-800 dark:text-purple-300">
+                      {item.ContentType_Code}
+                    </button>
+                  </td>
+                  <th scope="row" className="px-3.5 py-2.5 text-left">
+                    <button type="button" onClick={() => read('ContentType', item.id)} className="inline-flex items-center gap-2 font-semibold text-[#4338ca] hover:underline dark:text-purple-300">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#f3eafa] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+                        {item.ContentType_Icon ? <CategoryIcon value={item.ContentType_Icon} /> : <Layers className="size-3.5" />}
+                      </span>
+                      <span>{item.ContentType_Name}</span>
+                    </button>
+                  </th>
+                  <td className="px-3.5 py-2.5 capitalize text-slate-600">{item.Content_Kind}</td>
+                  <td className="px-3.5 py-2.5"><Status value={item.Status} /></td>
+                  <td className="whitespace-nowrap px-3.5 py-2.5">
+                    <RowActions name={item.ContentType_Name}>
+                      <DropdownMenuItem onClick={() => read('ContentType', item.id)}><Eye aria-hidden="true" /> Details</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setPanel({ mode: 'edit', resource: 'ContentType', id: item.id })}><Pencil aria-hidden="true" /> Edit</DropdownMenuItem>
+                      <DropdownMenuItem disabled={updatingType.isLoading} onClick={async () => {
+                        const next = item.Status === 'Active' ? 'Inactive' : 'Active';
+                        try { await updateType({ resource: 'ContentType', id: item.id, body: { Status: next } }).unwrap(); toast.success('Status updated'); }
+                        catch (error) { toast.error(errorText(error)); }
+                      }}><Power aria-hidden="true" /> {item.Status === 'Active' ? 'Deactivate' : 'Activate'}</DropdownMenuItem>
+                      <DropdownMenuItem variant="destructive" disabled={deleting.isLoading} onClick={() => setDeleteTarget({ resource: 'ContentType', id: item.id, name: item.ContentType_Name })}><Trash2 aria-hidden="true" /> Delete</DropdownMenuItem>
+                    </RowActions>
+                  </td>
+                </tr>)}
+              </Table>}
+
+              {tab === 'Versions' && <Table embedded headings={['Version', 'Title', 'Status', 'Created', 'Actions']}
+                loading={versions.isFetching || articleOptions.isFetching} error={versions.error} empty={!visibleVersions.length} count={selectedVersion ? visibleVersions.length : versions.currentData?.count} {...paging}>
+                {visibleVersions.map((item) => <tr key={item.id} className="transition-colors hover:bg-purple-50/40 dark:hover:bg-purple-950/20">
+                  <th scope="row" className="px-3.5 py-2.5 text-left">
+                    <button type="button" onClick={() => read('Version', item.id)} className="inline-flex items-center gap-2 font-semibold text-[#4338ca] hover:underline dark:text-purple-300">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#f3eafa] text-[#6222cc] dark:bg-purple-950/60 dark:text-purple-200">
+                        <History className="size-3.5" />
+                      </span>
+                      <span>{item.Version_Number}</span>
+                    </button>
+                  </th>
+                  <td className="px-3.5 py-2.5 text-slate-700 dark:text-slate-200">{item.Article_Title}</td>
+                  <td className="px-3.5 py-2.5"><Status value={item.Status} /></td>
+                  <td className="px-3.5 py-2.5 text-slate-500">{shortDate(item.Created_Date)}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2.5">
+                    <RowActions name={`version ${item.Version_Number}`}>
+                      <DropdownMenuItem onClick={() => read('Version', item.id)}><Eye aria-hidden="true" /> Preview / Compare</DropdownMenuItem>
+                    </RowActions>
+                  </td>
+                </tr>)}
+              </Table>}
+
+              {isHistory && <Table embedded headings={['Approval', 'Version', 'Reviewer', 'Status', 'Submitted', 'Actions']}
+                loading={approvals.isFetching} error={approvals.error} empty={!approvals.records?.length} count={approvals.currentData?.count} {...paging}>
+                {approvals.records?.map((item) => <tr key={item.id} className="transition-colors hover:bg-purple-50/40 dark:hover:bg-purple-950/20">
+                  <th scope="row" className="px-3.5 py-2.5 text-left">
+                    <button type="button" onClick={() => read('Approval', item.id)} className="font-semibold text-[#4338ca] hover:underline dark:text-purple-300">
+                      {item.Approval_Id}
+                    </button>
+                  </th>
+                  <td className="px-3.5 py-2.5">#{item.Version}</td>
+                  <td className="px-3.5 py-2.5">{item.Reviewer ?? '—'}</td>
+                  <td className="px-3.5 py-2.5"><Status value={item.Status} /></td>
+                  <td className="px-3.5 py-2.5 text-slate-500">{shortDate(item.Submitted_Date)}</td>
+                  <td className="whitespace-nowrap px-3.5 py-2.5">
+                    <RowActions name={item.Approval_Id}>
+                      <DropdownMenuItem onClick={() => read('Approval', item.id)}><Eye aria-hidden="true" /> Details</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => read('Version', item.Version)}><History aria-hidden="true" /> Version</DropdownMenuItem>
+                    </RowActions>
+                  </td>
+                </tr>)}
+              </Table>}
+            </div>
+          )}
+
+          {tab === 'Approvals' && approvalMode === 'inbox' && <ApprovalInbox open={setPanel} />}
+        </main>
+      </div>
+      {activePanel?.mode === 'edit' && <RecordEditor key={`${activePanel.resource}:${activePanel.id ?? activePanel.parent ?? 'new'}:${activePanel.sourceVersion ?? (activePanel.id ? 'edit' : 'create')}`}
+        resource={activePanel.resource} id={activePanel.id} kind={activePanel.kind} parent={activePanel.parent} sourceVersion={activePanel.sourceVersion} close={closePanel}
+        saved={(id) => {
+          setPage(1);
+          setDismissed(false);
+          setPanel(activePanel.resource === 'Article' ? { mode: 'preview', resource: 'Article', id } : undefined);
+        }} />}
+      {activePanel?.mode === 'preview' && <Preview key={`${activePanel.resource}:${activePanel.id}`} panel={activePanel}
+        close={closePanel} open={(next) => { setDismissed(false); setPanel(next); }} showVersions={showVersions} categoryNames={categoryNames} />}
+    </div>
+
+    {panel?.mode === 'workflow' && <WorkflowPanel panel={panel} close={() => setPanel(undefined)}
+      done={() => read('Article', panel.article)} />}
+    <ConfirmDeleteDialog isOpen={!!deleteTarget} title="Delete Record" loading={deleting.isLoading}
+      description={deleteTarget ? `Delete “${deleteTarget.name}”? This action cannot be undone.` : undefined}
+      onClose={() => setDeleteTarget(undefined)}
+      onConfirm={async () => {
+        if (!deleteTarget) return;
+        try {
+          await remove({ resource: deleteTarget.resource, id: deleteTarget.id }).unwrap();
+          setPanel((current) => current && 'resource' in current &&
+            current.resource === deleteTarget.resource && current.id === deleteTarget.id ? undefined : current);
+          if (deleteTarget.resource === 'Category') {
+            setCategory((selected) => selected === deleteTarget.id ? undefined : selected);
+          }
+          setPage(1);
+          toast.success('Record deleted');
+        } catch (error) { toast.error(errorText(error)); }
+      }} />
+  </div>;
 }

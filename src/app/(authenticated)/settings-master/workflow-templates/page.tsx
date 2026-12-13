@@ -1,7 +1,7 @@
 'use client';
 
-import { WorkflowTemplateCreateScreen } from '@/components/settings-master/WorkflowTemplateCreateScreen';
+import { WorkflowTemplatesListScreen } from '@/components/settings-master/WorkflowTemplatesListScreen';
 
 export default function WorkflowTemplatesPage() {
-  return <WorkflowTemplateCreateScreen />;
+  return <WorkflowTemplatesListScreen />;
 }
