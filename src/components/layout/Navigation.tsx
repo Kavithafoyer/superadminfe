@@ -713,11 +713,13 @@ export const getMenuGroups = (): MenuSection[] => [
       {
         icon: Layers,
         label: 'Pegatto Website',
-        path: '/website-cms/pegatto/blog',
+        path: '/website-cms/pegatto/pages',
         subItems: [
+          { label: 'Pages & Overviews', path: '/website-cms/pegatto/pages' },
           { label: 'Blog & Content', path: '/website-cms/pegatto/blog' },
           { label: 'Landing Pages & Demos', path: '/website-cms/pegatto/landing-pages' },
           { label: 'Media Library', path: '/website-cms/pegatto/media' },
+          { label: 'Site Settings', path: '/website-cms/pegatto/site-settings' },
           { label: 'Engagement', path: '/website-cms/pegatto/engagement' },
           { label: 'Email & SMTP', path: '/website-cms/pegatto/email' },
         ],
@@ -827,6 +829,16 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
       currentPath.startsWith('/website-cms/foyertech/services/') ||
       currentPath === '/website-cms/foyertech/industries' ||
       currentPath.startsWith('/website-cms/foyertech/industries/')
+    );
+  }
+
+  // Website CMS: Pegatto Pages & Overviews groups pages and product-pages
+  if (targetPath === '/website-cms/pegatto/pages') {
+    return (
+      currentPath === '/website-cms/pegatto/pages' ||
+      currentPath.startsWith('/website-cms/pegatto/pages/') ||
+      currentPath === '/website-cms/pegatto/product-pages' ||
+      currentPath.startsWith('/website-cms/pegatto/product-pages/')
     );
   }
 
