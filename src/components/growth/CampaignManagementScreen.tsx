@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import {
   Megaphone,
   Target,
@@ -9,12 +9,11 @@ import {
   Users,
   Filter,
   Plus,
-  Layers,
-  Settings,
   Search,
   Eye,
-  MoreVertical,
-  Calendar,
+  Pencil,
+  Trash2,
+  Download,
   MessageCircle,
   Mail,
   Linkedin,
@@ -23,35 +22,45 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ActionTooltip } from './ActionTooltip';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
-type CampaignStatus = 'Running' | 'Completed' | 'Scheduled';
+import { useGetLeadProductDropdownQuery, useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
+import {
+  CAMPAIGN_PAGE_SIZE, useCampaignPageQuery, useAllCampaignsQuery, useSearchCampaignsQuery,
+  useFilterCampaignsQuery, useCampaignKPIQuery, useLazyCampaignDetailQuery,
+  useCreateCampaignMutation, useUpdateCampaignMutation, useDeleteCampaignMutation,
+  useExportCampaignsMutation, type Campaign, type CampaignPayload,
+} from '@/service/api/campaignApi';
 
-interface CampaignItem {
-  id: number;
-  name: string;
-  product: string;
-  productTone: string;
-  channels: Array<'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin'>;
-  audience: string;
-  startDate: string;
-  endDate: string;
-  reach: number;
-  leads: number;
-  conversion: string;
-  conversionTone: string;
-  status: CampaignStatus;
+const STATUSES = ['Draft', 'Scheduled', 'Running', 'Completed'];
+
+const emptyForm = {
+  name: '', product: '', productId: null as number | null, objective: 'Lead Generation', audience: '',
+  channels: [] as string[], startDate: '', endDate: '', budget: '', targetLeads: '',
+  status: 'Draft', description: '',
+};
+
+function campaignChannels(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.flatMap((channel) => typeof channel === 'string' && channel.trim() ? [channel.trim().toLowerCase()] : []))]
+    : [];
 }
 
-const INITIAL_CAMPAIGNS: CampaignItem[] = [
-  { id: 1, name: 'School Admission Drive 2027', product: 'Pegatto Education', productTone: 'bg-purple-100 text-purple-700', channels: ['whatsapp', 'email', 'instagram', 'facebook'], audience: 'Schools & Parents', startDate: '01 Nov 2026', endDate: '30 Nov 2026', reach: 4850, leads: 312, conversion: '6.4%', conversionTone: 'bg-emerald-50 text-emerald-700', status: 'Running' },
-  { id: 2, name: 'Retail Digital Outreach', product: 'Pegatto Retail', productTone: 'bg-sky-100 text-sky-700', channels: ['email', 'whatsapp', 'facebook'], audience: 'Retail Store Owners', startDate: '05 Nov 2026', endDate: '20 Nov 2026', reach: 2340, leads: 156, conversion: '6.7%', conversionTone: 'bg-emerald-50 text-emerald-700', status: 'Completed' },
-  { id: 3, name: 'IT Services Lead Gen', product: 'Pegatto IT', productTone: 'bg-indigo-100 text-indigo-700', channels: ['linkedin', 'email', 'whatsapp'], audience: 'IT Companies', startDate: '10 Nov 2026', endDate: '10 Dec 2026', reach: 3120, leads: 214, conversion: '6.9%', conversionTone: 'bg-emerald-50 text-emerald-700', status: 'Running' },
-  { id: 4, name: 'HRMS Awareness Campaign', product: 'Pegatto People', productTone: 'bg-violet-100 text-violet-700', channels: ['linkedin', 'email'], audience: 'HR Heads & CXOs', startDate: '15 Nov 2026', endDate: '05 Dec 2026', reach: 1680, leads: 104, conversion: '6.2%', conversionTone: 'bg-emerald-50 text-emerald-700', status: 'Scheduled' },
-  { id: 5, name: 'Real Estate Lead Boost', product: 'Pegatto Real Estate', productTone: 'bg-amber-100 text-amber-700', channels: ['facebook', 'instagram', 'whatsapp'], audience: 'Builders & Developers', startDate: '01 Nov 2026', endDate: '25 Nov 2026', reach: 2490, leads: 76, conversion: '3.1%', conversionTone: 'bg-amber-50 text-amber-700', status: 'Completed' },
-];
+function productName(campaign: Campaign) {
+  return campaign.Product || (typeof campaign.Product_Id === 'object' ? campaign.Product_Id?.Product_Name : '') || '';
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  if (typeof error === 'object' && error && 'data' in error && error.data && typeof error.data === 'object') {
+    return Object.entries(error.data).map(([field, value]) => field === 'Error' || field === 'detail'
+      ? String(value) : `${field}: ${String(value)}`).join(', ') || fallback;
+  }
+  return fallback;
+}
 
 const CHANNEL_ICON: Record<string, { icon: React.ElementType; tone: string }> = {
   whatsapp: { icon: MessageCircle, tone: 'bg-emerald-100 text-emerald-700' },
@@ -62,90 +71,135 @@ const CHANNEL_ICON: Record<string, { icon: React.ElementType; tone: string }> = 
 };
 
 export function CampaignManagementScreen() {
-  const [campaigns, setCampaigns] = useState<CampaignItem[]>(INITIAL_CAMPAIGNS);
-  const [tab, setTab] = useState<'All' | CampaignStatus>('All');
+  const [recordToDelete, setRecordToDelete] = useState<Campaign>();
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [productFilter, setProductFilter] = useState('All');
-  const [channelFilter, setChannelFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: '',
-    product: 'Pegatto Education',
-    objective: 'Lead Generation',
-    audience: '',
-    channels: ['whatsapp', 'email'] as Array<'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin'>,
-    startDate: '2026-12-10',
-    endDate: '2026-12-31',
-    budget: '25000',
-    targetLeads: '200',
-    status: 'Scheduled' as CampaignStatus,
-    description: '',
-  });
+  const [productFilter, setProductFilter] = useState('');
+  const [channelFilter, setChannelFilter] = useState('');
+  const [status, setStatus] = useState('');
+  const [mode, setMode] = useState<'create' | 'edit' | 'view' | null>(null);
+  const [selected, setSelected] = useState<Campaign | null>(null);
+  const [form, setForm] = useState(emptyForm);
 
-  const toggleChannel = (ch: 'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin') => {
-    setForm((prev) => ({
-      ...prev,
-      channels: prev.channels.includes(ch)
-        ? prev.channels.filter((item) => item !== ch)
-        : [...prev.channels, ch],
+  const lookups = useGetLeadsLookupsQuery().data;
+  const growthLookups = lookups?.growth;
+  const statuses = growthLookups?.campaign_statuses ?? STATUSES;
+  const objectives = growthLookups?.campaign_objectives ?? ['Lead Generation'];
+  const channels = campaignChannels(growthLookups?.campaign_channels ?? Object.keys(CHANNEL_ICON));
+  const products = useGetLeadProductDropdownQuery().data ?? [];
+  const all = useAllCampaignsQuery();
+  const product = products.find((item) => item.label === productFilter);
+  const productId = product ? Number(product.id) : undefined;
+  const term = search.trim();
+  const filters = {
+    Status: status || undefined,
+    Product_Id: productId,
+    Product: productId ? undefined : productFilter || undefined,
+    Channel: channelFilter || undefined,
+    search: term || undefined,
+  };
+  const hasFilters = Boolean(status || productFilter || channelFilter);
+  const list = useCampaignPageQuery(page, { skip: Boolean(term) || hasFilters });
+  const searchQuery = useSearchCampaignsQuery({ search: term, page }, { skip: !term || hasFilters });
+  const filterQuery = useFilterCampaignsQuery({ ...filters, page }, { skip: !hasFilters });
+  const kpiQuery = useCampaignKPIQuery(filters);
+  const [loadDetail, detailState] = useLazyCampaignDetailQuery();
+  const [create, createState] = useCreateCampaignMutation();
+  const [update, updateState] = useUpdateCampaignMutation();
+  const [remove, removeState] = useDeleteCampaignMutation();
+  const [exportCsv, exportState] = useExportCampaignsMutation();
+
+  const activeQuery = hasFilters ? filterQuery : term ? searchQuery : list;
+  const count = activeQuery.currentData?.count ?? 0;
+  const offset = (page - 1) * CAMPAIGN_PAGE_SIZE;
+  const filtered = activeQuery.currentData?.results ?? [];
+  const productOptions = Array.from(new Set([
+    ...products.map((item) => item.label), ...(all.data ?? []).map(productName),
+  ].filter(Boolean))).sort();
+  const kpi = kpiQuery.currentData;
+  const createOpen = mode !== null;
+  const saving = createState.isLoading || updateState.isLoading;
+
+  function changeStatus(value: string) {
+    setStatus(value);
+    setPage(1);
+  }
+
+  function toggleChannel(channel: string) {
+    setForm((previous) => ({
+      ...previous,
+      channels: previous.channels.includes(channel)
+        ? previous.channels.filter((item) => item !== channel)
+        : [...previous.channels, channel],
     }));
-  };
+  }
 
-  const filtered = useMemo(() => {
-    return campaigns.filter((c) => {
-      if (tab !== 'All' && c.status !== tab) return false;
-      if (statusFilter !== 'All' && c.status !== statusFilter) return false;
-      if (productFilter !== 'All' && c.product !== productFilter) return false;
-      if (channelFilter !== 'All' && !c.channels.includes(channelFilter.toLowerCase() as any)) return false;
-      const q = search.toLowerCase();
-      if (q && !c.name.toLowerCase().includes(q) && !c.product.toLowerCase().includes(q) && !c.audience.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [campaigns, tab, statusFilter, productFilter, channelFilter, search]);
-
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name.trim()) return toast.error('Campaign name is required');
-    if (!form.audience.trim()) return toast.error('Target audience is required');
-    if (form.channels.length === 0) return toast.error('Select at least one marketing channel');
-    if (form.startDate && form.endDate && form.endDate < form.startDate) {
-      return toast.error('End date must be on or after start date');
+  async function openCampaign(id: number, nextMode: 'view' | 'edit') {
+    try {
+      const record = await loadDetail(id).unwrap();
+      setSelected(record);
+      setForm({
+        name: record.Campaign_Name, product: productName(record),
+        productId: typeof record.Product_Id === 'object' ? record.Product_Id?.id ?? null : record.Product_Id,
+        objective: record.Objective, audience: record.Target_Audience, channels: campaignChannels(record.Channels),
+        startDate: record.Start_Date, endDate: record.End_Date, budget: record.Budget ?? '',
+        targetLeads: record.Target_Leads === null ? '' : String(record.Target_Leads),
+        status: record.Status, description: record.Campaign_Notes ?? '',
+      });
+      setMode(nextMode);
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not load campaign'));
     }
-    setCampaigns((prev) => [
-      {
-        id: prev.length + 1,
-        name: form.name.trim(),
-        product: form.product,
-        productTone: 'bg-indigo-100 text-indigo-700',
-        channels: form.channels,
-        audience: form.audience.trim(),
-        startDate: form.startDate,
-        endDate: form.endDate,
-        reach: 0,
-        leads: 0,
-        conversion: '0.0%',
-        conversionTone: 'bg-slate-100 text-slate-600',
-        status: form.status,
-      },
-      ...prev,
-    ]);
-    setCreateOpen(false);
-    setForm({
-      name: '',
-      product: 'Pegatto Education',
-      objective: 'Lead Generation',
-      audience: '',
-      channels: ['whatsapp', 'email'],
-      startDate: '2026-12-10',
-      endDate: '2026-12-31',
-      budget: '25000',
-      targetLeads: '200',
-      status: 'Scheduled',
-      description: '',
-    });
-    toast.success('Campaign created');
-  };
+  }
+
+  async function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    if (!form.name.trim() || !form.audience.trim()) return toast.error('Enter a campaign name and target audience');
+    if (!form.channels.length) return toast.error('Select at least one marketing channel');
+    if (form.endDate < form.startDate) return toast.error('End date must be on or after start date');
+
+    const payload: CampaignPayload = {
+      Campaign_Name: form.name.trim(), Product_Id: form.productId, Product: form.product,
+      Objective: form.objective, Target_Audience: form.audience.trim(), Channels: form.channels,
+      Start_Date: form.startDate, End_Date: form.endDate, Budget: form.budget || null,
+      Target_Leads: form.targetLeads === '' ? null : Number(form.targetLeads),
+      Status: form.status, Campaign_Notes: form.description || null,
+    };
+    try {
+      if (mode === 'edit' && selected) await update({ ...payload, id: selected.id }).unwrap();
+      else await create(payload).unwrap();
+      setMode(null);
+      setPage(1);
+      toast.success(mode === 'edit' ? 'Campaign updated' : 'Campaign created');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not save campaign'));
+    }
+  }
+
+  async function handleDelete(record: Campaign) {
+    try {
+      await remove(record.id).unwrap();
+      if (selected?.id === record.id) setMode(null);
+      if (filtered.length === 1) setPage(Math.max(1, page - 1));
+      toast.success('Campaign deleted');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not delete campaign'));
+    }
+  }
+
+  async function handleExport() {
+    try {
+      const csv = await exportCsv(filters).unwrap();
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'campaigns_export.csv';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not export campaigns'));
+    }
+  }
 
   return (
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
@@ -161,14 +215,8 @@ export function CampaignManagementScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => setCreateOpen(true)} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => { setForm({ ...emptyForm, objective: lookups?.defaults?.campaign_objectives ?? objectives[0] ?? emptyForm.objective, status: lookups?.defaults?.campaign_statuses ?? emptyForm.status, channels: campaignChannels([lookups?.defaults?.campaign_channels]) }); setSelected(null); setMode('create'); }} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Create Campaign
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Campaign templates opened')} className="h-9 text-xs gap-1.5 bg-white">
-            <Layers className="h-3.5 w-3.5" /> Templates
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => toast.info('Campaign settings opened')} className="h-9 text-xs gap-1.5 bg-white">
-            <Settings className="h-3.5 w-3.5" /> Campaign Settings
           </Button>
         </div>
       </div>
@@ -176,166 +224,67 @@ export function CampaignManagementScreen() {
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Campaigns', value: 56 + (campaigns.length - INITIAL_CAMPAIGNS.length), icon: Target, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Running', value: 12, icon: Play, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Completed', value: 38, icon: CheckCircle2, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Total Reach', value: '12,480', icon: Users, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Leads Generated', value: 862, icon: Filter, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
+          { label: 'Total Campaigns', value: kpi?.total_campaigns, icon: Target, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
+          { label: 'Running', value: kpi?.running_campaigns, icon: Play, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
+          { label: 'Completed', value: kpi?.completed_campaigns, icon: CheckCircle2, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
+          { label: 'Scheduled', value: kpi?.scheduled_campaigns, icon: Users, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
+          { label: 'Target Leads', value: kpi?.total_target_leads, icon: Filter, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
         ].map((k) => (
           <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
             <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
               <k.icon className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-[22px] font-bold text-slate-900 leading-none">{k.value}</div>
+              <div className="text-[22px] font-bold text-slate-900 leading-none">{k.value?.toLocaleString() ?? '—'}</div>
               <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
             </div>
           </div>
         ))}
       </div>
 
-      {/* 3 Analytics Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Campaign Performance */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Campaign Performance (Last 30 Days)</div>
-          <svg viewBox="0 0 340 130" className="w-full h-36">
-            <line x1="36" y1="20" x2="310" y2="20" stroke="#f1f5f9" />
-            <line x1="36" y1="50" x2="310" y2="50" stroke="#f1f5f9" />
-            <line x1="36" y1="80" x2="310" y2="80" stroke="#f1f5f9" />
-            <line x1="36" y1="108" x2="310" y2="108" stroke="#e2e8f0" />
-            {[
-              { x: 60, h: 24, label: 'Nov 1' },
-              { x: 115, h: 36, label: 'Nov 8' },
-              { x: 170, h: 52, label: 'Nov 15' },
-              { x: 225, h: 66, label: 'Nov 22' },
-              { x: 280, h: 80, label: 'Nov 29' },
-            ].map((b) => (
-              <g key={b.label}>
-                <rect x={b.x - 14} y={108 - b.h} width="28" height={b.h} rx="4" fill="#a78bfa" />
-                <text x={b.x} y="122" textAnchor="middle" fontSize="9" fill="#64748b">{b.label}</text>
-              </g>
-            ))}
-            <path d="M 60 76 L 115 62 L 170 46 L 225 32 L 280 18" fill="none" stroke="#16a34a" strokeWidth="2.2" />
-            {[[60, 76], [115, 62], [170, 46], [225, 32], [280, 18]].map(([cx, cy], idx) => (
-              <circle key={idx} cx={cx} cy={cy} r="3.5" fill="#ffffff" stroke="#16a34a" strokeWidth="2" />
-            ))}
-          </svg>
-          <div className="flex items-center justify-center gap-5 text-[11px] text-slate-600">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-xs bg-[#a78bfa]" /> Reach</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-emerald-600" /> Leads</span>
-          </div>
-        </div>
-
-        {/* Leads by Channel */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Leads by Channel</div>
-          <div className="flex items-center gap-4 pt-1">
-            <div className="relative h-32 w-32 shrink-0">
-              <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#e2e8f0" strokeWidth="4.2" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#22c55e" strokeWidth="4.2" strokeDasharray="30 88" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#8b5cf6" strokeWidth="4.2" strokeDasharray="21 88" strokeDashoffset="-30" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#3b82f6" strokeWidth="4.2" strokeDasharray="12 88" strokeDashoffset="-51" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#ec4899" strokeWidth="4.2" strokeDasharray="11 88" strokeDashoffset="-63" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="#f59e0b" strokeWidth="4.2" strokeDasharray="9 88" strokeDashoffset="-74" />
-              </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-xl font-bold text-slate-900">862</span>
-                <span className="text-[11px] text-slate-500">Leads</span>
-              </div>
-            </div>
-            <div className="flex-1 space-y-1.5 text-xs">
-              {[
-                { label: 'WhatsApp (34%)', color: 'bg-emerald-500' },
-                { label: 'Email (24%)', color: 'bg-violet-500' },
-                { label: 'LinkedIn (14%)', color: 'bg-blue-500' },
-                { label: 'Instagram (12%)', color: 'bg-pink-500' },
-                { label: 'Facebook (10%)', color: 'bg-amber-500' },
-                { label: 'Others (6%)', color: 'bg-slate-400' },
-              ].map((item) => (
-                <div key={item.label} className="flex items-center gap-2 text-slate-700 font-medium">
-                  <span className={cn('h-2.5 w-2.5 rounded-full shrink-0', item.color)} />
-                  <span>{item.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Campaign Conversion Funnel */}
-        <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Campaign Conversion Funnel</div>
-          <div className="space-y-1.5 pt-1">
-            {[
-              { val: '12,480', label: 'Reach', w: 'w-full', bg: 'bg-[#7c3aed] text-white' },
-              { val: '3,246', label: 'Engagements (26%)', w: 'w-[86%]', bg: 'bg-[#3b82f6] text-white' },
-              { val: '1,502', label: 'Enquiries (12%)', w: 'w-[72%]', bg: 'bg-[#06b6d4] text-white' },
-              { val: '862', label: 'Leads (7%)', w: 'w-[58%]', bg: 'bg-[#34d399] text-slate-900' },
-              { val: '114', label: 'Conversions (0.9%)', w: 'w-[44%]', bg: 'bg-[#86efac] text-slate-900' },
-            ].map((step) => (
-              <div key={step.label} className="flex items-center gap-2">
-                <div className={cn('h-6 rounded-md flex items-center justify-center text-[11px] font-bold shrink-0 mx-auto', step.w, step.bg)} style={{ maxWidth: '125px' }}>
-                  {step.val}
-                </div>
-                <span className="text-[11px] font-medium text-slate-700 truncate flex-1">{step.label}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      {kpiQuery.isError && <p role="alert" className="text-xs text-red-700">Could not load campaign KPIs.</p>}
 
       {/* Campaigns Table Card + Optional Right Side Panel */}
       <div className={cn(createOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
       <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', createOpen && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-4 text-xs font-semibold">
-            {[
-              { id: 'All', label: 'All Campaigns (56)' },
-              { id: 'Running', label: 'Running (12)' },
-              { id: 'Scheduled', label: 'Scheduled (6)' },
-              { id: 'Completed', label: 'Completed (38)' },
-            ].map((t) => (
+            {['', ...statuses].map((value) => (
               <button
-                key={t.id}
+                key={value}
                 type="button"
-                onClick={() => setTab(t.id as any)}
+                onClick={() => changeStatus(value)}
                 className={cn(
                   'pb-2 -mb-2.5 border-b-2 transition-colors cursor-pointer',
-                  tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  status === value ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800'
                 )}
               >
-                {t.label}
+                {value || 'All Campaigns'}
               </button>
             ))}
           </div>
-          <Button type="button" variant="outline" size="sm" className="h-8 text-xs gap-1.5">
-            <Calendar className="h-3.5 w-3.5" /> Last 30 Days
+          <Button type="button" variant="outline" size="sm" onClick={handleExport}
+            disabled={exportState.isLoading}
+            className="h-8 text-xs gap-1.5">
+            <Download className="h-3.5 w-3.5" /> {exportState.isLoading ? 'Exporting…' : 'Export CSV'}
           </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by Campaign Name, Product or Channel..." className="pl-8 h-9 text-xs bg-slate-50/70" />
+            <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search campaigns…" className="pl-8 h-9 text-xs bg-slate-50/70" />
           </div>
-          <select value={productFilter} onChange={(e) => setProductFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
-            <option value="All">Product: All</option>
-            {Array.from(new Set(campaigns.map((c) => c.product))).map((p) => <option key={p} value={p}>{p}</option>)}
+          <select value={productFilter} onChange={(e) => { setProductFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Product: All</option>
+            {productOptions.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
-          <select value={channelFilter} onChange={(e) => setChannelFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
-            <option value="All">Channel: All</option>
+          <select value={channelFilter} onChange={(e) => { setChannelFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Channel: All</option>
             <option value="whatsapp">WhatsApp</option>
-            <option value="email">Email</option>
-            <option value="linkedin">LinkedIn</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-          </select>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
-            <option value="All">Status: All</option>
-            <option value="Running">Running</option>
-            <option value="Scheduled">Scheduled</option>
-            <option value="Completed">Completed</option>
+            {[...new Set([...channels, ...campaignChannels((all.data ?? []).flatMap((record) => campaignChannels(record.Channels))), channelFilter].filter(Boolean))].map((channel) => (
+              <option key={channel} value={channel} className="capitalize">{channel}</option>
+            ))}
           </select>
         </div>
 
@@ -350,58 +299,65 @@ export function CampaignManagementScreen() {
                 <th className="py-2.5 px-2">Audience</th>
                 <th className="py-2.5 px-2">Start Date</th>
                 <th className="py-2.5 px-2">End Date</th>
-                <th className="py-2.5 px-2 text-right">Reach</th>
-                <th className="py-2.5 px-2 text-right">Leads</th>
-                <th className="py-2.5 px-2 text-center">Conversion</th>
+                <th className="py-2.5 px-2 text-right">Target Leads</th>
                 <th className="py-2.5 px-2">Status</th>
                 <th className="py-2.5 px-2 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((c, idx) => (
+              {(activeQuery.isError || activeQuery.isFetching || !filtered.length) && (
+                <tr><td colSpan={10} className="p-4 text-center text-slate-500" role="status">
+                  {activeQuery.isError ? 'Could not load campaigns.' : activeQuery.isFetching ? 'Loading campaigns…' : 'No campaigns found.'}
+                </td></tr>
+              )}
+              {!activeQuery.isError && filtered.map((c, idx) => (
                 <tr key={c.id} className="hover:bg-slate-50/70">
-                  <td className="py-3 px-2 text-slate-500">{idx + 1}</td>
-                  <td className="py-3 px-2 font-semibold text-slate-900">{c.name}</td>
+                  <td className="py-3 px-2 text-slate-500">{offset + idx + 1}</td>
+                  <td className="py-3 px-2 font-semibold text-slate-900">{c.Campaign_Name}</td>
                   <td className="py-3 px-2">
-                    <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', c.productTone)}>{c.product}</span>
+                    <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', 'bg-indigo-100 text-indigo-700')}>{productName(c) || '—'}</span>
                   </td>
                   <td className="py-3 px-2">
                     <div className="flex items-center gap-1">
-                      {c.channels.map((ch) => {
+                      {campaignChannels(c.Channels).map((ch) => {
                         const cfg = CHANNEL_ICON[ch];
+                        if (!cfg) return <span key={ch}>{ch}</span>;
                         const Icon = cfg.icon;
                         return (
-                          <span key={ch} className={cn('h-6 w-6 rounded-full flex items-center justify-center', cfg.tone)}>
+                          <span key={ch} title={ch} className={cn('h-6 w-6 rounded-full flex items-center justify-center', cfg.tone)}>
                             <Icon className="h-3 w-3" />
                           </span>
                         );
                       })}
                     </div>
                   </td>
-                  <td className="py-3 px-2 text-slate-700">{c.audience}</td>
-                  <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{c.startDate}</td>
-                  <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{c.endDate}</td>
-                  <td className="py-3 px-2 text-right font-semibold text-slate-800">{c.reach.toLocaleString()}</td>
-                  <td className="py-3 px-2 text-right font-semibold text-slate-800">{c.leads}</td>
-                  <td className="py-3 px-2 text-center">
-                    <span className={cn('px-2 py-0.5 rounded-md text-[11px] font-semibold', c.conversionTone)}>{c.conversion}</span>
-                  </td>
+                  <td className="py-3 px-2 text-slate-700">{c.Target_Audience}</td>
+                  <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{c.Start_Date}</td>
+                  <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{c.End_Date}</td>
+                  <td className="py-3 px-2 text-right font-semibold text-slate-800">{c.Target_Leads ?? '—'}</td>
                   <td className="py-3 px-2">
                     <span
                       className={cn(
                         'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
-                        c.status === 'Running' && 'bg-emerald-50 text-emerald-700',
-                        c.status === 'Completed' && 'bg-emerald-50 text-emerald-700',
-                        c.status === 'Scheduled' && 'bg-indigo-50 text-indigo-700'
+                        c.Status === 'Running' && 'bg-emerald-50 text-emerald-700',
+                        c.Status === 'Completed' && 'bg-emerald-50 text-emerald-700',
+                        c.Status === 'Scheduled' && 'bg-indigo-50 text-indigo-700'
                       )}
                     >
-                      {c.status}
+                      {c.Status}
                     </span>
                   </td>
                   <td className="py-3 px-2 text-right">
                     <div className="inline-flex items-center gap-1">
-                      <button type="button" onClick={() => toast.info(`Viewing ${c.name}`)} className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
-                      <button type="button" onClick={() => toast.info(`Options for ${c.name}`)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"><MoreVertical className="h-3.5 w-3.5" /></button>
+                      <ActionTooltip label="View Campaign">
+                        <button type="button" aria-label="View campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'view')} className="p-1 text-slate-500 hover:text-[#6222cc]"><Eye className="h-3.5 w-3.5" /></button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Edit Campaign">
+                        <button type="button" aria-label="Edit campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'edit')} className="p-1 text-slate-500 hover:text-[#6222cc]"><Pencil className="h-3.5 w-3.5" /></button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Delete Campaign">
+                        <button type="button" aria-label="Delete campaign" disabled={removeState.isLoading || saving || detailState.isFetching} onClick={() => setRecordToDelete(c)} className="p-1 text-slate-500 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </ActionTooltip>
                     </div>
                   </td>
                 </tr>
@@ -411,13 +367,10 @@ export function CampaignManagementScreen() {
         </div>
 
         <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
-          <span>Showing 1 – {filtered.length} of 56 campaigns</span>
-          <div className="flex items-center gap-1">
-            {['‹', '1', '2', '3', '4', '5', '...', '12', '›'].map((p, i) => (
-              <span key={i} className={cn('h-7 min-w-7 px-2 rounded-lg flex items-center justify-center font-semibold', p === '1' ? 'bg-[#6222cc] text-white' : 'bg-slate-50 text-slate-600')}>
-                {p}
-              </span>
-            ))}
+          <span>{filtered.length ? offset + 1 : 0}–{filtered.length ? offset + filtered.length : 0} of {count} campaigns</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={page === 1 || activeQuery.isFetching} onClick={() => setPage(page - 1)}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={offset + CAMPAIGN_PAGE_SIZE >= count || activeQuery.isFetching} onClick={() => setPage(page + 1)}>Next</Button>
           </div>
         </div>
       </div>
@@ -426,7 +379,7 @@ export function CampaignManagementScreen() {
         <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
           <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Create Campaign</h2>
+              <h2 className="text-base font-semibold text-slate-900">{mode === 'view' ? 'Campaign Details' : mode === 'edit' ? 'Edit Campaign' : 'Create Campaign'}</h2>
               <p className="text-xs text-slate-500">Configure audience, channels, schedule and budget</p>
             </div>
             <div className="flex items-center gap-2">
@@ -435,8 +388,8 @@ export function CampaignManagementScreen() {
               </span>
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
-                aria-label="Close create campaign panel"
+                onClick={() => setMode(null)}
+                aria-label="Close campaign panel"
                 className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -444,8 +397,8 @@ export function CampaignManagementScreen() {
             </div>
           </div>
 
-          <form onSubmit={handleCreate} className="p-4 space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <form onSubmit={handleSave} className="p-4 space-y-3 text-xs">
+            <fieldset disabled={saving || mode === 'view'} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
                 <label className="font-semibold text-slate-700 block mb-1">Campaign Name *</label>
                 <Input
@@ -457,33 +410,28 @@ export function CampaignManagementScreen() {
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Product *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Product</label>
                 <select
-                  value={form.product}
-                  onChange={(e) => setForm({ ...form, product: e.target.value })}
+                  value={form.productId === null ? form.product : String(form.productId)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const match = products.find((item) => String(item.id) === value);
+                    setForm({ ...form, product: match?.label ?? value, productId: match ? Number(match.id) : null });
+                  }}
                   className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
                 >
-                  <option>Pegatto Education</option>
-                  <option>Pegatto Retail</option>
-                  <option>Pegatto IT</option>
-                  <option>Pegatto People</option>
-                  <option>Pegatto Real Estate</option>
-                  <option>Pegatto CRM</option>
+                  <option value="">Select a product</option>
+                  {products.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  {form.productId !== null && !products.some((item) => Number(item.id) === form.productId) && (
+                    <option value={form.productId}>{form.product || form.productId}</option>
+                  )}
+                  {form.productId === null && form.product && <option value={form.product}>{form.product}</option>}
                 </select>
               </div>
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Objective</label>
-                <select
-                  value={form.objective}
-                  onChange={(e) => setForm({ ...form, objective: e.target.value })}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  <option>Lead Generation</option>
-                  <option>Brand Awareness</option>
-                  <option>Product Launch</option>
-                  <option>Customer Retention</option>
-                  <option>Webinar / Event</option>
-                </select>
+                <Input list="campaign-objectives" required value={form.objective} onChange={(event) => setForm({ ...form, objective: event.target.value })} className="h-9 text-xs" />
+                <datalist id="campaign-objectives">{objectives.map((objective) => <option key={objective} value={objective} />)}</datalist>
               </div>
               <div className="sm:col-span-2">
                 <label className="font-semibold text-slate-700 block mb-1">Target Audience *</label>
@@ -520,6 +468,7 @@ export function CampaignManagementScreen() {
                 <Input
                   type="number"
                   min={0}
+                  step="0.01"
                   value={form.budget}
                   onChange={(e) => setForm({ ...form, budget: e.target.value })}
                   className="h-9 text-xs"
@@ -529,7 +478,7 @@ export function CampaignManagementScreen() {
                 <label className="font-semibold text-slate-700 block mb-1">Target Leads</label>
                 <Input
                   type="number"
-                  min={1}
+                  min={0}
                   value={form.targetLeads}
                   onChange={(e) => setForm({ ...form, targetLeads: e.target.value })}
                   className="h-9 text-xs"
@@ -538,10 +487,10 @@ export function CampaignManagementScreen() {
               <div className="sm:col-span-2">
                 <label className="font-semibold text-slate-700 block mb-1.5">Channels *</label>
                 <div className="flex flex-wrap gap-2">
-                  {(['whatsapp', 'email', 'linkedin', 'instagram', 'facebook'] as const).map((ch) => {
+                  {Array.from(new Set([...channels, ...form.channels])).map((ch) => {
                     const active = form.channels.includes(ch);
                     const cfg = CHANNEL_ICON[ch];
-                    const Icon = cfg.icon;
+                    const Icon = cfg?.icon;
                     return (
                       <button
                         key={ch}
@@ -554,7 +503,7 @@ export function CampaignManagementScreen() {
                             : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                         )}
                       >
-                        <Icon className="h-3.5 w-3.5" />
+                        {Icon && <Icon className="h-3.5 w-3.5" />}
                         {ch}
                       </button>
                     );
@@ -565,19 +514,18 @@ export function CampaignManagementScreen() {
                 <label className="font-semibold text-slate-700 block mb-1">Status</label>
                 <select
                   value={form.status}
-                  onChange={(e) => setForm({ ...form, status: e.target.value as CampaignStatus })}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
                   className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
                 >
-                  <option value="Scheduled">Scheduled</option>
-                  <option value="Running">Running</option>
-                  <option value="Completed">Completed</option>
+                  {statuses.map((value) => <option key={value}>{value}</option>)}
                 </select>
               </div>
-            </div>
+            </fieldset>
 
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Campaign Notes / Message</label>
               <textarea
+                disabled={saving || mode === 'view'}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="Key offer, landing page URL, CTA details..."
@@ -586,17 +534,25 @@ export function CampaignManagementScreen() {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-              <Button type="button" variant="outline" size="sm" onClick={() => setCreateOpen(false)} className="border-purple-200 text-[#6222cc]">
-                Cancel
+              <Button type="button" variant="outline" size="sm" onClick={() => setMode(null)} className="border-purple-200 text-[#6222cc]">
+                {mode === 'view' ? 'Close' : 'Cancel'}
               </Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
-                <Plus className="h-3.5 w-3.5 mr-1" /> Create Campaign
-              </Button>
+              {mode !== 'view' && <Button type="submit" disabled={saving} size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                {saving ? 'Saving…' : mode === 'edit' ? 'Save Changes' : 'Create Campaign'}
+              </Button>}
             </div>
           </form>
         </div>
       )}
       </div>
+      <ConfirmDeleteDialog
+        isOpen={Boolean(recordToDelete)}
+        onClose={() => setRecordToDelete(undefined)}
+        onConfirm={() => { if (recordToDelete) void handleDelete(recordToDelete); }}
+        loading={removeState.isLoading}
+        title="Delete Campaign"
+        description={recordToDelete ? `Are you sure you want to delete campaign "${recordToDelete.Campaign_Name}"? This action cannot be undone.` : undefined}
+      />
     </div>
   );
 }

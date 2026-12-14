@@ -36,9 +36,9 @@ describe('Navigation Website CMS menu group', () => {
     const cmsGroup = groups.find((group) => group.title === 'Website CMS');
 
     expect(cmsGroup).toBeDefined();
-    expect(cmsGroup?.items).toHaveLength(1);
+    expect(cmsGroup?.items).toHaveLength(2);
 
-    const foyertechItem = cmsGroup?.items[0];
+    const foyertechItem = cmsGroup?.items.find((item) => item.label === 'Foyertech Website');
     expect(foyertechItem?.label).toBe('Foyertech Website');
     expect(foyertechItem?.path).toBe('/website-cms/foyertech/pages');
     expect(foyertechItem?.subItems).toEqual([

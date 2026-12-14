@@ -1,9 +1,21 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { ApprovalRulesScreen } from './ApprovalRulesScreen';
 import { AssignmentRulesScreen } from './AssignmentRulesScreen';
 import { SlaEscalationsScreen } from './SlaEscalationsScreen';
 import { TaxMastersScreen } from './TaxMastersScreen';
+
+vi.mock('@/service/api/slaEscalationsApi', () => ({
+  useGetSLAPoliciesWithoutPaginationQuery: () => ({ data: [], isLoading: false }),
+  useGetSLAEscalationLevelsWithoutPaginationQuery: () => ({ data: [], isLoading: false }),
+  useCreateSLAPolicyMutation: () => [vi.fn(), { isLoading: false }],
+  useUpdateSLAPolicyMutation: () => [vi.fn(), { isLoading: false }],
+  useDeleteSLAPolicyMutation: () => [vi.fn(), { isLoading: false }],
+  useBulkSaveSLAEscalationLevelsMutation: () => [vi.fn(), { isLoading: false }],
+  useEvaluateSLAEscalationMutation: () => [vi.fn(), { isLoading: false }],
+  useLazyExportSLAPoliciesQuery: () => [vi.fn(), { isFetching: false }],
+  useLazyExportSLAEscalationLevelsQuery: () => [vi.fn(), { isFetching: false }],
+}));
 
 afterEach(() => {
   cleanup();

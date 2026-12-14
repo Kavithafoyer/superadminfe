@@ -11,7 +11,7 @@ export { getTenantName, normalizeApiUrl } from "./tenant";
 export const baseApi = createApi({
   reducerPath: "baseApi",
   baseQuery: async (args, api, extraOptions?: { skipAuth?: boolean }) => {
-    const tenantName = getTenantName() || 'pegatto_superadmin';
+    const tenantName = getTenantName() || "pegatto_superadmin";
     const primaryHost = normalizeApiUrl();
 
     const executeQuery = (host: string) => {
@@ -113,6 +113,20 @@ export const baseApi = createApi({
     "ActivationRecords",
     "SubscriptionCoupons",
     "Notifications",
+    "NotificationEvents",
+    "NotificationWorkflows",
+    "NotificationConditions",
+    "NotificationRecipients",
+    "NotificationTemplates",
+    "SLAPolicies",
+    "SLAEscalationLevels",
+    "TaskDefaults",
+    "AutoTaskRules",
+    "AssignmentRules",
+    "ApprovalRules",
+    "ApprovalLevels",
+    "WorkflowTemplates",
+    "WorkflowStages",
     "Approvals",
     "TenantApplications",
     "TenantOnboardings",
@@ -130,6 +144,20 @@ export const baseApi = createApi({
     "FoyertechCmsMedia",
     "FoyertechCmsEmailConfigs",
     "Leads",
+    "DemoRequests",
+    "PegattoCmsMedia",
+    "PegattoCmsAuthors",
+    "PegattoCmsCategories",
+    "PegattoCmsTags",
+    "PegattoCmsPosts",
+    "PegattoCmsLandingPages",
+    "PegattoCmsProductDemos",
+    "PegattoCmsComments",
+    "PegattoCmsNewsletter",
+    "PegattoCmsAssessmentTemplates",
+    "PegattoCmsAssessmentSubmissions",
+    "PegattoCmsEmailConfigs",
+    "PegattoCmsEmailSettings",
   ],
   endpoints: () => ({}),
 });

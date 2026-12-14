@@ -452,7 +452,7 @@ export function CustomerSupportDashboardScreen() {
             </button>
             <button
               type="button"
-              onClick={() => toast.info('Opening Knowledge Base')}
+              onClick={() => router.push('/knowledge-base')}
               className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer transition-colors"
             >
               <BookOpen className="h-5 w-5 text-[#6222cc]" />
