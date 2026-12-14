@@ -3,15 +3,15 @@
 import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
-export const TENANTS = ['Foyer Technology Pvt. Ltd.', 'Aana Solutions', 'NOVAC Technologies', 'Vyabi Solutions'];
+export const TENANTS: string[] = [];
 
-const SettingsTenant = createContext({ tenant: TENANTS[0], setTenant: (_name: string) => {} });
+const SettingsTenant = createContext({ tenant: '', setTenant: (_name: string) => {} });
 
 export function SettingsTenantProvider({ children }: { children: ReactNode }) {
-  const [tenant, setTenant] = useState(TENANTS[0]);
+  const [tenant, setTenant] = useState('');
   useEffect(() => {
     const lastTenant = sessionStorage.getItem('settings-master:tenant');
-    if (lastTenant && TENANTS.includes(lastTenant)) setTenant(lastTenant);
+    if (lastTenant) setTenant(lastTenant);
   }, []);
   function selectTenant(name: string) {
     sessionStorage.setItem('settings-master:tenant', name);

@@ -3,7 +3,6 @@ export interface TaxMasterRef {
   name: string;
   code: string;
   type: string;
-  rate: string;
   country: string;
   applies: string;
   active: boolean;
@@ -26,8 +25,8 @@ export const TRANSACTION_TYPES = [
   'Purchase',
   'Subscription',
   'Renewal',
-  'Add-on',
-  'Additional Storage',
+  'Addon',
+  'Storage',
   'Service',
 ] as const;
 
@@ -63,6 +62,7 @@ export interface TaxRuleRecord {
   priority: number;
   effectiveFrom: string;
   effectiveTo: string;
+  conditionObject?: Record<string, unknown>;
   conditions: TaxRuleCondition[];
   status: 'Draft' | 'Published' | 'Inactive';
 }
@@ -70,7 +70,7 @@ export interface TaxRuleRecord {
 export const MAPPING_TYPES = [
   'Product',
   'Plan',
-  'Add-on',
+  'Addon',
   'Storage',
   'Service',
 ] as const;
@@ -93,7 +93,7 @@ export interface TaxMappingRecord {
   taxRuleId: string;
   effectiveFrom: string;
   effectiveTo: string;
-  status: 'Active' | 'Inactive';
+  status: RateStatus;
 }
 
 export type ExemptionType = 'Full' | 'Partial' | 'Reduced';
@@ -102,6 +102,7 @@ export type ExemptionApprovalStatus = 'Pending' | 'Approved' | 'Rejected' | 'Rev
 export interface TaxExemptionRecord {
   id: string;
   accountId: string;
+  exemptionName: string;
   accountName: string;
   taxMasterId: string;
   exemptionType: ExemptionType;

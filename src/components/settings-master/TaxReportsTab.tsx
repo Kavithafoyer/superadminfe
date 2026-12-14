@@ -1,594 +1,114 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Building2,
-  ChartColumn,
-  ChevronLeft,
-  ChevronRight,
-  Coins,
-  Download,
-  FileText,
-  Layers,
-  Percent,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
+import { useState } from 'react';
+import { ChartColumn, Coins, FileText, Layers, Percent } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  fetchTaxReportInvoices,
-  type TaxInvoiceRow,
-} from '@/service/api/taxMastersApi';
+import { exportTax, useTaxSummaryQuery, type TaxInvoiceRow } from '@/service/api/taxMastersApi';
+import { useTaxTable } from './useTaxTable';
 import { SettingsPanel } from './SettingsControls';
 import { MasterKpiCard } from './SettingsMasterShared';
-import { metricsGrid } from './RuleControls';
 import { tableStyle } from './MasterRecords';
-import { TRANSACTION_TYPES, type TaxMasterRef } from './taxMastersTypes';
+import type { TaxMasterRef } from './taxMastersTypes';
 
-interface TaxReportsTabProps {
-  taxMasters: TaxMasterRef[];
-}
+const amount = (value: unknown) => value == null ? '—' :
+  Number(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-const PAGE_SIZE = 8;
-
-const formatCurrency = (val: number) =>
-  `₹${val.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-export function TaxReportsTab({ taxMasters }: TaxReportsTabProps) {
-  const [invoices, setInvoices] = useState<TaxInvoiceRow[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [countryFilter, setCountryFilter] = useState('');
-  const [taxTypeFilter, setTaxTypeFilter] = useState('');
-  const [customerFilter, setCustomerFilter] = useState('');
-  const [txTypeFilter, setTxTypeFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+export function TaxReportsTab({ taxMasters }: { taxMasters: TaxMasterRef[] }) {
+  const [detail, setDetail] = useState<TaxInvoiceRow | null>(null);
+  const [filters, setFilters] = useState<Record<string, string>>({});
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const invalidDates = Boolean(filters.fromdate) !== Boolean(filters.todate)
+    || Boolean(filters.fromdate && filters.fromdate > filters.todate);
+  const criteria = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
+  const totals = useTaxSummaryQuery(criteria, { skip: invalidDates });
+  const summary = totals.currentData?.summary as Record<string, number | string> | undefined;
+  const breakdown = (totals.currentData?.tax_breakdown ?? []) as Record<string, string | number>[];
+  const exemptions = (totals.currentData?.exemption_summary ?? {}) as Record<string, number>;
+  const table = useTaxTable('InvoiceTaxDetail', page, setPage, 10, search, invalidDates ? {} : criteria, taxMasters);
+  function change(key: string, value: string) {
+    setFilters(previous => ({ ...previous, [key]: value }));
+    setPage(1);
+    setDetail(null);
+  }
 
-  const loadData = () => {
-    setLoading(true);
-    fetchTaxReportInvoices()
-      .then((rows) => setInvoices(rows))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    fetchTaxReportInvoices()
-      .then((rows) => {
-        if (active) setInvoices(rows);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const countries = useMemo(
-    () => Array.from(new Set(invoices.map((i) => i.country).filter(Boolean))),
-    [invoices]
-  );
-  const customers = useMemo(
-    () => Array.from(new Set(invoices.map((i) => i.customerName).filter(Boolean))),
-    [invoices]
-  );
-  const taxTypes = useMemo(
-    () => Array.from(new Set(taxMasters.map((t) => t.type).filter(Boolean))),
-    [taxMasters]
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return invoices.filter((inv) => {
-      if (dateFrom && inv.invoiceDate && inv.invoiceDate < dateFrom) return false;
-      if (dateTo && inv.invoiceDate && inv.invoiceDate > dateTo) return false;
-      if (countryFilter && inv.country !== countryFilter) return false;
-      if (taxTypeFilter && !inv.taxName.toLowerCase().includes(taxTypeFilter.toLowerCase())) {
-        return false;
-      }
-      if (customerFilter && inv.customerName !== customerFilter) return false;
-      if (txTypeFilter && inv.transactionType.toLowerCase() !== txTypeFilter.toLowerCase()) {
-        return false;
-      }
-      if (statusFilter && inv.status.toLowerCase() !== statusFilter.toLowerCase()) {
-        return false;
-      }
-      if (
-        q &&
-        !inv.invoiceNumber.toLowerCase().includes(q) &&
-        !inv.customerName.toLowerCase().includes(q) &&
-        !inv.taxName.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    invoices,
-    dateFrom,
-    dateTo,
-    countryFilter,
-    taxTypeFilter,
-    customerFilter,
-    txTypeFilter,
-    statusFilter,
-    search,
-  ]);
-
-  const summary = useMemo(() => {
-    return filtered.reduce(
-      (acc, r) => ({
-        taxable: acc.taxable + r.taxableAmount,
-        tax: acc.tax + r.taxAmount,
-        cgst: acc.cgst + r.cgstAmount,
-        sgst: acc.sgst + r.sgstAmount,
-        igst: acc.igst + r.igstAmount,
-      }),
-      { taxable: 0, tax: 0, cgst: 0, sgst: 0, igst: 0 }
-    );
-  }, [filtered]);
-
-  const byTax = useMemo(() => {
-    const map = new Map<
-      string,
-      { taxName: string; taxRate: number; taxable: number; tax: number }
-    >();
-    filtered.forEach((inv) => {
-      const key = `${inv.taxName}-${inv.taxRate}`;
-      const existing = map.get(key) ?? {
-        taxName: inv.taxName,
-        taxRate: inv.taxRate,
-        taxable: 0,
-        tax: 0,
-      };
-      existing.taxable += inv.taxableAmount;
-      existing.tax += inv.taxAmount;
-      map.set(key, existing);
-    });
-    return Array.from(map.values());
-  }, [filtered]);
-
-  const byTransactionType = useMemo(() => {
-    return TRANSACTION_TYPES.map((tt) => {
-      const matching = filtered.filter(
-        (inv) =>
-          inv.transactionType.toLowerCase() === tt.toLowerCase() ||
-          (tt === 'Additional Storage' && inv.transactionType.toLowerCase().includes('storage'))
-      );
-      return {
-        type: tt,
-        count: matching.length,
-        taxable: matching.reduce((n, r) => n + r.taxableAmount, 0),
-        tax: matching.reduce((n, r) => n + r.taxAmount, 0),
-      };
-    });
-  }, [filtered]);
-
-  const byCustomer = useMemo(() => {
-    const map = new Map<
-      string,
-      { customerName: string; count: number; taxable: number; tax: number }
-    >();
-    filtered.forEach((inv) => {
-      const existing = map.get(inv.customerName) ?? {
-        customerName: inv.customerName,
-        count: 0,
-        taxable: 0,
-        tax: 0,
-      };
-      existing.count += 1;
-      existing.taxable += inv.taxableAmount;
-      existing.tax += inv.taxAmount;
-      map.set(inv.customerName, existing);
-    });
-    return Array.from(map.values());
-  }, [filtered]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const visibleRows = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
-  const handleExportCsv = () => {
-    if (filtered.length === 0) {
-      toast.info('No tax transaction rows to export.');
-      return;
-    }
-    const headers = [
-      'Invoice Number',
-      'Customer',
-      'Transaction Type',
-      'Tax Name',
-      'Tax Rate (%)',
-      'Taxable Amount',
-      'Tax Amount',
-      'Invoice Date',
-    ];
-    const rows = filtered.map((r) => [
-      r.invoiceNumber,
-      `"${r.customerName.replace(/"/g, '""')}"`,
-      r.transactionType,
-      `"${r.taxName.replace(/"/g, '""')}"`,
-      r.taxRate,
-      r.taxableAmount.toFixed(2),
-      r.taxAmount.toFixed(2),
-      r.invoiceDate,
-    ]);
-    const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `tax-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success('Tax report exported to CSV.');
-  };
-
-  return (
-    <div className="space-y-5">
-      {/* Top Filters */}
-      <SettingsPanel
-        title="Report Filters"
-        icon={ChartColumn}
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={loadData}
-              disabled={loading}
-            >
-              <RefreshCw className={`size-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleExportCsv}
-              className="bg-[#6222cc] text-white hover:bg-[#521bb0]"
-            >
-              <Download className="size-3.5 mr-1" />
-              Export CSV
-            </Button>
-          </div>
-        }
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Date From</span>
-            <Input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Date To</span>
-            <Input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
-                setPage(1);
-              }}
-            />
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Country</span>
-            <select
-              value={countryFilter}
-              onChange={(e) => {
-                setCountryFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-8 w-full rounded-md border bg-background px-2"
-            >
-              <option value="">All Countries</option>
-              {countries.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Tax Type</span>
-            <select
-              value={taxTypeFilter}
-              onChange={(e) => {
-                setTaxTypeFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-8 w-full rounded-md border bg-background px-2"
-            >
-              <option value="">All Tax Types</option>
-              {taxTypes.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Customer</span>
-            <select
-              value={customerFilter}
-              onChange={(e) => {
-                setCustomerFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-8 w-full rounded-md border bg-background px-2"
-            >
-              <option value="">All Customers</option>
-              {customers.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Transaction Type</span>
-            <select
-              value={txTypeFilter}
-              onChange={(e) => {
-                setTxTypeFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-8 w-full rounded-md border bg-background px-2"
-            >
-              <option value="">All Transactions</option>
-              {TRANSACTION_TYPES.map((tt) => (
-                <option key={tt} value={tt}>
-                  {tt}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Status</span>
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-8 w-full rounded-md border bg-background px-2"
-            >
-              <option value="">All Status</option>
-              <option value="Paid">Paid</option>
-              <option value="Pending">Pending</option>
-            </select>
-          </div>
-          <div>
-            <span className="text-[11px] font-medium text-slate-500">Search</span>
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 size-3.5 text-[#6222cc]" />
-              <Input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Invoice, customer or tax…"
-                className="pl-8"
-              />
-            </div>
-          </div>
-        </div>
-      </SettingsPanel>
-
-      {/* 5 Summary KPI Cards */}
-      <div className={metricsGrid}>
-        <MasterKpiCard
-          icon={Coins}
-          value={formatCurrency(summary.taxable)}
-          label="Total Taxable Amount"
-          tone="purple"
-        />
-        <MasterKpiCard
-          icon={Percent}
-          value={formatCurrency(summary.tax)}
-          label="Total Tax Collected"
-          tone="green"
-        />
-        <MasterKpiCard
-          icon={Layers}
-          value={formatCurrency(summary.cgst)}
-          label="CGST Collected"
-          tone="amber"
-        />
-        <MasterKpiCard
-          icon={Layers}
-          value={formatCurrency(summary.sgst)}
-          label="SGST Collected"
-          tone="sky"
-        />
-        <MasterKpiCard
-          icon={Layers}
-          value={formatCurrency(summary.igst)}
-          label="IGST Collected"
-          tone="rose"
-        />
+  return <div className="space-y-5">
+    <SettingsPanel title="Report Filters" icon={ChartColumn} actions={
+      <div className="flex gap-2">
+        <Button variant="outline" disabled={invalidDates} onClick={() => {
+          totals.refetch();
+          table.list.refetch();
+          setDetail(null);
+        }}>Refresh</Button>
+        <Button className="rounded-xl bg-[#6222cc] text-white hover:bg-[#521cb0]" disabled={invalidDates} onClick={async () => {
+          if (!await exportTax('TaxReport', criteria)) toast.error('Report export failed.');
+        }}>Export Report CSV</Button>
       </div>
-
-      {/* Section 1 & 2: Tax Collection Summary + Tax by Transaction Type */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        <SettingsPanel title="Tax Collection Summary" icon={Percent}>
-          <div className="overflow-x-auto">
-            <table className={tableStyle}>
-              <thead>
-                <tr>
-                  <th>Tax Name</th>
-                  <th>Taxable Amount</th>
-                  <th>Tax Rate</th>
-                  <th>Tax Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {byTax.map((row) => (
-                  <tr key={`${row.taxName}-${row.taxRate}`}>
-                    <td className="font-semibold">{row.taxName}</td>
-                    <td>{formatCurrency(row.taxable)}</td>
-                    <td>{row.taxRate}%</td>
-                    <td className="font-semibold">{formatCurrency(row.tax)}</td>
-                  </tr>
-                ))}
-                {byTax.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-6 text-center text-muted-foreground">
-                      {loading ? 'Loading invoice tax data…' : 'No tax collection data available.'}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </SettingsPanel>
-
-        <SettingsPanel title="Tax by Transaction Type" icon={Layers}>
-          <div className="overflow-x-auto">
-            <table className={tableStyle}>
-              <thead>
-                <tr>
-                  <th>Transaction Type</th>
-                  <th>Invoices</th>
-                  <th>Taxable Amount</th>
-                  <th>Tax Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {byTransactionType.map((row) => (
-                  <tr key={row.type}>
-                    <td className="font-semibold">{row.type}</td>
-                    <td>{row.count}</td>
-                    <td>{formatCurrency(row.taxable)}</td>
-                    <td className="font-semibold">{formatCurrency(row.tax)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </SettingsPanel>
+    }>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {['fromdate', 'todate'].map(key => <label key={key} className="text-xs">
+          {key === 'fromdate' ? 'Created from' : 'Created through'}
+          <Input type="date" value={filters[key] ?? ''} onChange={e => change(key, e.target.value)} />
+        </label>)}
+        {Object.entries({ Country: taxMasters.map(t => t.country), Tax_Type: taxMasters.map(t => t.type) })
+          .map(([key, values]) => <label key={key} className="grid text-xs">{key.replace('_', ' ')}
+            <select className="h-8 rounded-md border bg-background px-2" value={filters[key] ?? ''}
+              onChange={e => change(key, e.target.value)}>
+              <option value="">All</option>
+              {[...new Set(values.filter(Boolean))].map(v => <option key={v}>{v}</option>)}
+            </select>
+          </label>)}
       </div>
-
-      {/* Section 3: Tax by Customer */}
-      <SettingsPanel title="Tax by Customer" icon={Building2}>
-        <div className="overflow-x-auto">
-          <table className={tableStyle}>
-            <thead>
-              <tr>
-                <th>Customer Name</th>
-                <th>Invoice Count</th>
-                <th>Taxable Amount</th>
-                <th>Tax Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {byCustomer.map((row) => (
-                <tr key={row.customerName}>
-                  <td className="font-semibold">{row.customerName}</td>
-                  <td>{row.count}</td>
-                  <td>{formatCurrency(row.taxable)}</td>
-                  <td className="font-semibold">{formatCurrency(row.tax)}</td>
-                </tr>
-              ))}
-              {byCustomer.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-muted-foreground">
-                    {loading ? 'Loading customer tax summary…' : 'No customer invoice data available.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+      {invalidDates && <p role="alert">Select both dates with the start on or before the end.</p>}
+    </SettingsPanel>
+    {!invalidDates && <>
+      {totals.isError && <p role="alert">Could not load the report. Use Refresh to retry.</p>}
+      {totals.isFetching && <p role="status">Loading report…</p>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <MasterKpiCard icon={Layers} label="Invoice Tax Entries" value={summary?.invoice_tax_entries ?? '—'} tone="purple" />
+        <MasterKpiCard icon={Coins} label="Taxable Amount" value={amount(summary?.total_taxable_amount)} tone="sky" />
+        <MasterKpiCard icon={Percent} label="Tax Amount" value={amount(summary?.total_tax_amount)} tone="green" />
+        <MasterKpiCard icon={FileText} label="Billed Amount" value={amount(summary?.total_billed_amount)} tone="amber" />
+      </div>
+      <SettingsPanel title="Tax Breakdown" icon={ChartColumn}>
+        <div className="overflow-x-auto"><table className={tableStyle}>
+          <thead><tr>{['Tax Code','Tax Name','Tax Type','Entries','Taxable','Tax','Billed'].map(k => <th key={k}>{k}</th>)}</tr></thead>
+          <tbody>{breakdown.map((r, i) => <tr key={i}>
+            <td>{r.Tax_Code}</td><td>{r.Tax_Name}</td><td>{r.Tax_Id__Tax_Type}</td><td>{r.invoice_count}</td>
+            <td>{amount(r.taxable_amount)}</td><td>{amount(r.tax_amount)}</td><td>{amount(r.total_amount)}</td>
+          </tr>)}</tbody>
+        </table></div>
+        {summary && !breakdown.length && <p>No matching tax entries.</p>}
+        {Object.keys(exemptions).length > 0 && <p className="text-xs">Exemptions across all dates and countries · {
+          Object.entries(exemptions).map(([label, count]) => label + ' ' + count).join(' · ')
+        }</p>}
+      </SettingsPanel>
+      <SettingsPanel title={'Tax Transaction Details (' + table.count + ')'} icon={FileText} actions={table.tools}>
+        <Input value={search} aria-label="Search tax details" placeholder="Search details by tax name, code or method"
+          onChange={e => { setSearch(e.target.value); setPage(1); setDetail(null); }} />
+        {detail && <div className="rounded-md border p-3 text-sm">
+          <Button className="float-right" variant="outline" onClick={() => setDetail(null)}>Close</Button>
+          <strong>{detail.invoiceNumber} · {detail.taxName} ({detail.taxRate}%)</strong>
+          <p>{detail.calculationMethod} · Taxable {amount(detail.taxableAmount)} · Tax {amount(detail.taxAmount)} · Total {amount(detail.totalAmount)}</p>
+        </div>}
+        <div className="overflow-x-auto"><table className={tableStyle}>
+          <thead><tr>{['Invoice','Tax Code','Tax Name','Rate','Method','Taxable','Tax','Total','Created'].map(k => <th key={k}>{k}</th>)}</tr></thead>
+          <tbody>{table.visible.map(row => <tr key={row.id}>
+            <td><button className="text-purple-700 underline" onClick={() => table.edit(row.id, item =>
+              setDetail({ ...item, invoiceNumber: row.invoiceNumber }))}>{row.invoiceNumber}</button></td>
+            <td>{row.taxCode}</td><td>{row.taxName}</td><td>{row.taxRate}%</td><td>{row.calculationMethod}</td>
+            <td>{amount(row.taxableAmount)}</td><td>{amount(row.taxAmount)}</td><td>{amount(row.totalAmount)}</td>
+            <td>{row.createdDate.slice(0, 10)}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <div className="flex items-center justify-between">
+          <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          {table.safePage} / {table.totalPages}
+          <Button variant="outline" disabled={page >= table.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
         </div>
       </SettingsPanel>
-
-      {/* Section 4: Tax Transaction Details */}
-      <SettingsPanel title={`Tax Transaction Details (${filtered.length})`} icon={FileText}>
-        <div className="overflow-x-auto">
-          <table className={tableStyle}>
-            <thead>
-              <tr>
-                <th>Invoice Number</th>
-                <th>Customer</th>
-                <th>Transaction Type</th>
-                <th>Tax Name</th>
-                <th>Tax Rate</th>
-                <th>Taxable Amount</th>
-                <th>Tax Amount</th>
-                <th>Invoice Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((row) => (
-                <tr key={row.id}>
-                  <td className="font-semibold">{row.invoiceNumber}</td>
-                  <td>{row.customerName}</td>
-                  <td>{row.transactionType}</td>
-                  <td>{row.taxName}</td>
-                  <td>{row.taxRate}%</td>
-                  <td>{formatCurrency(row.taxableAmount)}</td>
-                  <td className="font-semibold">{formatCurrency(row.taxAmount)}</td>
-                  <td className="whitespace-nowrap">{row.invoiceDate || '—'}</td>
-                </tr>
-              ))}
-              {visibleRows.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-muted-foreground">
-                    {loading
-                      ? 'Loading invoice tax transactions…'
-                      : 'No tax transactions found for the selected filters.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="flex items-center justify-between pt-2 text-xs text-slate-500">
-          <span>
-            Showing {filtered.length ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
-            {(safePage - 1) * PAGE_SIZE + visibleRows.length} of {filtered.length} transactions
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              disabled={safePage <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              <ChevronLeft className="size-3.5" />
-            </Button>
-            <span>
-              {safePage} / {totalPages}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              <ChevronRight className="size-3.5" />
-            </Button>
-          </div>
-        </div>
-      </SettingsPanel>
-    </div>
-  );
+    </>}
+  </div>;
 }

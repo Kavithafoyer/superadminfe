@@ -1,5 +1,8 @@
 'use client';
 
+import { useTaxRateKpiQuery } from '@/service/api/taxMastersApi';
+import { useTaxTable } from './useTaxTable';
+
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -13,10 +16,12 @@ import {
   Percent,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { SettingsField, SettingsPanel } from './SettingsControls';
@@ -27,10 +32,9 @@ import type { RateStatus, TaxMasterRef, TaxRateRecord } from './taxMastersTypes'
 interface TaxRatesTabProps {
   taxMasters: TaxMasterRef[];
   rates: TaxRateRecord[];
-  onSaveRates: (next: TaxRateRecord[], mode: 'draft' | 'published') => void;
 }
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 const STATUS_BADGE: Record<RateStatus, string> = {
   Published: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -54,7 +58,7 @@ function hasOverlappingPeriod(
   });
 }
 
-export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps) {
+export function TaxRatesTab({ taxMasters, rates }: TaxRatesTabProps) {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [countryFilter, setCountryFilter] = useState('');
@@ -62,12 +66,13 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
   const [page, setPage] = useState(1);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaxRateRecord | null>(null);
   const [form, setForm] = useState<Omit<TaxRateRecord, 'id'>>({
     taxMasterId: taxMasters[0]?.id ?? '',
     rate: '',
     effectiveFrom: '',
     effectiveTo: '',
-    version: 'v1.0',
+    version: '1',
     changeReason: '',
     status: 'Draft',
   });
@@ -89,46 +94,14 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
     [taxMasters]
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rates.filter((r) => {
-      const tm = taxMap.get(r.taxMasterId);
-      const name = tm?.name ?? '';
-      const code = tm?.code ?? '';
-      const type = tm?.type ?? '';
-      const country = tm?.country ?? '';
-      const matchesSearch =
-        !q ||
-        name.toLowerCase().includes(q) ||
-        code.toLowerCase().includes(q) ||
-        r.version.toLowerCase().includes(q);
-      const matchesType = !typeFilter || type === typeFilter;
-      const matchesCountry = !countryFilter || country === countryFilter;
-      const matchesStatus = !statusFilter || r.status === statusFilter;
-      return matchesSearch && matchesType && matchesCountry && matchesStatus;
-    });
-  }, [rates, taxMap, search, typeFilter, countryFilter, statusFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const { visible, count, totalPages, safePage, tools, edit, commit } = useTaxTable(
+    'TaxRate', page, setPage, PAGE_SIZE, search,
+    { Tax_Type: typeFilter, Country: countryFilter, Status: statusFilter }, taxMasters
+  );
 
   const today = new Date().toISOString().slice(0, 10);
-  const in30Days = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-
-  const kpis = useMemo(() => {
-    const published = rates.filter((r) => r.status === 'Published').length;
-    const draft = rates.filter((r) => r.status === 'Draft').length;
-    const inactive = rates.filter((r) => r.status === 'Inactive').length;
-    const expiring = rates.filter(
-      (r) =>
-        r.status === 'Published' &&
-        Boolean(r.effectiveTo) &&
-        r.effectiveTo >= today &&
-        r.effectiveTo <= in30Days
-    ).length;
-    return { total: rates.length, published, draft, expiring, inactive };
-  }, [rates, today, in30Days]);
+  const kpi = useTaxRateKpiQuery(undefined, { refetchOnMountOrArgChange: true });
+  const kpis = kpi.currentData;
 
   const resetForm = () => {
     setEditingId(null);
@@ -137,7 +110,7 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
       rate: '',
       effectiveFrom: '',
       effectiveTo: '',
-      version: `v${rates.length + 1}.0`,
+      version: String(rates.length + 1),
       changeReason: '',
       status: 'Draft',
     });
@@ -156,7 +129,7 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
     });
   };
 
-  const handleSave = (targetStatus: RateStatus) => {
+  const handleSave = async (targetStatus: RateStatus) => {
     if (isPublishedLocked && targetStatus === 'Published') {
       toast.error('Published historical rates cannot be overwritten. Create a new version instead.');
       return;
@@ -165,8 +138,12 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
       toast.error('Please select a Tax Master.');
       return;
     }
+    if (!/^[1-9]\d*$/.test(form.version) || Number(form.version) > 2147483647) {
+      toast.error('Enter a positive integer version.');
+      return;
+    }
     const numericRate = Number(form.rate);
-    if (form.rate === '' || !Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100) {
+    if (!/^\d{1,3}(\.\d{1,4})?$/.test(form.rate) || !Number.isFinite(numericRate) || numericRate < 0 || numericRate > 100) {
       toast.error('Enter a valid tax rate percentage between 0 and 100.');
       return;
     }
@@ -182,10 +159,10 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
     const record: TaxRateRecord = {
       id: editingId ?? crypto.randomUUID(),
       taxMasterId: form.taxMasterId,
-      rate: numericRate.toFixed(2),
+      rate: form.rate,
       effectiveFrom: form.effectiveFrom,
       effectiveTo: form.effectiveTo,
-      version: form.version.trim() || 'v1.0',
+      version: form.version.trim() || '1',
       changeReason: form.changeReason.trim(),
       status: targetStatus,
     };
@@ -195,31 +172,30 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
       return;
     }
 
-    const next = editingId
-      ? rates.map((r) => (r.id === editingId ? record : r))
-      : [record, ...rates];
-
-    onSaveRates(next, targetStatus === 'Draft' ? 'draft' : 'published');
-    resetForm();
+    if (await commit(editingId ?? undefined, record)) resetForm();
   };
 
   return (
     <div className="space-y-5">
-      <div className={metricsGrid}>
-        <MasterKpiCard icon={Percent} value={kpis.total} label="Total Rates" tone="purple" />
-        <MasterKpiCard icon={CheckCircle2} value={kpis.published} label="Published Rates" tone="green" />
-        <MasterKpiCard icon={FileText} value={kpis.draft} label="Draft Rates" tone="amber" />
-        <MasterKpiCard icon={Clock} value={kpis.expiring} label="Expiring Rates" tone="sky" />
-        <MasterKpiCard icon={PauseCircle} value={kpis.inactive} label="Inactive Rates" tone="rose" />
+      {kpi.isError && <p role="alert">Unable to load rates counts.{' '}
+        <Button type="button" variant="outline" size="sm" onClick={() => kpi.refetch()}>Retry</Button>
+      </p>}
+      <div className={metricsGrid} aria-busy={kpi.isFetching}>
+        <MasterKpiCard icon={Percent} value={kpis?.total ?? '\u2014'} label="Total Rates" tone="purple" />
+        <MasterKpiCard icon={CheckCircle2} value={kpis?.published ?? '\u2014'} label="Published Rates" tone="green" />
+        <MasterKpiCard icon={FileText} value={kpis?.draft ?? '\u2014'} label="Draft Rates" tone="amber" />
+        <MasterKpiCard icon={Clock} value={kpis?.expiring ?? '\u2014'} label="Expiring Rates" tone="sky" />
+        <MasterKpiCard icon={PauseCircle} value={kpis?.inactive ?? '\u2014'} label="Inactive Rates" tone="rose" />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Tax Rates List */}
         <div className="xl:col-span-8">
           <SettingsPanel
-            title={`Tax Rates List (${filtered.length})`}
+            title={`Tax Rates List (${count})`}
             icon={Layers}
-            actions={
+            actions={<div className="flex flex-wrap gap-2">
+              {tools}
               <Button
                 type="button"
                 size="sm"
@@ -229,7 +205,7 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
                 <Plus className="size-4 mr-1" />
                 Add Tax Rate
               </Button>
-            }
+            </div>}
           >
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-44 flex-1">
@@ -240,7 +216,7 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
                     setSearch(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search by tax name, code or version…"
+                  placeholder="Search by tax name, code or status…"
                   className="pl-8"
                 />
               </div>
@@ -348,11 +324,19 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
                         <td className="py-2.5 px-2 text-right">
                           <button
                             type="button"
-                            onClick={() => handleEdit(r)}
+                            onClick={() => edit(r.id, handleEdit)}
                             aria-label={`Edit ${tm?.name ?? 'rate'} ${r.version}`}
                             className="p-1 text-[#6222cc] hover:text-[#521bb0] cursor-pointer"
                           >
                             <Pencil className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(r)}
+                            aria-label={`Delete ${tm?.name ?? 'rate'} ${r.version}`}
+                            className="p-1 text-rose-600 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -371,8 +355,8 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
 
             <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
               <span>
-                Showing {filtered.length ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
-                {(safePage - 1) * PAGE_SIZE + visible.length} of {filtered.length} rates
+                Showing {count ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
+                {(safePage - 1) * PAGE_SIZE + visible.length} of {count} rates
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -436,7 +420,7 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
                 type="number"
                 min="0"
                 max="100"
-                step="0.01"
+                step="0.0001"
                 disabled={isPublishedLocked}
                 value={form.rate}
                 onChange={(e) => setForm((f) => ({ ...f, rate: e.target.value }))}
@@ -467,7 +451,7 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
                 disabled={isPublishedLocked}
                 value={form.version}
                 onChange={(e) => setForm((f) => ({ ...f, version: e.target.value }))}
-                placeholder="v1.0"
+                placeholder="1"
               />
             </SettingsField>
 
@@ -502,20 +486,11 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
                 <>
                   <Button
                     type="button"
-                    variant="outline"
                     size="sm"
-                    onClick={() => handleSave('Draft')}
-                    className="border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50"
-                  >
-                    Save as Draft
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => handleSave('Published')}
+                    onClick={() => handleSave(form.status)}
                     className="bg-[#6222cc] text-white hover:bg-[#521bb0]"
                   >
-                    Publish Rate
+                    Save Rate
                   </Button>
                 </>
               )}
@@ -523,6 +498,18 @@ export function TaxRatesTab({ taxMasters, rates, onSaveRates }: TaxRatesTabProps
           </SettingsPanel>
         </div>
       </div>
+      <ConfirmDeleteDialog
+        isOpen={!!deleteTarget}
+        title="Delete Tax Rate"
+        description={deleteTarget ? `Delete tax rate version “${deleteTarget.version}”? This action cannot be undone.` : undefined}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (await commit(target.id) && editingId === target.id) resetForm();
+        }}
+      />
     </div>
   );
 }

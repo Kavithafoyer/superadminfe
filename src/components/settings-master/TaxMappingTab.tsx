@@ -1,5 +1,7 @@
 'use client';
 
+import { useTaxTable } from './useTaxTable';
+
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -13,10 +15,12 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import {
   Dialog,
   DialogContent,
@@ -26,6 +30,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
+  useTaxMappingKpiQuery,
+  useTaxUnmappedItemsQuery,
+  type UnmappedTaxItem,
   fetchTaxDropdownAddons,
   fetchTaxDropdownPlans,
   fetchTaxDropdownProducts,
@@ -49,23 +56,33 @@ import {
 interface TaxMappingTabProps {
   taxMasters: TaxMasterRef[];
   rules: TaxRuleRecord[];
-  mappings: TaxMappingRecord[];
-  onSaveMappings: (next: TaxMappingRecord[], mode: 'draft' | 'published') => void;
 }
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 export function TaxMappingTab({
   taxMasters,
   rules,
-  mappings,
-  onSaveMappings,
 }: TaxMappingTabProps) {
   const [products, setProducts] = useState<TaxDropdownProduct[]>([]);
   const [plans, setPlans] = useState<TaxDropdownPlan[]>([]);
   const [addons, setAddons] = useState<TaxDropdownAddon[]>([]);
   const [storages, setStorages] = useState<TaxDropdownStorage[]>([]);
   const [loadingLookups, setLoadingLookups] = useState(true);
+
+  const [unmappedOpen, setUnmappedOpen] = useState(false);
+  const [itemSearch, setItemSearch] = useState('');
+  const [itemType, setItemType] = useState('');
+  const ruleSelect = React.useRef<HTMLSelectElement>(null);
+  const card = React.useRef<HTMLButtonElement>(null);
+  const assigning = React.useRef(false);
+  const unmapped = useTaxUnmappedItemsQuery(undefined, {
+    skip: !unmappedOpen, refetchOnMountOrArgChange: true,
+  });
+  const items = unmapped.currentData ?? [];
+  const term = itemSearch.trim().toLowerCase();
+  const matchingItems = items.filter(item => (!itemType || item.type === itemType) &&
+    [item.name, item.code, item.productName].some(text => text.toLowerCase().includes(term)));
 
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
@@ -75,6 +92,7 @@ export function TaxMappingTab({
   const [page, setPage] = useState(1);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaxMappingRecord | null>(null);
   const [viewing, setViewing] = useState<TaxMappingRecord | null>(null);
   const [form, setForm] = useState<Omit<TaxMappingRecord, 'id'>>({
     mappingName: '',
@@ -91,7 +109,7 @@ export function TaxMappingTab({
     taxRuleId: rules[0]?.id ?? '',
     effectiveFrom: '',
     effectiveTo: '',
-    status: 'Active',
+    status: 'Published',
   });
 
   useEffect(() => {
@@ -134,60 +152,20 @@ export function TaxMappingTab({
   }, [plans, form.productId]);
 
   const targetDisplay = (m: TaxMappingRecord) => {
-    if (m.mappingType === 'Product') return m.productName || '—';
-    if (m.mappingType === 'Plan') return m.planName || m.productName || '—';
-    if (m.mappingType === 'Add-on') return m.addonName || '—';
+    if (m.mappingType === 'Product') return products.find(p => p.id === m.productId)?.name || m.productName || m.productId;
+    if (m.mappingType === 'Plan') return plans.find(p => p.id === m.planId)?.name || m.planName || m.planId;
+    if (m.mappingType === 'Addon') return m.addonName || '—';
     if (m.mappingType === 'Storage') return m.storageName || '—';
     return m.serviceName || '—';
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return mappings.filter((m) => {
-      const rule = ruleMap.get(m.taxRuleId);
-      const tm = rule ? taxMap.get(rule.taxMasterId) : undefined;
-      const target = targetDisplay(m);
-      const matchesSearch =
-        !q ||
-        m.mappingName.toLowerCase().includes(q) ||
-        target.toLowerCase().includes(q) ||
-        (rule?.ruleName ?? '').toLowerCase().includes(q) ||
-        (tm?.name ?? '').toLowerCase().includes(q);
-      const matchesType = !typeFilter || m.mappingType === typeFilter;
-      const matchesProduct = !productFilter || m.productId === productFilter;
-      const matchesRule = !ruleFilter || m.taxRuleId === ruleFilter;
-      const matchesStatus = !statusFilter || m.status === statusFilter;
-      return (
-        matchesSearch &&
-        matchesType &&
-        matchesProduct &&
-        matchesRule &&
-        matchesStatus
-      );
-    });
-  }, [mappings, ruleMap, taxMap, search, typeFilter, productFilter, ruleFilter, statusFilter]);
+  const { visible, count, totalPages, safePage, tools, edit, commit } = useTaxTable(
+    'TaxMapping', page, setPage, PAGE_SIZE, search,
+    { Mapping_Type: typeFilter, Product_Id: productFilter, TaxRule_Id: ruleFilter, Status: statusFilter },
+  );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
-  const kpis = useMemo(() => {
-    const productMappings = mappings.filter((m) => m.mappingType === 'Product').length;
-    const planMappings = mappings.filter((m) => m.mappingType === 'Plan').length;
-    const activeMappings = mappings.filter((m) => m.status === 'Active').length;
-    const mappedProductIds = new Set(mappings.map((m) => m.productId).filter(Boolean));
-    const mappedPlanIds = new Set(mappings.map((m) => m.planId).filter(Boolean));
-    const unmapped =
-      products.filter((p) => !mappedProductIds.has(p.id)).length +
-      plans.filter((p) => !mappedPlanIds.has(p.id)).length;
-    return {
-      total: mappings.length,
-      productMappings,
-      planMappings,
-      activeMappings,
-      unmapped,
-    };
-  }, [mappings, products, plans]);
+  const kpi = useTaxMappingKpiQuery(undefined, { refetchOnMountOrArgChange: true });
+  const kpis = kpi.currentData;
 
   const resetForm = () => {
     setEditingId(null);
@@ -206,8 +184,24 @@ export function TaxMappingTab({
       taxRuleId: rules[0]?.id ?? '',
       effectiveFrom: '',
       effectiveTo: '',
-      status: 'Active',
+      status: 'Published',
     });
+  };
+
+  const assignItem = (item: UnmappedTaxItem) => {
+    resetForm();
+    setForm(previous => ({
+      ...previous,
+      mappingType: item.type,
+      mappingName: item.name.slice(0, 200),
+      productId: item.productId,
+      productName: item.productName,
+      planId: item.type === 'Plan' ? item.id : '',
+      planName: item.type === 'Plan' ? item.name : '',
+      taxRuleId: '',
+    }));
+    assigning.current = true;
+    setUnmappedOpen(false);
   };
 
   const handleEdit = (m: TaxMappingRecord) => {
@@ -231,7 +225,7 @@ export function TaxMappingTab({
     });
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.mappingName.trim()) {
       toast.error('Mapping Name is required.');
@@ -249,7 +243,7 @@ export function TaxMappingTab({
       toast.error('Please select a Plan.');
       return;
     }
-    if (form.mappingType === 'Add-on' && !form.addonId) {
+    if (form.mappingType === 'Addon' && !form.addonId) {
       toast.error('Please select an Add-on.');
       return;
     }
@@ -277,31 +271,40 @@ export function TaxMappingTab({
       serviceName: form.serviceName.trim(),
     };
 
-    const next = editingId
-      ? mappings.map((m) => (m.id === editingId ? record : m))
-      : [record, ...mappings];
-
-    onSaveMappings(next, 'published');
-    resetForm();
+    if (await commit(editingId ?? undefined, record)) resetForm();
   };
 
   return (
     <div className="space-y-5">
-      <div className={metricsGrid}>
-        <MasterKpiCard icon={Link2} value={kpis.total} label="Total Mappings" tone="purple" />
-        <MasterKpiCard icon={Package} value={kpis.productMappings} label="Product Mappings" tone="green" />
-        <MasterKpiCard icon={Layers} value={kpis.planMappings} label="Plan Mappings" tone="amber" />
-        <MasterKpiCard icon={CheckCircle2} value={kpis.activeMappings} label="Active Mappings" tone="sky" />
-        <MasterKpiCard icon={AlertCircle} value={kpis.unmapped} label="Unmapped Items" tone="rose" />
+      {kpi.isError && <p role="alert">Unable to load mapping counts.{' '}
+        <Button type="button" variant="outline" size="sm" onClick={() => kpi.refetch()}>Retry</Button>
+      </p>}
+      <div className={metricsGrid} aria-busy={kpi.isFetching}>
+        <MasterKpiCard icon={Link2} value={kpis?.total ?? '\u2014'} label="Total Mappings" tone="purple" />
+        <MasterKpiCard icon={Package} value={kpis?.product_mappings ?? '\u2014'} label="Product Mappings" tone="green" />
+        <MasterKpiCard icon={Layers} value={kpis?.plan_mappings ?? '\u2014'} label="Plan Mappings" tone="amber" />
+        <MasterKpiCard icon={CheckCircle2} value={kpis?.active_mappings ?? '\u2014'} label="Active Mappings" tone="sky" />
+        <button type="button" ref={card} aria-haspopup="dialog"
+          className="relative rounded-2xl text-left transition hover:ring-2 hover:ring-rose-300 focus-visible:ring-2 focus-visible:ring-rose-500"
+          onClick={() => {
+            assigning.current = false;
+            setItemSearch('');
+            setItemType('');
+            setUnmappedOpen(true);
+          }}>
+          <MasterKpiCard icon={AlertCircle} value={kpis?.unmapped ?? '\u2014'} label="Unmapped Items" tone="rose" />
+          <ChevronRight className="absolute right-3 top-1/2 size-4 -translate-y-1/2 text-rose-600" />
+        </button>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Tax Mapping List */}
         <div className="xl:col-span-8">
           <SettingsPanel
-            title={`Tax Mapping List (${filtered.length})`}
+            title={`Tax Mapping List (${count})`}
             icon={Link2}
-            actions={
+            actions={<div className="flex flex-wrap gap-2">
+              {tools}
               <Button
                 type="button"
                 size="sm"
@@ -311,7 +314,7 @@ export function TaxMappingTab({
                 <Plus className="size-4 mr-1" />
                 Add Mapping
               </Button>
-            }
+            </div>}
           >
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-44 flex-1">
@@ -322,7 +325,7 @@ export function TaxMappingTab({
                     setSearch(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search by mapping, product, rule or tax…"
+                  placeholder="Search by mapping, reference or status…"
                   className="pl-8"
                 />
               </div>
@@ -384,7 +387,7 @@ export function TaxMappingTab({
                 className="h-8 rounded-md border border-input bg-background px-2 text-xs"
               >
                 <option value="">Status: All</option>
-                <option value="Active">Active</option>
+                <option value="Published">Published</option><option value="Draft">Draft</option>
                 <option value="Inactive">Inactive</option>
               </select>
             </div>
@@ -437,7 +440,7 @@ export function TaxMappingTab({
                           <span
                             className={cn(
                               'inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold',
-                              m.status === 'Active'
+                              m.status === 'Published'
                                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                 : 'bg-slate-100 text-slate-600 border-slate-200'
                             )}
@@ -448,7 +451,7 @@ export function TaxMappingTab({
                         <td className="py-2.5 px-2 text-right whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setViewing(m)}
+                            onClick={() => edit(m.id, setViewing)}
                             aria-label={`View ${m.mappingName}`}
                             className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
                           >
@@ -456,11 +459,19 @@ export function TaxMappingTab({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleEdit(m)}
+                            onClick={() => edit(m.id, handleEdit)}
                             aria-label={`Edit ${m.mappingName}`}
                             className="p-1 text-[#6222cc] hover:text-[#521bb0] cursor-pointer"
                           >
                             <Pencil className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(m)}
+                            aria-label={`Delete ${m.mappingName}`}
+                            className="p-1 text-rose-600 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -479,8 +490,8 @@ export function TaxMappingTab({
 
             <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
               <span>
-                Showing {filtered.length ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
-                {(safePage - 1) * PAGE_SIZE + visible.length} of {filtered.length} mappings
+                Showing {count ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
+                {(safePage - 1) * PAGE_SIZE + visible.length} of {count} mappings
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -579,6 +590,9 @@ export function TaxMappingTab({
                           ? 'Select Product'
                           : 'No products available'}
                     </option>
+                    {form.productId && !products.some(p => p.id === form.productId) && (
+                      <option value={form.productId}>{form.productName || form.productId}</option>
+                    )}
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
@@ -610,6 +624,9 @@ export function TaxMappingTab({
                           ? 'Select Plan'
                           : 'No plans available'}
                     </option>
+                    {form.planId && !filteredPlansForSelectedProduct.some(p => p.id === form.planId) && (
+                      <option value={form.planId}>{form.planName || form.planId}</option>
+                    )}
                     {filteredPlansForSelectedProduct.map((pl) => (
                       <option key={pl.id} value={pl.id}>
                         {pl.name}
@@ -619,7 +636,7 @@ export function TaxMappingTab({
                 </SettingsField>
               )}
 
-              {form.mappingType === 'Add-on' && (
+              {form.mappingType === 'Addon' && (
                 <SettingsField label="Add-on" required>
                   <select
                     value={form.addonId}
@@ -693,6 +710,7 @@ export function TaxMappingTab({
 
               <SettingsField label="Tax Rule" required>
                 <select
+                  ref={ruleSelect}
                   value={form.taxRuleId}
                   onChange={(e) => setForm((f) => ({ ...f, taxRuleId: e.target.value }))}
                   className="h-8 w-full rounded-md border bg-background px-2 text-xs"
@@ -735,7 +753,7 @@ export function TaxMappingTab({
                   }
                   className="h-8 w-full rounded-md border bg-background px-2 text-xs"
                 >
-                  <option value="Active">Active</option>
+                  <option value="Published">Published</option><option value="Draft">Draft</option>
                   <option value="Inactive">Inactive</option>
                 </select>
               </SettingsField>
@@ -756,6 +774,49 @@ export function TaxMappingTab({
           </SettingsPanel>
         </div>
       </div>
+
+      <Dialog open={unmappedOpen} onOpenChange={setUnmappedOpen}>
+        <DialogContent className="sm:max-w-xl" finalFocus={() => assigning.current ? ruleSelect.current : card.current}>
+          <DialogHeader>
+            <DialogTitle>Unmapped Items</DialogTitle>
+            <DialogDescription>
+              Choose a product or plan to start a new mapping. Select a tax rule and effective date, then save.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <Input aria-label="Search unmapped items" placeholder="Search by name, code or product"
+              value={itemSearch} onChange={e => setItemSearch(e.target.value)} />
+            <select aria-label="Unmapped item type" className="rounded-md border bg-background px-2 text-sm"
+              value={itemType} onChange={e => setItemType(e.target.value)}>
+              <option value="">All types</option>
+              <option value="Product">Products</option>
+              <option value="Plan">Plans</option>
+            </select>
+          </div>
+          {unmapped.isFetching ? <p role="status">Loading unmapped items...</p>
+            : unmapped.isError ? <div role="alert">Unable to load unmapped items.{' '}
+              <Button variant="outline" size="sm" onClick={() => unmapped.refetch()}>Retry</Button>
+            </div>
+            : !items.length ? <p>All products and plans have a mapping.</p>
+            : !matchingItems.length ? <p>No items match these filters.</p>
+            : <>
+              <p className="text-xs text-muted-foreground">Showing {matchingItems.length} of {items.length} unmapped items</p>
+              <ul className="max-h-[50vh] divide-y overflow-y-auto">
+                {matchingItems.map(item => <li key={item.type + item.id} className="flex items-center gap-3 py-3">
+                  <span className="w-16 rounded-md bg-muted py-1 text-center text-xs">{item.type}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-medium">{item.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {[item.code || '#' + item.id, item.type === 'Plan' && item.productName].filter(Boolean).join(' / ')}
+                    </p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" aria-label={'Assign tax rule to ' + item.name}
+                    onClick={() => assignItem(item)}>Assign tax rule</Button>
+                </li>)}
+              </ul>
+            </>}
+        </DialogContent>
+      </Dialog>
 
       {/* View Mapping Modal */}
       <Dialog open={Boolean(viewing)} onOpenChange={() => setViewing(null)}>
@@ -790,6 +851,18 @@ export function TaxMappingTab({
           )}
         </DialogContent>
       </Dialog>
+      <ConfirmDeleteDialog
+        isOpen={!!deleteTarget}
+        title="Delete Tax Mapping"
+        description={deleteTarget ? `Delete tax mapping “${deleteTarget.mappingName}”? This action cannot be undone.` : undefined}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (await commit(target.id) && editingId === target.id) resetForm();
+        }}
+      />
     </div>
   );
 }
