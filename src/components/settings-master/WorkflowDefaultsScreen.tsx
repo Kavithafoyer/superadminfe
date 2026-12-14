@@ -1,11 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowRight,
   Bell,
   CheckCircle2,
   ClipboardList,
+  Clock,
+  ExternalLink,
   GitBranch,
   Layers,
   Plus,
@@ -36,6 +39,8 @@ import {
 } from './SettingsMasterShared';
 
 import { WorkflowTabs } from './SettingsControls';
+import { useGetWorkflowTemplatesWithoutPaginationQuery } from '@/service/api/workflowTemplatesApi';
+import { useGetSLAPoliciesWithoutPaginationQuery } from '@/service/api/slaEscalationsApi';
 
 interface ApprovalRuleRow {
   id: string;
@@ -73,6 +78,8 @@ const PRIORITY_STYLES: Record<TaskDefaultRow['priority'], string> = {
 };
 
 export function WorkflowDefaultsScreen() {
+  const { data: apiTemplates = [] } = useGetWorkflowTemplatesWithoutPaginationQuery();
+  const { data: apiSlas = [] } = useGetSLAPoliciesWithoutPaginationQuery();
 
   const [defaultWorkflow, setDefaultWorkflow] = useState('Standard Approval Workflow');
   const [defaultAssignee, setDefaultAssignee] = useState('Role Based (e.g., Manager)');
@@ -176,13 +183,24 @@ export function WorkflowDefaultsScreen() {
               </Label>
               <div className="col-span-7">
                 <select
+                  aria-label="Default Workflow"
                   value={defaultWorkflow}
                   onChange={(e) => setDefaultWorkflow(e.target.value)}
                   className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
                 >
-                  <option value="Standard Approval Workflow">Standard Approval Workflow</option>
-                  <option value="Multi-Level Enterprise Approval">Multi-Level Enterprise Approval</option>
-                  <option value="Fast-Track Review">Fast-Track Review</option>
+                  {apiTemplates.length > 0 ? (
+                    apiTemplates.map((tpl) => (
+                      <option key={tpl.id} value={tpl.Template_Name}>
+                        {tpl.Template_Name}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="Standard Approval Workflow">Standard Approval Workflow</option>
+                      <option value="Multi-Level Enterprise Approval">Multi-Level Enterprise Approval</option>
+                      <option value="Fast-Track Review">Fast-Track Review</option>
+                    </>
+                  )}
                 </select>
               </div>
             </div>
@@ -265,13 +283,24 @@ export function WorkflowDefaultsScreen() {
               </Label>
               <div className="col-span-7">
                 <select
+                  aria-label="Default SLA"
                   value={defaultSla}
                   onChange={(e) => setDefaultSla(e.target.value)}
                   className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
                 >
-                  <option value="Standard SLA (3 Working Days)">Standard SLA (3 Working Days)</option>
-                  <option value="Express SLA (1 Working Day)">Express SLA (1 Working Day)</option>
-                  <option value="Extended SLA (5 Working Days)">Extended SLA (5 Working Days)</option>
+                  {apiSlas.length > 0 ? (
+                    apiSlas.map((sla) => (
+                      <option key={sla.id} value={sla.Policy_Name}>
+                        {sla.Policy_Name}
+                      </option>
+                    ))
+                  ) : (
+                    <>
+                      <option value="Standard SLA (3 Working Days)">Standard SLA (3 Working Days)</option>
+                      <option value="Express SLA (1 Working Day)">Express SLA (1 Working Day)</option>
+                      <option value="Extended SLA (5 Working Days)">Extended SLA (5 Working Days)</option>
+                    </>
+                  )}
                 </select>
               </div>
             </div>
@@ -361,15 +390,23 @@ export function WorkflowDefaultsScreen() {
                 <CardTitle className="text-xs font-bold text-slate-900">
                   Approval Rules (Default)
                 </CardTitle>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setRuleModalOpen(true)}
-                  className="h-7 bg-[#6222cc] hover:bg-[#521bb0] text-white text-[11px]"
-                >
-                  <Plus className="h-3 w-3 mr-1" />
-                  Add Rule
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Link
+                    href="/settings-master/approval-rules"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-[#6222cc] hover:bg-purple-50"
+                  >
+                    Open Form <ExternalLink className="h-3 w-3" />
+                  </Link>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setRuleModalOpen(true)}
+                    className="h-7 bg-[#6222cc] hover:bg-[#521bb0] text-white text-[11px]"
+                  >
+                    <Plus className="h-3 w-3 mr-1" />
+                    Add Rule
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-[11px] text-left">
@@ -404,15 +441,23 @@ export function WorkflowDefaultsScreen() {
                 <CardTitle className="text-xs font-bold text-slate-900">
                   Task Defaults
                 </CardTitle>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => setTaskModalOpen(true)}
-                  className="h-7 bg-[#6222cc] hover:bg-[#521bb0] text-white text-[11px]"
-                >
-                  <Plus className="h-3 w-3 mr-1" />
-                  Add Task
-                </Button>
+                <div className="flex items-center gap-1.5">
+                  <Link
+                    href="/settings-master/task-defaults"
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-[#6222cc] hover:bg-purple-50"
+                  >
+                    Open Form <ExternalLink className="h-3 w-3" />
+                  </Link>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setTaskModalOpen(true)}
+                    className="h-7 bg-[#6222cc] hover:bg-[#521bb0] text-white text-[11px]"
+                  >
+                    <Plus className="h-3 w-3 mr-1" />
+                    Add Task
+                  </Button>
+                </div>
               </CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-[11px] text-left">
@@ -450,6 +495,62 @@ export function WorkflowDefaultsScreen() {
             </Card>
           </div>
         </div>
+      </div>
+
+      {/* Connected Workflow Modules Overview */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[
+          {
+            title: 'Assignment Rules',
+            description: `Default assignee: ${defaultAssignee}. Configure round-robin, load-balanced, and role-based routing rules.`,
+            href: '/settings-master/assignment-rules',
+            icon: Users,
+            tone: 'bg-sky-50 text-sky-700 border-sky-200',
+          },
+          {
+            title: 'Notifications',
+            description: 'Configure notification events, workflows, conditions, recipients, templates, and bell inbox alerts.',
+            href: '/settings-master/notifications',
+            icon: Bell,
+            tone: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+          },
+          {
+            title: 'SLAs & Escalations',
+            description: `Active target: ${defaultSla}. Escalation: ${escalationAfter}. Define response/resolution SLAs and L1–L3 matrices.`,
+            href: '/settings-master/slas-escalations',
+            icon: Clock,
+            tone: 'bg-rose-50 text-rose-700 border-rose-200',
+          },
+          {
+            title: 'Workflow Templates',
+            description: `Current template: ${defaultWorkflow} (${approvalMode}). Design multi-stage reusable workflow templates.`,
+            href: '/settings-master/workflow-templates',
+            icon: Layers,
+            tone: 'bg-purple-50 text-[#6222cc] border-purple-200',
+          },
+        ].map(({ title, description, href, icon: Icon, tone }) => (
+          <Card key={title} className="border-slate-200/90 shadow-xs flex flex-col justify-between">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-xs font-bold text-slate-900 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2">
+                  <span className={cn('inline-flex h-7 w-7 items-center justify-center rounded-lg border', tone)}>
+                    <Icon className="h-3.5 w-3.5" />
+                  </span>
+                  {title}
+                </span>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-[11px] text-slate-600 flex-1 flex flex-col justify-between">
+              <p>{description}</p>
+              <Link
+                href={href}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#6222cc] hover:bg-purple-50 transition-colors"
+              >
+                Configure {title} <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       <SettingsMasterFooter

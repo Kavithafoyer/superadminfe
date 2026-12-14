@@ -36,7 +36,6 @@ import {
   type NotificationEventItem,
   type NotificationWorkflowItem,
 } from '@/service/api/notificationsApi';
-import { useGetCRMUsersListQuery } from '@/service/api/superAdminService';
 
 const primary = 'bg-[#6222cc] text-white hover:bg-[#521bb0]';
 const tableClass =
@@ -57,7 +56,6 @@ export function NotificationWorkflowPanels({
   selectedWorkflowId,
   onSelectWorkflow,
 }: NotificationWorkflowPanelsProps) {
-  const { data: users = [] } = useGetCRMUsersListQuery();
   const {
     data: feed,
     isLoading: feedLoading,
@@ -149,7 +147,7 @@ export function NotificationWorkflowPanels({
 
   async function handleCreateRecipient(e: React.FormEvent) {
     e.preventDefault();
-    const userId = Number(recUserId || users[0]?.id);
+    const userId = Number(recUserId);
     if (!activeWorkflow?.id || !userId) {
       toast.error('Select a workflow and valid user.');
       return;
@@ -231,7 +229,7 @@ export function NotificationWorkflowPanels({
                 variant="outline"
                 disabled={!activeWorkflow}
                 onClick={() => {
-                  setRecUserId(users[0]?.id ? String(users[0].id) : '');
+                  setRecUserId('');
                   setRecType('TO');
                   setRecStep('1');
                   setRecActive(true);
@@ -546,28 +544,13 @@ export function NotificationWorkflowPanels({
           </DialogHeader>
           <form className="space-y-3" onSubmit={handleCreateRecipient}>
             <SettingsField label="User" required>
-              {users.length > 0 ? (
-                <select
-                  aria-label="Recipient User"
-                  className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  value={recUserId || String(users[0].id)}
-                  onChange={(e) => setRecUserId(e.target.value)}
-                >
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} (#{u.id})
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <Input
-                  type="number"
-                  required
-                  placeholder="User ID"
-                  value={recUserId}
-                  onChange={(e) => setRecUserId(e.target.value)}
-                />
-              )}
+              <Input
+                type="number"
+                required
+                placeholder="User ID"
+                value={recUserId}
+                onChange={(e) => setRecUserId(e.target.value)}
+              />
             </SettingsField>
             <SettingsField label="Recipient Type" required>
               <select
