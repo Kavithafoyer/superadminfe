@@ -36,6 +36,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   fetchTaxDropdownAccounts,
   uploadTaxCertificate,
+  useTaxMasterLookupsQuery,
   type TaxDropdownAccount,
 } from '@/service/api/taxMastersApi';
 import { SettingsField, SettingsPanel } from './SettingsControls';
@@ -66,6 +67,8 @@ export function TaxExemptionsTab({
 }: TaxExemptionsTabProps) {
   const [accounts, setAccounts] = useState<TaxDropdownAccount[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const { data: lookups } = useTaxMasterLookupsQuery();
+  const approvalStatuses = lookups?.exemption_approval_statuses ?? [];
 
   const [search, setSearch] = useState('');
   const [customerFilter, setCustomerFilter] = useState('');
@@ -80,7 +83,7 @@ export function TaxExemptionsTab({
   const [deleteTarget, setDeleteTarget] = useState<TaxExemptionRecord | null>(null);
   const [viewing, setViewing] = useState<TaxExemptionRecord | null>(null);
 
-  const [form, setForm] = useState<Omit<TaxExemptionRecord, 'id'>>({
+  const [form, setForm] = useState<Omit<TaxExemptionRecord, 'id' | 'approvalStatus'> & { approvalStatus: ExemptionApprovalStatus | '' }>({
     accountId: '',
     exemptionName: '',
     accountName: '',
@@ -92,7 +95,7 @@ export function TaxExemptionsTab({
     validFrom: '',
     validTo: '',
     description: '',
-    approvalStatus: 'Pending',
+    approvalStatus: '',
   });
 
   useEffect(() => {
@@ -142,7 +145,7 @@ export function TaxExemptionsTab({
       validFrom: '',
       validTo: '',
       description: '',
-      approvalStatus: 'Pending',
+      approvalStatus: '',
     });
   };
 
@@ -192,18 +195,20 @@ export function TaxExemptionsTab({
       toast.error('Valid To cannot be earlier than Valid From.');
       return;
     }
+    if (!form.approvalStatus) {
+      toast.error('Please select an Approval Status.');
+      return;
+    }
 
     const record: TaxExemptionRecord = {
       id: editingId ?? crypto.randomUUID(),
       ...form,
       exemptionPercentage: String(pct),
       certificateNumber: form.certificateNumber.trim(),
-      approvalStatus: 'Pending',
+      approvalStatus: form.approvalStatus,
     };
 
-    // Only explicit approval actions may change an existing approval.
     const payload: Partial<TaxExemptionRecord> = record;
-    if (editingId) delete payload.approvalStatus;
     if (saving) return;
     setSaving(true);
     try {
@@ -333,10 +338,9 @@ export function TaxExemptionsTab({
                 className="h-8 rounded-md border border-input bg-background px-2 text-xs"
               >
                 <option value="">Status: All</option>
-                <option value="Pending">Pending</option>
-                <option value="Approved">Approved</option>
-                <option value="Rejected">Rejected</option>
-                <option value="Revoked">Revoked</option>
+                {approvalStatuses.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
               </select>
             </div>
 
@@ -612,17 +616,25 @@ export function TaxExemptionsTab({
                 />
               </SettingsField>
 
-              <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                <span className="font-semibold text-slate-700">Approval Status</span>
-                <span
-                  className={cn(
-                    'inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold',
-                    APPROVAL_BADGE[form.approvalStatus]
-                  )}
+              <SettingsField label="Approval Status" required>
+                <select
+                  id="ex-approval-status"
+                  required
+                  value={form.approvalStatus}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      approvalStatus: e.target.value as ExemptionApprovalStatus | '',
+                    }))
+                  }
+                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
                 >
-                  {form.approvalStatus}
-                </span>
-              </div>
+                  <option value="">Select Approval Status</option>
+                  {approvalStatuses.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </SettingsField>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <Button type="button" variant="outline" size="sm" onClick={resetForm}>
@@ -633,7 +645,7 @@ export function TaxExemptionsTab({
                   size="sm"
                   className="bg-[#6222cc] text-white hover:bg-[#521bb0]"
                 >
-                  {saving ? 'Saving?' : editingId ? 'Save Changes' : 'Submit for Approval'}
+                  {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Save Exemption'}
                 </Button>
               </div>
               </fieldset>

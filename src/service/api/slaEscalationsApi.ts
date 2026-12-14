@@ -1,8 +1,13 @@
 import { baseApi } from "../baseApi";
 import { normalizeApiUrl } from "../tenant";
 
+// --------------------------------------------------
+// TYPES
+// --------------------------------------------------
+
 export interface SLAPolicyRecord {
   id: number;
+  SLAPolicy_Id?: string;
   Organization_Id: number;
   Policy_Name: string;
   Policy_Code: string;
@@ -10,25 +15,31 @@ export interface SLAPolicyRecord {
   Applies_To: string;
   Priority: "Critical" | "High" | "Medium" | "Low" | string;
   Response_Time: number;
-  Response_Unit: "Minutes" | "Hours" | "Business Days" | string;
+  Response_Unit: "Minutes" | "Hours" | "Days" | "Business Days" | string;
   Resolution_Time: number;
-  Resolution_Unit: "Minutes" | "Hours" | "Business Days" | string;
+  Resolution_Unit: "Minutes" | "Hours" | "Days" | "Business Days" | string;
   Business_Hours_Label: string;
+  Business_Hours_Id?: number | null;
   Notify_On_SLA_Breach: boolean;
   Notify_Before_Breach: boolean;
   Warning_Minutes: number;
   Auto_Escalate_On_Breach: boolean;
   SLA_Compliance_Dashboard: boolean;
   Include_SLA_In_Reports: boolean;
-  Status: "Active" | "Inactive" | string;
+  Description?: string | null;
+  Status: "Draft" | "Active" | "Inactive" | "Archived" | string;
+  Is_Active?: boolean;
   created_at?: string;
   updated_at?: string;
+  Created_Date?: string;
+  Updated_Date?: string;
 }
 
-export type CreateSLAPolicyPayload = Omit<
-  SLAPolicyRecord,
-  "id" | "created_at" | "updated_at"
->;
+export type CreateSLAPolicyPayload = Partial<
+  Omit<SLAPolicyRecord, "id" | "created_at" | "updated_at">
+> & {
+  Policy_Name: string;
+};
 
 export type UpdateSLAPolicyPayload = Partial<CreateSLAPolicyPayload> & {
   id: number;
@@ -38,14 +49,17 @@ export interface SLAEscalationLevelInput {
   Level_No: number;
   Level_Code: string;
   Escalate_To_Role: string;
+  Escalate_To_User?: number | null;
   After_Breach_Value: number;
-  After_Breach_Unit: "Minutes" | "Hours" | "Business Days" | string;
+  After_Breach_Unit: "Minutes" | "Hours" | "Days" | "Business Days" | string;
   Notify_Channels: string[];
 }
 
 export interface SLAEscalationLevelRecord extends SLAEscalationLevelInput {
   id: number;
+  SLAEscalationLevel_Id?: string;
   SLAPolicy_Id?: number;
+  Is_Active?: boolean;
 }
 
 export interface SLAEscalationBulkSavePayload {
@@ -55,6 +69,94 @@ export interface SLAEscalationBulkSavePayload {
 
 export interface SLAEscalationEvaluatePayload {
   SLAPolicy_Id: number;
+}
+
+export interface SLAPriorityMatrixEntry {
+  priority: "Critical" | "High" | "Medium" | "Low" | string;
+  SLAPolicy_Id: number;
+  SLAPolicy_Code: string;
+  Policy_Name: string;
+  Response_Time: number;
+  Response_Unit: string;
+  Resolution_Time: number;
+  Resolution_Unit: string;
+  escalation_levels: SLAEscalationLevelRecord[];
+}
+
+export interface SLABusinessHoursDay {
+  day: string;
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+export interface SLABusinessHoursRecord {
+  id: number;
+  SLABusinessHours_Id?: string;
+  Organization_Id?: number | null;
+  Legacy_Business_Hours_Id?: number | null;
+  Schedule_Name: string;
+  Timezone: string;
+  Weekly_Schedule: SLABusinessHoursDay[];
+  Is_24x7_Critical: boolean;
+  Is_Default: boolean;
+  Description?: string | null;
+  Status: "Draft" | "Active" | "Inactive" | string;
+  Is_Active?: boolean;
+  Created_Date?: string;
+  Updated_Date?: string;
+}
+
+export interface SLAHolidayRecord {
+  id: number;
+  SLAHoliday_Id?: string;
+  Organization_Id?: number | null;
+  Business_Hours_Id?: number | null;
+  Holiday_Name: string;
+  Holiday_Date: string;
+  Region?: string | null;
+  Is_Recurring?: boolean;
+  Description?: string | null;
+  Is_Active?: boolean;
+  Created_Date?: string;
+  Updated_Date?: string;
+}
+
+export interface SLARuleRecord {
+  id: number;
+  SLARule_Id?: string;
+  Organization_Id?: number | null;
+  SLAPolicy_Id: number;
+  Business_Hours_Id?: number | null;
+  Rule_Name: string;
+  Rule_Code?: string | null;
+  Module?: string | null;
+  Applies_To?: string | null;
+  Ticket_Category?: string | null;
+  Priority: "All" | "Critical" | "High" | "Medium" | "Low" | string;
+  Conditions?: Array<Record<string, unknown>>;
+  Execution_Order: number;
+  Stop_Processing_On_Match?: boolean;
+  Description?: string | null;
+  Status: "Draft" | "Active" | "Inactive" | string;
+  Is_Active?: boolean;
+  Created_Date?: string;
+  Updated_Date?: string;
+}
+
+export interface SLARuleEvaluatePayload {
+  Module?: string;
+  Applies_To?: string;
+  Ticket_Category?: string;
+  Priority?: string;
+  context?: Record<string, unknown>;
+}
+
+export interface SLARuleEvaluateResponse {
+  matched: boolean;
+  rule: SLARuleRecord | null;
+  policy: SLAPolicyRecord | null;
+  business_hours?: SLABusinessHoursRecord | null;
 }
 
 export interface SLAPolicyFilterPayload {
@@ -70,6 +172,10 @@ export interface PaginatedResponse<T> {
   page?: number;
   total_pages?: number;
 }
+
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
 
 const slaEndpoint = (path: string) => `${normalizeApiUrl()}/api/${path}`;
 
@@ -97,187 +203,578 @@ function normalizePaginated<T>(raw: any): PaginatedResponse<T> {
   };
 }
 
-export const slaEscalationsApi = baseApi.injectEndpoints({
-  endpoints: (builder) => ({
-    // 2.1 SLAPolicyCRUD — Create Policy (POST)
-    createSLAPolicy: builder.mutation<SLAPolicyRecord, CreateSLAPolicyPayload>({
-      query: (body) => ({
-        url: slaEndpoint("SLAPolicyCRUD/"),
-        method: "POST",
-        body,
-      }),
-      transformResponse: (res: any) => (res?.data ?? res) as SLAPolicyRecord,
-      invalidatesTags: ["SLAPolicies"],
-    }),
+// --------------------------------------------------
+// RTK QUERY API (ALL 34 sa_notifications SLA ENDPOINTS)
+// --------------------------------------------------
 
-    // SLAPolicyCRUD — Retrieve (GET)
-    getSLAPolicyById: builder.query<SLAPolicyRecord, number>({
-      query: (id) => ({
-        url: slaEndpoint("SLAPolicyCRUD/"),
-        method: "GET",
-        params: { id },
+export const slaEscalationsApi = baseApi
+  .enhanceEndpoints({
+    addTagTypes: ["SLABusinessHours", "SLAHolidays", "SLARules"],
+  })
+  .injectEndpoints({
+    endpoints: (builder) => ({
+      // ============================================================
+      // 1. SLAPolicy (6 endpoints)
+      // ============================================================
+      createSLAPolicy: builder.mutation<SLAPolicyRecord, CreateSLAPolicyPayload>({
+        query: (body) => ({
+          url: slaEndpoint("SLAPolicyCRUD/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLAPolicyRecord,
+        invalidatesTags: ["SLAPolicies"],
       }),
-      transformResponse: (res: any) => (res?.data ?? res) as SLAPolicyRecord,
-      providesTags: ["SLAPolicies"],
-    }),
+      getSLAPolicyById: builder.query<SLAPolicyRecord, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLAPolicyCRUD/"),
+          method: "GET",
+          params: { id },
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLAPolicyRecord,
+        providesTags: ["SLAPolicies"],
+      }),
+      updateSLAPolicy: builder.mutation<SLAPolicyRecord, UpdateSLAPolicyPayload>({
+        query: (body) => ({
+          url: slaEndpoint("SLAPolicyCRUD/"),
+          method: "PATCH",
+          body,
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLAPolicyRecord,
+        invalidatesTags: ["SLAPolicies"],
+      }),
+      deleteSLAPolicy: builder.mutation<any, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLAPolicyCRUD/"),
+          method: "DELETE",
+          params: { id },
+        }),
+        invalidatesTags: ["SLAPolicies"],
+      }),
+      getSLAPoliciesPaginated: builder.query<
+        PaginatedResponse<SLAPolicyRecord>,
+        number | { page?: number; page_size?: number } | void
+      >({
+        query: (arg) => ({
+          url: slaEndpoint("SLAPolicyListwithPagination/"),
+          method: "GET",
+          params:
+            typeof arg === "number"
+              ? { page: arg }
+              : { page: arg?.page ?? 1, ...(arg?.page_size ? { page_size: arg.page_size } : {}) },
+        }),
+        transformResponse: (res: any) => normalizePaginated<SLAPolicyRecord>(res),
+        providesTags: ["SLAPolicies"],
+      }),
+      searchSLAPolicies: builder.query<SLAPolicyRecord[], string>({
+        query: (search) => ({
+          url: slaEndpoint("SLAPolicySearch/"),
+          method: "GET",
+          params: { search },
+        }),
+        transformResponse: (res: any) => extractList<SLAPolicyRecord>(res),
+        providesTags: ["SLAPolicies"],
+      }),
+      getSLAPoliciesWithoutPagination: builder.query<SLAPolicyRecord[], void>({
+        query: () => ({
+          url: slaEndpoint("SLAPolicylistwithoutpaginaton/"),
+          method: "GET",
+        }),
+        transformResponse: (res: any) => extractList<SLAPolicyRecord>(res),
+        providesTags: ["SLAPolicies"],
+      }),
+      filterSLAPolicies: builder.mutation<
+        PaginatedResponse<SLAPolicyRecord>,
+        SLAPolicyFilterPayload
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAPolicyFilter/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) => normalizePaginated<SLAPolicyRecord>(res),
+      }),
+      exportSLAPolicies: builder.query<any, void>({
+        query: () => ({
+          url: slaEndpoint("SLAPolicyExport/"),
+          method: "GET",
+        }),
+      }),
 
-    // SLAPolicyCRUD — Partial Update (PATCH)
-    updateSLAPolicy: builder.mutation<SLAPolicyRecord, UpdateSLAPolicyPayload>({
-      query: (body) => ({
-        url: slaEndpoint("SLAPolicyCRUD/"),
-        method: "PATCH",
-        body,
+      // ============================================================
+      // 2. SLAEscalationLevel + BulkSave + Evaluate + Matrix (9 endpoints)
+      // ============================================================
+      createSLAEscalationLevel: builder.mutation<
+        SLAEscalationLevelRecord,
+        Partial<SLAEscalationLevelRecord>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAEscalationLevelCRUD/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLAEscalationLevelRecord,
+        invalidatesTags: ["SLAEscalationLevels", "SLAPolicies"],
       }),
-      transformResponse: (res: any) => (res?.data ?? res) as SLAPolicyRecord,
-      invalidatesTags: ["SLAPolicies"],
-    }),
+      getSLAEscalationLevelById: builder.query<SLAEscalationLevelRecord, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLAEscalationLevelCRUD/"),
+          method: "GET",
+          params: { id },
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLAEscalationLevelRecord,
+        providesTags: ["SLAEscalationLevels"],
+      }),
+      updateSLAEscalationLevel: builder.mutation<
+        SLAEscalationLevelRecord,
+        Partial<SLAEscalationLevelRecord> & { id: number }
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAEscalationLevelCRUD/"),
+          method: "PATCH",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLAEscalationLevelRecord,
+        invalidatesTags: ["SLAEscalationLevels", "SLAPolicies"],
+      }),
+      deleteSLAEscalationLevel: builder.mutation<any, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLAEscalationLevelCRUD/"),
+          method: "DELETE",
+          params: { id },
+        }),
+        invalidatesTags: ["SLAEscalationLevels", "SLAPolicies"],
+      }),
+      getSLAEscalationLevelsPaginated: builder.query<
+        PaginatedResponse<SLAEscalationLevelRecord>,
+        number | { page?: number; page_size?: number } | void
+      >({
+        query: (arg) => ({
+          url: slaEndpoint("SLAEscalationLevelListwithPagination/"),
+          method: "GET",
+          params:
+            typeof arg === "number"
+              ? { page: arg }
+              : { page: arg?.page ?? 1, ...(arg?.page_size ? { page_size: arg.page_size } : {}) },
+        }),
+        transformResponse: (res: any) =>
+          normalizePaginated<SLAEscalationLevelRecord>(res),
+        providesTags: ["SLAEscalationLevels"],
+      }),
+      searchSLAEscalationLevels: builder.query<SLAEscalationLevelRecord[], string>({
+        query: (search) => ({
+          url: slaEndpoint("SLAEscalationLevelSearch/"),
+          method: "GET",
+          params: { search },
+        }),
+        transformResponse: (res: any) =>
+          extractList<SLAEscalationLevelRecord>(res),
+        providesTags: ["SLAEscalationLevels"],
+      }),
+      getSLAEscalationLevelsWithoutPagination: builder.query<
+        SLAEscalationLevelRecord[],
+        void
+      >({
+        query: () => ({
+          url: slaEndpoint("SLAEscalationLevellistwithoutpaginaton/"),
+          method: "GET",
+        }),
+        transformResponse: (res: any) =>
+          extractList<SLAEscalationLevelRecord>(res),
+        providesTags: ["SLAEscalationLevels"],
+      }),
+      filterSLAEscalationLevels: builder.mutation<
+        PaginatedResponse<SLAEscalationLevelRecord>,
+        Record<string, unknown>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAEscalationLevelFilter/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          normalizePaginated<SLAEscalationLevelRecord>(res),
+      }),
+      exportSLAEscalationLevels: builder.query<any, void>({
+        query: () => ({
+          url: slaEndpoint("SLAEscalationLevelExport/"),
+          method: "GET",
+        }),
+      }),
+      bulkSaveSLAEscalationLevels: builder.mutation<
+        SLAEscalationLevelRecord[],
+        SLAEscalationBulkSavePayload
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAEscalationBulkSave/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          extractList<SLAEscalationLevelRecord>(res),
+        invalidatesTags: ["SLAEscalationLevels", "SLAPolicies"],
+      }),
+      evaluateSLAEscalation: builder.mutation<
+        Record<string, any>,
+        SLAEscalationEvaluatePayload
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAEscalationEvaluate/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as Record<string, any>,
+      }),
+      getSLAPriorityMatrix: builder.query<SLAPriorityMatrixEntry[], void>({
+        query: () => ({
+          url: slaEndpoint("SLAPriorityMatrix/"),
+          method: "GET",
+        }),
+        transformResponse: (res: any) => {
+          const data = res?.data ?? res;
+          return Array.isArray(data?.matrix)
+            ? (data.matrix as SLAPriorityMatrixEntry[])
+            : extractList<SLAPriorityMatrixEntry>(data);
+        },
+        providesTags: ["SLAPolicies", "SLAEscalationLevels"],
+      }),
+      updateSLAPriorityMatrix: builder.mutation<any, Record<string, unknown>>({
+        query: (body) => ({
+          url: slaEndpoint("SLAPriorityMatrix/"),
+          method: "POST",
+          body,
+        }),
+        invalidatesTags: ["SLAPolicies", "SLAEscalationLevels"],
+      }),
 
-    // SLAPolicyCRUD — Soft Delete (DELETE)
-    deleteSLAPolicy: builder.mutation<any, number>({
-      query: (id) => ({
-        url: slaEndpoint("SLAPolicyCRUD/"),
-        method: "DELETE",
-        params: { id },
+      // ============================================================
+      // 3. SLABusinessHours (6 endpoints)
+      // ============================================================
+      createSLABusinessHours: builder.mutation<
+        SLABusinessHoursRecord,
+        Partial<SLABusinessHoursRecord>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLABusinessHoursCRUD/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLABusinessHoursRecord,
+        invalidatesTags: ["SLABusinessHours"],
       }),
-      invalidatesTags: ["SLAPolicies"],
-    }),
+      getSLABusinessHoursById: builder.query<SLABusinessHoursRecord, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLABusinessHoursCRUD/"),
+          method: "GET",
+          params: { id },
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLABusinessHoursRecord,
+        providesTags: ["SLABusinessHours"],
+      }),
+      updateSLABusinessHours: builder.mutation<
+        SLABusinessHoursRecord,
+        Partial<SLABusinessHoursRecord> & { id: number }
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLABusinessHoursCRUD/"),
+          method: "PATCH",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLABusinessHoursRecord,
+        invalidatesTags: ["SLABusinessHours"],
+      }),
+      deleteSLABusinessHours: builder.mutation<any, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLABusinessHoursCRUD/"),
+          method: "DELETE",
+          params: { id },
+        }),
+        invalidatesTags: ["SLABusinessHours"],
+      }),
+      getSLABusinessHoursPaginated: builder.query<
+        PaginatedResponse<SLABusinessHoursRecord>,
+        number | { page?: number; page_size?: number } | void
+      >({
+        query: (arg) => ({
+          url: slaEndpoint("SLABusinessHoursListwithPagination/"),
+          method: "GET",
+          params:
+            typeof arg === "number"
+              ? { page: arg }
+              : { page: arg?.page ?? 1, ...(arg?.page_size ? { page_size: arg.page_size } : {}) },
+        }),
+        transformResponse: (res: any) =>
+          normalizePaginated<SLABusinessHoursRecord>(res),
+        providesTags: ["SLABusinessHours"],
+      }),
+      searchSLABusinessHours: builder.query<SLABusinessHoursRecord[], string>({
+        query: (search) => ({
+          url: slaEndpoint("SLABusinessHoursSearch/"),
+          method: "GET",
+          params: { search },
+        }),
+        transformResponse: (res: any) =>
+          extractList<SLABusinessHoursRecord>(res),
+        providesTags: ["SLABusinessHours"],
+      }),
+      getSLABusinessHoursWithoutPagination: builder.query<
+        SLABusinessHoursRecord[],
+        void
+      >({
+        query: () => ({
+          url: slaEndpoint("SLABusinessHourslistwithoutpaginaton/"),
+          method: "GET",
+        }),
+        transformResponse: (res: any) =>
+          extractList<SLABusinessHoursRecord>(res),
+        providesTags: ["SLABusinessHours"],
+      }),
+      filterSLABusinessHours: builder.mutation<
+        PaginatedResponse<SLABusinessHoursRecord>,
+        Record<string, unknown>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLABusinessHoursFilter/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          normalizePaginated<SLABusinessHoursRecord>(res),
+      }),
+      exportSLABusinessHours: builder.query<any, void>({
+        query: () => ({
+          url: slaEndpoint("SLABusinessHoursExport/"),
+          method: "GET",
+        }),
+      }),
 
-    // SLAPolicyListwithPagination (GET)
-    getSLAPoliciesPaginated: builder.query<
-      PaginatedResponse<SLAPolicyRecord>,
-      number | void
-    >({
-      query: (page = 1) => ({
-        url: slaEndpoint("SLAPolicyListwithPagination/"),
-        method: "GET",
-        params: { page: page ?? 1 },
+      // ============================================================
+      // 4. SLAHoliday (6 endpoints)
+      // ============================================================
+      createSLAHoliday: builder.mutation<
+        SLAHolidayRecord,
+        Partial<SLAHolidayRecord>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAHolidayCRUD/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLAHolidayRecord,
+        invalidatesTags: ["SLAHolidays"],
       }),
-      transformResponse: (res: any) => normalizePaginated<SLAPolicyRecord>(res),
-      providesTags: ["SLAPolicies"],
-    }),
+      getSLAHolidayById: builder.query<SLAHolidayRecord, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLAHolidayCRUD/"),
+          method: "GET",
+          params: { id },
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLAHolidayRecord,
+        providesTags: ["SLAHolidays"],
+      }),
+      updateSLAHoliday: builder.mutation<
+        SLAHolidayRecord,
+        Partial<SLAHolidayRecord> & { id: number }
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAHolidayCRUD/"),
+          method: "PATCH",
+          body,
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLAHolidayRecord,
+        invalidatesTags: ["SLAHolidays"],
+      }),
+      deleteSLAHoliday: builder.mutation<any, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLAHolidayCRUD/"),
+          method: "DELETE",
+          params: { id },
+        }),
+        invalidatesTags: ["SLAHolidays"],
+      }),
+      getSLAHolidaysPaginated: builder.query<
+        PaginatedResponse<SLAHolidayRecord>,
+        number | { page?: number; page_size?: number } | void
+      >({
+        query: (arg) => ({
+          url: slaEndpoint("SLAHolidayListwithPagination/"),
+          method: "GET",
+          params:
+            typeof arg === "number"
+              ? { page: arg }
+              : { page: arg?.page ?? 1, ...(arg?.page_size ? { page_size: arg.page_size } : {}) },
+        }),
+        transformResponse: (res: any) =>
+          normalizePaginated<SLAHolidayRecord>(res),
+        providesTags: ["SLAHolidays"],
+      }),
+      searchSLAHolidays: builder.query<SLAHolidayRecord[], string>({
+        query: (search) => ({
+          url: slaEndpoint("SLAHolidaySearch/"),
+          method: "GET",
+          params: { search },
+        }),
+        transformResponse: (res: any) => extractList<SLAHolidayRecord>(res),
+        providesTags: ["SLAHolidays"],
+      }),
+      getSLAHolidaysWithoutPagination: builder.query<SLAHolidayRecord[], void>({
+        query: () => ({
+          url: slaEndpoint("SLAHolidaylistwithoutpaginaton/"),
+          method: "GET",
+        }),
+        transformResponse: (res: any) => extractList<SLAHolidayRecord>(res),
+        providesTags: ["SLAHolidays"],
+      }),
+      filterSLAHolidays: builder.mutation<
+        PaginatedResponse<SLAHolidayRecord>,
+        Record<string, unknown>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLAHolidayFilter/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          normalizePaginated<SLAHolidayRecord>(res),
+      }),
+      exportSLAHolidays: builder.query<any, void>({
+        query: () => ({
+          url: slaEndpoint("SLAHolidayExport/"),
+          method: "GET",
+        }),
+      }),
 
-    // SLAPolicySearch (GET)
-    searchSLAPolicies: builder.query<SLAPolicyRecord[], string>({
-      query: (search) => ({
-        url: slaEndpoint("SLAPolicySearch/"),
-        method: "GET",
-        params: { search },
+      // ============================================================
+      // 5. SLARule + Evaluate (7 endpoints)
+      // ============================================================
+      createSLARule: builder.mutation<SLARuleRecord, Partial<SLARuleRecord>>({
+        query: (body) => ({
+          url: slaEndpoint("SLARuleCRUD/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLARuleRecord,
+        invalidatesTags: ["SLARules"],
       }),
-      transformResponse: (res: any) => extractList<SLAPolicyRecord>(res),
-      providesTags: ["SLAPolicies"],
-    }),
-
-    // SLAPolicylistwithoutpaginaton — Dropdown (GET)
-    getSLAPoliciesWithoutPagination: builder.query<SLAPolicyRecord[], void>({
-      query: () => ({
-        url: slaEndpoint("SLAPolicylistwithoutpaginaton/"),
-        method: "GET",
+      getSLARuleById: builder.query<SLARuleRecord, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLARuleCRUD/"),
+          method: "GET",
+          params: { id },
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLARuleRecord,
+        providesTags: ["SLARules"],
       }),
-      transformResponse: (res: any) => extractList<SLAPolicyRecord>(res),
-      providesTags: ["SLAPolicies"],
-    }),
-
-    // SLAPolicyFilter (POST)
-    filterSLAPolicies: builder.mutation<
-      PaginatedResponse<SLAPolicyRecord>,
-      SLAPolicyFilterPayload
-    >({
-      query: (body) => ({
-        url: slaEndpoint("SLAPolicyFilter/"),
-        method: "POST",
-        body,
+      updateSLARule: builder.mutation<
+        SLARuleRecord,
+        Partial<SLARuleRecord> & { id: number }
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLARuleCRUD/"),
+          method: "PATCH",
+          body,
+        }),
+        transformResponse: (res: any) => (res?.data ?? res) as SLARuleRecord,
+        invalidatesTags: ["SLARules"],
       }),
-      transformResponse: (res: any) => normalizePaginated<SLAPolicyRecord>(res),
-    }),
-
-    // SLAPolicyExport (GET)
-    exportSLAPolicies: builder.query<any, void>({
-      query: () => ({
-        url: slaEndpoint("SLAPolicyExport/"),
-        method: "GET",
+      deleteSLARule: builder.mutation<any, number>({
+        query: (id) => ({
+          url: slaEndpoint("SLARuleCRUD/"),
+          method: "DELETE",
+          params: { id },
+        }),
+        invalidatesTags: ["SLARules"],
       }),
-    }),
-
-    // 2.2 SLAEscalationBulkSave — Save L1/L2/L3 Matrix (POST)
-    bulkSaveSLAEscalationLevels: builder.mutation<
-      SLAEscalationLevelRecord[],
-      SLAEscalationBulkSavePayload
-    >({
-      query: (body) => ({
-        url: slaEndpoint("SLAEscalationBulkSave/"),
-        method: "POST",
-        body,
+      getSLARulesPaginated: builder.query<
+        PaginatedResponse<SLARuleRecord>,
+        number | { page?: number; page_size?: number } | void
+      >({
+        query: (arg) => ({
+          url: slaEndpoint("SLARuleListwithPagination/"),
+          method: "GET",
+          params:
+            typeof arg === "number"
+              ? { page: arg }
+              : { page: arg?.page ?? 1, ...(arg?.page_size ? { page_size: arg.page_size } : {}) },
+        }),
+        transformResponse: (res: any) => normalizePaginated<SLARuleRecord>(res),
+        providesTags: ["SLARules"],
       }),
-      transformResponse: (res: any) =>
-        extractList<SLAEscalationLevelRecord>(res),
-      invalidatesTags: ["SLAEscalationLevels", "SLAPolicies"],
-    }),
-
-    // 2.3 SLAEscalationEvaluate — Calculate Deadlines Preview (POST)
-    evaluateSLAEscalation: builder.mutation<
-      Record<string, any>,
-      SLAEscalationEvaluatePayload
-    >({
-      query: (body) => ({
-        url: slaEndpoint("SLAEscalationEvaluate/"),
-        method: "POST",
-        body,
+      searchSLARules: builder.query<SLARuleRecord[], string>({
+        query: (search) => ({
+          url: slaEndpoint("SLARuleSearch/"),
+          method: "GET",
+          params: { search },
+        }),
+        transformResponse: (res: any) => extractList<SLARuleRecord>(res),
+        providesTags: ["SLARules"],
       }),
-      transformResponse: (res: any) => (res?.data ?? res) as Record<string, any>,
-    }),
-
-    // SLAEscalationLevelCRUD — Retrieve (GET)
-    getSLAEscalationLevelById: builder.query<SLAEscalationLevelRecord, number>({
-      query: (id) => ({
-        url: slaEndpoint("SLAEscalationLevelCRUD/"),
-        method: "GET",
-        params: { id },
+      getSLARulesWithoutPagination: builder.query<SLARuleRecord[], void>({
+        query: () => ({
+          url: slaEndpoint("SLARulelistwithoutpaginaton/"),
+          method: "GET",
+        }),
+        transformResponse: (res: any) => extractList<SLARuleRecord>(res),
+        providesTags: ["SLARules"],
       }),
-      transformResponse: (res: any) =>
-        (res?.data ?? res) as SLAEscalationLevelRecord,
-      providesTags: ["SLAEscalationLevels"],
-    }),
-
-    // SLAEscalationLevelListwithPagination (GET)
-    getSLAEscalationLevelsPaginated: builder.query<
-      PaginatedResponse<SLAEscalationLevelRecord>,
-      number | void
-    >({
-      query: (page = 1) => ({
-        url: slaEndpoint("SLAEscalationLevelListwithPagination/"),
-        method: "GET",
-        params: { page: page ?? 1 },
+      filterSLARules: builder.mutation<
+        PaginatedResponse<SLARuleRecord>,
+        Record<string, unknown>
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLARuleFilter/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) => normalizePaginated<SLARuleRecord>(res),
       }),
-      transformResponse: (res: any) =>
-        normalizePaginated<SLAEscalationLevelRecord>(res),
-      providesTags: ["SLAEscalationLevels"],
-    }),
-
-    // SLAEscalationLevellistwithoutpaginaton (GET)
-    getSLAEscalationLevelsWithoutPagination: builder.query<
-      SLAEscalationLevelRecord[],
-      void
-    >({
-      query: () => ({
-        url: slaEndpoint("SLAEscalationLevellistwithoutpaginaton/"),
-        method: "GET",
+      exportSLARules: builder.query<any, void>({
+        query: () => ({
+          url: slaEndpoint("SLARuleExport/"),
+          method: "GET",
+        }),
       }),
-      transformResponse: (res: any) => extractList<SLAEscalationLevelRecord>(res),
-      providesTags: ["SLAEscalationLevels"],
-    }),
-
-    // SLAEscalationLevelExport (GET)
-    exportSLAEscalationLevels: builder.query<any, void>({
-      query: () => ({
-        url: slaEndpoint("SLAEscalationLevelExport/"),
-        method: "GET",
+      evaluateSLARule: builder.mutation<
+        SLARuleEvaluateResponse,
+        SLARuleEvaluatePayload
+      >({
+        query: (body) => ({
+          url: slaEndpoint("SLARuleEvaluate/"),
+          method: "POST",
+          body,
+        }),
+        transformResponse: (res: any) =>
+          (res?.data ?? res) as SLARuleEvaluateResponse,
+      }),
+      // Role dropdown (unpaginated real roles, no mock fallback)
+      getSLARolesWithoutPagination: builder.query<
+        Array<{ id: number; name: string }>,
+        void
+      >({
+        query: () => "useradmin/Rolelist/",
+        transformResponse: (res: any) => {
+          const raw = extractList<any>(res);
+          return raw
+            .map((r) => ({
+              id: Number(r?.id),
+              name: String(r?.name || r?.Role_Name || r?.role_name || "").trim(),
+            }))
+            .filter((r) => r.name.length > 0);
+        },
       }),
     }),
-  }),
-  overrideExisting: false,
-});
+    overrideExisting: false,
+  });
 
 export const {
+  // SLAPolicy
   useCreateSLAPolicyMutation,
   useGetSLAPolicyByIdQuery,
   useLazyGetSLAPolicyByIdQuery,
@@ -288,10 +785,50 @@ export const {
   useGetSLAPoliciesWithoutPaginationQuery,
   useFilterSLAPoliciesMutation,
   useLazyExportSLAPoliciesQuery,
+  // SLAEscalationLevel + BulkSave + Evaluate + Priority Matrix
+  useCreateSLAEscalationLevelMutation,
+  useGetSLAEscalationLevelByIdQuery,
+  useUpdateSLAEscalationLevelMutation,
+  useDeleteSLAEscalationLevelMutation,
+  useGetSLAEscalationLevelsPaginatedQuery,
+  useLazySearchSLAEscalationLevelsQuery,
+  useGetSLAEscalationLevelsWithoutPaginationQuery,
+  useFilterSLAEscalationLevelsMutation,
+  useLazyExportSLAEscalationLevelsQuery,
   useBulkSaveSLAEscalationLevelsMutation,
   useEvaluateSLAEscalationMutation,
-  useGetSLAEscalationLevelByIdQuery,
-  useGetSLAEscalationLevelsPaginatedQuery,
-  useGetSLAEscalationLevelsWithoutPaginationQuery,
-  useLazyExportSLAEscalationLevelsQuery,
+  useGetSLAPriorityMatrixQuery,
+  useUpdateSLAPriorityMatrixMutation,
+  // SLABusinessHours
+  useCreateSLABusinessHoursMutation,
+  useGetSLABusinessHoursByIdQuery,
+  useUpdateSLABusinessHoursMutation,
+  useDeleteSLABusinessHoursMutation,
+  useGetSLABusinessHoursPaginatedQuery,
+  useLazySearchSLABusinessHoursQuery,
+  useGetSLABusinessHoursWithoutPaginationQuery,
+  useFilterSLABusinessHoursMutation,
+  useLazyExportSLABusinessHoursQuery,
+  // SLAHoliday
+  useCreateSLAHolidayMutation,
+  useGetSLAHolidayByIdQuery,
+  useUpdateSLAHolidayMutation,
+  useDeleteSLAHolidayMutation,
+  useGetSLAHolidaysPaginatedQuery,
+  useLazySearchSLAHolidaysQuery,
+  useGetSLAHolidaysWithoutPaginationQuery,
+  useFilterSLAHolidaysMutation,
+  useLazyExportSLAHolidaysQuery,
+  // SLARule + Evaluate
+  useCreateSLARuleMutation,
+  useGetSLARuleByIdQuery,
+  useUpdateSLARuleMutation,
+  useDeleteSLARuleMutation,
+  useGetSLARulesPaginatedQuery,
+  useLazySearchSLARulesQuery,
+  useGetSLARulesWithoutPaginationQuery,
+  useFilterSLARulesMutation,
+  useLazyExportSLARulesQuery,
+  useEvaluateSLARuleMutation,
+  useGetSLARolesWithoutPaginationQuery,
 } = slaEscalationsApi;

@@ -392,6 +392,7 @@ export interface TaxMasterLookups {
   tax_types: string[];
   applicabilities: string[];
   categories: string[];
+  exemption_approval_statuses: string[];
 }
 
 const api = baseApi
@@ -459,6 +460,11 @@ const api = baseApi
               ? data.applicabilities
               : [],
             categories: Array.isArray(data?.categories) ? data.categories : [],
+            exemption_approval_statuses: Array.isArray(
+              data?.exemption_approval_statuses,
+            )
+              ? data.exemption_approval_statuses
+              : [],
           };
         },
         providesTags: ["TaxRecords"],
