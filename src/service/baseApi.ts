@@ -143,6 +143,9 @@ export const baseApi = createApi({
     "PegattoCmsAssessmentSubmissions",
     "PegattoCmsEmailConfigs",
     "PegattoCmsEmailSettings",
+    "PegattoCmsSchemas",
+    "PegattoCmsPages",
+    "PegattoCmsProductPages",
   ],
   endpoints: () => ({}),
 });

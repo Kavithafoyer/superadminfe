@@ -29,6 +29,10 @@ export interface CmsFieldDef {
   max?: number;
   minRows?: number;
   maxRows?: number;
+  accept?: "image" | "video" | "any";
+  hint?: string;
+  rows?: number;
+  itemLabel?: string;
   description?: string;
   options?: CmsSelectOption[];
   fields?: CmsFieldDef[];
