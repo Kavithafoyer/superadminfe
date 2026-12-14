@@ -29,10 +29,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   INITIAL_SUBSCRIPTION_PLANS,
   PlanFeatureRow,
-  SUBSCRIPTION_PLANS_KEY,
   SubscriptionPlanItem,
 } from "./types";
 
@@ -107,31 +107,29 @@ export function CreatePlanWizard() {
 
   const finalPriceWithGst = Math.round(form.priceInr * 1.18);
 
-  const handleSave = (asDraft = false) => {
+  const handleSave = async (asDraft = false) => {
     if (!form.planName.trim() || !form.planCode.trim()) {
       toast.error("Plan Name and Plan Code are required");
       return;
     }
     try {
-      const raw = window.localStorage.getItem(SUBSCRIPTION_PLANS_KEY);
-      const list: SubscriptionPlanItem[] = raw
-        ? JSON.parse(raw)
-        : INITIAL_SUBSCRIPTION_PLANS;
-      const entry: SubscriptionPlanItem = {
-        ...form,
-        id: `plan-${Date.now()}`,
-        status: asDraft ? "Inactive" : "Active",
-        subscribedTenants: 0,
-        createdOn: "09 Dec 2026",
-      };
-      window.localStorage.setItem(SUBSCRIPTION_PLANS_KEY, JSON.stringify([entry, ...list]));
-    } catch {
-      // ignore
+      await platformConfigApi.createSubscriptionPlan({
+        Plan_Id: form.planCode.trim(),
+        Description: form.description || form.planName.trim(),
+        Planmonth_price: form.priceInr,
+        Planyear_price: form.priceInr * 10,
+        Plan_per_month: form.billingCycle !== "Yearly",
+        Plan_per_year: form.billingCycle === "Yearly",
+        features: form.selectedModules,
+        Is_Active: !asDraft,
+      });
+      toast.success(
+        asDraft ? `Saved "${form.planName}" as draft in database` : `Created plan "${form.planName}" in database`
+      );
+      router.push("/subscription-plans");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create subscription plan");
     }
-    toast.success(
-      asDraft ? `Saved "${form.planName}" as draft` : `Created plan "${form.planName}"`
-    );
-    router.push("/subscription-plans");
   };
 
   return (

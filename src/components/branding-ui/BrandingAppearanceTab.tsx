@@ -28,9 +28,11 @@ import type { BrandingAppearanceConfig } from './types';
 export function BrandingAppearanceTab({
   value,
   onChange,
+  previewStats,
 }: {
   value: BrandingAppearanceConfig;
   onChange: (next: BrandingAppearanceConfig) => void;
+  previewStats?: Array<{ label: string; val: string }>;
 }) {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const faviconInputRef = useRef<HTMLInputElement>(null);
@@ -389,9 +391,21 @@ export function BrandingAppearanceTab({
 
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { label: 'Total Leads', val: '5,240', color: value.primaryColor },
-                  { label: 'Deals', val: '320', color: value.secondaryColor },
-                  { label: 'Revenue', val: '₹48.6 L', color: value.accentColor },
+                  {
+                    label: previewStats?.[0]?.label ?? 'Tenants',
+                    val: previewStats?.[0]?.val ?? '0',
+                    color: value.primaryColor,
+                  },
+                  {
+                    label: previewStats?.[1]?.label ?? 'Profiles',
+                    val: previewStats?.[1]?.val ?? '0',
+                    color: value.secondaryColor,
+                  },
+                  {
+                    label: previewStats?.[2]?.label ?? 'Assets',
+                    val: previewStats?.[2]?.val ?? '0',
+                    color: value.accentColor,
+                  },
                 ].map((stat) => (
                   <div
                     key={stat.label}

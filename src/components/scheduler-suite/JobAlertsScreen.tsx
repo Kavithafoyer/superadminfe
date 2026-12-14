@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   Bell,
   AlertTriangle,
@@ -37,11 +38,33 @@ import { SchedulerShell } from './SchedulerShell';
 import { INITIAL_JOB_ALERTS, type JobAlertItem } from './types';
 
 export function JobAlertsScreen() {
-  const [alerts, setAlerts] = useState<JobAlertItem[]>(INITIAL_JOB_ALERTS);
+  const [alerts, setAlerts] = useState<JobAlertItem[]>([]);
   const [selectedAlert, setSelectedAlert] = useState<JobAlertItem | null>(null);
   const [typeFilter, setTypeFilter] = useState('All Types');
   const [severityFilter, setSeverityFilter] = useState('All Severities');
   const [statusFilter, setStatusFilter] = useState('All Status');
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await platformConfigApi.getJobAlerts();
+        const list = Array.isArray(res) ? res : [];
+        const mapped: JobAlertItem[] = list.map((a: any) => ({
+          id: String(a.id),
+          alertTime: a.Alert_Time || '',
+          jobName: a.Job_Name || '',
+          queue: 'default',
+          alertType: a.Alert_Type || 'Failure',
+          severity: (a.Severity || 'High') as JobAlertItem['severity'],
+          message: a.Message || '',
+          status: (a.Status || 'Open') as JobAlertItem['status'],
+        }));
+        setAlerts(mapped);
+      } catch (err) {
+        console.error('Failed to load job alerts:', err);
+      }
+    })();
+  }, []);
 
   const [rule, setRule] = useState({
     alertType: 'Job Failure',
@@ -63,11 +86,16 @@ export function JobAlertsScreen() {
     });
   }, [alerts, typeFilter, severityFilter, statusFilter]);
 
-  const handleResolve = (id: string) => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: 'Resolved' } : a))
-    );
-    toast.success('Job alert marked as resolved');
+  const handleResolve = async (id: string) => {
+    try {
+      await platformConfigApi.actionJobAlert(Number(id), 'resolve');
+      setAlerts((prev) =>
+        prev.map((a) => (a.id === id ? { ...a, status: 'Resolved' } : a))
+      );
+      toast.success('Job alert marked as resolved');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to resolve job alert');
+    }
   };
 
   const handleExport = () => {

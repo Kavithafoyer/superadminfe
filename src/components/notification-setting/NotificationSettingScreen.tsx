@@ -33,6 +33,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 
 export const NOTIFICATION_EVENTS_KEY = "pegatto_notification_events_v1";
 
@@ -230,11 +232,11 @@ type MainTab =
 export function NotificationSettingScreen() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<MainTab>("general");
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
-  const [events, setEvents] = useState<NotificationEventItem[]>(INITIAL_EVENTS);
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const [events, setEvents] = useState<NotificationEventItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All Events");
   const [search, setSearch] = useState("");
-  const [editing, setEditing] = useState<NotificationEventItem>(INITIAL_EVENTS[2]);
+  const [editing, setEditing] = useState<NotificationEventItem | null>(null);
 
   // General Settings states (Screenshot 3)
   const [prefs, setPrefs] = useState({
@@ -269,23 +271,69 @@ export function NotificationSettingScreen() {
   ]);
 
   // Templates states (Screenshot 4)
-  const [templates, setTemplates] = useState<TemplateItem[]>(INITIAL_TEMPLATES);
+  const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [selectedTplCat, setSelectedTplCat] = useState("All Templates");
   const [tplSearch, setTplSearch] = useState("");
-  const [selectedTpl, setSelectedTpl] = useState<TemplateItem>(INITIAL_TEMPLATES[0]);
+  const [selectedTpl, setSelectedTpl] = useState<TemplateItem | null>(null);
   const [previewChannel, setPreviewChannel] = useState<"Email" | "WhatsApp" | "SMS" | "In-App">("Email");
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(NOTIFICATION_EVENTS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as NotificationEventItem[];
-        if (Array.isArray(parsed) && parsed.length > 0) setEvents(parsed);
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getNotificationEvents();
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        const mapped: NotificationEventItem[] = list.map((ev: any, idx: number) => ({
+          id: String(ev.id ?? ev.event_code ?? idx),
+          eventName: ev.event_name || ev.event_code || `Event ${idx + 1}`,
+          category: ev.app_name || "System & Compliance",
+          eventType: "System Event",
+          description: `${ev.event_name || ev.event_code} (${ev.model_name || "Platform"})`,
+          triggerType: "Instant",
+          whenToTrigger: ev.model_name || "Immediately on event",
+          durationValue: 0,
+          durationUnit: "Minutes",
+          condition: "Always",
+          channels: ["Email", "In-App"],
+          template: "Default Template",
+          priority: "Medium",
+          recipients: ["Super Admin"],
+          status: ev.is_active === false ? "Inactive" : "Active",
+        }));
+        if (mapped.length > 0) setEvents(mapped);
+      } catch (err) {
+        console.error("Failed to load notification events:", err);
       }
-    } catch {
-      // ignore
-    }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const dynamicEventCategories = useMemo(
+    () =>
+      EVENT_CATEGORIES.map((cat) => ({
+        name: cat.name,
+        count:
+          cat.name === "All Events"
+            ? events.length
+            : events.filter((e) => e.category === cat.name).length,
+      })),
+    [events]
+  );
+
+  const dynamicTemplateCategories = useMemo(
+    () =>
+      TEMPLATE_CATEGORIES.map((cat) => ({
+        name: cat.name,
+        count:
+          cat.name === "All Templates"
+            ? templates.length
+            : templates.filter((t) => t.category === cat.name).length,
+      })),
+    [templates]
+  );
 
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -317,29 +365,50 @@ export function NotificationSettingScreen() {
 
   const persistEvents = (next: NotificationEventItem[]) => {
     setEvents(next);
+  };
+
+  const handleSaveEditing = async () => {
+    if (!editing) return;
+    const isNumericId = /^\d+$/.test(String(editing.id));
     try {
-      window.localStorage.setItem(NOTIFICATION_EVENTS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
+      if (isNumericId) {
+        await platformConfigApi.updateNotificationEvent(editing.id, {
+          event_name: editing.eventName,
+          app_name: editing.category,
+          model_name: editing.whenToTrigger || "Platform",
+          is_active: editing.status === "Active",
+        });
+      } else {
+        await platformConfigApi.createNotificationEvent({
+          event_code: editing.eventName.toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+          event_name: editing.eventName,
+          app_name: editing.category,
+          model_name: editing.whenToTrigger || "Platform",
+          is_active: editing.status === "Active",
+        });
+      }
+      const exists = events.some((e) => e.id === editing.id);
+      const next = exists
+        ? events.map((e) => (e.id === editing.id ? editing : e))
+        : [...events, editing];
+      persistEvents(next);
+      toast.success(`Saved event "${editing.eventName}" to database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save notification event");
     }
   };
 
-  const handleSaveEditing = () => {
-    const exists = events.some((e) => e.id === editing.id);
-    const next = exists
-      ? events.map((e) => (e.id === editing.id ? editing : e))
-      : [...events, editing];
-    persistEvents(next);
-    toast.success(`Saved event "${editing.eventName}"`);
-  };
-
   const toggleChannel = (ch: NotificationEventItem["channels"][number]) => {
-    setEditing((prev) => ({
-      ...prev,
-      channels: prev.channels.includes(ch)
-        ? prev.channels.filter((c) => c !== ch)
-        : [...prev.channels, ch],
-    }));
+    setEditing((prev) =>
+      prev
+        ? {
+            ...prev,
+            channels: prev.channels.includes(ch)
+              ? prev.channels.filter((c) => c !== ch)
+              : [...prev.channels, ch],
+          }
+        : null
+    );
   };
 
   return (
@@ -367,8 +436,11 @@ export function NotificationSettingScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -682,7 +754,7 @@ export function NotificationSettingScreen() {
                 </p>
               </div>
               <div className="space-y-1">
-                {TEMPLATE_CATEGORIES.map((cat) => (
+                {dynamicTemplateCategories.map((cat) => (
                   <button
                     key={cat.name}
                     type="button"
@@ -780,7 +852,7 @@ export function NotificationSettingScreen() {
                           key={tpl.id}
                           onClick={() => setSelectedTpl(tpl)}
                           className={`cursor-pointer ${
-                            selectedTpl.id === tpl.id
+                            selectedTpl?.id === tpl.id
                               ? "bg-[#6222cc]/8"
                               : "hover:bg-muted/40"
                           }`}
@@ -849,6 +921,7 @@ export function NotificationSettingScreen() {
                 </div>
               </div>
 
+              {selectedTpl && (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                 <div className="rounded-xl border border-border bg-card p-4 shadow-sm lg:col-span-7 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -908,6 +981,7 @@ export function NotificationSettingScreen() {
                   <p>Last Updated: <strong>{selectedTpl.lastUpdated}</strong></p>
                 </div>
               </div>
+              )}
             </div>
           </div>
         )}
@@ -926,7 +1000,7 @@ export function NotificationSettingScreen() {
                 </p>
               </div>
               <div className="space-y-1">
-                {EVENT_CATEGORIES.map((cat) => (
+                {dynamicEventCategories.map((cat) => (
                   <button
                     key={cat.name}
                     type="button"
@@ -993,7 +1067,7 @@ export function NotificationSettingScreen() {
                           key={ev.id}
                           onClick={() => setEditing(ev)}
                           className={`cursor-pointer ${
-                            editing.id === ev.id ? "bg-[#6222cc]/8" : "hover:bg-muted/40"
+                            editing?.id === ev.id ? "bg-[#6222cc]/8" : "hover:bg-muted/40"
                           }`}
                         >
                           <td className="p-2 font-semibold">{ev.eventName}</td>
@@ -1033,7 +1107,7 @@ export function NotificationSettingScreen() {
 
               <div className="flex items-center justify-between rounded-xl border border-border bg-card p-3 shadow-sm text-xs">
                 <span className="text-muted-foreground">
-                  Selected Event: <strong className="text-foreground">{editing.eventName}</strong>
+                  Selected Event: <strong className="text-foreground">{editing?.eventName ?? "None"}</strong>
                 </span>
                 <div className="flex items-center gap-2">
                   <button

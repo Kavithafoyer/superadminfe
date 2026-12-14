@@ -28,6 +28,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import type { RoleActionKey, SetupRoleItem } from './types';
 
 const ACTION_KEYS: { key: RoleActionKey; label: string }[] = [
@@ -68,18 +69,30 @@ export function RolesAccessTab({
     setRoles((prev) => prev.map((r) => (r.id === activeRole.id ? updater(r) : r)));
   };
 
-  const handleCreateRole = () => {
-    const newRole: SetupRoleItem = {
-      ...roles[0],
-      id: `r-${Date.now()}`,
-      name: `Custom Role ${roles.length + 1}`,
-      description: 'Custom role permissions',
-      usersCount: 0,
-      status: 'Active',
-    };
-    setRoles((prev) => [newRole, ...prev]);
-    setSelectedId(newRole.id);
-    toast.success(`Created "${newRole.name}"`);
+  const handleCreateRole = async () => {
+    const roleName = `Custom Role ${roles.length + 1}`;
+    try {
+      const res = await platformConfigApi.createRoleMaster({
+        Role_Name: roleName,
+        Role_Description: 'Custom role permissions',
+        Is_System_Role: false,
+        Is_Active: true,
+      });
+      const created = res?.data || res;
+      const newRole: SetupRoleItem = {
+        ...(roles[0] || { modulePerms: [], actionRows: [] }),
+        id: String(created?.id ?? `r-${Date.now()}`),
+        name: created?.Role_Name || roleName,
+        description: created?.Role_Description || 'Custom role permissions',
+        usersCount: 0,
+        status: 'Active',
+      };
+      setRoles((prev) => [newRole, ...prev]);
+      setSelectedId(newRole.id);
+      toast.success(`Created "${newRole.name}" in database`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create role in database');
+    }
   };
 
   return (
@@ -193,6 +206,11 @@ export function RolesAccessTab({
         </section>
 
         {/* Right: Role Configuration */}
+        {!activeRole ? (
+          <section className="xl:col-span-7 bg-card border border-border rounded-xl p-8 shadow-sm text-center text-sm text-muted-foreground">
+            Loading roles from database...
+          </section>
+        ) : (
         <section className="xl:col-span-7 bg-card border border-border rounded-xl p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
@@ -394,6 +412,7 @@ export function RolesAccessTab({
             </div>
           )}
         </section>
+        )}
       </div>
 
       {/* Bottom Action Bar */}
@@ -407,7 +426,7 @@ export function RolesAccessTab({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => toast.info(`Saved "${activeRole.name}" as draft`)}
+            onClick={() => activeRole && toast.info(`Saved "${activeRole.name}" as draft`)}
           >
             <Save className="h-3.5 w-3.5 mr-1.5" />
             Save as Draft
@@ -415,7 +434,7 @@ export function RolesAccessTab({
           <Button
             type="button"
             size="sm"
-            onClick={() => toast.success(`Saved permissions for "${activeRole.name}"`)}
+            onClick={() => activeRole && toast.success(`Saved permissions for "${activeRole.name}"`)}
             className="bg-[#6222cc] hover:bg-[#521bb0] text-white font-semibold"
           >
             <Check className="h-3.5 w-3.5 mr-1.5" />

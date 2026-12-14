@@ -44,10 +44,10 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { InfoHint, ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   DEFAULT_RETENTION_DRAFT,
   EXCLUDE_DATA_OPTIONS,
-  INITIAL_RETENTION_RULES,
   MODULE_DATA_TYPES,
   RETENTION_MODULES,
   TENANT_SCOPE_OPTIONS,
@@ -74,11 +74,9 @@ const MODULE_ICONS: Record<string, React.ElementType> = {
   others: Layers,
 };
 
-const STORAGE_KEY = 'pegatto_data_retention_rules_v1';
-
 export function DataRetentionScreen() {
   const [selectedTenant, setSelectedTenant] = useState('foyer-tech');
-  const [rules, setRules] = useState<RetentionRuleDraft[]>(INITIAL_RETENTION_RULES);
+  const [rules, setRules] = useState<RetentionRuleDraft[]>([]);
   const [viewMode, setViewMode] = useState<'wizard' | 'list'>('wizard');
   const [step, setStep] = useState<number>(1);
   const [draft, setDraft] = useState<RetentionRuleDraft>(DEFAULT_RETENTION_DRAFT);
@@ -86,26 +84,51 @@ export function DataRetentionScreen() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as RetentionRuleDraft[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRules(parsed);
-        }
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getRetentionSettings();
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (res?.data || res?.results || []);
+        const mapped: RetentionRuleDraft[] = list.map((r: any, idx: number) => {
+          const retStr = String(r.data_retention || '5 Years');
+          const numMatch = retStr.match(/\d+/);
+          const unit: RetentionRuleDraft['activePeriodUnit'] = retStr.toLowerCase().includes('day')
+            ? 'Days'
+            : retStr.toLowerCase().includes('month')
+              ? 'Months'
+              : 'Years';
+          const actionLower = String(r.post_retention_action || '').toLowerCase();
+          const postAction: PostActionType = actionLower.includes('delete')
+            ? 'delete-permanently'
+            : actionLower.includes('anonymize')
+              ? 'anonymize-data'
+              : 'move-to-archive';
+          return {
+            ...DEFAULT_RETENTION_DRAFT,
+            id: String(r.id ?? idx),
+            ruleName: `${r.tenant_name || 'Tenant'} Retention Policy`,
+            description: `Retention: ${r.data_retention || '5 Years'} · Action: ${r.post_retention_action || 'Archive'}`,
+            status: r.status === 'Inactive' ? 'Inactive' : 'Active',
+            scopeType: 'tenants',
+            selectedTenants: r.tenant_name ? [r.tenant_name] : [],
+            activePeriodValue: numMatch ? Number(numMatch[0]) : 5,
+            activePeriodUnit: unit,
+            postActionType: postAction,
+          };
+        });
+        setRules(mapped);
+      } catch (err) {
+        console.error('Failed to load retention settings:', err);
       }
-    } catch {
-      // ignore
-    }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const persistRules = (next: RetentionRuleDraft[]) => {
     setRules(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
   };
 
   const totalLifecycleYears = useMemo(() => {
@@ -161,26 +184,42 @@ export function DataRetentionScreen() {
     setStep((s) => Math.min(5, s + 1));
   };
 
-  const handleSaveRule = () => {
+  const handleSaveRule = async () => {
     if (!draft.ruleName.trim()) {
       toast.error('Rule Name is required');
       setStep(1);
       return;
     }
-    const updated: RetentionRuleDraft = {
-      ...draft,
-      updatedAt: new Date().toISOString().slice(0, 10),
-    };
-    const nextList = isEditingExisting
-      ? rules.map((r) => (r.id === updated.id ? updated : r))
-      : [updated, ...rules];
-    persistRules(nextList);
-    toast.success(
-      isEditingExisting
-        ? `Updated retention rule "${updated.ruleName}"`
-        : `Created & activated retention rule "${updated.ruleName}"`
-    );
-    setViewMode('list');
+    const postActionLabel =
+      draft.postActionType === 'delete-permanently'
+        ? 'Permanent Deletion'
+        : draft.postActionType === 'anonymize-data'
+          ? 'Anonymize Data'
+          : 'Archive & Purge';
+    try {
+      await platformConfigApi.createRetentionSetting({
+        tenant_name: draft.selectedTenants[0] || draft.ruleName.trim(),
+        data_retention: `${draft.activePeriodValue} ${draft.activePeriodUnit}`,
+        post_retention_action: postActionLabel,
+        status: draft.status,
+      });
+      const updated: RetentionRuleDraft = {
+        ...draft,
+        updatedAt: new Date().toISOString().slice(0, 10),
+      };
+      const nextList = isEditingExisting
+        ? rules.map((r) => (r.id === updated.id ? updated : r))
+        : [updated, ...rules];
+      persistRules(nextList);
+      toast.success(
+        isEditingExisting
+          ? `Updated retention rule "${updated.ruleName}"`
+          : `Created & saved retention rule "${updated.ruleName}" in database`
+      );
+      setViewMode('list');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save retention rule');
+    }
   };
 
   const handleConfirmDelete = () => {

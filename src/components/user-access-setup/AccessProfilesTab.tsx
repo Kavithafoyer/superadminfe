@@ -49,19 +49,19 @@ export function AccessProfilesTab({
     const loadProfiles = async () => {
       try {
         const res = await platformConfigApi.getAccessProfiles();
-        if (!active || !Array.isArray(res) || res.length === 0) return;
-        const mapped: AccessProfileItem[] = res.map((p: any, idx: number) => ({
-          ...(profiles[0] || {}),
+        if (!active || !Array.isArray(res)) return;
+        const mapped: AccessProfileItem[] = res.map((p: any) => ({
           id: String(p.id),
           name: p.Profile_Name,
           description: p.Description || '',
           status: p.Status || 'Active',
           usersCount: Number(p.Users_Count || 0),
-          moduleRows: Array.isArray(p.Module_Feature_Access) && p.Module_Feature_Access.length > 0
-            ? p.Module_Feature_Access
-            : profiles[0]?.moduleRows || [],
-          dataAccessScope: p.Data_Access?.dataAccessScope || profiles[0]?.dataAccessScope || 'Own & Team',
-          recordVisibility: p.Data_Access?.recordVisibility || profiles[0]?.recordVisibility || 'Assigned Modules Only',
+          modulesCount: Array.isArray(p.Module_Feature_Access) ? p.Module_Feature_Access.length : 0,
+          featuresCount: 0,
+          dataAccessCount: p.Data_Access ? 1 : 0,
+          moduleRows: Array.isArray(p.Module_Feature_Access) ? p.Module_Feature_Access : [],
+          dataAccessScope: p.Data_Access?.dataAccessScope || 'Own & Team',
+          recordVisibility: p.Data_Access?.recordVisibility || 'Assigned Modules Only',
         }));
         setProfiles(mapped);
         if (mapped[0]) setSelectedId(mapped[0].id);

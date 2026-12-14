@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   INITIAL_TENANTS,
@@ -57,9 +58,9 @@ const DEFAULTS_KEY = "pegatto_tenant_defaults_v1";
 
 export function TenantSettingsScreen() {
   const router = useRouter();
-  const [selectedTenantScope, setSelectedTenantScope] = useState("Foyer Technology Pvt. Ltd.");
+  const { tenants: tenantList, selectedTenant: selectedTenantScope, setSelectedTenant: setSelectedTenantScope } = usePlatformTenants();
   const [view, setView] = useState<"list" | "defaults">("list");
-  const [tenants, setTenants] = useState<TenantSettingsItem[]>(INITIAL_TENANTS);
+  const [tenants, setTenants] = useState<TenantSettingsItem[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "Active" | "Trial" | "Suspended">("ALL");
 
@@ -97,14 +98,14 @@ export function TenantSettingsScreen() {
     const loadTenants = async () => {
       try {
         const res = await platformConfigApi.getPlatformTenants();
-        if (active && Array.isArray(res) && res.length > 0) {
+        if (active && Array.isArray(res)) {
           const mapped: TenantSettingsItem[] = res.map((t: any) => ({
             ...INITIAL_TENANTS[0],
             id: String(t.id ?? t.Tenant_Code ?? Date.now()),
-            tenantName: t.Tenant_Name || "Tenant",
+            tenantName: t.Tenant_Name || "",
             tenantId: t.Tenant_Code || `TEN-${t.id}`,
             domain: t.Domain_URL || "",
-            industry: t.Industry_Edition || "Education",
+            industry: t.Industry_Edition || "",
             orgType: t.Organization_Type || "Company",
             address: t.Address || "",
             city: t.City || "",
@@ -113,11 +114,11 @@ export function TenantSettingsScreen() {
             pinCode: t.PIN_Code || "",
             plan: t.Plan_Name || "Professional",
             billingCycle: t.Billing_Cycle || "Yearly (Save 20%)",
-            maxUsers: Number(t.Max_Users || 200),
-            storageGb: Number(t.Storage_Limit_GB || 100),
-            storageLimit: `${t.Storage_Limit_GB || 100} GB`,
-            maxProducts: Number(t.Max_Products || 6),
-            maxAddons: Number(t.Max_Addons || 20),
+            maxUsers: Number(t.Max_Users || 0),
+            storageGb: Number(t.Storage_Limit_GB || 0),
+            storageLimit: `${t.Storage_Limit_GB || 0} GB`,
+            maxProducts: Number(t.Max_Products || 0),
+            maxAddons: Number(t.Max_Addons || 0),
             modules: Array.isArray(t.Module_Access) ? t.Module_Access : [],
             adminName: t.Admin_Name || "",
             adminEmail: t.Admin_Email || "",
@@ -131,17 +132,9 @@ export function TenantSettingsScreen() {
           return;
         }
       } catch {
-        // Fallback to localStorage if backend is offline or empty
+        toast.error("Unable to fetch tenants from backend API");
       }
-      try {
-        const raw = window.localStorage.getItem(TENANT_SETTINGS_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as TenantSettingsItem[];
-          if (Array.isArray(parsed) && parsed.length > 0) setTenants(parsed);
-        }
-      } catch {
-        // ignore
-      }
+      if (active) setTenants([]);
     };
     loadTenants();
     try {
@@ -246,8 +239,11 @@ export function TenantSettingsScreen() {
               onChange={(e) => setSelectedTenantScope(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -339,7 +335,7 @@ export function TenantSettingsScreen() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              Tenants ({420 + tenants.length})
+              Tenants ({tenants.length})
             </button>
             <button
               type="button"
@@ -436,11 +432,13 @@ export function TenantSettingsScreen() {
                       </td>
                       <td className="p-2.5 text-muted-foreground">{t.domain}</td>
                       <td className="p-2.5">
-                        {Math.min(t.maxUsers, 125)} / {t.maxUsers}
+                        {t.maxUsers > 0 ? t.maxUsers : "—"}
                       </td>
-                      <td className="p-2.5">64 GB / {t.storageLimit}</td>
+                      <td className="p-2.5">
+                        {t.storageLimit && t.storageLimit !== "0 GB" ? t.storageLimit : "—"}
+                      </td>
                       <td className="p-2.5 text-muted-foreground">
-                        {t.validTill || "31 Mar 2027"}
+                        {t.validTill || "—"}
                       </td>
                       <td className="p-2.5">
                         <span
@@ -494,7 +492,7 @@ export function TenantSettingsScreen() {
             </div>
 
             <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
-              <span>Showing 1–{filtered.length} of {420 + tenants.length} tenants</span>
+              <span>Showing 1–{filtered.length} of {tenants.length} tenants</span>
               <div className="flex items-center gap-1">
                 <ChevronLeft className="h-4 w-4 opacity-50" />
                 <span className="flex h-6 w-6 items-center justify-center rounded bg-[#6222cc] text-white">

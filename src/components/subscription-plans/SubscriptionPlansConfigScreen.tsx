@@ -31,6 +31,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   INITIAL_SUBSCRIPTION_PLANS,
   SUBSCRIPTION_PLANS_KEY,
@@ -48,10 +50,10 @@ const TOP_TABS = [
 
 export function SubscriptionPlansConfigScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
-  const [plans, setPlans] = useState<SubscriptionPlanItem[]>(INITIAL_SUBSCRIPTION_PLANS);
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const [plans, setPlans] = useState<SubscriptionPlanItem[]>([]);
   const [viewMode, setViewMode] = useState<"list" | "split">("list");
-  const [selectedPlanId, setSelectedPlanId] = useState(INITIAL_SUBSCRIPTION_PLANS[1].id);
+  const [selectedPlanId, setSelectedPlanId] = useState("");
   const [detailTab, setDetailTab] = useState<"features" | "pricing" | "trial" | "other">("features");
   const [search, setSearch] = useState("");
   const [productFilter, setProductFilter] = useState("ALL");
@@ -59,26 +61,38 @@ export function SubscriptionPlansConfigScreen() {
   const [statusFilter, setStatusFilter] = useState("ALL");
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(SUBSCRIPTION_PLANS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as SubscriptionPlanItem[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setPlans(parsed);
-        }
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getSubscriptionPlans();
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        const baseTemplate = INITIAL_SUBSCRIPTION_PLANS[0];
+        const mapped: SubscriptionPlanItem[] = list.map((p: any, idx: number) => ({
+          ...baseTemplate,
+          id: String(p.id ?? p.Plan_Id ?? idx),
+          planName: p.Plan_Name || p.Plan_name || p.Description || p.product_name || `Plan ${idx + 1}`,
+          planCode: p.Plan_Id || `PLN-${idx + 1}`,
+          product: p.product_name || p.product_code || "Pegatto",
+          edition: (["Basic", "Standard", "Professional", "Enterprise"].includes(p.Edition) ? p.Edition : "Enterprise") as SubscriptionPlanItem["edition"],
+          description: p.Description || `${p.product_name || "Platform"} subscription plan`,
+          billingCycle: p.Plan_per_year && !p.Plan_per_month ? "Yearly" : "Monthly",
+          priceInr: Number(p.Planmonth_price ?? p.Plan_price ?? 0),
+          status: p.Is_Active === false || p.Status === "Inactive" ? "Inactive" : "Active",
+        }));
+        setPlans(mapped);
+        if (mapped.length > 0) setSelectedPlanId(mapped[0].id);
+      } catch (err) {
+        console.error("Failed to load subscription plans:", err);
       }
-    } catch {
-      // ignore
-    }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   const persistPlans = (next: SubscriptionPlanItem[]) => {
     setPlans(next);
-    try {
-      window.localStorage.setItem(SUBSCRIPTION_PLANS_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
   };
 
   const filteredPlans = useMemo(() => {
@@ -98,32 +112,57 @@ export function SubscriptionPlansConfigScreen() {
   }, [plans, search, productFilter, editionFilter, statusFilter]);
 
   const selectedPlan = useMemo(
-    () => plans.find((p) => p.id === selectedPlanId) ?? plans[0],
+    () => plans.find((p) => p.id === selectedPlanId) ?? plans[0] ?? null,
     [plans, selectedPlanId]
   );
 
   const updateSelectedPlan = (patch: Partial<SubscriptionPlanItem>) => {
+    if (!selectedPlan) return;
     persistPlans(
       plans.map((p) => (p.id === selectedPlan.id ? { ...p, ...patch } : p))
     );
   };
 
-  const handleDuplicate = (plan: SubscriptionPlanItem) => {
-    const dup: SubscriptionPlanItem = {
-      ...plan,
-      id: `plan-${Date.now()}`,
-      planName: `${plan.planName} Copy`,
-      planCode: `${plan.planCode}_COPY`,
-      subscribedTenants: 0,
-    };
-    persistPlans([...plans, dup]);
-    toast.success(`Duplicated "${plan.planName}"`);
+  const handleDuplicate = async (plan: SubscriptionPlanItem) => {
+    try {
+      await platformConfigApi.createSubscriptionPlan({
+        Plan_Id: `${plan.planCode}_COPY`,
+        Description: `${plan.planName} Copy`,
+        Planmonth_price: plan.priceInr,
+        Planyear_price: plan.priceInr * 10,
+        Plan_per_month: plan.billingCycle !== "Yearly",
+        Plan_per_year: plan.billingCycle === "Yearly",
+      });
+      const res = await platformConfigApi.getSubscriptionPlans();
+      const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+      const baseTemplate = INITIAL_SUBSCRIPTION_PLANS[0];
+      setPlans(list.map((p: any, idx: number) => ({
+        ...baseTemplate,
+        id: String(p.id ?? p.Plan_Id ?? idx),
+        planName: p.Plan_Name || p.Plan_name || p.Description || p.product_name || `Plan ${idx + 1}`,
+        planCode: p.Plan_Id || `PLN-${idx + 1}`,
+        product: p.product_name || p.product_code || "Pegatto",
+        edition: (["Basic", "Standard", "Professional", "Enterprise"].includes(p.Edition) ? p.Edition : "Enterprise") as SubscriptionPlanItem["edition"],
+        description: p.Description || `${p.product_name || "Platform"} subscription plan`,
+        billingCycle: p.Plan_per_year && !p.Plan_per_month ? "Yearly" : "Monthly",
+        priceInr: Number(p.Planmonth_price ?? p.Plan_price ?? 0),
+        status: p.Is_Active === false || p.Status === "Inactive" ? "Inactive" : "Active",
+      })));
+      toast.success(`Duplicated "${plan.planName}" in database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to duplicate plan");
+    }
   };
 
-  const handleDelete = (plan: SubscriptionPlanItem) => {
+  const handleDelete = async (plan: SubscriptionPlanItem) => {
     if (plans.length <= 1) return;
-    persistPlans(plans.filter((p) => p.id !== plan.id));
-    toast.success(`Deleted "${plan.planName}"`);
+    try {
+      await platformConfigApi.deleteSubscriptionPlan(plan.id);
+      persistPlans(plans.filter((p) => p.id !== plan.id));
+      toast.success(`Deleted "${plan.planName}" from database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete plan");
+    }
   };
 
   const handleExport = () => {
@@ -181,8 +220,11 @@ export function SubscriptionPlansConfigScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -390,7 +432,7 @@ export function SubscriptionPlansConfigScreen() {
                         setSelectedPlanId(p.id);
                       }}
                       className={`cursor-pointer ${
-                        viewMode === "split" && selectedPlan.id === p.id
+                        viewMode === "split" && selectedPlan?.id === p.id
                           ? "bg-[#6222cc]/8"
                           : "hover:bg-muted/40"
                       }`}
@@ -471,7 +513,7 @@ export function SubscriptionPlansConfigScreen() {
             </div>
 
             <div className="mt-4 flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
-              <span>Showing 1–{filteredPlans.length} of {plans.length + 5} plans</span>
+              <span>Showing {filteredPlans.length === 0 ? 0 : 1}–{filteredPlans.length} of {plans.length} plans</span>
               <div className="flex items-center gap-1">
                 <ChevronLeft className="h-4 w-4 opacity-50" />
                 <span className="flex h-6 w-6 items-center justify-center rounded bg-[#6222cc] text-white">
@@ -483,7 +525,7 @@ export function SubscriptionPlansConfigScreen() {
           </div>
 
           {/* Right Plan Details Panel in Split View (Screenshot 10) */}
-          {viewMode === "split" && (
+          {viewMode === "split" && selectedPlan && (
             <div className="rounded-xl border border-border bg-card p-4 shadow-sm xl:col-span-5 space-y-4 text-xs">
               <div>
                 <h2 className="flex items-center gap-2 text-sm font-semibold">

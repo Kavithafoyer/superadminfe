@@ -26,8 +26,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
-
-const STORAGE_KEY = "pegatto_general_settings_v1";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 
 const PLATFORM_TABS = [
   { label: "General Settings", href: "/general-settings", icon: Settings, active: true },
@@ -90,25 +90,61 @@ const DEFAULT_SETTINGS: GeneralSettingsState = {
 };
 
 export function GeneralSettingsScreen() {
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [form, setForm] = useState<GeneralSettingsState>(DEFAULT_SETTINGS);
+  const [lastUpdated, setLastUpdated] = useState("02 Dec 2026, 10:24 AM");
+  const [settingId, setSettingId] = useState<number | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) setForm({ ...DEFAULT_SETTINGS, ...JSON.parse(raw) });
-    } catch {
-      // ignore
-    }
-  }, []);
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getGeneralSetting(selectedTenantId ?? undefined);
+        if (!active || !res) return;
+        setSettingId(res.id ?? null);
+        const cfg = res.Config_JSON && Object.keys(res.Config_JSON).length > 0
+          ? res.Config_JSON
+          : {
+              platformName: res.Platform_Name || DEFAULT_SETTINGS.platformName,
+              platformUrl: res.Platform_URL || DEFAULT_SETTINGS.platformUrl,
+              defaultLanguage: res.Default_Language || DEFAULT_SETTINGS.defaultLanguage,
+              defaultTimeZone: res.Default_Time_Zone || DEFAULT_SETTINGS.defaultTimeZone,
+              dateFormat: res.Date_Format || DEFAULT_SETTINGS.dateFormat,
+              timeFormat: res.Time_Format || DEFAULT_SETTINGS.timeFormat,
+              currency: res.Currency || DEFAULT_SETTINGS.currency,
+              weekStartDay: res.Week_Start_Day || DEFAULT_SETTINGS.weekStartDay,
+            };
+        setForm({ ...DEFAULT_SETTINGS, ...cfg });
+        if (res.Updated_Date) {
+          setLastUpdated(new Date(res.Updated_Date).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+        }
+      } catch (err) {
+        console.warn("Failed to load general settings:", err);
+      }
+    })();
+    return () => { active = false; };
+  }, [selectedTenantId]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(form));
-    } catch {
-      // ignore
+      await platformConfigApi.saveGeneralSetting({
+        ...(settingId ? { id: settingId } : {}),
+        Tenant_Id: selectedTenantId,
+        Platform_Name: form.platformName,
+        Platform_URL: form.platformUrl,
+        Default_Language: form.defaultLanguage,
+        Default_Time_Zone: form.defaultTimeZone,
+        Date_Format: form.dateFormat,
+        Time_Format: form.timeFormat,
+        Currency: form.currency,
+        Week_Start_Day: form.weekStartDay,
+        Config_JSON: form,
+      });
+      setLastUpdated(new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+      toast.success("General platform settings saved to database");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save general platform settings");
     }
-    toast.success("General platform settings saved");
   };
 
   const handleReset = () => {
@@ -141,8 +177,11 @@ export function GeneralSettingsScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -414,7 +453,7 @@ export function GeneralSettingsScreen() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Last Updated</span>
-                  <strong>02 Dec 2026, 10:24 AM</strong>
+                  <strong>{lastUpdated}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Database</span>

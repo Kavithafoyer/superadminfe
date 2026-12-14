@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { normalizeApiUrl } from '@/service/apiClient';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -77,20 +79,60 @@ export function BrandingUiScreen({
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<BrandingTabSlug>(initialTab);
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [savedBundle, setSavedBundle] = useState<BrandingUiBundle>(DEFAULT_BRANDING_BUNDLE);
   const [bundle, setBundle] = useState<BrandingUiBundle>(DEFAULT_BRANDING_BUNDLE);
+  const [previewStats, setPreviewStats] = useState<Array<{ label: string; val: string }>>([
+    { label: 'Tenants', val: '0' },
+    { label: 'Profiles', val: '0' },
+    { label: 'Assets', val: '0' },
+  ]);
 
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
 
   useEffect(() => {
+    setPreviewStats((prev) => [
+      { label: 'Tenants', val: String(tenantList.length) },
+      prev[1],
+      prev[2],
+    ]);
+  }, [tenantList.length]);
+
+  useEffect(() => {
     let active = true;
     const loadFromBackend = async () => {
       try {
-        const res = await platformConfigApi.getBrandingSetting();
-        if (!active || !res) return;
+        const [res, assetsRes, profilesRes] = await Promise.all([
+          platformConfigApi.getBrandingSetting(selectedTenantId ?? undefined),
+          platformConfigApi.getCustomAssetsAll(selectedTenantId ?? undefined).catch(() => []),
+          platformConfigApi.getAccessProfiles(selectedTenantId ?? undefined).catch(() => []),
+        ]);
+        if (!active) return;
+
+        const apiHost = normalizeApiUrl();
+        const resolveMedia = (u?: string | null) =>
+          u && !u.startsWith('http') && !u.startsWith('data:')
+            ? `${apiHost}${u.startsWith('/') ? '' : '/'}${u}`
+            : u || undefined;
+
+        const assetsArr = Array.isArray(assetsRes) ? assetsRes : [];
+        const profilesArr = Array.isArray(profilesRes) ? profilesRes : [];
+        setPreviewStats([
+          { label: 'Tenants', val: String(tenantList.length) },
+          { label: 'Profiles', val: String(profilesArr.length) },
+          { label: 'Assets', val: String(assetsArr.length) },
+        ]);
+
+        const logoFromAsset = assetsArr.find((a: any) =>
+          String(a?.Asset_Category || '').toLowerCase().includes('logo')
+        );
+        const favFromAsset = assetsArr.find((a: any) =>
+          String(a?.Asset_Category || '').toLowerCase().includes('favicon')
+        );
+
+        if (!res) return;
         const mapped: BrandingUiBundle = {
           ...DEFAULT_BRANDING_BUNDLE,
           appearance: {
@@ -99,6 +141,8 @@ export function BrandingUiScreen({
             tagline: res.Branding_Tagline ?? DEFAULT_BRANDING_BUNDLE.appearance.tagline,
             companyName: res.Branding_Company_Name ?? DEFAULT_BRANDING_BUNDLE.appearance.companyName,
             supportEmail: res.Branding_Support_Email ?? DEFAULT_BRANDING_BUNDLE.appearance.supportEmail,
+            logoUrl: resolveMedia(res.Branding_Platform_Logo) ?? resolveMedia(logoFromAsset?.Asset_File) ?? DEFAULT_BRANDING_BUNDLE.appearance.logoUrl,
+            faviconUrl: resolveMedia(res.Branding_Favicon) ?? resolveMedia(favFromAsset?.Asset_File) ?? DEFAULT_BRANDING_BUNDLE.appearance.faviconUrl,
             primaryColor: res.Branding_Primary_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.primaryColor,
             secondaryColor: res.Branding_Secondary_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.secondaryColor,
             accentColor: res.Branding_Accent_Color ?? DEFAULT_BRANDING_BUNDLE.appearance.accentColor,
@@ -189,7 +233,7 @@ export function BrandingUiScreen({
     };
     loadFromBackend();
     return () => { active = false; };
-  }, [selectedTenant]);
+  }, [selectedTenant, selectedTenantId]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(bundle) !== JSON.stringify(savedBundle),
@@ -216,6 +260,7 @@ export function BrandingUiScreen({
   const handleSave = async () => {
     try {
       await platformConfigApi.saveBrandingSetting({
+        Tenant_Id: selectedTenantId,
         Branding_Platform_Name: bundle.appearance.platformName,
         Branding_Tagline: bundle.appearance.tagline,
         Branding_Company_Name: bundle.appearance.companyName,
@@ -343,9 +388,9 @@ export function BrandingUiScreen({
               aria-label="Select tenant"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>
@@ -384,6 +429,7 @@ export function BrandingUiScreen({
         <BrandingAppearanceTab
           value={bundle.appearance}
           onChange={(appearance) => setBundle((prev) => ({ ...prev, appearance }))}
+          previewStats={previewStats}
         />
       )}
 

@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -126,7 +127,7 @@ function InfoHint({ text }: { text: string }) {
 
 export function AuthenticationScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [savedConfig, setSavedConfig] = useState<AuthenticationConfig>(
     DEFAULT_AUTHENTICATION_CONFIG
   );
@@ -141,7 +142,7 @@ export function AuthenticationScreen() {
     let active = true;
     const loadAuth = async () => {
       try {
-        const res = await platformConfigApi.getAuthenticationSetting();
+        const res = await platformConfigApi.getAuthenticationSetting(selectedTenantId ?? undefined);
         if (!active || !res) return;
         const mapped: AuthenticationConfig = {
           ...DEFAULT_AUTHENTICATION_CONFIG,
@@ -204,19 +205,14 @@ export function AuthenticationScreen() {
     };
     loadAuth();
     return () => { active = false; };
-  }, [selectedTenant]);
+  }, [selectedTenantId]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(config) !== JSON.stringify(savedConfig),
     [config, savedConfig]
   );
 
-  const selectedTenantLabel = useMemo(
-    () =>
-      TENANT_SCOPE_OPTIONS.find((t) => t.id === selectedTenant)?.label ||
-      'All Tenants (Global Default)',
-    [selectedTenant]
-  );
+  const selectedTenantLabel = selectedTenant;
 
   const updateField = <K extends keyof AuthenticationConfig>(
     key: K,
@@ -236,6 +232,7 @@ export function AuthenticationScreen() {
     }
     try {
       await platformConfigApi.saveAuthenticationSetting({
+        Tenant_Id: selectedTenantId,
         Login_Policy_Authentication_Mode: config.authMode,
         Login_Policy_Password_Policy_Profile: config.passwordProfile,
         Login_Policy_Enforce_Strong_Passwords: config.enforceStrongPasswords,
@@ -346,9 +343,9 @@ export function AuthenticationScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>

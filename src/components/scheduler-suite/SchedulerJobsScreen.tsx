@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   CalendarClock,
   ListChecks,
@@ -35,26 +36,69 @@ import {
 
 export function SchedulerJobsScreen() {
   const router = useRouter();
-  const [jobs, setJobs] = useState<ScheduledJobItem[]>(INITIAL_SCHEDULED_JOBS);
+  const [jobs, setJobs] = useState<ScheduledJobItem[]>([]);
   const [form, setForm] = useState<ScheduledJobItem>(INITIAL_SCHEDULED_JOBS[0]);
   const [isNew, setIsNew] = useState(false);
 
-  const handleSaveJob = () => {
+  const loadJobs = async () => {
+    try {
+      const res = await platformConfigApi.getScheduledJobs();
+      const list = Array.isArray(res) ? res : [];
+      const mapped: ScheduledJobItem[] = list.map((j: any) => ({
+        id: String(j.id),
+        jobName: j.Job_Name || '',
+        jobType: (j.Job_Type || 'System') as ScheduledJobItem['jobType'],
+        schedule: j.Schedule || '',
+        timeZone: j.Time_Zone || 'UTC',
+        jobAction: j.Job_Action || '',
+        nextRun: j.Next_Run || '-',
+        status: (j.Status === 'Disabled' ? 'Disabled' : 'Enabled') as 'Enabled' | 'Disabled',
+        enableJob: Boolean(j.Enable_Job ?? (j.Status !== 'Disabled')),
+        runAsBackground: Boolean(j.Run_As_Background ?? true),
+        retainHistory: Boolean(j.Retain_History ?? true),
+        maxRetries: Number(j.Max_Retries ?? 3),
+      }));
+      setJobs(mapped);
+      if (mapped.length > 0 && !isNew) setForm(mapped[0]);
+    } catch (err) {
+      console.error('Failed to load scheduled jobs:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadJobs();
+  }, []);
+
+  const handleSaveJob = async () => {
     if (!form.jobName.trim() || !form.schedule.trim()) {
       toast.error('Job Name and Schedule (Cron) are required');
       return;
     }
-    const nextJob: ScheduledJobItem = {
-      ...form,
-      status: form.enableJob ? 'Enabled' : 'Disabled',
+    const payload = {
+      Job_Name: form.jobName,
+      Job_Type: form.jobType,
+      Schedule: form.schedule,
+      Time_Zone: form.timeZone,
+      Job_Action: form.jobAction,
+      Next_Run: form.nextRun,
+      Status: form.enableJob ? 'Enabled' : 'Disabled',
+      Enable_Job: form.enableJob,
+      Run_As_Background: form.runAsBackground,
+      Retain_History: form.retainHistory,
+      Max_Retries: form.maxRetries,
     };
-    if (isNew) {
-      setJobs((prev) => [nextJob, ...prev]);
-      setIsNew(false);
-      toast.success(`Created scheduled job "${nextJob.jobName}"`);
-    } else {
-      setJobs((prev) => prev.map((j) => (j.id === nextJob.id ? nextJob : j)));
-      toast.success(`Updated scheduled job "${nextJob.jobName}"`);
+    try {
+      if (isNew || !/^\d+$/.test(String(form.id))) {
+        await platformConfigApi.createScheduledJob(payload);
+        setIsNew(false);
+        toast.success(`Created scheduled job "${form.jobName}"`);
+      } else {
+        await platformConfigApi.updateScheduledJob({ id: Number(form.id), ...payload });
+        toast.success(`Updated scheduled job "${form.jobName}"`);
+      }
+      await loadJobs();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save scheduled job');
     }
   };
 
@@ -76,16 +120,21 @@ export function SchedulerJobsScreen() {
     });
   };
 
-  const toggleJobStatus = (job: ScheduledJobItem) => {
+  const toggleJobStatus = async (job: ScheduledJobItem) => {
     const nextEnabled = job.status !== 'Enabled';
-    setJobs((prev) =>
-      prev.map((j) =>
-        j.id === job.id
-          ? { ...j, enableJob: nextEnabled, status: nextEnabled ? 'Enabled' : 'Disabled' }
-          : j
-      )
-    );
-    toast.success(`${job.jobName} ${nextEnabled ? 'enabled' : 'disabled'}`);
+    try {
+      await platformConfigApi.actionScheduledJob(Number(job.id), nextEnabled ? 'enable' : 'disable');
+      setJobs((prev) =>
+        prev.map((j) =>
+          j.id === job.id
+            ? { ...j, enableJob: nextEnabled, status: nextEnabled ? 'Enabled' : 'Disabled' }
+            : j
+        )
+      );
+      toast.success(`${job.jobName} ${nextEnabled ? 'enabled' : 'disabled'}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update job status');
+    }
   };
 
   const circumference = 2 * Math.PI * 36;

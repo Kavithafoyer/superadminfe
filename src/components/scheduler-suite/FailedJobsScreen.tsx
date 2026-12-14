@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   AlertOctagon,
   Server,
@@ -34,12 +35,38 @@ import { SchedulerShell } from './SchedulerShell';
 import { INITIAL_FAILED_JOBS, type FailedJobItem } from './types';
 
 export function FailedJobsScreen() {
-  const [rows, setRows] = useState<FailedJobItem[]>(INITIAL_FAILED_JOBS);
-  const [selectedRow, setSelectedRow] = useState<FailedJobItem>(INITIAL_FAILED_JOBS[2]);
+  const [rows, setRows] = useState<FailedJobItem[]>([]);
+  const [selectedRow, setSelectedRow] = useState<FailedJobItem>(INITIAL_FAILED_JOBS[0]);
   const [jobTypeFilter, setJobTypeFilter] = useState('All Job Types');
   const [queueFilter, setQueueFilter] = useState('All Queues');
   const [statusFilter, setStatusFilter] = useState('Failed');
   const [detailModal, setDetailModal] = useState<'logs' | 'error' | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await platformConfigApi.getJobHistory();
+        const list = Array.isArray(res) ? res : [];
+        const failedList = list.filter((r: any) => ['Failed', 'Retried', 'Recovered'].includes(r.Status));
+        const mapped: FailedJobItem[] = failedList.map((r: any) => ({
+          id: String(r.id),
+          failedOn: r.Executed_On || '',
+          jobName: r.Job_Name || '',
+          jobType: r.Job_Type || 'System',
+          queue: r.Queue || 'default',
+          attempts: r.Retry_Count || '3 / 3',
+          lastErrorSummary: r.Error_Message ? String(r.Error_Message).slice(0, 60) : 'Execution failed',
+          status: (r.Status || 'Failed') as FailedJobItem['status'],
+          duration: r.Duration || '-',
+          errorDetail: r.Error_Message || 'Execution failed',
+        }));
+        setRows(mapped);
+        if (mapped.length > 0) setSelectedRow(mapped[0]);
+      } catch (err) {
+        console.error('Failed to load failed jobs:', err);
+      }
+    })();
+  }, []);
 
   const filtered = useMemo(() => {
     return rows.filter((r) => {
@@ -50,14 +77,19 @@ export function FailedJobsScreen() {
     });
   }, [rows, jobTypeFilter, queueFilter, statusFilter]);
 
-  const handleRetry = (item: FailedJobItem) => {
-    setRows((prev) =>
-      prev.map((r) => (r.id === item.id ? { ...r, status: 'Recovered' } : r))
-    );
-    setSelectedRow((prev) =>
-      prev.id === item.id ? { ...prev, status: 'Recovered' } : prev
-    );
-    toast.success(`Retried "${item.jobName}" — recovered successfully`);
+  const handleRetry = async (item: FailedJobItem) => {
+    try {
+      await platformConfigApi.actionJobHistory(Number(item.id), 'recover');
+      setRows((prev) =>
+        prev.map((r) => (r.id === item.id ? { ...r, status: 'Recovered' } : r))
+      );
+      setSelectedRow((prev) =>
+        prev.id === item.id ? { ...prev, status: 'Recovered' } : prev
+      );
+      toast.success(`Retried "${item.jobName}" — recovered successfully`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to recover job');
+    }
   };
 
   const handleExport = () => {

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { normalizeApiUrl } from '@/service/apiClient';
 import {
   Images,
   FolderOpen,
@@ -85,7 +86,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean }) {
-  const [assets, setAssets] = useState<CustomAssetItem[]>(INITIAL_CUSTOM_ASSETS);
+  const [assets, setAssets] = useState<CustomAssetItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<AssetCategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [usageFilter, setUsageFilter] = useState<string>('ALL');
@@ -98,9 +99,15 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     const loadAssets = async () => {
       try {
         const res = await platformConfigApi.getCustomAssetsAll();
-        if (!active || !Array.isArray(res) || res.length === 0) return;
+        if (!active || !Array.isArray(res)) return;
+        const apiHost = normalizeApiUrl();
         const mapped: CustomAssetItem[] = res.map((a: any) => {
           const matchedCat = ASSET_CATEGORIES.find((c) => c.label === a.Asset_Category || c.tagLabel === a.Asset_Category);
+          const rawFile = String(a.Asset_File || '');
+          const resolvedUrl =
+            rawFile && !rawFile.startsWith('http') && !rawFile.startsWith('data:')
+              ? `${apiHost}${rawFile.startsWith('/') ? '' : '/'}${rawFile}`
+              : rawFile;
           return {
             id: String(a.id),
             name: a.Asset_Name || 'asset',
@@ -113,7 +120,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
             usage: (a.Asset_Usage || 'Header / Nav') as AssetUsage,
             status: (a.Asset_Status || 'Active') as AssetStatus,
             tags: String(a.Asset_Tags || '').split(',').map((t) => t.trim()).filter(Boolean),
-            previewUrl: a.Asset_File || '',
+            previewUrl: resolvedUrl,
             previewBg: 'light',
             updatedAt: a.Updated_Date ? String(a.Updated_Date).slice(0, 10) : new Date().toISOString().slice(0, 10),
             uploadedBy: 'Super Admin',
@@ -149,6 +156,8 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
   const [editUsage, setEditUsage] = useState<AssetUsage>('Header / Nav');
   const [editStatus, setEditStatus] = useState<AssetStatus>('Active');
   const [editTags, setEditTags] = useState('');
+  const [editFile, setEditFile] = useState<File | null>(null);
+  const [editPreviewUrl, setEditPreviewUrl] = useState<string | null>(null);
 
   // Delete confirmation state
   const [deleteTargetIds, setDeleteTargetIds] = useState<string[] | null>(null);
@@ -272,9 +281,11 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     setEditUsage(asset.usage);
     setEditStatus(asset.status);
     setEditTags(asset.tags.join(', '));
+    setEditFile(null);
+    setEditPreviewUrl(null);
   };
 
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!activeAsset) return;
     const trimmedName = editName.trim();
     if (!trimmedName) {
@@ -282,6 +293,43 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
       return;
     }
     const categoryMeta = ASSET_CATEGORIES.find((c) => c.id === editCategory);
+    const categoryLabel = categoryMeta?.tagLabel || activeAsset.categoryLabel;
+    let nextPreviewUrl = editPreviewUrl || activeAsset.previewUrl;
+    let nextFileSize = activeAsset.fileSize;
+    let nextFormat = activeAsset.format;
+
+    if (/^\d+$/.test(activeAsset.id)) {
+      try {
+        const fd = new FormData();
+        fd.append('id', activeAsset.id);
+        fd.append('Asset_Name', trimmedName);
+        fd.append('Asset_Category', categoryLabel);
+        fd.append('Asset_Usage', editUsage);
+        fd.append('Asset_Status', editStatus);
+        fd.append('Asset_Tags', editTags);
+        if (editFile) {
+          fd.append('Asset_File', editFile);
+        }
+        const saved = await platformConfigApi.updateCustomAsset(fd);
+        if (saved?.Asset_File) {
+          const apiHost = normalizeApiUrl();
+          const rf = String(saved.Asset_File);
+          nextPreviewUrl = rf.startsWith('http') || rf.startsWith('data:')
+            ? rf
+            : `${apiHost}${rf.startsWith('/') ? '' : '/'}${rf}`;
+        }
+        if (saved?.Asset_File_Size_In_Bytes) {
+          nextFileSize = formatBytes(Number(saved.Asset_File_Size_In_Bytes));
+        }
+        if (saved?.Asset_File_Type) {
+          nextFormat = String(saved.Asset_File_Type);
+        }
+      } catch (err: any) {
+        toast.error(err?.message || 'Failed to update asset in database');
+        return;
+      }
+    }
+
     setAssets((prev) =>
       prev.map((a) =>
         a.id === activeAsset.id
@@ -289,9 +337,12 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
               ...a,
               name: trimmedName,
               categoryId: editCategory,
-              categoryLabel: categoryMeta?.tagLabel || a.categoryLabel,
+              categoryLabel,
               usage: editUsage,
               status: editStatus,
+              previewUrl: nextPreviewUrl,
+              fileSize: nextFileSize,
+              format: nextFormat,
               tags: editTags
                 .split(',')
                 .map((t) => t.trim())
@@ -301,7 +352,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
           : a
       )
     );
-    toast.success(`Updated ${trimmedName}`);
+    toast.success(`Updated ${trimmedName} in database`);
     setActiveAsset(null);
   };
 
@@ -1055,12 +1106,29 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="rounded-xl border border-border bg-muted/30 p-4 flex items-center justify-center min-h-[160px]">
+              <div className="rounded-xl border border-border bg-muted/30 p-4 flex flex-col items-center justify-center gap-3 min-h-[160px]">
                 <img
-                  src={activeAsset.previewUrl}
+                  src={editPreviewUrl || activeAsset.previewUrl}
                   alt={activeAsset.name}
                   className="max-h-44 max-w-full object-contain rounded"
                 />
+                {modalMode === 'edit' && (
+                  <label className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-background px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {editFile ? `Selected: ${editFile.name}` : 'Replace / Re-upload File'}
+                    <input
+                      type="file"
+                      accept="image/*,.svg,.ico,.pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setEditFile(file);
+                        setEditPreviewUrl(URL.createObjectURL(file));
+                      }}
+                    />
+                  </label>
+                )}
               </div>
 
               {modalMode === 'preview' ? (

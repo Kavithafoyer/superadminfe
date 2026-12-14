@@ -1,4 +1,19 @@
 import { fetchFromApi } from '../apiClient';
+import { normalizeApiUrl } from '../tenant';
+
+async function fetchRootApi<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  const host = normalizeApiUrl();
+  const token = typeof window !== 'undefined' ? (localStorage.getItem('access_token') || localStorage.getItem('token') || '') : '';
+  const headers = new Headers(options.headers || {});
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(`${host}/${path.replace(/^\/+/, '')}`, { ...options, headers });
+  if (!res.ok) throw new Error(`API error (${res.status})`);
+  const text = await res.text();
+  try { return JSON.parse(text); } catch { return text as unknown as T; }
+}
 
 /**
  * Unified API client for all 10 Platform Configuration screens.
@@ -154,4 +169,109 @@ export const platformConfigApi = {
     fetchFromApi(`superadmin/SecurityEventAlertCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   actionSecurityAlert: (id: number | string, action: 'investigate' | 'review' | 'resolve' | 'reopen') =>
     fetchFromApi('superadmin/SecurityEventAlertAction/', { method: 'POST', body: JSON.stringify({ id, action }) }),
+
+  // 11. General Settings
+  getGeneralSetting: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/GeneralSettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveGeneralSetting: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/GeneralSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  // 12. Module Configuration
+  getModuleMasters: () => fetchFromApi('superadmin/ModuleMasterlistwithoutpaginaton/'),
+  createModuleMaster: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/ModuleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateModuleMaster: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/ModuleMasterCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteModuleMaster: (id: number | string) =>
+    fetchFromApi(`superadmin/ModuleMasterCRUD/?id=${id}`, { method: 'DELETE' }),
+
+  // 13. Subscription & Plans
+  getSubscriptionPlans: () => fetchFromApi('superadmin/planCRUD/'),
+  createSubscriptionPlan: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/planCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSubscriptionPlan: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/planCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteSubscriptionPlan: (id: number | string) =>
+    fetchFromApi(`superadmin/planCRUD/?id=${id}`, { method: 'DELETE' }),
+
+  // 14. User Access & Setup (Users & Roles)
+  getUsersList: () => fetchFromApi('useradmin/UsersList/'),
+  createUser: (payload: Record<string, any>) =>
+    fetchFromApi('useradmin/UserCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateUser: (payload: Record<string, any>) =>
+    fetchFromApi('useradmin/UserCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteUser: (id: number | string) =>
+    fetchFromApi(`useradmin/UserCRUD/?id=${id}`, { method: 'DELETE' }),
+  getRolesMaster: () => fetchFromApi('auth/RoleMasterWithoutPagination/'),
+  createRoleMaster: (payload: Record<string, any>) =>
+    fetchFromApi('auth/RoleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateRoleMaster: (payload: Record<string, any>) =>
+    fetchFromApi('auth/RoleMasterCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteRoleMaster: (id: number | string) =>
+    fetchFromApi(`auth/RoleMasterCRUD/?id=${id}`, { method: 'DELETE' }),
+
+  // 15. Data & Retention
+  getRetentionSettings: () => fetchFromApi('tenant-management/retention-settings/'),
+  createRetentionSetting: (payload: Record<string, any>) =>
+    fetchFromApi('tenant-management/retention-settings/', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 16. Notification Setting (Events & Triggers)
+  getNotificationEvents: () => fetchRootApi('api/sa/notifications/events/'),
+  createNotificationEvent: (payload: Record<string, any>) =>
+    fetchRootApi('api/sa/notifications/events/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateNotificationEvent: (id: number | string, payload: Record<string, any>) =>
+    fetchRootApi(`api/sa/notifications/events/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteNotificationEvent: (id: number | string) =>
+    fetchRootApi(`api/sa/notifications/events/${id}/`, { method: 'DELETE' }),
+
+  // 17. General Security, Session & Access, Data Protection, Compliance
+  getGeneralSecuritySetting: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/GeneralSecuritySettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveGeneralSecuritySetting: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/GeneralSecuritySettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getSessionAccessSetting: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/SessionAccessSettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveSessionAccessSetting: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/SessionAccessSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getDataProtectionSetting: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/DataProtectionSettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveDataProtectionSetting: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/DataProtectionSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getComplianceSetting: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/ComplianceSettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveComplianceSetting: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/ComplianceSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  // 18. System Parameters
+  getSystemParameterSetting: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/SystemParameterCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveSystemParameterSetting: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/SystemParameterCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  // 19. Scheduler Jobs, Job History, Failed Jobs, Job Alerts
+  getScheduledJobs: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/ScheduledJobCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  createScheduledJob: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/ScheduledJobCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateScheduledJob: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/ScheduledJobCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteScheduledJob: (id: number | string) =>
+    fetchFromApi(`superadmin/ScheduledJobCRUD/?id=${id}`, { method: 'DELETE' }),
+  actionScheduledJob: (id: number | string, action: 'enable' | 'disable' | 'run_now') =>
+    fetchFromApi('superadmin/ScheduledJobAction/', { method: 'POST', body: JSON.stringify({ id, action }) }),
+
+  getJobHistory: (statusFilter?: string, tenantId?: number | string) => {
+    const qs = new URLSearchParams();
+    if (statusFilter) qs.set('status', statusFilter);
+    if (tenantId) qs.set('Tenant_Id', String(tenantId));
+    const q = qs.toString();
+    return fetchFromApi(`superadmin/JobHistoryCRUD/${q ? `?${q}` : ''}`);
+  },
+  actionJobHistory: (id: number | string, action: 'retry' | 'recover') =>
+    fetchFromApi('superadmin/JobHistoryAction/', { method: 'POST', body: JSON.stringify({ id, action }) }),
+
+  getJobAlerts: (tenantId?: number | string) =>
+    fetchFromApi(`superadmin/JobAlertCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  actionJobAlert: (id: number | string, action: 'acknowledge' | 'resolve' | 'reopen') =>
+    fetchFromApi('superadmin/JobAlertAction/', { method: 'POST', body: JSON.stringify({ id, action }) }),
 };

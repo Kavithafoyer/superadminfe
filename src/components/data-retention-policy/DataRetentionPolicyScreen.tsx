@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 
 const STORAGE_KEY = "pegatto_data_retention_policy_v1";
 
@@ -56,7 +57,7 @@ const INITIAL_RULES: RetentionRule[] = [
 
 export function DataRetentionPolicyScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
   const [policy, setPolicy] = useState({
     businessRetention: "7 Years",
     systemLogsRetention: "2 Years",
@@ -73,7 +74,7 @@ export function DataRetentionPolicyScreen() {
     gdprErasure: false,
     dataExport: false,
   });
-  const [rules, setRules] = useState<RetentionRule[]>(INITIAL_RULES);
+  const [rules, setRules] = useState<RetentionRule[]>([]);
 
   useEffect(() => {
     try {
@@ -147,8 +148,11 @@ export function DataRetentionPolicyScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>

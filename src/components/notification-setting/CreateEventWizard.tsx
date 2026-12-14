@@ -33,10 +33,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   EVENT_CATEGORIES,
-  INITIAL_EVENTS,
-  NOTIFICATION_EVENTS_KEY,
   NotificationEventItem,
 } from "./NotificationSettingScreen";
 
@@ -116,30 +115,33 @@ export function CreateEventWizard() {
     }));
   };
 
-  const handleSave = (asDraft = false) => {
+  const handleSave = async (asDraft = false) => {
     if (!form.eventName.trim()) {
       toast.error("Event Name is required");
       return;
     }
+    const slug = form.eventName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
     try {
-      const raw = window.localStorage.getItem(NOTIFICATION_EVENTS_KEY);
-      const existing: NotificationEventItem[] = raw ? JSON.parse(raw) : INITIAL_EVENTS;
-      const entry: NotificationEventItem = {
-        ...form,
-        id: `evt-${Date.now()}`,
-        status: asDraft ? "Inactive" : form.status,
-      };
-      window.localStorage.setItem(
-        NOTIFICATION_EVENTS_KEY,
-        JSON.stringify([entry, ...existing])
+      await platformConfigApi.createNotificationEvent({
+        event_code: `${slug}_${Date.now().toString().slice(-4)}`,
+        event_name: form.eventName.trim(),
+        app_name: form.category || "CRMSuperAdmin",
+        model_name: form.whenToTrigger || "Platform",
+        is_active: !asDraft && form.status === "Active",
+      });
+      toast.success(
+        asDraft
+          ? `Saved "${form.eventName}" as draft in database`
+          : `Created event "${form.eventName}" in database`
       );
-    } catch {
-      // ignore
+      router.push("/notification-setting");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create notification event");
     }
-    toast.success(
-      asDraft ? `Saved "${form.eventName}" as draft` : `Created event "${form.eventName}"`
-    );
-    router.push("/notification-setting");
   };
 
   return (

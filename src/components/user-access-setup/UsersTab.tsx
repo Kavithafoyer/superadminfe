@@ -29,6 +29,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   MODULE_OPTIONS,
   type PlatformUserItem,
@@ -105,7 +106,7 @@ export function UsersTab({
     setSetPasswordManually(false);
   };
 
-  const handleSubmitUser = (e: React.FormEvent) => {
+  const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim()) {
       toast.error('Full Name and Email Address are required');
@@ -117,47 +118,72 @@ export function UsersTab({
       .slice(0, 2)
       .map((s) => s[0]?.toUpperCase() || '')
       .join('');
+    const parts = fullName.trim().split(/\s+/);
+    const firstName = parts[0] || fullName.trim();
+    const lastName = parts.slice(1).join(' ') || '';
 
-    if (editingId) {
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === editingId
-            ? {
-                ...u,
-                name: fullName.trim(),
-                initials: initials || u.initials,
-                email: email.trim(),
-                mobile: mobile.trim(),
-                role,
-                accessProfile,
-                tenant,
-                modules,
-                status: isActive ? 'Active' : 'Inactive',
-                forcePasswordChange,
-              }
-            : u
-        )
-      );
-      toast.success(`Updated user "${fullName.trim()}"`);
-    } else {
-      const newUser: PlatformUserItem = {
-        id: `u-${Date.now()}`,
-        initials: initials || 'US',
-        name: fullName.trim(),
-        email: email.trim(),
-        mobile: mobile.trim(),
-        role,
-        accessProfile,
-        tenant,
-        status: isActive ? 'Active' : 'Inactive',
-        lastLogin: 'Just added',
-        modules,
-        forcePasswordChange,
-      };
-      setUsers((prev) => [newUser, ...prev]);
-      toast.success(`Created user "${newUser.name}"`);
+    try {
+      if (editingId && /^\d+$/.test(String(editingId))) {
+        await platformConfigApi.updateUser({
+          id: Number(editingId),
+          First_Name: firstName,
+          Last_Name: lastName,
+          Full_Name: fullName.trim(),
+          email: email.trim(),
+          Mobile_Number: mobile.trim(),
+          is_active: isActive,
+        });
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === editingId
+              ? {
+                  ...u,
+                  name: fullName.trim(),
+                  initials: initials || u.initials,
+                  email: email.trim(),
+                  mobile: mobile.trim(),
+                  role,
+                  accessProfile,
+                  tenant,
+                  modules,
+                  status: isActive ? 'Active' : 'Inactive',
+                  forcePasswordChange,
+                }
+              : u
+          )
+        );
+        toast.success(`Updated user "${fullName.trim()}" in database`);
+      } else {
+        const created = await platformConfigApi.createUser({
+          username: email.trim().split('@')[0] + '_' + Date.now().toString().slice(-3),
+          First_Name: firstName,
+          Last_Name: lastName,
+          Full_Name: fullName.trim(),
+          email: email.trim(),
+          Mobile_Number: mobile.trim(),
+          is_active: isActive,
+        });
+        const newUser: PlatformUserItem = {
+          id: String(created?.id ?? created?.data?.id ?? `u-${Date.now()}`),
+          initials: initials || 'US',
+          name: fullName.trim(),
+          email: email.trim(),
+          mobile: mobile.trim(),
+          role,
+          accessProfile,
+          tenant,
+          status: isActive ? 'Active' : 'Inactive',
+          lastLogin: 'Just added',
+          modules,
+          forcePasswordChange,
+        };
+        setUsers((prev) => [newUser, ...prev]);
+        toast.success(`Created user "${newUser.name}" in database`);
+      }
+      resetForm();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save user in database');
     }
-    resetForm();
   };
 
   const handleExport = () => {
@@ -183,16 +209,16 @@ export function UsersTab({
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         {[
-          { label: 'Total Users', value: `${118 + users.length}`, icon: Users, tone: '' },
+          { label: 'Total Users', value: `${users.length}`, icon: Users, tone: '' },
           {
             label: 'Active Users',
-            value: `${112 + activeCount}`,
+            value: `${activeCount}`,
             icon: UserCheck,
             tone: 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200',
           },
           {
             label: 'Inactive Users',
-            value: `${5 + inactiveCount}`,
+            value: `${inactiveCount}`,
             icon: UserX,
             tone: 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200',
           },

@@ -39,6 +39,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { InfoHint, ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   DEFAULT_DATA_PROTECTION_CONFIG,
   TENANT_SCOPE_OPTIONS,
@@ -64,7 +66,7 @@ const STORAGE_KEY_PREFIX = 'pegatto_data_protection_';
 
 export function DataProtectionScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [savedConfig, setSavedConfig] = useState<DataProtectionConfig>(
     DEFAULT_DATA_PROTECTION_CONFIG
   );
@@ -76,47 +78,49 @@ export function DataProtectionScreen() {
   const [isRestoreOpen, setIsRestoreOpen] = useState(false);
   const [isConsentLogOpen, setIsConsentLogOpen] = useState(false);
   const [isBackingUp, setIsBackingUp] = useState(false);
+  const [settingId, setSettingId] = useState<number | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as DataProtectionConfig;
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getDataProtectionSetting(selectedTenantId ?? undefined);
+        if (!active || !res) return;
+        setSettingId(res.id ?? null);
+        const parsed =
+          res.Config_JSON && Object.keys(res.Config_JSON).length > 0
+            ? ({ ...DEFAULT_DATA_PROTECTION_CONFIG, ...res.Config_JSON } as DataProtectionConfig)
+            : DEFAULT_DATA_PROTECTION_CONFIG;
         setSavedConfig(parsed);
         setConfig(parsed);
-      } else {
-        setSavedConfig(DEFAULT_DATA_PROTECTION_CONFIG);
-        setConfig(DEFAULT_DATA_PROTECTION_CONFIG);
+      } catch (err) {
+        console.warn('Failed to load data protection settings:', err);
       }
-    } catch {
-      setSavedConfig(DEFAULT_DATA_PROTECTION_CONFIG);
-      setConfig(DEFAULT_DATA_PROTECTION_CONFIG);
-    }
-  }, [selectedTenant]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedTenantId]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(config) !== JSON.stringify(savedConfig),
     [config, savedConfig]
   );
 
-  const selectedTenantLabel = useMemo(
-    () =>
-      TENANT_SCOPE_OPTIONS.find((t) => t.id === selectedTenant)?.label ||
-      'Tenant Foyer Technology Pvt. Ltd.',
-    [selectedTenant]
-  );
+  const selectedTenantLabel = selectedTenant;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     try {
-      window.localStorage.setItem(
-        `${STORAGE_KEY_PREFIX}${selectedTenant}`,
-        JSON.stringify(config)
-      );
-    } catch {
-      // Ignore storage quota errors
+      await platformConfigApi.saveDataProtectionSetting({
+        ...(settingId ? { id: settingId } : {}),
+        Tenant_Id: selectedTenantId,
+        Config_JSON: config,
+      });
+      setSavedConfig(config);
+      toast.success(`Data Protection settings saved to database for ${selectedTenantLabel}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save data protection settings');
     }
-    setSavedConfig(config);
-    toast.success(`Data Protection settings saved for ${selectedTenantLabel}`);
   };
 
   const handleCancel = () => {
@@ -175,9 +179,9 @@ export function DataProtectionScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>

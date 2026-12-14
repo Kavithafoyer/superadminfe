@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
   History,
   Server,
@@ -30,12 +31,37 @@ import { SchedulerShell } from './SchedulerShell';
 import { INITIAL_JOB_HISTORY, type JobHistoryItem } from './types';
 
 export function JobHistoryScreen() {
-  const [rows, setRows] = useState<JobHistoryItem[]>(INITIAL_JOB_HISTORY);
-  const [selectedRow, setSelectedRow] = useState<JobHistoryItem>(INITIAL_JOB_HISTORY[2]);
+  const [rows, setRows] = useState<JobHistoryItem[]>([]);
+  const [selectedRow, setSelectedRow] = useState<JobHistoryItem>(INITIAL_JOB_HISTORY[0]);
   const [dateRange, setDateRange] = useState('Last 7 Days');
   const [jobNameFilter, setJobNameFilter] = useState('All Jobs');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [logsModalOpen, setLogsModalOpen] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await platformConfigApi.getJobHistory();
+        const list = Array.isArray(res) ? res : [];
+        const mapped: JobHistoryItem[] = list.map((r: any) => ({
+          id: String(r.id),
+          executedOn: r.Executed_On || '',
+          jobName: r.Job_Name || '',
+          jobType: r.Job_Type || 'System',
+          queue: r.Queue || 'default',
+          duration: r.Duration || '-',
+          status: (r.Status || 'Succeeded') as JobHistoryItem['status'],
+          records: Number(r.Records ?? 0),
+          retryCount: r.Retry_Count || '0 / 3',
+          errorMessage: r.Error_Message || undefined,
+        }));
+        setRows(mapped);
+        if (mapped.length > 0) setSelectedRow(mapped[0]);
+      } catch (err) {
+        console.error('Failed to load job history:', err);
+      }
+    })();
+  }, []);
 
   const filtered = useMemo(() => {
     return rows.filter((r) => {
@@ -45,18 +71,23 @@ export function JobHistoryScreen() {
     });
   }, [rows, jobNameFilter, statusFilter]);
 
-  const handleRetry = (item: JobHistoryItem) => {
-    setRows((prev) =>
-      prev.map((r) =>
-        r.id === item.id
-          ? { ...r, status: 'Succeeded', records: Math.max(120, r.records), errorMessage: undefined }
-          : r
-      )
-    );
-    setSelectedRow((prev) =>
-      prev.id === item.id ? { ...prev, status: 'Succeeded', errorMessage: undefined } : prev
-    );
-    toast.success(`Retried "${item.jobName}" — execution succeeded`);
+  const handleRetry = async (item: JobHistoryItem) => {
+    try {
+      await platformConfigApi.actionJobHistory(Number(item.id), 'retry');
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === item.id
+            ? { ...r, status: 'Succeeded', records: Math.max(120, r.records), errorMessage: undefined }
+            : r
+        )
+      );
+      setSelectedRow((prev) =>
+        prev.id === item.id ? { ...prev, status: 'Succeeded', errorMessage: undefined } : prev
+      );
+      toast.success(`Retried "${item.jobName}" — execution succeeded`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to retry job');
+    }
   };
 
   const handleExport = () => {

@@ -40,6 +40,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { InfoHint, ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   DEFAULT_SESSION_ACCESS_CONFIG,
   INITIAL_ACTIVE_SESSIONS,
@@ -67,7 +69,7 @@ const STORAGE_KEY_PREFIX = 'pegatto_session_access_';
 
 export function SessionAccessScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [savedConfig, setSavedConfig] = useState<SessionAccessConfig>(
     DEFAULT_SESSION_ACCESS_CONFIG
   );
@@ -86,47 +88,53 @@ export function SessionAccessScreen() {
   const [newIpCidr, setNewIpCidr] = useState('');
 
   const [isAllSessionsOpen, setIsAllSessionsOpen] = useState(false);
+  const [settingId, setSettingId] = useState<number | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as SessionAccessConfig;
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getSessionAccessSetting(selectedTenantId ?? undefined);
+        if (!active || !res) return;
+        setSettingId(res.id ?? null);
+        const parsed =
+          res.Config_JSON && Object.keys(res.Config_JSON).length > 0
+            ? ({ ...DEFAULT_SESSION_ACCESS_CONFIG, ...res.Config_JSON } as SessionAccessConfig)
+            : DEFAULT_SESSION_ACCESS_CONFIG;
         setSavedConfig(parsed);
         setConfig(parsed);
-      } else {
-        setSavedConfig(DEFAULT_SESSION_ACCESS_CONFIG);
-        setConfig(DEFAULT_SESSION_ACCESS_CONFIG);
+        if (Array.isArray(res.Active_Sessions) && res.Active_Sessions.length > 0) {
+          setSessions(res.Active_Sessions);
+        }
+      } catch (err) {
+        console.warn('Failed to load session access settings:', err);
       }
-    } catch {
-      setSavedConfig(DEFAULT_SESSION_ACCESS_CONFIG);
-      setConfig(DEFAULT_SESSION_ACCESS_CONFIG);
-    }
-  }, [selectedTenant]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedTenantId]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(config) !== JSON.stringify(savedConfig),
     [config, savedConfig]
   );
 
-  const selectedTenantLabel = useMemo(
-    () =>
-      TENANT_SCOPE_OPTIONS.find((t) => t.id === selectedTenant)?.label ||
-      'Tenant Foyer Technology Pvt. Ltd.',
-    [selectedTenant]
-  );
+  const selectedTenantLabel = selectedTenant;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     try {
-      window.localStorage.setItem(
-        `${STORAGE_KEY_PREFIX}${selectedTenant}`,
-        JSON.stringify(config)
-      );
-    } catch {
-      // Ignore storage quota errors
+      await platformConfigApi.saveSessionAccessSetting({
+        ...(settingId ? { id: settingId } : {}),
+        Tenant_Id: selectedTenantId,
+        Config_JSON: config,
+        Active_Sessions: sessions,
+      });
+      setSavedConfig(config);
+      toast.success(`Session & Access rules saved to database for ${selectedTenantLabel}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save session & access rules');
     }
-    setSavedConfig(config);
-    toast.success(`Session & Access rules saved for ${selectedTenantLabel}`);
   };
 
   const handleCancel = () => {
@@ -233,9 +241,9 @@ export function SessionAccessScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>

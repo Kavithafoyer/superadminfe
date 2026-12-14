@@ -53,6 +53,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { InfoHint } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   DEFAULT_COMPLIANCE_CONFIG,
   REGULATION_OPTIONS,
@@ -80,7 +82,7 @@ const STORAGE_KEY_PREFIX = 'pegatto_compliance_';
 
 export function ComplianceScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [savedConfig, setSavedConfig] = useState<ComplianceConfig>(
     DEFAULT_COMPLIANCE_CONFIG
   );
@@ -93,52 +95,54 @@ export function ComplianceScreen() {
   const [isNewPolicy, setIsNewPolicy] = useState(false);
   const [isAllPoliciesOpen, setIsAllPoliciesOpen] = useState(false);
   const [evidenceModalTitle, setEvidenceModalTitle] = useState<string | null>(null);
+  const [settingId, setSettingId] = useState<number | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
-      if (raw) {
-        const parsed = JSON.parse(raw) as ComplianceConfig;
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getComplianceSetting(selectedTenantId ?? undefined);
+        if (!active || !res) return;
+        setSettingId(res.id ?? null);
+        const parsed =
+          res.Config_JSON && Object.keys(res.Config_JSON).length > 0
+            ? ({ ...DEFAULT_COMPLIANCE_CONFIG, ...res.Config_JSON } as ComplianceConfig)
+            : DEFAULT_COMPLIANCE_CONFIG;
         setSavedConfig(parsed);
         setConfig(parsed);
-      } else {
-        setSavedConfig(DEFAULT_COMPLIANCE_CONFIG);
-        setConfig(DEFAULT_COMPLIANCE_CONFIG);
+      } catch (err) {
+        console.warn('Failed to load compliance settings:', err);
       }
-    } catch {
-      setSavedConfig(DEFAULT_COMPLIANCE_CONFIG);
-      setConfig(DEFAULT_COMPLIANCE_CONFIG);
-    }
-  }, [selectedTenant]);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedTenantId]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(config) !== JSON.stringify(savedConfig),
     [config, savedConfig]
   );
 
-  const selectedTenantLabel = useMemo(
-    () =>
-      TENANT_SCOPE_OPTIONS.find((t) => t.id === selectedTenant)?.label ||
-      'Tenant Foyer Technology Pvt. Ltd.',
-    [selectedTenant]
-  );
+  const selectedTenantLabel = selectedTenant;
 
   const activePoliciesCount = useMemo(
     () => config.policies.filter((p) => p.status === 'Active').length,
     [config.policies]
   );
 
-  const handleSave = () => {
+  const handleSave = async () => {
     try {
-      window.localStorage.setItem(
-        `${STORAGE_KEY_PREFIX}${selectedTenant}`,
-        JSON.stringify(config)
-      );
-    } catch {
-      // Ignore storage quota errors
+      await platformConfigApi.saveComplianceSetting({
+        ...(settingId ? { id: settingId } : {}),
+        Tenant_Id: selectedTenantId,
+        Config_JSON: config,
+      });
+      setSavedConfig(config);
+      toast.success(`Compliance settings saved to database for ${selectedTenantLabel}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save compliance settings');
     }
-    setSavedConfig(config);
-    toast.success(`Compliance settings saved for ${selectedTenantLabel}`);
   };
 
   const handleCancel = () => {
@@ -264,9 +268,9 @@ export function ComplianceScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>

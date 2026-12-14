@@ -154,25 +154,22 @@ function readArrayCount(key: string, fallback: number): number {
 }
 
 export function PlatformConfigurationHub() {
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
-  const [tenantOptions, setTenantOptions] = useState<string[]>([
-    "Foyer Technology Pvt. Ltd.",
-    "Galaxy International School",
-  ]);
+  const [selectedTenant, setSelectedTenant] = useState("");
+  const [tenantOptions, setTenantOptions] = useState<string[]>([]);
   const [metrics, setMetrics] = useState({
-    modules: 6,
-    tenants: 3,
-    users: 5,
-    features: 7,
-    workersAndQueues: 4,
-    health: "Healthy",
-    configuredPct: 92,
+    modules: 0,
+    tenants: 0,
+    users: 0,
+    features: 0,
+    workersAndQueues: 0,
+    health: "Checking...",
+    configuredPct: 0,
   });
 
   const refreshAllMetrics = async (showToast = false) => {
-    let tenantsCount = readArrayCount("pegatto_tenant_settings_v1", 3);
-    let profilesCount = readArrayCount("pegatto_uas_profiles_v1", 4);
-    let workersCount = 4;
+    let tenantsCount = 0;
+    let profilesCount = 0;
+    let workersCount = 0;
     let healthStatus = "Healthy";
     const dynamicTenants: string[] = [];
 
@@ -185,34 +182,35 @@ export function PlatformConfigurationHub() {
       ]);
 
       if (tenantsRes.status === "fulfilled" && Array.isArray(tenantsRes.value)) {
-        if (tenantsRes.value.length > 0) {
-          tenantsCount = tenantsRes.value.length;
-          tenantsRes.value.forEach((t: any) => {
-            if (t?.Tenant_Name) dynamicTenants.push(String(t.Tenant_Name));
-          });
-        }
+        tenantsCount = tenantsRes.value.length;
+        tenantsRes.value.forEach((t: any) => {
+          if (t?.Tenant_Name) dynamicTenants.push(String(t.Tenant_Name));
+        });
+      } else {
+        healthStatus = "API Unreachable";
       }
-      if (profilesRes.status === "fulfilled" && Array.isArray(profilesRes.value) && profilesRes.value.length > 0) {
+      if (profilesRes.status === "fulfilled" && Array.isArray(profilesRes.value)) {
         profilesCount = profilesRes.value.length;
       }
       if (workersRes.status === "fulfilled" && Array.isArray(workersRes.value)) {
-        workersCount = workersRes.value.length;
+        workersCount += workersRes.value.length;
       }
       if (queuesRes.status === "fulfilled" && Array.isArray(queuesRes.value)) {
         workersCount += queuesRes.value.length;
       }
     } catch {
-      healthStatus = "Offline Fallback";
+      healthStatus = "API Unreachable";
     }
 
-    if (dynamicTenants.length > 0) {
-      setTenantOptions(dynamicTenants);
-      setSelectedTenant((prev) => (dynamicTenants.includes(prev) ? prev : dynamicTenants[0]));
-    }
+    const uniqueTenants = Array.from(new Set(dynamicTenants));
+    setTenantOptions(uniqueTenants);
+    setSelectedTenant((prev) =>
+      uniqueTenants.includes(prev) ? prev : uniqueTenants[0] ?? ""
+    );
 
-    const modulesCount = readArrayCount("pegatto_module_configuration_v1", 6);
-    const usersCount = readArrayCount("pegatto_uas_users_v1", 5);
-    let featuresCount = 7;
+    const modulesCount = readArrayCount("pegatto_module_configuration_v1", 0);
+    const usersCount = readArrayCount("pegatto_uas_users_v1", 0);
+    let featuresCount = 0;
     try {
       const rawFeat = window.localStorage.getItem("pegatto_feature_configuration_v1");
       if (rawFeat) {

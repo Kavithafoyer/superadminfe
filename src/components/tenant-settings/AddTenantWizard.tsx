@@ -314,7 +314,17 @@ export function AddTenantWizard() {
   const [form, setForm] = useState<TenantSettingsItem>({
     ...INITIAL_TENANTS[0],
     id: `ten-${Date.now()}`,
-    tenantId: "TEN-EDU-0007",
+    tenantName: "",
+    tenantId: "",
+    domain: "",
+    address: "",
+    city: "",
+    state: "",
+    pinCode: "",
+    adminName: "",
+    adminEmail: "",
+    adminMobile: "",
+    modules: [],
   });
 
   useEffect(() => {

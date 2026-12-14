@@ -39,12 +39,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   AVAILABLE_FEATURES_LIST,
-  INITIAL_MODULES,
-  MODULE_STORAGE_KEY,
   ModuleItem,
-  TENANT_OPTIONS,
   WORKFLOW_OPTIONS,
 } from "./types";
 
@@ -86,44 +85,81 @@ export function ModuleIconBadge({
 
 export function ModuleConfigurationScreen() {
   const router = useRouter();
-  const [modules, setModules] = useState<ModuleItem[]>(INITIAL_MODULES);
+  const [modules, setModules] = useState<ModuleItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
-  const [selectedTenant, setSelectedTenant] = useState(TENANT_OPTIONS[0]);
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
   const [viewMode, setViewMode] = useState<"table" | "split">("table");
-  const [selectedId, setSelectedId] = useState<string>(INITIAL_MODULES[0].id);
+  const [selectedId, setSelectedId] = useState<string>("");
   const [detailTab, setDetailTab] = useState<
     "details" | "features" | "workflows" | "access" | "settings"
   >("details");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "Active" | "Inactive">("ALL");
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
-  const [draft, setDraft] = useState<ModuleItem>(INITIAL_MODULES[0]);
+  const [draft, setDraft] = useState<ModuleItem | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(MODULE_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as ModuleItem[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setModules(parsed);
-          setSelectedId(parsed[0].id);
-          setDraft(parsed[0]);
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getModuleMasters();
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        const mapped: ModuleItem[] = list.map((m: any, idx: number) => {
+          const name = m.Module_name || m.Module_Name || m.name || `Module ${idx + 1}`;
+          const lower = String(name).toLowerCase();
+          const iconKey: ModuleItem["iconKey"] = lower.includes("edu")
+            ? "education"
+            : lower.includes("it")
+              ? "it"
+              : lower.includes("hr") || lower.includes("people")
+                ? "hr"
+                : lower.includes("retail")
+                  ? "retail"
+                  : lower.includes("real")
+                    ? "realestate"
+                    : "crm";
+          return {
+            id: String(m.id ?? m.ModuleMasterId ?? idx),
+            name,
+            code: m.Module_Code || m.ModuleMasterId || `MOD-${idx + 1}`,
+            description: m.Description || m.Module_Description || `${name} (${m.organization_name || "Platform"})`,
+            status: m.Is_Active === false || m.Status === "Inactive" ? "Inactive" : "Active",
+            featuresCount: Number(m.feature_count ?? (Array.isArray(m.submodules) ? m.submodules.length : 0)),
+            displayOrder: Number(m.Display_Order ?? idx + 1),
+            iconKey,
+            accentColor: "#6222cc",
+            enableForNewTenants: true,
+            showInMainMenu: true,
+            allowCustomization: true,
+            includeInTrialPlan: true,
+            allowDataImportExport: true,
+            defaultWorkflow: WORKFLOW_OPTIONS[0] || "Standard",
+            parentModule: "None",
+            integrationRequired: "None",
+            apiAccess: true,
+            auditLogging: true,
+            dataRetentionDays: 365,
+            version: "1.0.0",
+            selectedFeatures: AVAILABLE_FEATURES_LIST.slice(0, Math.max(1, Number(m.feature_count ?? 1))),
+            rolesAccess: ["Super Admin", "Tenant Admin"],
+          };
+        });
+        setModules(mapped);
+        if (mapped.length > 0) {
+          setSelectedId(mapped[0].id);
+          setDraft(mapped[0]);
         }
+      } catch (err) {
+        console.error("Failed to load module masters:", err);
+      } finally {
+        if (active) setHydrated(true);
       }
-    } catch {
-      // ignore storage errors
-    }
-    setHydrated(true);
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(MODULE_STORAGE_KEY, JSON.stringify(modules));
-    } catch {
-      // ignore storage errors
-    }
-  }, [modules, hydrated]);
 
   const filteredModules = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -143,7 +179,8 @@ export function ModuleConfigurationScreen() {
     const active = modules.filter((m) => m.status === "Active").length;
     const inactive = total - active;
     const totalFeatures = modules.reduce((acc, m) => acc + m.featuresCount, 0);
-    return { total, active, inactive, totalFeatures, customized: 12 };
+    const customized = modules.filter((m) => m.allowCustomization).length;
+    return { total, active, inactive, totalFeatures, customized };
   }, [modules]);
 
   const selectModule = (item: ModuleItem, openSplit = false) => {
@@ -164,21 +201,37 @@ export function ModuleConfigurationScreen() {
     toast.success(`Duplicated "${item.name}"`);
   };
 
-  const handleDelete = (item: ModuleItem) => {
-    setModules((prev) => prev.filter((m) => m.id !== item.id));
-    if (selectedId === item.id) {
-      const next = modules.find((m) => m.id !== item.id);
-      if (next) {
-        setSelectedId(next.id);
+  const handleDelete = async (item: ModuleItem) => {
+    try {
+      await platformConfigApi.deleteModuleMaster(item.id);
+      const remaining = modules.filter((m) => m.id !== item.id);
+      setModules(remaining);
+      if (selectedId === item.id) {
+        const next = remaining[0] || null;
+        setSelectedId(next?.id || "");
         setDraft(next);
       }
+      toast.success(`Deleted module "${item.name}" from database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete module");
     }
-    toast.success(`Deleted module "${item.name}"`);
   };
 
-  const handleSaveDraft = () => {
-    setModules((prev) => prev.map((m) => (m.id === draft.id ? draft : m)));
-    toast.success(`Saved changes to "${draft.name}"`);
+  const handleSaveDraft = async () => {
+    if (!draft) return;
+    try {
+      await platformConfigApi.updateModuleMaster({
+        id: Number(draft.id),
+        Module_name: draft.name,
+        Module_Code: draft.code,
+        Description: draft.description,
+        Is_Active: draft.status === "Active",
+      });
+      setModules((prev) => prev.map((m) => (m.id === draft.id ? draft : m)));
+      toast.success(`Saved changes to "${draft.name}" in database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save module changes");
+    }
   };
 
   const handleResetDraft = () => {
@@ -239,7 +292,7 @@ export function ModuleConfigurationScreen() {
               aria-label="Select Tenant"
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium text-foreground shadow-sm focus:border-[#6222cc] focus:outline-none"
             >
-              {TENANT_OPTIONS.map((t) => (
+              {tenantList.map((t) => (
                 <option key={t} value={t}>
                   Tenant: {t}
                 </option>
@@ -585,7 +638,7 @@ export function ModuleConfigurationScreen() {
           </div>
 
           {/* Right Split Configuration Panel */}
-          {viewMode === "split" && (
+          {viewMode === "split" && draft && (
             <div className="rounded-xl border border-border bg-card p-4 shadow-sm xl:col-span-5">
               <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
                 <div className="flex items-center gap-2.5">
@@ -612,7 +665,7 @@ export function ModuleConfigurationScreen() {
                   <ToggleSwitch
                     checked={draft.status === "Active"}
                     onCheckedChange={(v) =>
-                      setDraft((prev) => ({ ...prev, status: v ? "Active" : "Inactive" }))
+                      setDraft((prev) => (prev ? { ...prev, status: v ? "Active" : "Inactive" } : null))
                     }
                   />
                 </div>
@@ -807,12 +860,16 @@ export function ModuleConfigurationScreen() {
                             type="checkbox"
                             checked={checked}
                             onChange={() =>
-                              setDraft((prev) => ({
-                                ...prev,
-                                selectedFeatures: checked
-                                  ? prev.selectedFeatures.filter((f) => f !== feat)
-                                  : [...prev.selectedFeatures, feat],
-                              }))
+                              setDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      selectedFeatures: checked
+                                        ? prev.selectedFeatures.filter((f) => f !== feat)
+                                        : [...prev.selectedFeatures, feat],
+                                    }
+                                  : null
+                              )
                             }
                             className="h-3.5 w-3.5 accent-[#6222cc]"
                           />
@@ -866,12 +923,16 @@ export function ModuleConfigurationScreen() {
                           <ToggleSwitch
                             checked={active}
                             onCheckedChange={(v) =>
-                              setDraft((prev) => ({
-                                ...prev,
-                                rolesAccess: v
-                                  ? [...prev.rolesAccess, role]
-                                  : prev.rolesAccess.filter((r) => r !== role),
-                              }))
+                              setDraft((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      rolesAccess: v
+                                        ? [...prev.rolesAccess, role]
+                                        : prev.rolesAccess.filter((r) => r !== role),
+                                    }
+                                  : null
+                              )
                             }
                           />
                         </div>

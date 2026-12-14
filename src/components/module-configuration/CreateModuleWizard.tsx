@@ -25,10 +25,9 @@ import {
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { ModuleIconBadge } from "./ModuleConfigurationScreen";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   AVAILABLE_FEATURES_LIST,
-  INITIAL_MODULES,
-  MODULE_STORAGE_KEY,
   ModuleItem,
   TENANT_OPTIONS,
   WORKFLOW_OPTIONS,
@@ -92,29 +91,31 @@ export function CreateModuleWizard() {
     });
   };
 
-  const persistModule = (asDraft = false) => {
+  const persistModule = async (asDraft = false) => {
     if (!form.name.trim() || !form.code.trim()) {
       toast.error("Module Name and Module Code are required");
       return;
     }
     try {
-      const raw = window.localStorage.getItem(MODULE_STORAGE_KEY);
-      const existing: ModuleItem[] = raw ? JSON.parse(raw) : INITIAL_MODULES;
-      const newEntry: ModuleItem = {
-        ...form,
-        id: `mod-${Date.now()}`,
-        status: asDraft ? "Inactive" : form.status,
-        featuresCount: form.selectedFeatures.length,
-        displayOrder: existing.length + 1,
-      };
-      window.localStorage.setItem(MODULE_STORAGE_KEY, JSON.stringify([...existing, newEntry]));
-    } catch {
-      // ignore storage errors
+      await platformConfigApi.createModuleMaster({
+        Product_Id: 1,
+        Module_name: form.name.trim(),
+        Module_Code: form.code.trim(),
+        Description: form.description || form.name.trim(),
+        Is_Active: !asDraft && form.status === "Active",
+        features: form.selectedFeatures.map((f) => ({
+          Feature_Name: f,
+          Description: f,
+          Is_Active: true,
+        })),
+      });
+      toast.success(
+        asDraft ? `Saved "${form.name}" as draft in database` : `Created module "${form.name}" in database`
+      );
+      router.push("/module-configuration");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create module in database");
     }
-    toast.success(
-      asDraft ? `Saved "${form.name}" as draft` : `Created module "${form.name}" successfully`
-    );
-    router.push("/module-configuration");
   };
 
   return (

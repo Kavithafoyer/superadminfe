@@ -29,6 +29,7 @@ import {
   UserAccessSetupTabSlug,
   UserOnboardingDefaults,
 } from "./types";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 import { UsersTab } from "./UsersTab";
 import { RolesAccessTab } from "./RolesAccessTab";
 import { AccessProfilesTab } from "./AccessProfilesTab";
@@ -107,18 +108,85 @@ export function UserAccessSetupScreen({
 }) {
   const router = useRouter();
   const [selectedTenant, setSelectedTenant] = useState<string>(TENANT_SCOPE_OPTIONS[0].id);
-  const [users, setUsers] = useState<PlatformUserItem[]>(INITIAL_PLATFORM_USERS);
-  const [roles, setRoles] = useState<SetupRoleItem[]>(INITIAL_SETUP_ROLES);
-  const [profiles, setProfiles] = useState<AccessProfileItem[]>(INITIAL_ACCESS_PROFILES);
+  const [users, setUsers] = useState<PlatformUserItem[]>([]);
+  const [roles, setRoles] = useState<SetupRoleItem[]>([]);
+  const [profiles, setProfiles] = useState<AccessProfileItem[]>([]);
   const [onboarding, setOnboarding] = useState<UserOnboardingDefaults>(DEFAULT_ONBOARDING);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    setUsers(loadStored(STORAGE_KEYS.users, INITIAL_PLATFORM_USERS));
-    setRoles(loadStored(STORAGE_KEYS.roles, INITIAL_SETUP_ROLES));
-    setProfiles(loadStored(STORAGE_KEYS.profiles, INITIAL_ACCESS_PROFILES));
-    setOnboarding(loadStored(STORAGE_KEYS.onboarding, DEFAULT_ONBOARDING));
-    setHydrated(true);
+    let active = true;
+    (async () => {
+      try {
+        const [usersRes, rolesRes, profilesRes] = await Promise.all([
+          platformConfigApi.getUsersList().catch(() => []),
+          platformConfigApi.getRolesMaster().catch(() => ({ data: [] })),
+          platformConfigApi.getAccessProfiles().catch(() => []),
+        ]);
+        if (!active) return;
+
+        const rawUsers = Array.isArray(usersRes) ? usersRes : (usersRes?.results || usersRes?.data || []);
+        const mappedUsers: PlatformUserItem[] = rawUsers.map((u: any, idx: number) => {
+          const fullName =
+            u.Full_Name ||
+            [u.First_Name, u.Last_Name].filter(Boolean).join(" ") ||
+            u.username ||
+            u.email ||
+            `User ${idx + 1}`;
+          const initials = fullName
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((p: string) => p[0]?.toUpperCase() || "")
+            .join("") || "U";
+          return {
+            id: String(u.id ?? idx),
+            initials,
+            name: fullName,
+            email: u.email || u.Email || "",
+            mobile: u.Mobile_Number || u.mobile || "-",
+            role: u.Role_Name || u.role_name || (u.is_superuser ? "Super Admin" : "User"),
+            accessProfile: u.Access_Profile || "Standard Platform Access",
+            tenant: u.Organization_Name || u.tenant_name || "Pegatto",
+            status: u.is_active === false || u.Is_Active === false ? "Inactive" : "Active",
+            lastLogin: u.last_login ? new Date(u.last_login).toLocaleString("en-IN") : "Never",
+            modules: ["Platform Configuration"],
+            forcePasswordChange: false,
+          };
+        });
+        setUsers(mappedUsers);
+
+        const rawRoles = Array.isArray(rolesRes) ? rolesRes : (rolesRes?.data || rolesRes?.results || []);
+        const baseRoleTemplate = INITIAL_SETUP_ROLES[0];
+        const mappedRoles: SetupRoleItem[] = rawRoles.map((r: any, idx: number) => ({
+          id: String(r.id ?? r.Role_Id ?? idx),
+          name: r.Role_Name || r.name || `Role ${idx + 1}`,
+          description: r.Role_Description || "",
+          usersCount: Number(r.Users ?? r.users_count ?? 0),
+          status: r.Is_Active === false ? "Inactive" : "Active",
+          modulePerms: baseRoleTemplate?.modulePerms || [],
+          actionRows: baseRoleTemplate?.actionRows || [],
+        }));
+        setRoles(mappedRoles);
+
+        const rawProfiles = Array.isArray(profilesRes) ? profilesRes : (profilesRes?.results || profilesRes?.data || []);
+        const baseProfileTemplate = INITIAL_ACCESS_PROFILES[0];
+        const mappedProfiles: AccessProfileItem[] = rawProfiles.map((p: any, idx: number) => ({
+          ...baseProfileTemplate,
+          id: String(p.id ?? idx),
+          name: p.Profile_Name || p.name || `Profile ${idx + 1}`,
+          description: p.Description || "",
+          status: p.Status === "Inactive" ? "Inactive" : "Active",
+        }));
+        setProfiles(mappedProfiles);
+      } catch (err) {
+        console.error("Failed to load User Access & Setup data:", err);
+      } finally {
+        if (active) setHydrated(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
