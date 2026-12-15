@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Headphones,
   Plus,
@@ -290,6 +291,14 @@ export function SupportTicketsBoard({
     });
     setFormOpen(true);
   };
+
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('action') === 'create') {
+      openCreateModal();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   const openEditModal = (ticket: CentralTicket) => {
     setViewingTicket(null);

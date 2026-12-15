@@ -175,13 +175,80 @@ export function getSummaryMetric(summary: SupportSummaryMetric[] | undefined, me
 }
 
 // --------------------------------------------------
-// RTK QUERY API (4 SUPPORT DASHBOARD ENDPOINTS)
+// RTK QUERY API
 // --------------------------------------------------
+
+export type PerformanceParams = {
+  start_date: string;
+  end_date: string;
+  support_type: string;
+  product_id?: string;
+  agent_id?: string;
+  group?: string;
+};
+
+export type SupportFormat = 'csv' | 'xlsx' | 'pdf';
+type Option = { id: number; name: string };
+type PerformanceOptions = { products: Option[]; agents: Option[]; groups: string[] };
+type Metrics = Record<'total_tickets' | 'resolved' | 'in_progress' | 'avg_assignment_minutes'
+  | 'avg_resolution_hours' | 'sla_compliance', number | null>;
+type PerformanceReport = {
+  kpis: Metrics;
+  changes: Metrics;
+  ticket_trend: { day: string; created: number; resolved: number; sla: number | null }[];
+  tickets_by_status: { name: string; value: number }[];
+  category_breakdown: { name: string; count: number; pct: number }[];
+  team_performance: (Option & {
+    assigned: number; resolved: number; avg_resolution_hours: number | null; sla: number | null;
+  })[];
+  key_insights: string[];
+  sla_eligible: number;
+};
 
 export const supportDashboardsApi = baseApi
   .enhanceEndpoints({ addTagTypes: ['SupportDashboards'] })
   .injectEndpoints({
     endpoints: (builder) => ({
+      getSupportPerformanceDashboard: builder.query<PerformanceReport, PerformanceParams>({
+        query: params => ({ url: 'superadmin/SupportPerformanceDashboardAPI/', params }),
+        transformResponse: (res: { data: PerformanceReport }) => res.data,
+        providesTags: ['SupportDashboards'],
+      }),
+      getSupportPerformanceFilters: builder.query<PerformanceOptions, void>({
+        query: () => 'superadmin/SupportPerformanceFiltersAPI/',
+        transformResponse: (res: { data: PerformanceOptions }) => res.data,
+        providesTags: ['SupportDashboards'],
+      }),
+      exportSupportPerformance: builder.mutation<void, PerformanceParams & { format: SupportFormat }>({
+        async queryFn(params, _api, _extra, request) {
+          const result = await request({
+            url: 'superadmin/SupportPerformanceExportAPI/',
+            params,
+            responseHandler: response => response.ok ? response.blob() : response.text(),
+          });
+          if (result.error) return { error: result.error };
+          const file = result.data as Blob;
+          const mime = {
+            csv: 'text/csv', pdf: 'application/pdf',
+            xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          };
+          if (!file.size || file.type.split(';')[0] !== mime[params.format]) {
+            return { error: { status: 'CUSTOM_ERROR', error: 'Invalid support report' } };
+          }
+          const link = document.createElement('a');
+          const url = URL.createObjectURL(file);
+          try {
+            link.href = url;
+            link.download = `support-performance-${params.start_date}-${params.end_date}.${params.format}`;
+            document.body.appendChild(link);
+            link.click();
+          } finally {
+            link.remove();
+            setTimeout(URL.revokeObjectURL.bind(URL, url), 1000);
+          }
+          return { data: undefined };
+        },
+      }),
       customerSupportDashboard: builder.query<
         CustomerSupportDashboardResponse,
         SupportDashboardFilters | void
@@ -227,6 +294,9 @@ export const supportDashboardsApi = baseApi
   });
 
 export const {
+  useGetSupportPerformanceDashboardQuery,
+  useGetSupportPerformanceFiltersQuery,
+  useExportSupportPerformanceMutation,
   useCustomerSupportDashboardQuery,
   useCustomerSupportTicketListQuery,
   usePartnerSupportDashboardQuery,

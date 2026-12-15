@@ -222,7 +222,7 @@ export function PartnerSupportDashboardScreen() {
           </div>
           <Button
             type="button"
-            onClick={() => router.push('/ticket-management/partner-support')}
+            onClick={() => router.push('/ticket-management/partner-support?action=create')}
             className="h-9 px-4 text-xs font-semibold bg-[#6222cc] hover:bg-[#5219b0] text-white gap-1.5 rounded-lg cursor-pointer"
           >
             <Plus className="h-4 w-4" />
@@ -373,7 +373,7 @@ export function PartnerSupportDashboardScreen() {
           <div className="grid grid-cols-2 gap-2.5 flex-1">
             <button
               type="button"
-              onClick={() => router.push('/ticket-management/partner-support')}
+              onClick={() => router.push('/ticket-management/partner-support?action=create')}
               className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
             >
               <Plus className="h-5 w-5 text-[#6222cc]" />
@@ -381,7 +381,7 @@ export function PartnerSupportDashboardScreen() {
             </button>
             <button
               type="button"
-              onClick={() => toast.info('Opening Service Request')}
+              onClick={() => router.push('/ticket-management/partner-support?action=create&category=Service%20Request')}
               className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
             >
               <Layers className="h-5 w-5 text-[#6222cc]" />

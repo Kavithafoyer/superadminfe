@@ -1,3 +1,4 @@
+import type { FetchArgs, FetchBaseQueryError, QueryReturnValue } from '@reduxjs/toolkit/query';
 import { baseApi } from '../baseApi';
 
 // --------------------------------------------------
@@ -92,6 +93,7 @@ export interface IncidentMasterRecord {
   Description: string;
   Product_Id: number;
   Affected_Tenants: number[];
+  Affected_Profiles: number[];
   All_Tenants_Affected: boolean;
   Category_Id: number;
   Priority_Id: number;
@@ -169,6 +171,7 @@ export interface IncidentReviewRecord {
 
 export interface IncidentDetailsResponse extends IncidentMasterRecord {
   Product: { id: number; Product_Id: string; Product_Name: string };
+  Profile_Details: IncidentTenantProfile[];
   Tenant_Details: Array<{ id: number; Organization_Name: string }>;
   Team_Lead: IncidentUserSummary | null;
   SLA_Policy: { id: number; SLA_Name: string };
@@ -244,10 +247,14 @@ export interface IncidentServiceHealthResponse {
   Metrics: Record<string, number | null>;
 }
 
-export interface IncidentAffectedTenantOption {
+export interface IncidentTenantProfile {
   id: number;
-  Organization_Name: string;
+  tenant_name: string;
+  tenant_code: string;
+  product_id: number;
 }
+
+export type IncidentAffectedTenantOption = IncidentTenantProfile | { id: number; Organization_Name: string };
 
 export interface PaginatedResponse<T> {
   count: number;
@@ -301,22 +308,89 @@ const tag = (id: IncidentResource | 'Overview' | 'SLA' | 'Health' | 'Dropdown' |
 });
 
 // --------------------------------------------------
-// RTK QUERY API (ALL 44 INCIDENT MANAGEMENT ENDPOINTS)
+// RTK QUERY API
 // --------------------------------------------------
+
+export type IncidentExportFormat = 'csv' | 'xlsx' | 'pdf';
+type Lookup = { id: number; label: string };
+type ManagementOptions = {
+  organization_id: number | null;
+  products: (Lookup & { can_create: boolean; organization_id: number | null })[];
+  users: Lookup[];
+  statuses: IncidentStatus[];
+};
+
+// Registers, breach totals and selectors need complete data, unlike the paged incident table.
+function registerQuery<T>(url: string) {
+  return async (
+    params: IncidentListParams | void, _api: unknown, _extra: unknown,
+    request: (args: FetchArgs) => PromiseLike<QueryReturnValue<unknown, FetchBaseQueryError>>,
+  ) => {
+    const { allPages, ...filters } = params || {};
+    const results: T[] = [];
+    for (let page = 1; ; page++) {
+      const response = await request({
+        url, params: cleanParams(allPages ? { ...filters, page, page_size: 250 } : filters),
+      });
+      if (response.error) return { error: response.error };
+      const batch = toPage(response.data as PaginatedResponse<T> | T[]);
+      if (!allPages) return { data: batch };
+      results.push(...batch.results);
+      if (results.length >= batch.count) return { data: { count: results.length, results } };
+      if (!batch.results.length) {
+        return { error: { status: 'CUSTOM_ERROR' as const, error: 'Incomplete incident register' } };
+      }
+    }
+  };
+}
 
 export const incidentManagementApi = baseApi
   .enhanceEndpoints({ addTagTypes: ['IncidentManagement'] })
   .injectEndpoints({
     endpoints: (builder) => ({
+      incidentProductsWithoutPagination: builder.query<ManagementOptions['products'], void>({
+        query: () => 'superadmin/ProductMasterListWithoutPagination/',
+        providesTags: ['ProductMasters'],
+      }),
+      incidentManagementFilters: builder.query<ManagementOptions, void>({
+        query: () => 'superadmin/IncidentManagementFiltersAPI/',
+        providesTags: [tag('Dropdown'), 'ProductMasters', 'Roles'],
+      }),
+      exportIncidents: builder.mutation<void, IncidentListParams & { format: IncidentExportFormat }>({
+        async queryFn(params, _api, _extra, request) {
+          const response = await request({
+            url: 'superadmin/IncidentManagementExportAPI/',
+            params: cleanParams(params),
+            responseHandler: res => res.ok ? res.blob() : res.text(),
+          });
+          if (response.error) return { error: response.error };
+          const file = response.data as Blob;
+          const mime = {
+            csv: 'text/csv', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            pdf: 'application/pdf',
+          };
+          if (!file.size || file.type.split(';')[0] !== mime[params.format]) {
+            return { error: { status: 'CUSTOM_ERROR', error: 'Invalid incident file' } };
+          }
+          const url = URL.createObjectURL(file);
+          const link = document.createElement('a');
+          try {
+            link.href = url;
+            link.download = 'incidents-' + params.From_Date + '-' + params.To_Date + '.' + params.format;
+            document.body.appendChild(link);
+            link.click();
+          } finally {
+            link.remove();
+            setTimeout(URL.revokeObjectURL.bind(URL, url), 1000);
+          }
+          return { data: undefined };
+        },
+      }),
       // ============================================================
       // 1. INCIDENT CONFIGURATION (5 endpoints)
       // ============================================================
       incidentConfigList: builder.query<PaginatedResponse<IncidentConfigurationRecord>, IncidentListParams | void>({
-        query: (params) => ({
-          url: ep('IncidentConfiguration', 'ListwithPagination'),
-          params: cleanParams(params || undefined),
-        }),
-        transformResponse: (r: PaginatedResponse<IncidentConfigurationRecord> | IncidentConfigurationRecord[]) => toPage(r),
+        queryFn: registerQuery<IncidentConfigurationRecord>('superadmin/IncidentConfigurationListwithPagination/'),
         providesTags: [tag('IncidentConfiguration')],
       }),
       incidentConfigSearch: builder.query<PaginatedResponse<IncidentConfigurationRecord>, IncidentListParams | void>({
@@ -365,11 +439,7 @@ export const incidentManagementApi = baseApi
       // 2. INCIDENT SLA POLICY (5 endpoints)
       // ============================================================
       incidentSlaPolicyList: builder.query<PaginatedResponse<IncidentSLAPolicyRecord>, IncidentListParams | void>({
-        query: (params) => ({
-          url: ep('IncidentSLAPolicy', 'ListwithPagination'),
-          params: cleanParams(params || undefined),
-        }),
-        transformResponse: (r: PaginatedResponse<IncidentSLAPolicyRecord> | IncidentSLAPolicyRecord[]) => toPage(r),
+        queryFn: registerQuery<IncidentSLAPolicyRecord>('superadmin/IncidentSLAPolicyListwithPagination/'),
         providesTags: [tag('IncidentSLAPolicy')],
       }),
       incidentSlaPolicySearch: builder.query<PaginatedResponse<IncidentSLAPolicyRecord>, IncidentListParams | void>({
@@ -439,7 +509,7 @@ export const incidentManagementApi = baseApi
           params: cleanParams(params || undefined),
         }),
         transformResponse: (r: IncidentMasterRecord[] | PaginatedResponse<IncidentMasterRecord>) => toArray(r),
-        providesTags: [tag('IncidentMaster')],
+        providesTags: [tag('IncidentMaster'), tag('IncidentReview')],
       }),
       incidentMasterFilter: builder.query<PaginatedResponse<IncidentMasterRecord>, IncidentListParams>({
         query: (body) => ({
@@ -512,11 +582,7 @@ export const incidentManagementApi = baseApi
       // 5. INCIDENT REVIEW (5 endpoints)
       // ============================================================
       incidentReviewList: builder.query<PaginatedResponse<IncidentReviewRecord>, IncidentListParams | void>({
-        query: (params) => ({
-          url: ep('IncidentReview', 'ListwithPagination'),
-          params: cleanParams(params || undefined),
-        }),
-        transformResponse: (r: PaginatedResponse<IncidentReviewRecord> | IncidentReviewRecord[]) => toPage(r),
+        queryFn: registerQuery<IncidentReviewRecord>('superadmin/IncidentReviewListwithPagination/'),
         providesTags: [tag('IncidentReview')],
       }),
       incidentReviewSearch: builder.query<PaginatedResponse<IncidentReviewRecord>, IncidentListParams | void>({
@@ -578,13 +644,9 @@ export const incidentManagementApi = baseApi
       }),
       incidentAffectedTenantDropdown: builder.query<
         PaginatedResponse<IncidentAffectedTenantOption>,
-        { Product_Id: number; Organization_Id?: number; Search?: string; page?: number; page_size?: number }
+        { Product_Id: number; Organization_Id?: number; include_profiles?: 1; allPages?: boolean; Search?: string; page?: number; page_size?: number }
       >({
-        query: (params) => ({
-          url: 'superadmin/IncidentAffectedTenantDropdown/',
-          params: cleanParams(params),
-        }),
-        transformResponse: (r: PaginatedResponse<IncidentAffectedTenantOption> | IncidentAffectedTenantOption[]) => toPage(r),
+        queryFn: registerQuery<IncidentAffectedTenantOption>('superadmin/IncidentAffectedTenantDropdown/'),
       }),
 
       // ============================================================
@@ -648,11 +710,7 @@ export const incidentManagementApi = baseApi
         providesTags: [tag('SLA'), tag('IncidentMaster')],
       }),
       incidentSlaTracking: builder.query<PaginatedResponse<IncidentMasterRecord>, IncidentListParams | void>({
-        query: (params) => ({
-          url: 'superadmin/IncidentSLATracking/',
-          params: cleanParams(params || undefined),
-        }),
-        transformResponse: (r: PaginatedResponse<IncidentMasterRecord> | IncidentMasterRecord[]) => toPage(r),
+        queryFn: registerQuery<IncidentMasterRecord>('superadmin/IncidentSLATracking/'),
         providesTags: [tag('SLA'), tag('IncidentMaster')],
       }),
       incidentReviewComplete: builder.mutation<IncidentReviewRecord, { Review_Id: number }>({
@@ -694,6 +752,9 @@ export const incidentManagementApi = baseApi
   });
 
 export const {
+  useIncidentProductsWithoutPaginationQuery,
+  useIncidentManagementFiltersQuery,
+  useExportIncidentsMutation,
   // IncidentConfiguration
   useIncidentConfigListQuery,
   useIncidentConfigSearchQuery,
