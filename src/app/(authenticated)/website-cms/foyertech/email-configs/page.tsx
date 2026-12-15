@@ -1,5 +1,5 @@
-import { EmailConfigsScreen } from '@/components/website-cms/foyertech/email/EmailConfigsScreen';
+import { FoyertechEmailHub } from '@/components/website-cms/foyertech/email/FoyertechEmailHub';
 
 export default function FoyertechEmailConfigsPage() {
-  return <EmailConfigsScreen />;
+  return <FoyertechEmailHub />;
 }

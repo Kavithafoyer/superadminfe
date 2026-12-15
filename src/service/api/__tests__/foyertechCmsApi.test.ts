@@ -13,6 +13,7 @@ import {
   useDeleteFoyertechEmailConfigMutation,
   useDeleteFoyertechMediaMutation,
   useGetFoyertechEmailConfigsQuery,
+  useGetFoyertechEmailSettingsQuery,
   useGetFoyertechIndustriesQuery,
   useGetFoyertechIndustryQuery,
   useGetFoyertechMediaListQuery,
@@ -27,6 +28,7 @@ import {
   usePatchFoyertechServiceMutation,
   useTestFoyertechEmailConfigMutation,
   useUpdateFoyertechEmailConfigMutation,
+  useUpdateFoyertechEmailSettingsMutation,
   useUpdateFoyertechMediaAltMutation,
   useUploadFoyertechMediaMutation,
 } from '../foyertechCmsApi';
@@ -38,6 +40,7 @@ const EXPECTED_TAG_TYPES = [
   'FoyertechCmsIndustries',
   'FoyertechCmsMedia',
   'FoyertechCmsEmailConfigs',
+  'FoyertechCmsEmailSettings',
 ] as const;
 
 const EXPECTED_ENDPOINTS = [
@@ -61,10 +64,12 @@ const EXPECTED_ENDPOINTS = [
   'updateFoyertechEmailConfig',
   'deleteFoyertechEmailConfig',
   'testFoyertechEmailConfig',
+  'getFoyertechEmailSettings',
+  'updateFoyertechEmailSettings',
 ] as const;
 
 describe('foyertechCmsApi & baseApi tagTypes', () => {
-  it('registers all 6 FoyertechCms* tagTypes on baseApi', () => {
+  it('registers all 7 FoyertechCms* tagTypes on baseApi', () => {
     const baseApiSource = fs.readFileSync(
       path.resolve(__dirname, '../../baseApi.ts'),
       'utf8',
@@ -78,7 +83,7 @@ describe('foyertechCmsApi & baseApi tagTypes', () => {
     expect(FOYERTECH_MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024);
   });
 
-  it('exposes all 20 endpoints on foyertechCmsApi.endpoints and exports all 20 hooks', () => {
+  it('exposes all 22 endpoints on foyertechCmsApi.endpoints and exports all 22 hooks', () => {
     for (const endpointName of EXPECTED_ENDPOINTS) {
       expect(foyertechCmsApi.endpoints[endpointName]).toBeDefined();
     }
@@ -104,8 +109,10 @@ describe('foyertechCmsApi & baseApi tagTypes', () => {
       useUpdateFoyertechEmailConfigMutation,
       useDeleteFoyertechEmailConfigMutation,
       useTestFoyertechEmailConfigMutation,
+      useGetFoyertechEmailSettingsQuery,
+      useUpdateFoyertechEmailSettingsMutation,
     ];
-    expect(exportedHooks).toHaveLength(20);
+    expect(exportedHooks).toHaveLength(22);
     for (const hook of exportedHooks) {
       expect(typeof hook).toBe('function');
     }
@@ -230,6 +237,68 @@ describe('foyertechCmsApi endpoint dispatch paths and methods', () => {
       {
         url: 'http://127.0.0.1:8001/pegatto_superadmin/foyertech-cms/admin/email-configs/3/test/',
         method: 'POST',
+      },
+    ]);
+  });
+
+  it('dispatches getFoyertechEmailSettings (GET) and updateFoyertechEmailSettings (PUT) to expected URLs', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      return new Response(
+        JSON.stringify({
+          id: 1,
+          enabled: true,
+          recipient_emails: ['info@foyertech.com'],
+          notify_contact: true,
+          send_visitor_confirmation: true,
+          updated_by: 1,
+          created_at: '2026-12-10T08:00:00Z',
+          updated_at: '2026-12-10T09:00:00Z',
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const store = configureStore({
+      reducer: {
+        [baseApi.reducerPath]: baseApi.reducer,
+      },
+      middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware().concat(baseApi.middleware),
+    });
+
+    await store.dispatch(foyertechCmsApi.endpoints.getFoyertechEmailSettings.initiate());
+    await store.dispatch(
+      foyertechCmsApi.endpoints.updateFoyertechEmailSettings.initiate({
+        enabled: false,
+        recipient_emails: ['karthik@foyertech.com'],
+        notify_contact: true,
+        send_visitor_confirmation: false,
+      }),
+    );
+
+    const calls = fetchMock.mock.calls.map(([req]) => {
+      if (req instanceof Request) {
+        return { url: req.url, method: req.method };
+      }
+      return { url: String(req), method: 'GET' };
+    });
+
+    expect(calls).toEqual([
+      {
+        url: 'http://127.0.0.1:8001/pegatto_superadmin/foyertech-cms/admin/email-settings/',
+        method: 'GET',
+      },
+      {
+        url: 'http://127.0.0.1:8001/pegatto_superadmin/foyertech-cms/admin/email-settings/',
+        method: 'PUT',
+      },
+      {
+        url: 'http://127.0.0.1:8001/pegatto_superadmin/foyertech-cms/admin/email-settings/',
+        method: 'GET',
       },
     ]);
   });

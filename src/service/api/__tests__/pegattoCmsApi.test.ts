@@ -3,6 +3,7 @@ import path from 'node:path';
 import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { baseApi } from '../../baseApi';
+import { type CmsFieldDef } from '../foyertechCmsApi';
 import {
   PEGATTO_ASSESSMENT_PRODUCTS,
   PEGATTO_AUTHOR_ROLES,
@@ -54,11 +55,18 @@ import {
   useGetPegattoMediaListQuery,
   useGetPegattoMediaQuery,
   useGetPegattoNewsletterSubscribersQuery,
+  useGetPegattoPageQuery,
+  useGetPegattoPagesQuery,
   useGetPegattoPostCommentsThreadQuery,
   useGetPegattoPostQuery,
   useGetPegattoPostsQuery,
   useGetPegattoProductDemosQuery,
+  useGetPegattoProductPageQuery,
+  useGetPegattoProductPagesQuery,
+  useGetPegattoSchemasQuery,
   useGetPegattoTagsQuery,
+  usePatchPegattoPageMutation,
+  usePatchPegattoProductPageMutation,
   useReplyPegattoCommentMutation,
   useTestPegattoEmailConfigMutation,
   useUpdatePegattoAssessmentTemplateMutation,
@@ -91,6 +99,9 @@ const EXPECTED_PEGATTO_TAGS = [
   'PegattoCmsAssessmentSubmissions',
   'PegattoCmsEmailConfigs',
   'PegattoCmsEmailSettings',
+  'PegattoCmsSchemas',
+  'PegattoCmsPages',
+  'PegattoCmsProductPages',
 ] as const;
 
 const EXPECTED_ENDPOINTS = [
@@ -148,10 +159,17 @@ const EXPECTED_ENDPOINTS = [
   'testPegattoEmailConfig',
   'getPegattoEmailSettings',
   'updatePegattoEmailSettings',
+  'getPegattoSchemas',
+  'getPegattoPages',
+  'getPegattoPage',
+  'patchPegattoPage',
+  'getPegattoProductPages',
+  'getPegattoProductPage',
+  'patchPegattoProductPage',
 ] as const;
 
 describe('pegattoCmsApi & baseApi tagTypes', () => {
-  it('registers all 13 PegattoCms* tagTypes on baseApi and no PegattoCmsLeads tag', () => {
+  it('registers all 16 PegattoCms* tagTypes on baseApi and no PegattoCmsLeads tag', () => {
     const baseApiSource = fs.readFileSync(
       path.resolve(__dirname, '../../baseApi.ts'),
       'utf8',
@@ -215,7 +233,7 @@ describe('pegattoCmsApi & baseApi tagTypes', () => {
     ]);
   });
 
-  it('exposes all 54 endpoints on pegattoCmsApi.endpoints and exports all 54 hooks', () => {
+  it('exposes all 61 endpoints on pegattoCmsApi.endpoints and exports all 61 hooks', () => {
     for (const endpointName of EXPECTED_ENDPOINTS) {
       expect(pegattoCmsApi.endpoints[endpointName]).toBeDefined();
     }
@@ -275,8 +293,15 @@ describe('pegattoCmsApi & baseApi tagTypes', () => {
       useTestPegattoEmailConfigMutation,
       useGetPegattoEmailSettingsQuery,
       useUpdatePegattoEmailSettingsMutation,
+      useGetPegattoSchemasQuery,
+      useGetPegattoPagesQuery,
+      useGetPegattoPageQuery,
+      usePatchPegattoPageMutation,
+      useGetPegattoProductPagesQuery,
+      useGetPegattoProductPageQuery,
+      usePatchPegattoProductPageMutation,
     ];
-    expect(exportedHooks).toHaveLength(54);
+    expect(exportedHooks).toHaveLength(61);
     for (const hook of exportedHooks) {
       expect(typeof hook).toBe('function');
     }
@@ -567,6 +592,310 @@ describe('pegattoCmsApi endpoint dispatch paths and methods', () => {
     );
     await vi.waitFor(() => {
       expect(overviewCallsCount()).toBe(3);
+    });
+  });
+
+  it('dispatches schemas, pages, and product-pages GET/PATCH endpoints with expected URLs, methods, payloads, and schema shape', async () => {
+    const schemaPayload = {
+      pages: {
+        home: {
+          slug: 'home',
+          title: 'Home Page',
+          tabs: [
+            {
+              name: 'hero',
+              label: 'Hero',
+              fields: [
+                { name: 'headline', label: 'Headline', type: 'text', hint: 'Main title' },
+                { name: 'hero_media', label: 'Hero Media', type: 'media', accept: 'image' },
+              ],
+            },
+          ],
+        },
+      },
+      product: {
+        slug: 'product',
+        title: 'Product Page',
+        tabs: [
+          {
+            name: 'overview',
+            label: 'Overview',
+            fields: [
+              { name: 'summary', label: 'Summary', type: 'textarea', rows: 4 },
+              {
+                name: 'features',
+                label: 'Features',
+                type: 'array',
+                itemLabel: 'Feature',
+                fields: [{ name: 'title', label: 'Title', type: 'text' }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    const recordedRequests: Array<{ url: string; method: string; body: string | null }> = [];
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const method = input instanceof Request ? input.method : 'GET';
+      const reqBody = input instanceof Request ? await input.clone().text() : null;
+      recordedRequests.push({ url, method, body: reqBody });
+
+      let body: unknown = [];
+      if (url.endsWith('/schemas/')) {
+        body = schemaPayload;
+      } else if (url.endsWith('/pages/')) {
+        body = [{ id: 1, slug: 'home', title: 'Home', updated_at: '2026-12-14T00:00:00Z', updated_by: 1 }];
+      } else if (url.endsWith('/pages/home/')) {
+        body = {
+          id: 1,
+          slug: 'home',
+          title: method === 'PATCH' ? 'Updated Home' : 'Home',
+          content: { hero: { headline: 'Welcome' } },
+          resolved_media: {},
+          updated_at: '2026-12-14T00:00:00Z',
+          updated_by: 1,
+        };
+      } else if (url.endsWith('/product-pages/')) {
+        body = [
+          {
+            id: 2,
+            slug: 'pegatto-it',
+            title: 'Pegatto IT',
+            display_order: 1,
+            updated_at: '2026-12-14T00:00:00Z',
+            updated_by: 1,
+          },
+        ];
+      } else if (url.endsWith('/product-pages/pegatto-it/')) {
+        body = {
+          id: 2,
+          slug: 'pegatto-it',
+          title: method === 'PATCH' ? 'Updated IT' : 'Pegatto IT',
+          display_order: 1,
+          content: { overview: { summary: 'IT ops' } },
+          resolved_media: {},
+          updated_at: '2026-12-14T00:00:00Z',
+          updated_by: 1,
+        };
+      }
+
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const store = configureStore({
+      reducer: {
+        [baseApi.reducerPath]: baseApi.reducer,
+      },
+      middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware().concat(baseApi.middleware),
+    });
+
+    const schemasRes = await store.dispatch(
+      pegattoCmsApi.endpoints.getPegattoSchemas.initiate(),
+    );
+    expect(schemasRes.data).toEqual(schemaPayload);
+    expect(schemasRes.data?.pages.home.slug).toBe('home');
+    expect(schemasRes.data?.product.slug).toBe('product');
+
+    const typedField: CmsFieldDef = {
+      name: 'hero_media',
+      label: 'Hero Media',
+      type: 'media',
+      accept: 'image',
+      hint: 'Recommended 16:9',
+      rows: 4,
+      itemLabel: 'Slide',
+    };
+    expect(typedField.accept).toBe('image');
+
+    const countGet = (suffix: string) =>
+      recordedRequests.filter((r) => r.method === 'GET' && r.url.endsWith(suffix)).length;
+
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoPages.initiate());
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoPage.initiate('home'));
+    expect(countGet('/pages/')).toBe(1);
+    expect(countGet('/pages/home/')).toBe(1);
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.patchPegattoPage.initiate({
+        slug: 'home',
+        body: { title: 'Updated Home', content: { hero: { headline: 'New' } } },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(countGet('/pages/')).toBe(2);
+      expect(countGet('/pages/home/')).toBe(2);
+    });
+
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoProductPages.initiate());
+    await store.dispatch(
+      pegattoCmsApi.endpoints.getPegattoProductPage.initiate('pegatto-it'),
+    );
+    expect(countGet('/product-pages/')).toBe(1);
+    expect(countGet('/product-pages/pegatto-it/')).toBe(1);
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.patchPegattoProductPage.initiate({
+        slug: 'pegatto-it',
+        body: { title: 'Updated IT', content: { overview: { summary: 'Updated' } } },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(countGet('/product-pages/')).toBe(2);
+      expect(countGet('/product-pages/pegatto-it/')).toBe(2);
+    });
+
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/schemas/',
+      method: 'GET',
+      body: '',
+    });
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/pages/',
+      method: 'GET',
+      body: '',
+    });
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/pages/home/',
+      method: 'GET',
+      body: '',
+    });
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/pages/home/',
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: 'Updated Home',
+        content: { hero: { headline: 'New' } },
+      }),
+    });
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/product-pages/',
+      method: 'GET',
+      body: '',
+    });
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/product-pages/pegatto-it/',
+      method: 'GET',
+      body: '',
+    });
+    expect(recordedRequests).toContainEqual({
+      url: 'http://127.0.0.1:8001/pegatto_superadmin/pegatto-cms/admin/product-pages/pegatto-it/',
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: 'Updated IT',
+        content: { overview: { summary: 'Updated' } },
+      }),
+    });
+  });
+
+  it('updatePegattoMedia and deletePegattoMedia invalidate PegattoCmsPages and PegattoCmsProductPages', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      let body: unknown = {};
+      if (url.endsWith('/pages/')) {
+        body = [{ id: 1, slug: 'home', title: 'Home', updated_at: '2026-12-14T00:00:00Z', updated_by: 1 }];
+      } else if (url.endsWith('/pages/home/')) {
+        body = {
+          id: 1,
+          slug: 'home',
+          title: 'Home',
+          content: {},
+          resolved_media: {},
+          updated_at: '2026-12-14T00:00:00Z',
+          updated_by: 1,
+        };
+      } else if (url.endsWith('/product-pages/')) {
+        body = [
+          {
+            id: 2,
+            slug: 'pegatto-it',
+            title: 'Pegatto IT',
+            display_order: 1,
+            updated_at: '2026-12-14T00:00:00Z',
+            updated_by: 1,
+          },
+        ];
+      } else if (url.endsWith('/product-pages/pegatto-it/')) {
+        body = {
+          id: 2,
+          slug: 'pegatto-it',
+          title: 'Pegatto IT',
+          display_order: 1,
+          content: {},
+          resolved_media: {},
+          updated_at: '2026-12-14T00:00:00Z',
+          updated_by: 1,
+        };
+      } else if (url.includes('/media/')) {
+        body = { id: 7, alt: 'Updated alt' };
+      }
+
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const store = configureStore({
+      reducer: {
+        [baseApi.reducerPath]: baseApi.reducer,
+      },
+      middleware: (getDefaultMiddleware) =>
+        getDefaultMiddleware().concat(baseApi.middleware),
+    });
+
+    const countPath = (suffix: string) =>
+      fetchMock.mock.calls.filter(([req]) => {
+        const url = req instanceof Request ? req.url : String(req);
+        const method = req instanceof Request ? req.method : 'GET';
+        return method === 'GET' && url.endsWith(suffix);
+      }).length;
+
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoPages.initiate());
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoPage.initiate('home'));
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoProductPages.initiate());
+    await store.dispatch(pegattoCmsApi.endpoints.getPegattoProductPage.initiate('pegatto-it'));
+
+    expect(countPath('/pages/')).toBe(1);
+    expect(countPath('/pages/home/')).toBe(1);
+    expect(countPath('/product-pages/')).toBe(1);
+    expect(countPath('/product-pages/pegatto-it/')).toBe(1);
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.updatePegattoMedia.initiate({
+        id: 7,
+        body: { alt: 'Updated alt' },
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(countPath('/pages/')).toBe(2);
+      expect(countPath('/pages/home/')).toBe(2);
+      expect(countPath('/product-pages/')).toBe(2);
+      expect(countPath('/product-pages/pegatto-it/')).toBe(2);
+    });
+
+    await store.dispatch(
+      pegattoCmsApi.endpoints.deletePegattoMedia.initiate({
+        id: 7,
+        force: true,
+      }),
+    );
+
+    await vi.waitFor(() => {
+      expect(countPath('/pages/')).toBe(3);
+      expect(countPath('/pages/home/')).toBe(3);
+      expect(countPath('/product-pages/')).toBe(3);
+      expect(countPath('/product-pages/pegatto-it/')).toBe(3);
     });
   });
 });
