@@ -173,7 +173,6 @@ const RECENT_TICKETS = [
 
 export function PartnerSupportDashboardScreen() {
   const router = useRouter();
-  const [dateRange, setDateRange] = useState('01 Nov 2026 – 30 Nov 2026');
   const [dateFilter, setDateFilter] = useState<SupportDateFilter | ''>('this_month');
   const [ticketFilter, setTicketFilter] = useState<'recent' | 'overdue' | 'critical' | 'unassigned'>('recent');
   const [page, setPage] = useState(1);
@@ -293,16 +292,13 @@ export function PartnerSupportDashboardScreen() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#f3e8ff] dark:bg-purple-950/60 text-[#6222cc] flex items-center justify-center shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-[#f3e8ff] text-[#6222cc] flex items-center justify-center shrink-0">
             <Users className="h-5 w-5 stroke-[2.2]" />
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               Partner Support Dashboard
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            <p className="text-xs sm:text-sm text-slate-500">
               Support for implementation partners, product issues, training and operations.
             </p>
           </div>
@@ -312,16 +308,10 @@ export function PartnerSupportDashboardScreen() {
           <div className="relative flex items-center">
             <Calendar className="h-3.5 w-3.5 text-slate-500 absolute left-3 pointer-events-none" />
             <select
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="h-9 pl-8 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
               value={dateFilter}
               onChange={(e) => { setDateFilter(e.target.value as SupportDateFilter | ''); setPage(1); }}
-              className="h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 cursor-pointer"
+              className="h-9 pl-8 pr-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
             >
-              <option value="01 Nov 2026 – 30 Nov 2026">01 Nov 2026 – 30 Nov 2026</option>
-              <option value="Last 7 Days">Last 7 Days</option>
-              <option value="Last 90 Days">Last 90 Days</option>
               <option value="">All Time</option>
               <option value="today">Today</option>
               <option value="yesterday">Yesterday</option>
