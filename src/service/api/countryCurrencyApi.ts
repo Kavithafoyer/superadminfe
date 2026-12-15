@@ -12,6 +12,14 @@ interface CountryCurrencyPage {
   next?: string | null;
 }
 
+export interface CountryCurrencyKpi {
+  total_countries: number;
+  total_currencies: number;
+  active_countries: number;
+  active_currencies: number;
+  tenant_mappings: number;
+}
+
 interface ListArgs {
   resource: CountryCurrencyResource;
   mode: 'list' | 'search' | 'filter';
@@ -40,10 +48,41 @@ export const countryCurrencyApi = baseApi.enhanceEndpoints({ addTagTypes: ['Coun
       transformResponse: toPage,
       providesTags: (_result, _error, { resource }) => [tag(resource)],
     }),
-    countryCurrencyOptions: builder.query<CountryCurrencyRecord[], 'Country' | 'Currency'>({
+    countryCurrencyOptions: builder.query<CountryCurrencyRecord[], CountryCurrencyResource>({
       query: (resource) => endpoint(resource, 'listwithoutpaginaton'),
       transformResponse: (response: Parameters<typeof toPage>[0]) => toPage(response).results,
       providesTags: (_result, _error, resource) => [tag(resource)],
+    }),
+    countryCurrencyKpi: builder.query<CountryCurrencyKpi, void>({
+      query: () => 'superadmin/CountryCurrencyKPI/',
+      transformResponse: (res: CountryCurrencyKpi | { data: CountryCurrencyKpi }) =>
+        'data' in res ? res.data : res,
+      providesTags: ['CountryCurrency'],
+    }),
+    countryCurrencyLookups: builder.query<{
+      regions: string[];
+      exchangeRateSources: string[];
+      settingsStatuses: string[];
+    }, void>({
+      query: () => 'superadmin/CountryCurrencyLookups/',
+      transformResponse: (res: {
+        regions?: string[];
+        exchange_rate_sources?: string[];
+        settings_statuses?: string[];
+        data?: {
+          regions?: string[];
+          exchange_rate_sources?: string[];
+          settings_statuses?: string[];
+        };
+      }) => {
+        const data = res?.data ?? res;
+        return {
+          regions: Array.isArray(data?.regions) ? data.regions : [],
+          exchangeRateSources: Array.isArray(data?.exchange_rate_sources) ? data.exchange_rate_sources : [],
+          settingsStatuses: Array.isArray(data?.settings_statuses) ? data.settings_statuses : [],
+        };
+      },
+      providesTags: ['CountryCurrency'],
     }),
     countryCurrencyDetail: builder.query<CountryCurrencyRecord, { resource: CountryCurrencyResource; id: CountryCurrencyRecord['id'] }>({
       query: ({ resource, id }) => ({ url: endpoint(resource, 'CRUD'), params: { id } }),
@@ -75,6 +114,7 @@ export function exportCountryCurrency(resource: CountryCurrencyResource, query: 
 }
 
 export const {
-  useCountryCurrencyListQuery, useCountryCurrencyOptionsQuery, useCountryCurrencyDetailQuery,
-  useSaveCountryCurrencyMutation, useDeleteCountryCurrencyMutation,
+  useCountryCurrencyListQuery, useCountryCurrencyOptionsQuery, useCountryCurrencyLookupsQuery,
+  useCountryCurrencyKpiQuery, useCountryCurrencyDetailQuery, useSaveCountryCurrencyMutation,
+  useDeleteCountryCurrencyMutation,
 } = countryCurrencyApi;

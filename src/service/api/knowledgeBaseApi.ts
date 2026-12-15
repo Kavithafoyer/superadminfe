@@ -215,7 +215,7 @@ export const knowledgeBaseApi = baseApi.enhanceEndpoints({ addTagTypes: ['Knowle
       providesTags: ['KnowledgeBase'],
     }),
     kbLookups: builder.query<KbLookups, void>({
-      query: () => 'useradmin/Userlookuplistwithoutpaginaton/',
+      query: () => 'useradmin/Userlookuplist/',
       transformResponse: (res: unknown): KbLookups => {
         const raw = (res as { data?: unknown; results?: unknown })?.data ??
           (res as { results?: unknown })?.results ??

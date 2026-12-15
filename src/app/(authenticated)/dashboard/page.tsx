@@ -676,8 +676,8 @@ export default function ExecutiveDashboardPage() {
             </span>
           </CardHeader>
           <CardContent className="pt-4 px-2 pb-2">
-            <div className="h-[230px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[230px] w-full min-w-0">
+              <ResponsiveContainer width="100%" height={230} minWidth={0} minHeight={0}>
                 <AreaChart data={customerGrowthSeries} margin={{ top: 20, right: 15, left: -15, bottom: 0 }}>
                   <defs>
                     <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
@@ -740,8 +740,8 @@ export default function ExecutiveDashboardPage() {
           <CardContent className="pt-3 px-3 pb-3">
             <div className="flex items-center justify-between gap-3">
               {/* Donut Chart with Center Text */}
-              <div className="relative h-[210px] w-[170px] shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="relative h-[210px] w-[170px] shrink-0 min-w-0">
+                <ResponsiveContainer width="100%" height={210} minWidth={0} minHeight={0}>
                   <PieChart>
                     <Tooltip
                       contentStyle={{
@@ -900,8 +900,8 @@ export default function ExecutiveDashboardPage() {
             </div>
           </CardHeader>
           <CardContent className="pt-3 px-2 pb-2">
-            <div className="h-[200px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[200px] w-full min-w-0">
+              <ResponsiveContainer width="100%" height={200} minWidth={0} minHeight={0}>
                 <LineChart data={revTrend?.monthly_data ?? []} margin={{ top: 20, right: 15, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis
@@ -970,8 +970,8 @@ export default function ExecutiveDashboardPage() {
             </span>
           </CardHeader>
           <CardContent className="pt-3 px-2 pb-2">
-            <div className="h-[200px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[200px] w-full min-w-0">
+              <ResponsiveContainer width="100%" height={200} minWidth={0} minHeight={0}>
                 <BarChart data={partnerSeries} margin={{ top: 20, right: 10, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis
@@ -1023,8 +1023,8 @@ export default function ExecutiveDashboardPage() {
             </span>
           </CardHeader>
           <CardContent className="pt-3 px-2 pb-2">
-            <div className="h-[200px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[200px] w-full min-w-0">
+              <ResponsiveContainer width="100%" height={200} minWidth={0} minHeight={0}>
                 <BarChart data={addonSeries} margin={{ top: 20, right: 10, left: -20, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis
@@ -1073,8 +1073,8 @@ export default function ExecutiveDashboardPage() {
             </span>
           </CardHeader>
           <CardContent className="pt-3 px-1 pb-2">
-            <div className="h-[200px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-[200px] w-full min-w-0">
+              <ResponsiveContainer width="100%" height={200} minWidth={0} minHeight={0}>
                 <LineChart data={churnSeries} margin={{ top: 20, right: 15, left: -25, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis

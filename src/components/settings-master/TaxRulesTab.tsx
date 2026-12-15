@@ -1,5 +1,8 @@
 'use client';
 
+import { useTaxRuleKpiQuery } from '@/service/api/taxMastersApi';
+import { useTaxTable } from './useTaxTable';
+
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -19,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import {
   Dialog,
   DialogContent,
@@ -45,10 +49,9 @@ import {
 interface TaxRulesTabProps {
   taxMasters: TaxMasterRef[];
   rules: TaxRuleRecord[];
-  onSaveRules: (next: TaxRuleRecord[], mode: 'draft' | 'published') => void;
 }
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 const STATUS_BADGE: Record<TaxRuleRecord['status'], string> = {
   Published: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -56,7 +59,7 @@ const STATUS_BADGE: Record<TaxRuleRecord['status'], string> = {
   Inactive: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 
-export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps) {
+export function TaxRulesTab({ taxMasters, rules }: TaxRulesTabProps) {
   const [search, setSearch] = useState('');
   const [taxFilter, setTaxFilter] = useState('');
   const [txTypeFilter, setTxTypeFilter] = useState('');
@@ -65,6 +68,7 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
   const [page, setPage] = useState(1);
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaxRuleRecord | null>(null);
   const [viewingRule, setViewingRule] = useState<TaxRuleRecord | null>(null);
   const [form, setForm] = useState<Omit<TaxRuleRecord, 'id'>>({
     ruleName: '',
@@ -89,38 +93,13 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
     [taxMasters]
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return rules.filter((r) => {
-      const tm = taxMap.get(r.taxMasterId);
-      const matchesSearch =
-        !q ||
-        r.ruleName.toLowerCase().includes(q) ||
-        r.ruleCode.toLowerCase().includes(q) ||
-        (tm?.name ?? '').toLowerCase().includes(q);
-      const matchesTax = !taxFilter || r.taxMasterId === taxFilter;
-      const matchesTx = !txTypeFilter || r.transactionType === txTypeFilter;
-      const matchesApp = !appFilter || r.applicability === appFilter;
-      const matchesStatus = !statusFilter || r.status === statusFilter;
-      return matchesSearch && matchesTax && matchesTx && matchesApp && matchesStatus;
-    });
-  }, [rules, taxMap, search, taxFilter, txTypeFilter, appFilter, statusFilter]);
+  const { visible, count, totalPages, safePage, tools, edit, commit } = useTaxTable(
+    'TaxRule', page, setPage, PAGE_SIZE, search,
+    { Tax_Id: taxFilter, Transaction_Type: txTypeFilter, Applicability: appFilter, Status: statusFilter }, taxMasters
+  );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
-  const kpis = useMemo(() => {
-    const active = rules.filter((r) => r.status === 'Published').length;
-    const draft = rules.filter((r) => r.status === 'Draft').length;
-    const product = rules.filter(
-      (r) => r.applicability === 'Goods' || r.applicability === 'Both'
-    ).length;
-    const service = rules.filter(
-      (r) => r.applicability === 'Services' || r.applicability === 'Both'
-    ).length;
-    return { total: rules.length, active, draft, product, service };
-  }, [rules]);
+  const kpi = useTaxRuleKpiQuery(undefined, { refetchOnMountOrArgChange: true });
+  const kpis = kpi.currentData;
 
   const resetForm = () => {
     setEditingId(null);
@@ -153,11 +132,16 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
       effectiveFrom: rule.effectiveFrom,
       effectiveTo: rule.effectiveTo,
       conditions: rule.conditions,
+      conditionObject: rule.conditionObject,
       status: rule.status,
     });
   };
 
   const handleAddCondition = () => {
+    if (Object.keys(form.conditionObject ?? {}).length) {
+      toast.error('Existing JSON conditions must be edited in their original format.');
+      return;
+    }
     const val = condVal.trim();
     if (!val) {
       toast.error('Enter a condition value.');
@@ -174,9 +158,9 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
     setCondVal('');
   };
 
-  const handleSave = (targetStatus: TaxRuleRecord['status']) => {
-    if (!form.ruleName.trim() || !form.ruleCode.trim()) {
-      toast.error('Rule Name and Rule Code are required.');
+  const handleSave = async (targetStatus: TaxRuleRecord['status']) => {
+    if (!form.ruleName.trim()) {
+      toast.error('Rule Name is required.');
       return;
     }
     if (!form.taxMasterId) {
@@ -191,12 +175,16 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
       toast.error('Effective To cannot be earlier than Effective From.');
       return;
     }
+    if (!Number.isInteger(form.priority) || form.priority < 1) {
+      toast.error('Priority must be a positive integer.');
+      return;
+    }
     const duplicateCode = rules.some(
       (r) =>
         r.id !== editingId &&
         r.ruleCode.trim().toUpperCase() === form.ruleCode.trim().toUpperCase()
     );
-    if (duplicateCode) {
+    if (form.ruleCode.trim() && duplicateCode) {
       toast.error('Rule Code must be unique.');
       return;
     }
@@ -210,31 +198,30 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
       status: targetStatus,
     };
 
-    const next = editingId
-      ? rules.map((r) => (r.id === editingId ? record : r))
-      : [record, ...rules];
-
-    onSaveRules(next, targetStatus === 'Draft' ? 'draft' : 'published');
-    resetForm();
+    if (await commit(editingId ?? undefined, record)) resetForm();
   };
 
   return (
     <div className="space-y-5">
-      <div className={metricsGrid}>
-        <MasterKpiCard icon={Scale} value={kpis.total} label="Total Rules" tone="purple" />
-        <MasterKpiCard icon={CheckCircle2} value={kpis.active} label="Active Rules" tone="green" />
-        <MasterKpiCard icon={FileText} value={kpis.draft} label="Draft Rules" tone="amber" />
-        <MasterKpiCard icon={Package} value={kpis.product} label="Product Rules" tone="sky" />
-        <MasterKpiCard icon={Wrench} value={kpis.service} label="Service Rules" tone="rose" />
+      {kpi.isError && <p role="alert">Unable to load rules counts.{' '}
+        <Button type="button" variant="outline" size="sm" onClick={() => kpi.refetch()}>Retry</Button>
+      </p>}
+      <div className={metricsGrid} aria-busy={kpi.isFetching}>
+        <MasterKpiCard icon={Scale} value={kpis?.total ?? '\u2014'} label="Total Rules" tone="purple" />
+        <MasterKpiCard icon={CheckCircle2} value={kpis?.active ?? '\u2014'} label="Active Rules" tone="green" />
+        <MasterKpiCard icon={FileText} value={kpis?.draft ?? '\u2014'} label="Draft Rules" tone="amber" />
+        <MasterKpiCard icon={Package} value={kpis?.product ?? '\u2014'} label="Product Rules" tone="sky" />
+        <MasterKpiCard icon={Wrench} value={kpis?.service ?? '\u2014'} label="Service Rules" tone="rose" />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Tax Rules List */}
         <div className="xl:col-span-8">
           <SettingsPanel
-            title={`Tax Rules List (${filtered.length})`}
+            title={`Tax Rules List (${count})`}
             icon={Layers}
-            actions={
+            actions={<div className="flex flex-wrap gap-2">
+              {tools}
               <Button
                 type="button"
                 size="sm"
@@ -244,7 +231,7 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
                 <Plus className="size-4 mr-1" />
                 Add Tax Rule
               </Button>
-            }
+            </div>}
           >
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-44 flex-1">
@@ -387,11 +374,19 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleEdit(r)}
+                            onClick={() => edit(r.id, handleEdit)}
                             aria-label={`Edit ${r.ruleName}`}
                             className="p-1 text-[#6222cc] hover:text-[#521bb0] cursor-pointer"
                           >
                             <Pencil className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(r)}
+                            aria-label={`Delete ${r.ruleName}`}
+                            className="p-1 text-rose-600 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -410,8 +405,8 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
 
             <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
               <span>
-                Showing {filtered.length ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
-                {(safePage - 1) * PAGE_SIZE + visible.length} of {filtered.length} rules
+                Showing {count ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
+                {(safePage - 1) * PAGE_SIZE + visible.length} of {count} rules
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -454,7 +449,7 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
               />
             </SettingsField>
 
-            <SettingsField label="Rule Code" required>
+            <SettingsField label="Rule Code">
               <Input
                 value={form.ruleCode}
                 onChange={(e) => setForm((f) => ({ ...f, ruleCode: e.target.value }))}
@@ -588,6 +583,7 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
                 <Plus className="size-3 mr-1" />
                 Add Condition
               </Button>
+              {Object.keys(form.conditionObject ?? {}).length > 0 && <pre>{JSON.stringify(form.conditionObject, null, 2)}</pre>}
               {form.conditions.length > 0 && (
                 <div className="space-y-1 pt-1">
                   {form.conditions.map((c, idx) => (
@@ -640,20 +636,11 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
               </Button>
               <Button
                 type="button"
-                variant="outline"
                 size="sm"
-                onClick={() => handleSave('Draft')}
-                className="border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50"
-              >
-                Save as Draft
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => handleSave('Published')}
+                onClick={() => handleSave(form.status)}
                 className="bg-[#6222cc] text-white hover:bg-[#521bb0]"
               >
-                Publish Rule
+                Save Rule
               </Button>
             </div>
           </SettingsPanel>
@@ -692,13 +679,25 @@ export function TaxRulesTab({ taxMasters, rules, onSaveRules }: TaxRulesTabProps
               <div>
                 <div className="text-slate-500 mb-1">JSON Conditions:</div>
                 <pre className="rounded bg-slate-900 text-slate-100 p-2.5 text-[11px] overflow-x-auto">
-                  {JSON.stringify(viewingRule.conditions, null, 2)}
+                  {JSON.stringify(viewingRule.conditionObject ?? viewingRule.conditions, null, 2)}
                 </pre>
               </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
+      <ConfirmDeleteDialog
+        isOpen={!!deleteTarget}
+        title="Delete Tax Rule"
+        description={deleteTarget ? `Delete tax rule “${deleteTarget.ruleName}”? This action cannot be undone.` : undefined}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (await commit(target.id) && editingId === target.id) resetForm();
+        }}
+      />
     </div>
   );
 }

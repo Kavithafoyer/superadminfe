@@ -1,5 +1,8 @@
 'use client';
 
+import { useTaxExemptionKpiQuery } from '@/service/api/taxMastersApi';
+import { useTaxTable } from './useTaxTable';
+
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -8,17 +11,18 @@ import {
   Clock,
   Eye,
   FileCheck2,
-  FileUp,
   Hourglass,
   Pencil,
   Plus,
   Search,
   ShieldCheck,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import {
   Dialog,
   DialogContent,
@@ -31,6 +35,8 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   fetchTaxDropdownAccounts,
+  uploadTaxCertificate,
+  useTaxMasterLookupsQuery,
   type TaxDropdownAccount,
 } from '@/service/api/taxMastersApi';
 import { SettingsField, SettingsPanel } from './SettingsControls';
@@ -45,11 +51,9 @@ import type {
 
 interface TaxExemptionsTabProps {
   taxMasters: TaxMasterRef[];
-  exemptions: TaxExemptionRecord[];
-  onSaveExemptions: (next: TaxExemptionRecord[], mode: 'draft' | 'published') => void;
 }
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 
 const APPROVAL_BADGE: Record<ExemptionApprovalStatus, string> = {
   Pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -60,11 +64,11 @@ const APPROVAL_BADGE: Record<ExemptionApprovalStatus, string> = {
 
 export function TaxExemptionsTab({
   taxMasters,
-  exemptions,
-  onSaveExemptions,
 }: TaxExemptionsTabProps) {
   const [accounts, setAccounts] = useState<TaxDropdownAccount[]>([]);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const { data: lookups } = useTaxMasterLookupsQuery();
+  const approvalStatuses = lookups?.exemption_approval_statuses ?? [];
 
   const [search, setSearch] = useState('');
   const [customerFilter, setCustomerFilter] = useState('');
@@ -73,11 +77,15 @@ export function TaxExemptionsTab({
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
 
+  const [certificate, setCertificate] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TaxExemptionRecord | null>(null);
   const [viewing, setViewing] = useState<TaxExemptionRecord | null>(null);
 
-  const [form, setForm] = useState<Omit<TaxExemptionRecord, 'id'>>({
+  const [form, setForm] = useState<Omit<TaxExemptionRecord, 'id' | 'approvalStatus'> & { approvalStatus: ExemptionApprovalStatus | '' }>({
     accountId: '',
+    exemptionName: '',
     accountName: '',
     taxMasterId: taxMasters[0]?.id ?? '',
     exemptionType: 'Full',
@@ -87,7 +95,7 @@ export function TaxExemptionsTab({
     validFrom: '',
     validTo: '',
     description: '',
-    approvalStatus: 'Pending',
+    approvalStatus: '',
   });
 
   useEffect(() => {
@@ -114,62 +122,20 @@ export function TaxExemptionsTab({
     [taxMasters]
   );
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return exemptions.filter((e) => {
-      const tm = taxMap.get(e.taxMasterId);
-      const matchesSearch =
-        !q ||
-        e.accountName.toLowerCase().includes(q) ||
-        e.certificateNumber.toLowerCase().includes(q) ||
-        (tm?.name ?? '').toLowerCase().includes(q);
-      const matchesCustomer = !customerFilter || e.accountId === customerFilter;
-      const matchesTaxType = !taxTypeFilter || tm?.type === taxTypeFilter;
-      const matchesExType = !exemptionTypeFilter || e.exemptionType === exemptionTypeFilter;
-      const matchesStatus = !statusFilter || e.approvalStatus === statusFilter;
-      return (
-        matchesSearch &&
-        matchesCustomer &&
-        matchesTaxType &&
-        matchesExType &&
-        matchesStatus
-      );
-    });
-  }, [
-    exemptions,
-    taxMap,
-    search,
-    customerFilter,
-    taxTypeFilter,
-    exemptionTypeFilter,
-    statusFilter,
-  ]);
+  const { visible, count, totalPages, safePage, tools, edit, commit } = useTaxTable(
+    'TaxExemption', page, setPage, PAGE_SIZE, search,
+    { Customer_Id: customerFilter, Tax_Type: taxTypeFilter, Exemption_Type: exemptionTypeFilter, Approval_Status: statusFilter }, taxMasters
+  );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const visible = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
-  const today = new Date().toISOString().slice(0, 10);
-  const in30Days = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-
-  const kpis = useMemo(() => {
-    const pending = exemptions.filter((e) => e.approvalStatus === 'Pending').length;
-    const approved = exemptions.filter((e) => e.approvalStatus === 'Approved').length;
-    const rejected = exemptions.filter((e) => e.approvalStatus === 'Rejected').length;
-    const expiring = exemptions.filter(
-      (e) =>
-        e.approvalStatus === 'Approved' &&
-        Boolean(e.validTo) &&
-        e.validTo >= today &&
-        e.validTo <= in30Days
-    ).length;
-    return { total: exemptions.length, pending, approved, rejected, expiring };
-  }, [exemptions, today, in30Days]);
+  const kpi = useTaxExemptionKpiQuery(undefined, { refetchOnMountOrArgChange: true });
+  const kpis = kpi.currentData;
 
   const resetForm = () => {
+    setCertificate(null);
     setEditingId(null);
     setForm({
       accountId: '',
+      exemptionName: '',
       accountName: '',
       taxMasterId: taxMasters[0]?.id ?? '',
       exemptionType: 'Full',
@@ -179,14 +145,16 @@ export function TaxExemptionsTab({
       validFrom: '',
       validTo: '',
       description: '',
-      approvalStatus: 'Pending',
+      approvalStatus: '',
     });
   };
 
   const handleEdit = (item: TaxExemptionRecord) => {
+    setCertificate(null);
     setEditingId(item.id);
     setForm({
       accountId: item.accountId,
+      exemptionName: item.exemptionName,
       accountName: item.accountName,
       taxMasterId: item.taxMasterId,
       exemptionType: item.exemptionType,
@@ -200,7 +168,7 @@ export function TaxExemptionsTab({
     });
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.accountId) {
       toast.error('Please select a Customer / Account.');
@@ -211,12 +179,12 @@ export function TaxExemptionsTab({
       return;
     }
     const pct = form.exemptionType === 'Full' ? 100 : Number(form.exemptionPercentage);
-    if (!Number.isFinite(pct) || pct <= 0 || pct > 100) {
-      toast.error('Exemption percentage must be between 1 and 100.');
+    if (form.exemptionPercentage === '' || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+      toast.error('Exemption percentage must be between 0 and 100.');
       return;
     }
-    if (!form.certificateNumber.trim()) {
-      toast.error('Certificate Number is required.');
+    if (!form.exemptionName.trim()) {
+      toast.error('Enter an exemption name.');
       return;
     }
     if (!form.validFrom) {
@@ -227,60 +195,69 @@ export function TaxExemptionsTab({
       toast.error('Valid To cannot be earlier than Valid From.');
       return;
     }
-
-    // Normal edit preserves existing approvalStatus (cannot bypass approval workflow)
-    const existing = editingId ? exemptions.find((ex) => ex.id === editingId) : null;
-    const preservedStatus: ExemptionApprovalStatus = existing
-      ? existing.approvalStatus
-      : 'Pending';
+    if (!form.approvalStatus) {
+      toast.error('Please select an Approval Status.');
+      return;
+    }
 
     const record: TaxExemptionRecord = {
       id: editingId ?? crypto.randomUUID(),
       ...form,
       exemptionPercentage: String(pct),
       certificateNumber: form.certificateNumber.trim(),
-      approvalStatus: preservedStatus,
+      approvalStatus: form.approvalStatus,
     };
 
-    const next = editingId
-      ? exemptions.map((ex) => (ex.id === editingId ? record : ex))
-      : [record, ...exemptions];
-
-    onSaveExemptions(next, 'published');
-    resetForm();
+    const payload: Partial<TaxExemptionRecord> = record;
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (certificate) {
+        const reference = await uploadTaxCertificate(certificate);
+        payload.certificateFileName = reference;
+        // Keep the returned path for retry if saving the exemption fails.
+        setForm(previous => ({ ...previous, certificateFileName: reference }));
+        setCertificate(null);
+      }
+      if (await commit(editingId ?? undefined, payload)) resetForm();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Certificate upload failed.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleApprovalAction = (
+  const handleApprovalAction = async (
     item: TaxExemptionRecord,
     nextStatus: ExemptionApprovalStatus
   ) => {
-    const next = exemptions.map((ex) =>
-      ex.id === item.id ? { ...ex, approvalStatus: nextStatus } : ex
-    );
-    onSaveExemptions(next, 'published');
+    if (!await commit(item.id, { approvalStatus: nextStatus })) return;
     if (viewing?.id === item.id) {
       setViewing({ ...item, approvalStatus: nextStatus });
     }
-    toast.success(`Exemption for "${item.accountName}" marked as ${nextStatus}.`);
   };
 
   return (
-    <div className="space-y-5">
-      <div className={metricsGrid}>
-        <MasterKpiCard icon={ShieldCheck} value={kpis.total} label="Total Exemptions" tone="purple" />
-        <MasterKpiCard icon={Hourglass} value={kpis.pending} label="Pending Approval" tone="amber" />
-        <MasterKpiCard icon={CheckCircle2} value={kpis.approved} label="Approved" tone="green" />
-        <MasterKpiCard icon={XCircle} value={kpis.rejected} label="Rejected" tone="rose" />
-        <MasterKpiCard icon={Clock} value={kpis.expiring} label="Expiring Exemptions" tone="sky" />
+    <div className="space-y-5" inert={saving}>
+      {kpi.isError && <p role="alert">Unable to load exemptions counts.{' '}
+        <Button type="button" variant="outline" size="sm" onClick={() => kpi.refetch()}>Retry</Button>
+      </p>}
+      <div className={metricsGrid} aria-busy={kpi.isFetching}>
+        <MasterKpiCard icon={ShieldCheck} value={kpis?.total ?? '\u2014'} label="Total Exemptions" tone="purple" />
+        <MasterKpiCard icon={Hourglass} value={kpis?.pending ?? '\u2014'} label="Pending Approval" tone="amber" />
+        <MasterKpiCard icon={CheckCircle2} value={kpis?.approved ?? '\u2014'} label="Approved" tone="green" />
+        <MasterKpiCard icon={XCircle} value={kpis?.rejected ?? '\u2014'} label="Rejected" tone="rose" />
+        <MasterKpiCard icon={Clock} value={kpis?.expiring ?? '\u2014'} label="Expiring Exemptions" tone="sky" />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Tax Exemptions List */}
         <div className="xl:col-span-8">
           <SettingsPanel
-            title={`Tax Exemptions List (${filtered.length})`}
+            title={`Tax Exemptions List (${count})`}
             icon={ShieldCheck}
-            actions={
+            actions={<div className="flex flex-wrap gap-2">
+              {tools}
               <Button
                 type="button"
                 size="sm"
@@ -290,7 +267,7 @@ export function TaxExemptionsTab({
                 <Plus className="size-4 mr-1" />
                 Add Exemption
               </Button>
-            }
+            </div>}
           >
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-44 flex-1">
@@ -301,7 +278,7 @@ export function TaxExemptionsTab({
                     setSearch(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search by customer, certificate or tax…"
+                  placeholder="Search by exemption, certificate or status…"
                   className="pl-8"
                 />
               </div>
@@ -361,10 +338,9 @@ export function TaxExemptionsTab({
                 className="h-8 rounded-md border border-input bg-background px-2 text-xs"
               >
                 <option value="">Status: All</option>
-                <option value="Pending">Pending</option>
-                <option value="Approved">Approved</option>
-                <option value="Rejected">Rejected</option>
-                <option value="Revoked">Revoked</option>
+                {approvalStatuses.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
               </select>
             </div>
 
@@ -395,7 +371,8 @@ export function TaxExemptionsTab({
                         )}
                       >
                         <td className="py-2.5 px-2 font-semibold text-slate-900">
-                          {ex.accountName}
+                          {ex.accountName || accounts.find(a => a.id === ex.accountId)?.name || ex.accountId}
+                          <div className="text-xs text-slate-500">{ex.exemptionName}</div>
                         </td>
                         <td className="py-2.5 px-2 text-slate-700">{tm?.name ?? '—'}</td>
                         <td className="py-2.5 px-2 text-slate-700">{ex.exemptionType}</td>
@@ -424,7 +401,7 @@ export function TaxExemptionsTab({
                         <td className="py-2.5 px-2 text-right whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => setViewing(ex)}
+                            onClick={() => edit(ex.id, item => setViewing({ ...item, accountName: ex.accountName || accounts.find(a => a.id === item.accountId)?.name || item.accountId }))}
                             aria-label={`View exemption for ${ex.accountName}`}
                             className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
                           >
@@ -432,11 +409,19 @@ export function TaxExemptionsTab({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleEdit(ex)}
+                            onClick={() => edit(ex.id, handleEdit)}
                             aria-label={`Edit exemption for ${ex.accountName}`}
                             className="p-1 text-[#6222cc] hover:text-[#521bb0] cursor-pointer"
                           >
                             <Pencil className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(ex)}
+                            aria-label={`Delete exemption for ${ex.accountName}`}
+                            className="p-1 text-rose-600 hover:text-rose-700 cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" />
                           </button>
                           {ex.approvalStatus === 'Pending' && (
                             <button
@@ -465,8 +450,8 @@ export function TaxExemptionsTab({
 
             <div className="flex items-center justify-between pt-1 text-xs text-slate-500">
               <span>
-                Showing {filtered.length ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
-                {(safePage - 1) * PAGE_SIZE + visible.length} of {filtered.length} exemptions
+                Showing {count ? (safePage - 1) * PAGE_SIZE + 1 : 0}–
+                {(safePage - 1) * PAGE_SIZE + visible.length} of {count} exemptions
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -501,7 +486,11 @@ export function TaxExemptionsTab({
             title={editingId ? 'Edit Tax Exemption' : 'Add Tax Exemption'}
             icon={ShieldCheck}
           >
-            <form onSubmit={handleSave} className="space-y-3">
+            <form onSubmit={handleSave}>
+              <fieldset disabled={saving} className="space-y-3">
+              <SettingsField label="Exemption Name" required>
+                <Input maxLength={200} value={form.exemptionName} onChange={e => setForm(f => ({ ...f, exemptionName: e.target.value }))} />
+              </SettingsField>
               <SettingsField label="Customer / Account" required>
                 <select
                   value={form.accountId}
@@ -568,9 +557,9 @@ export function TaxExemptionsTab({
               <SettingsField label="Exemption (%)" required>
                 <Input
                   type="number"
-                  min="1"
+                  min="0"
                   max="100"
-                  step="0.01"
+                  step="0.0001"
                   disabled={form.exemptionType === 'Full'}
                   value={form.exemptionType === 'Full' ? '100' : form.exemptionPercentage}
                   onChange={(e) =>
@@ -579,7 +568,7 @@ export function TaxExemptionsTab({
                 />
               </SettingsField>
 
-              <SettingsField label="Certificate Number" required>
+              <SettingsField label="Certificate Number">
                 <Input
                   value={form.certificateNumber}
                   onChange={(e) =>
@@ -589,24 +578,17 @@ export function TaxExemptionsTab({
                 />
               </SettingsField>
 
-              <SettingsField label="Certificate Document">
-                <label className="flex items-center gap-2 rounded-md border border-dashed border-slate-300 px-2.5 py-1.5 text-[11px] text-slate-600 cursor-pointer hover:border-[#6222cc]/50">
-                  <FileUp className="size-3.5 text-[#6222cc] shrink-0" />
-                  <span className="truncate">
-                    {form.certificateFileName || 'Upload PDF / Image'}
-                  </span>
-                  <input
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) {
-                        setForm((f) => ({ ...f, certificateFileName: file.name }));
-                      }
-                    }}
-                  />
-                </label>
+              <SettingsField label="Upload certificate">
+                <Input key={editingId ?? 'new'} type="file" accept=".pdf,.png,.jpg,.jpeg"
+                  onChange={e => { setCertificate(e.target.files?.[0] ?? null); e.target.value = ''; }} />
+              </SettingsField>
+              {certificate && <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate">{certificate.name}</span>
+                <Button type="button" variant="outline" onClick={() => setCertificate(null)}>Remove file</Button>
+              </div>}
+              <SettingsField label="Certificate document reference">
+                <Input disabled={!!certificate} maxLength={500} placeholder="Document URL or file reference" value={form.certificateFileName}
+                  onChange={e => setForm(f => ({ ...f, certificateFileName: e.target.value }))} />
               </SettingsField>
 
               <SettingsField label="Valid From" required>
@@ -634,17 +616,25 @@ export function TaxExemptionsTab({
                 />
               </SettingsField>
 
-              <div className="flex items-center justify-between rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
-                <span className="font-semibold text-slate-700">Approval Status</span>
-                <span
-                  className={cn(
-                    'inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold',
-                    APPROVAL_BADGE[form.approvalStatus]
-                  )}
+              <SettingsField label="Approval Status" required>
+                <select
+                  id="ex-approval-status"
+                  required
+                  value={form.approvalStatus}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      approvalStatus: e.target.value as ExemptionApprovalStatus | '',
+                    }))
+                  }
+                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs"
                 >
-                  {form.approvalStatus}
-                </span>
-              </div>
+                  <option value="">Select Approval Status</option>
+                  {approvalStatuses.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </SettingsField>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <Button type="button" variant="outline" size="sm" onClick={resetForm}>
@@ -655,9 +645,10 @@ export function TaxExemptionsTab({
                   size="sm"
                   className="bg-[#6222cc] text-white hover:bg-[#521bb0]"
                 >
-                  {editingId ? 'Save Changes' : 'Submit for Approval'}
+                  {saving ? 'Saving…' : editingId ? 'Save Changes' : 'Save Exemption'}
                 </Button>
               </div>
+              </fieldset>
             </form>
           </SettingsPanel>
         </div>
@@ -692,7 +683,7 @@ export function TaxExemptionsTab({
               </div>
               {viewing.certificateFileName && (
                 <div>
-                  <span className="text-slate-500">Uploaded Certificate:</span>{' '}
+                  <span className="text-slate-500">Certificate reference:</span>{' '}
                   <strong>{viewing.certificateFileName}</strong>
                 </div>
               )}
@@ -745,6 +736,18 @@ export function TaxExemptionsTab({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDeleteDialog
+        isOpen={!!deleteTarget}
+        title="Delete Tax Exemption"
+        description={deleteTarget ? `Delete exemption for “${deleteTarget.accountName}”? This action cannot be undone.` : undefined}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (await commit(target.id) && editingId === target.id) resetForm();
+        }}
+      />
     </div>
   );
 }
