@@ -1,6 +1,5 @@
 'use client';
 
-import React, { useState } from 'react';
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -338,78 +337,14 @@ export function PartnerSupportDashboardScreen() {
 
       {/* Row 1: 8 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
-        <KpiTintCard
-          bgClass="bg-[#f5f2ff] dark:bg-purple-950/25"
-          iconBgClass="bg-purple-100 text-[#6222cc]"
-          icon={<Handshake className="h-4 w-4" />}
-          value="428"
-          label="Total Tickets"
-          delta="▲ +18.4% MoM"
-        />
-        <KpiTintCard
-          bgClass="bg-[#ecfdf5] dark:bg-emerald-950/25"
-          iconBgClass="bg-emerald-100 text-emerald-600"
-          icon={<CheckCircle2 className="h-4 w-4" />}
-          value="320"
-          label="Resolved (74.8%)"
-          delta="▲ +21.5%"
-        />
-        <KpiTintCard
-          bgClass="bg-[#fffbeb] dark:bg-amber-950/25"
-          iconBgClass="bg-amber-100 text-amber-600"
-          icon={<Hourglass className="h-4 w-4" />}
-          value="56"
-          label="In Progress (13.1%)"
-          delta="▼ -8.2%"
-        />
-        <KpiTintCard
-          bgClass="bg-[#fff1f2] dark:bg-rose-950/25"
-          iconBgClass="bg-rose-100 text-rose-600"
-          icon={<AlertTriangle className="h-4 w-4" />}
-          value="24"
-          label="Open (5.6%)"
-          delta="▼ -20.0%"
-        />
-        <KpiTintCard
-          bgClass="bg-[#f5f3ff] dark:bg-purple-950/25"
-          iconBgClass="bg-purple-100 text-[#6222cc]"
-          icon={<PauseCircle className="h-4 w-4" />}
-          value="12"
-          label="On Hold (2.8%)"
-          delta="▼ -14.3%"
-        />
-        <KpiTintCard
-          bgClass="bg-[#eff6ff] dark:bg-blue-950/25"
-          iconBgClass="bg-blue-100 text-blue-600"
-          icon={<Clock className="h-4 w-4" />}
-          value="4.8 hrs"
-          label="Avg. Response Time"
-          delta="▼ -36.8%"
-        />
-        <KpiTintCard
-          bgClass="bg-[#ecfdf5] dark:bg-emerald-950/25"
-          iconBgClass="bg-emerald-100 text-emerald-600"
-          icon={<CheckCircle2 className="h-4 w-4" />}
-          value="14.2 hrs"
-          label="Avg. Resolution Time"
-          delta="▼ -33.5%"
-        />
-        <KpiTintCard
-          bgClass="bg-[#f5f2ff] dark:bg-purple-950/25"
-          iconBgClass="bg-purple-100 text-[#6222cc]"
-          icon={<ShieldCheck className="h-4 w-4" />}
-          value="97.4%"
-          label="SLA Compliance"
-          delta="▲ +1.9 pp"
-        />
-        <KpiTintCard bgClass="bg-[#f5f2ff]" iconBgClass="bg-purple-100 text-[#6222cc]" icon={<Handshake className="h-4 w-4" />} value={String(total)} label="Total Tickets" delta={totalDelta} />
-        <KpiTintCard bgClass="bg-[#ecfdf5]" iconBgClass="bg-emerald-100 text-emerald-600" icon={<CheckCircle2 className="h-4 w-4" />} value={String(resolved)} label={`Resolved (${resolutionPct}%)`} delta={resolvedDelta} />
-        <KpiTintCard bgClass="bg-[#fffbeb]" iconBgClass="bg-amber-100 text-amber-600" icon={<Hourglass className="h-4 w-4" />} value={String(inProgress)} label={`In Progress (${pct(inProgress)}%)`} delta="" />
-        <KpiTintCard bgClass="bg-[#fff1f2]" iconBgClass="bg-rose-100 text-rose-600" icon={<AlertTriangle className="h-4 w-4" />} value={String(open)} label={`Open (${pct(open)}%)`} delta="" />
-        <KpiTintCard bgClass="bg-[#f5f3ff]" iconBgClass="bg-purple-100 text-[#6222cc]" icon={<PauseCircle className="h-4 w-4" />} value={String(pending)} label={`On Hold (${pct(pending)}%)`} delta="" />
-        <KpiTintCard bgClass="bg-[#eff6ff]" iconBgClass="bg-blue-100 text-blue-600" icon={<Clock className="h-4 w-4" />} value={`${avgResponse} hrs`} label="Avg. Response Time" delta="" />
-        <KpiTintCard bgClass="bg-[#ecfdf5]" iconBgClass="bg-emerald-100 text-emerald-600" icon={<CheckCircle2 className="h-4 w-4" />} value={`${avgResolution} hrs`} label="Avg. Resolution Time" delta="" />
-        <KpiTintCard bgClass="bg-[#f5f2ff]" iconBgClass="bg-purple-100 text-[#6222cc]" icon={<ShieldCheck className="h-4 w-4" />} value={`${slaCompliance}%`} label="SLA Compliance" delta="" />
+        <KpiTintCard bgClass="bg-[#f5f2ff] dark:bg-purple-950/25" iconBgClass="bg-purple-100 text-[#6222cc]" icon={<Handshake className="h-4 w-4" />} value={String(total)} label="Total Tickets" delta={totalDelta} />
+        <KpiTintCard bgClass="bg-[#ecfdf5] dark:bg-emerald-950/25" iconBgClass="bg-emerald-100 text-emerald-600" icon={<CheckCircle2 className="h-4 w-4" />} value={String(resolved)} label={`Resolved (${resolutionPct}%)`} delta={resolvedDelta} />
+        <KpiTintCard bgClass="bg-[#fffbeb] dark:bg-amber-950/25" iconBgClass="bg-amber-100 text-amber-600" icon={<Hourglass className="h-4 w-4" />} value={String(inProgress)} label={`In Progress (${pct(inProgress)}%)`} delta="" />
+        <KpiTintCard bgClass="bg-[#fff1f2] dark:bg-rose-950/25" iconBgClass="bg-rose-100 text-rose-600" icon={<AlertTriangle className="h-4 w-4" />} value={String(open)} label={`Open (${pct(open)}%)`} delta="" />
+        <KpiTintCard bgClass="bg-[#f5f3ff] dark:bg-purple-950/25" iconBgClass="bg-purple-100 text-[#6222cc]" icon={<PauseCircle className="h-4 w-4" />} value={String(pending)} label={`On Hold (${pct(pending)}%)`} delta="" />
+        <KpiTintCard bgClass="bg-[#eff6ff] dark:bg-blue-950/25" iconBgClass="bg-blue-100 text-blue-600" icon={<Clock className="h-4 w-4" />} value={`${avgResponse} hrs`} label="Avg. Response Time" delta="" />
+        <KpiTintCard bgClass="bg-[#ecfdf5] dark:bg-emerald-950/25" iconBgClass="bg-emerald-100 text-emerald-600" icon={<CheckCircle2 className="h-4 w-4" />} value={`${avgResolution} hrs`} label="Avg. Resolution Time" delta="" />
+        <KpiTintCard bgClass="bg-[#f5f2ff] dark:bg-purple-950/25" iconBgClass="bg-purple-100 text-[#6222cc]" icon={<ShieldCheck className="h-4 w-4" />} value={`${slaCompliance}%`} label="SLA Compliance" delta="" />
       </div>
 
       {/* Row 2: 3 Charts */}
@@ -419,39 +354,28 @@ export function PartnerSupportDashboardScreen() {
           icon={<TrendingUp className="h-4 w-4 text-[#6222cc]" />}
           primaryLabel="Tickets Created"
           secondaryLabel="Tickets Resolved"
-          data={TREND_DATA}
-          yDomain={[0, 250]}
           data={trendData}
           yDomain={[0, trendMax]}
         />
         <DonutBreakdownCard
           title="Tickets by Category"
           icon={<Layers className="h-4 w-4 text-[#6222cc]" />}
-          centerValue="428"
           centerValue={String(total)}
           centerSubtitle="Tickets"
-          slices={CATEGORY_SLICES}
           slices={categorySlices}
         />
         <DonutBreakdownCard
           title="Tickets by Priority"
           icon={<AlertCircle className="h-4 w-4 text-[#6222cc]" />}
-          centerValue="428"
           centerValue={String(total)}
           centerSubtitle="Tickets"
-          slices={PRIORITY_SLICES}
           slices={prioritySlices}
         />
       </div>
 
-      {/* Row 3: SLA Performance + Top Support Topics + Quick Actions */}
       {/* Row 3: SLA Ring + Top Topics + Quick Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <SlaRingCard
-          percentage={97.4}
-          metCount="417"
-          breachedCount="11"
-          complianceText="97.4%"
           percentage={slaCompliance}
           metCount={String(slaMet)}
           breachedCount={String(slaBreached)}
@@ -459,34 +383,22 @@ export function PartnerSupportDashboardScreen() {
         />
 
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-xs flex flex-col">
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-xs flex flex-col">
           <div className="flex items-center gap-2 mb-3">
             <Layers className="h-4 w-4 text-[#6222cc]" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-              Top Support Topics (Last 30 Days)
+              Top Support Topics
             </h3>
-            <h3 className="text-sm font-bold text-slate-900">Top Support Topics</h3>
           </div>
           <div className="space-y-3 flex-1 justify-center flex flex-col">
-            {TOPIC_BARS.map((item) => (
             {topicBars.length === 0 ? (
               <p className="text-xs text-slate-500">No topic data for this period.</p>
             ) : topicBars.map((item) => (
               <div key={item.name} className="grid grid-cols-12 items-center gap-2 text-xs">
-                <span className="col-span-5 font-medium text-slate-700 dark:text-slate-300 truncate">
-                  {item.name}
-                </span>
+                <span className="col-span-5 font-medium text-slate-700 dark:text-slate-300 truncate">{item.name}</span>
                 <div className="col-span-4 h-3.5 bg-slate-100 dark:bg-slate-800 rounded-sm overflow-hidden">
-                  <div
-                    className={cn('h-full rounded-sm', item.color)}
-                    style={{ width: `${Math.min(100, (item.pct / 40) * 100)}%` }}
-                  />
-                <span className="col-span-5 font-medium text-slate-700 truncate">{item.name}</span>
-                <div className="col-span-4 h-3.5 bg-slate-100 rounded-sm overflow-hidden">
                   <div className={cn('h-full rounded-sm', item.color)} style={{ width: `${item.width}%` }} />
                 </div>
                 <span className="col-span-3 text-right font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                <span className="col-span-3 text-right font-semibold text-slate-800 whitespace-nowrap">
                   {item.count} ({item.pct}%)
                 </span>
               </div>
@@ -495,66 +407,31 @@ export function PartnerSupportDashboardScreen() {
         </div>
 
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 p-4 shadow-xs flex flex-col">
-        <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-xs flex flex-col">
           <div className="flex items-center gap-2 mb-3">
             <Zap className="h-4 w-4 text-[#6222cc]" />
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Quick Actions</h3>
-            <h3 className="text-sm font-bold text-slate-900">Quick Actions</h3>
           </div>
           <div className="grid grid-cols-2 gap-2.5 flex-1">
-            <button
-              type="button"
-              onClick={() => router.push('/ticket-management/partner-support')}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-            <button type="button" onClick={() => router.push('/ticket-management/partner-support')} className="rounded-xl border border-slate-200 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+            <button type="button" onClick={() => router.push('/ticket-management/partner-support')} className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
               <Plus className="h-5 w-5 text-[#6222cc]" />
               <span>Create Ticket</span>
             </button>
-            <button
-              type="button"
-              onClick={() => toast.info('Opening Service Request')}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-            <button type="button" onClick={() => router.push('/ticket-management/tickets')} className="rounded-xl border border-slate-200 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+            <button type="button" onClick={() => router.push('/ticket-management/tickets')} className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
               <Layers className="h-5 w-5 text-[#6222cc]" />
-              <span>Service Request</span>
               <span>All Tickets</span>
             </button>
-            <button
-              type="button"
-              onClick={() => router.push('/knowledge-base')}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-            <button type="button" onClick={() => router.push('/knowledge-base')} className="rounded-xl border border-slate-200 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+            <button type="button" onClick={() => router.push('/knowledge-base')} className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
               <BookOpen className="h-5 w-5 text-[#6222cc]" />
               <span>Knowledge Base</span>
             </button>
-            <button
-              type="button"
-              onClick={() => toast.info('Opening Training & Videos')}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-            <button type="button" onClick={() => router.push('/dashboard/support-performance')} className="rounded-xl border border-slate-200 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 cursor-pointer">
+            <button type="button" onClick={() => router.push('/dashboard/support-performance')} className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#6222cc]/50 hover:bg-purple-50/40 p-3 flex flex-col items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
               <PlayCircle className="h-5 w-5 text-[#6222cc]" />
-              <span>Training & Videos</span>
               <span>Reports</span>
             </button>
           </div>
         </div>
       </div>
 
-      {/* Row 4: Recent Tickets */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Recent Tickets</h3>
-          <button
-            type="button"
-            onClick={() => router.push('/ticket-management/partner-support')}
-            className="text-xs font-semibold text-[#6222cc] hover:underline flex items-center gap-1 cursor-pointer"
-          >
-            View All <ArrowRight className="h-3.5 w-3.5" />
-          </button>
       {/* Row 4: Top Partners + Requester Split + Status & Agent Performance */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-xs overflow-x-auto">
@@ -668,19 +545,7 @@ export function PartnerSupportDashboardScreen() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50/80 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 font-bold">
-            <thead className="bg-slate-50/80 border-b border-slate-200 text-slate-900 font-bold">
               <tr>
-                <th className="p-3 font-bold">#</th>
-                <th className="p-3 font-bold">Ticket ID</th>
-                <th className="p-3 font-bold">Subject</th>
-                <th className="p-3 font-bold">Partner</th>
-                <th className="p-3 font-bold">Category</th>
-                <th className="p-3 font-bold">Priority</th>
-                <th className="p-3 font-bold">Status</th>
-                <th className="p-3 font-bold">Assigned To</th>
-                <th className="p-3 font-bold text-center">SLA</th>
-                <th className="p-3 font-bold">Updated On</th>
-                <th className="p-3 font-bold text-center">Actions</th>
                 <th className="p-3">#</th>
                 <th className="p-3">Ticket ID</th>
                 <th className="p-3">Subject</th>
@@ -695,37 +560,18 @@ export function PartnerSupportDashboardScreen() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {RECENT_TICKETS.map((t) => (
-                <tr key={t.id} className="hover:bg-purple-50/25 dark:hover:bg-purple-950/20">
-                  <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">{t.no}</td>
-                  <td className="p-3 font-bold text-[#6222cc]">{t.id}</td>
-                  <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{t.subject}</td>
-                  <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{t.partner}</td>
-                  <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{t.category}</td>
-            <tbody className="divide-y divide-slate-100">
               {listQuery.isLoading ? (
                 <tr><td colSpan={11} className="p-6 text-center text-slate-500">Loading tickets...</td></tr>
               ) : tickets.length === 0 ? (
                 <tr><td colSpan={11} className="p-6 text-center text-slate-500">No partner tickets found.</td></tr>
               ) : tickets.map((t, i) => (
-                <tr key={t.id} className="hover:bg-purple-50/25">
-                  <td className="p-3 font-semibold text-slate-800">{(page - 1) * 10 + i + 1}</td>
+                <tr key={t.id} className="hover:bg-purple-50/25 dark:hover:bg-purple-950/20">
+                  <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">{(page - 1) * 10 + i + 1}</td>
                   <td className="p-3 font-bold text-[#6222cc]">{t.TicketManagement_Id}</td>
-                  <td className="p-3 font-semibold text-slate-900">{t.Subject || t.Related_Module || '—'}</td>
-                  <td className="p-3 font-medium text-slate-800">{t.Partner_Name || (t.Partner_Id ? `Partner #${t.Partner_Id}` : '—')}</td>
-                  <td className="p-3 font-medium text-slate-800">{t.Category || 'Unspecified'}</td>
+                  <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{t.Subject || t.Related_Module || '—'}</td>
+                  <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{t.Partner_Name || (t.Partner_Id ? `Partner #${t.Partner_Id}` : '—')}</td>
+                  <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{t.Category || 'Unspecified'}</td>
                   <td className="p-3">
-                    <span
-                      className={cn(
-                        'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
-                        t.priority === 'High'
-                          ? 'bg-rose-100 text-rose-700'
-                          : t.priority === 'Medium'
-                            ? 'bg-amber-100 text-amber-700'
-                            : 'bg-emerald-100 text-emerald-700'
-                      )}
-                    >
-                      {t.priority}
                     <span className={cn(
                       'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
                       t.Priority === 'P0-Critical' || t.Priority === 'P1-High'
@@ -738,17 +584,6 @@ export function PartnerSupportDashboardScreen() {
                     </span>
                   </td>
                   <td className="p-3">
-                    <span
-                      className={cn(
-                        'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
-                        t.status === 'Open'
-                          ? 'bg-rose-100 text-rose-700'
-                          : t.status === 'In Progress'
-                            ? 'bg-blue-100 text-blue-700'
-                            : 'bg-emerald-100 text-emerald-700'
-                      )}
-                    >
-                      {t.status}
                     <span className={cn(
                       'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
                       t.Ticket_Status === 'Open' || t.Ticket_Status === 'New'
@@ -760,32 +595,17 @@ export function PartnerSupportDashboardScreen() {
                       {t.Ticket_Status === 'Fixed' ? 'Resolved' : t.Ticket_Status === 'Pending' ? 'On Hold' : t.Ticket_Status}
                     </span>
                   </td>
-                  <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{t.assignedTo}</td>
-                  <td className="p-3 font-medium text-slate-800">{t.Assigned_To_Name || 'Unassigned'}</td>
+                  <td className="p-3 font-medium text-slate-800 dark:text-slate-200">{t.Assigned_To_Name || 'Unassigned'}</td>
                   <td className="p-3 text-center">
-                    {t.sla === 'on_track' ? (
                     {t.SLA_Status === 'breached' ? (
                       <AlertTriangle className="h-4 w-4 text-rose-600 inline" />
                     ) : t.SLA_Status === 'at_risk' ? (
                       <Clock className="h-4 w-4 text-amber-500 inline" />
                     ) : (
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 inline" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-amber-500 inline" />
                     )}
                   </td>
-                  <td className="p-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    {t.updatedOn}
-                  <td className="p-3 font-medium text-slate-700 whitespace-nowrap">{formatDateTime(t.Updated_Date)}</td>
-                  <td className="p-3 text-center">
-                    <button
-                      type="button"
-                      onClick={() => router.push('/ticket-management/partner-support')}
-                      className="p-1 text-slate-900 hover:text-[#6222cc] cursor-pointer"
-                    >
-                      <Eye className="h-4 w-4 stroke-[2.2]" />
-                    </button>
-                  </td>
+                  <td className="p-3 font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap">{formatDateTime(t.Updated_Date)}</td>
                   <td className="p-3 text-center whitespace-nowrap min-w-[104px]">
                     <div className="inline-flex items-center justify-center gap-1.5">
                       <button
