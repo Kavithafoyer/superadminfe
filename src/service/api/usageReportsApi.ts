@@ -15,6 +15,7 @@ export type Selection = {
   to_date?: string;
   product_id?: string;
   partner_id?: string;
+  customer_id?: string;
   plan_id?: string;
 };
 type Option = { id: number; name: string | null };
@@ -22,6 +23,7 @@ export type Options = {
   date_ranges: { value: Period; from_date?: string; to_date?: string }[];
   formats: Format[];
   partners: Option[];
+  customers?: Option[];
   products?: Option[];
   plans?: { id: number; Plan_Name: string | null; Product: number | null }[];
 };

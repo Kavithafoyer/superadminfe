@@ -26,7 +26,7 @@ export function exportCsv(filename: string, headers: string[], rows: (string | n
 
 export type KpiTone = 'violet' | 'emerald' | 'sky' | 'amber' | 'rose' | 'slate';
 
-const TONE_CLASSES: Record<KpiTone, { card: string; icon: string }> = {
+export const TONE_CLASSES: Record<KpiTone, { card: string; icon: string }> = {
   violet: {
     card: 'from-violet-50/90 via-purple-50/50 to-white border-violet-100/80',
     icon: 'bg-violet-100 text-[#6222cc]',

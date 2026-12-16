@@ -27,6 +27,9 @@ export function ReportPage({ report, title, subtitle, icon: Icon, children }: Pr
   const [dates, setDates] = useState({ from_date: '', to_date: '' });
   const [product, setProduct] = useState('');
   const [partner, setPartner] = useState('');
+  const [customer, setCustomer] = useState('');
+  const byCustomer = ['subscription-revenue', 'customer-growth-retention', 'addon-sales'].includes(report);
+  const byPartner = report === 'partner-performance';
   const [plan, setPlan] = useState('');
   const [format, setFormat] = useState<Format>('csv');
   const [download, exporting] = useExportUsageReportMutation();
@@ -38,7 +41,8 @@ export function ReportPage({ report, title, subtitle, icon: Icon, children }: Pr
     date_range: period,
     ...(custom && dates),
     ...(product && { product_id: product }),
-    ...(partner && { partner_id: partner }),
+    ...(byPartner && partner && { partner_id: partner }),
+    ...(byCustomer && customer && { customer_id: customer }),
     ...(plan && { plan_id: plan }),
   };
   const query = useUsageReportQuery({ report, filters }, { skip: invalid, refetchOnMountOrArgChange: true });
@@ -58,6 +62,7 @@ export function ReportPage({ report, title, subtitle, icon: Icon, children }: Pr
     setDates({ from_date: '', to_date: '' });
     setProduct('');
     setPartner('');
+    setCustomer('');
     setPlan('');
     exporting.reset();
   }
@@ -121,10 +126,14 @@ export function ReportPage({ report, title, subtitle, icon: Icon, children }: Pr
           <option value="">All plans</option>
           {plans.map(p => <option key={p.id} value={p.id}>{p.Plan_Name || '#' + p.id}</option>)}
         </select>}
-        <select aria-label="Partner" className={input} value={partner} onChange={e => setPartner(e.target.value)}>
+        {byCustomer ? <select aria-label="Customer" className={input} value={customer}
+          disabled={!choices.customers} onChange={e => setCustomer(e.target.value)}>
+          <option value="">{choices.customers ? 'All customers' : 'Customer filter unavailable'}</option>
+          {choices.customers?.map(c => <option key={c.id} value={c.id}>{c.name || '#' + c.id}</option>)}
+        </select> : byPartner && <select aria-label="Partner" className={input} value={partner} onChange={e => setPartner(e.target.value)}>
           <option value="">All partners</option>
           {choices.partners.map(p => <option key={p.id} value={p.id}>{p.name || '#' + p.id}</option>)}
-        </select>
+        </select>}
         <button type="button" className="ml-auto text-sm font-medium text-violet-700 hover:underline"
           onClick={resetFilters}>Reset filters</button>
       </div>}
@@ -132,11 +141,6 @@ export function ReportPage({ report, title, subtitle, icon: Icon, children }: Pr
         <p role="status" className="text-xs text-slate-600">
           {query.isFetching ? 'Updating report…' : `Showing ${applied.from_date} to ${applied.to_date} (inclusive).`}
           {!query.isFetching && report !== 'addon-sales' && ' New records are counted within the period. Active counts use the end date.'}
-        </p>
-      )}
-      {!invalid && !busy && !query.isError && partner && data?.kpis?.total_tenants === 0 && (
-        <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
-          No tenants match this partner and date selection{product ? ' for this product' : ''}. Tenants are attributed through their billing account.
         </p>
       )}
       {exporting.isError && <p role="alert" className="text-sm text-red-700">Export failed. Try again or choose another format.</p>}

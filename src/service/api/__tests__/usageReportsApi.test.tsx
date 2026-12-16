@@ -51,8 +51,9 @@ function mount(page: typeof pages[number], mode: 'ok' | 'empty' | 'error' | 'bad
     if (path === slug + '/filters/') return Response.json({ data: {
       date_ranges: [{ value: 'last_30_days', ...dates }, { value: 'last_90_days', ...dates, from_date: '2025-12-31' }, { value: 'custom' }],
       formats: ['csv', 'xlsx', 'pdf'], partners: [{ id: 8, name: 'Partner A' }],
+      ...(['subscription-revenue', 'customer-growth-retention', 'addon-sales'].includes(slug) && { customers: [{ id: 12, name: 'Customer A' }] }),
       ...(slug !== 'partner-performance' && { products: [{ id: 4, name: 'Product A' }] }),
-      ...(slug === 'addon-sales' && { plans: [{ id: 7, Product: 4, Plan_Name: 'Plan A' }] }),
+      ...(!['executive-dashboard', 'partner-performance'].includes(slug) && { plans: [{ id: 7, Product: 4, Plan_Name: 'Plan A' }] }),
     } });
     if (path === slug + '/export/') {
       const type = { csv: 'text/csv', pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
@@ -68,12 +69,20 @@ function mount(page: typeof pages[number], mode: 'ok' | 'empty' | 'error' | 'bad
       filters_applied: { ...dates, ...(url.searchParams.get('date_range') === 'last_90_days' && { from_date: '2025-12-31' }),
         ...Object.fromEntries(url.searchParams) },
       kpis: mode === 'empty' ? {} : {
-        [metric]: url.searchParams.has('from_date') ? 432 : 817, retention_rate: null,
-        ...(slug === 'executive-dashboard' && url.searchParams.has('partner_id') && { total_tenants: 0 }),
-        ...(slug === 'customer-growth-retention' && url.searchParams.has('partner_id') && { active_customers: 2 }),
+        active_subscriptions: 38, due_for_renewal: 19, new_partners: 14, billed_customers: 43,
+        eligible_customers: 57, revenue_by_type: { subscription: 12345 },
+        [metric]: url.searchParams.has('from_date') ? 432 : 817, retention_rate: null, churn_rate: 0,
+        net_customer_growth: -2, avg_tenure_days: '12.5', estimated_lifetime_revenue: ' ',
+        renewal_rate: 101, trial_tenants: -1, free_core_tenants: 'invalid',
+        ...(slug === 'executive-dashboard' && { active_tenants: 27, paying_tenants: 22, mrr: 500, arr: 6000, total_partners: 9, active_partners: 4 }),
+        ...(slug === 'product-wise-reports' && { trial_tenants: 6, free_core_tenants: 0, unclassified_tenants: 2 }),
+        ...(slug === 'customer-growth-retention' && url.searchParams.has('customer_id') && { active_customers: 2 }),
       },
       by_product: [{ name: 'Service A', customers: 2 }, { name: 'Service B', customers: 1 }],
-      trend: [{ month: '2026-03', revenue: 51, revenue_by_type: { plan: 51 } }],
+      tenants_by_plan: [{ name: 'Enterprise plan', count: 7 }],
+      recent_subscriptions: [{ end: '2027-05-24', renewal: true }],
+      top_partners: [{ partner_code: 'Partner-123' }],
+      trend: [{ month: '2026-03', churned_customers: 3, revenue: 51, revenue_by_type: { plan: 51 } }],
       products: [{ name: 'Product data', trend: [{ month: '2026-02', mrr: 10 }, { month: '2026-03', mrr: 15 }] }],
     } });
   });
@@ -88,11 +97,72 @@ function mount(page: typeof pages[number], mode: 'ok' | 'empty' | 'error' | 'bad
 const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
 const exportButton = () => screen.getByRole('button', { name: 'Export' }) as HTMLButtonElement;
 
+const expectedValues = {
+  'executive-dashboard': ['27', '22', '₹500', '₹6,000', 'Total partners', '9', 'Active partners', '4', 'Product data'],
+  'product-wise-reports': ['38', '19', 'Enterprise plan'],
+  'partner-performance': ['43', 'Partner-123'],
+  'customer-growth-retention': ['Churned'],
+  'subscription-revenue': ['₹12,345', 'Service A', '2027-05-24', 'Yes'],
+  'addon-sales': ['57'],
+};
+
+it('keeps the executive overview focused on six cards and one table', async () => {
+  mount(pages[0]);
+  const total = await screen.findByText('Total tenants', { selector: 'p' });
+  expect(total.closest('.grid')?.children).toHaveLength(6);
+  expect(screen.getAllByRole('table')).toHaveLength(1);
+  expect(screen.queryByText('Partner Performance')).toBeNull();
+});
+
+it('uses the filtered product response for tenant classifications', async () => {
+  const { requests } = mount(pages[1]);
+  await screen.findByText('Plan A');
+  change('Plan', '7');
+  await waitFor(() => expect(requests.at(-1)?.searchParams.get('plan_id')).toBe('7'));
+  fireEvent.click(await screen.findByText('Show tenant breakdown'));
+  await screen.findByText('Trial tenants');
+  expect(requests.every(url => url.pathname.includes('/product-wise-reports/'))).toBe(true);
+});
+
 for (const page of pages) {
+  it('renders response details for ' + page[0], async () => {
+    mount(page);
+    await screen.findByText('817');
+    for (const value of expectedValues[page[0]]) {
+      expect((await screen.findAllByText(value)).length).toBeGreaterThan(0);
+    }
+  });
+
   it('connects the dashboard, filters and export for ' + page[0], async () => {
     const { requests, download } = mount(page);
     await screen.findByText('817');
-    await screen.findByText('Partner A');
+    if (page[0] === 'customer-growth-retention') {
+      expect(screen.queryByText('Retention rate', { selector: 'p' })).toBeNull();
+      expect(screen.queryByText('Estimated lifetime revenue')).toBeNull();
+      expect(screen.getByText('-2')).toBeTruthy();
+      expect(screen.getByText('12.5 days')).toBeTruthy();
+      expect(screen.getByText('0%')).toBeTruthy();
+    }
+    expect(screen.queryByText('Renewal rate', { selector: 'p' })).toBeNull();
+    expect(screen.queryByText('Trial tenants')).toBeNull();
+    expect(screen.queryByText('Free core tenants')).toBeNull();
+    const byCustomer = ['subscription-revenue', 'customer-growth-retention', 'addon-sales'].includes(page[0]);
+    const byPartner = page[0] === 'partner-performance';
+    await screen.findByText(byPartner ? 'Partner A' : 'Product A');
+    expect(!!screen.queryByLabelText('Partner')).toBe(byPartner);
+    expect(!!screen.queryByLabelText('Customer')).toBe(byCustomer);
+    expect(!!screen.queryByLabelText('Plan')).toBe(byCustomer || page[0] === 'product-wise-reports');
+    const beforeRefresh = requests.length;
+    fireEvent.click(screen.getByLabelText('Refresh report'));
+    await waitFor(() => expect(requests.length).toBe(beforeRefresh + 2));
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+    for (const format of ['xlsx', 'pdf']) {
+      change('Export format', format);
+      fireEvent.click(exportButton());
+      await waitFor(() => expect(download).toHaveBeenCalledWith(page[0] + '.' + format));
+      await waitFor(() => expect(exportButton().disabled).toBe(false));
+    }
+    change('Export format', 'csv');
     change('Date range', 'last_90_days');
     await screen.findByText(/Showing 2025-12-31 to 2026-03-30/);
     expect(requests.at(-1)?.search).toBe('?date_range=last_90_days');
@@ -109,11 +179,13 @@ for (const page of pages) {
       await waitFor(() => expect(document.querySelector('.recharts-line-curve')).toBeTruthy());
     }
     if (page[0] === 'partner-performance') expect(screen.queryByLabelText('Product')).toBeNull();
-    change('Partner', '8');
+    const [label, key, id] = byCustomer ? ['Customer', 'customer_id', '12']
+      : byPartner ? ['Partner', 'partner_id', '8']
+      : page[0] === 'product-wise-reports' ? ['Plan', 'plan_id', '7'] : ['Product', 'product_id', '4'];
+    change(label, id);
     await waitFor(() => expect(exportButton().disabled).toBe(false));
-    if (page[0] === 'executive-dashboard') {
-      await screen.findByText(/No tenants match this partner/);
-    }
+    const scope = { [key]: id };
+    expect(Object.fromEntries(requests.at(-1)!.searchParams)).toEqual({ ...scope, date_range: 'last_30_days' });
     if (page[0] === 'customer-growth-retention') {
       await screen.findByText('2 (100%)');
       expect(screen.getByText('1 (50%)')).toBeTruthy();
@@ -121,7 +193,11 @@ for (const page of pages) {
     fireEvent.click(exportButton());
     await waitFor(() => expect(download).toHaveBeenCalledWith(page[0] + '.csv'));
     const exported = requests.at(-1)!;
-    expect(Object.fromEntries(exported.searchParams)).toEqual({ partner_id: '8', date_range: 'last_30_days', format: 'csv' });
+    expect(Object.fromEntries(exported.searchParams)).toEqual({ ...scope, date_range: 'last_30_days', format: 'csv' });
+    if (byCustomer) {
+      fireEvent.click(screen.getByText('Reset filters'));
+      expect((screen.getByLabelText('Customer') as HTMLSelectElement).value).toBe('');
+    }
   });
 }
 
@@ -150,23 +226,25 @@ it('exports custom dates, product and plan and skips invalid ranges', async () =
   expect((screen.getByLabelText('Plan') as HTMLSelectElement).value).toBe('');
 });
 
-it('retries a failed dashboard', async () => {
-  mount(pages[0], 'error');
-  fireEvent.click(await screen.findByText('Retry report'));
-  await screen.findByText('817');
-});
+for (const page of pages) {
+  it(page[0] + ' retries a failed dashboard', async () => {
+    mount(page, 'error');
+    fireEvent.click(await screen.findByText('Retry report'));
+    await screen.findByText('817');
+  });
 
-it('renders empty results without sample data', async () => {
-  mount(pages[0], 'empty');
-  await screen.findByText('No data for these filters.');
-  expect(screen.queryByText('817')).toBeNull();
-});
+  it(page[0] + ' renders empty results without sample data', async () => {
+    mount(page, 'empty');
+    await screen.findByText('No data for these filters.');
+    expect(screen.queryByText('817')).toBeNull();
+  });
 
-it('rejects a non-file export response', async () => {
-  const { download } = mount(pages[0], 'bad-file');
-  await screen.findByText('817');
-  await waitFor(() => expect(exportButton().disabled).toBe(false));
-  fireEvent.click(exportButton());
-  await screen.findByText(/Export failed/);
-  expect(download).not.toHaveBeenCalled();
-});
+  it(page[0] + ' rejects a non-file export response', async () => {
+    const { download } = mount(page, 'bad-file');
+    await screen.findByText('817');
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+    fireEvent.click(exportButton());
+    await screen.findByText(/Export failed/);
+    expect(download).not.toHaveBeenCalled();
+  });
+}

@@ -40,6 +40,7 @@ export function CustomerGrowthRetentionScreen() {
         <div className={pair}>
           <Chart title="Customer Growth" rows={data.trend} fields={[
             ['total_customers', 'Total'], ['new_customers', 'New'], ['active_customers', 'Active'],
+            ['churned_customers', 'Churned'],
           ]} />
           <Chart title="Churn Trend" rows={data.trend} fields={[
             ['churn_rate', 'Churn rate', 'pct'], ['retention_rate', 'Retention rate', 'pct'],
