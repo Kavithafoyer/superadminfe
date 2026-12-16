@@ -259,6 +259,34 @@ export function BrandingUiScreen({
 
   const handleSave = async () => {
     try {
+      const dataUrlToFile = async (dataUrl: string, filename: string) => {
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+        return new File([blob], filename, { type: blob.type || 'image/png' });
+      };
+
+      if (bundle.appearance.logoUrl?.startsWith('data:')) {
+        const fd = new FormData();
+        fd.append('Asset_File', await dataUrlToFile(bundle.appearance.logoUrl, 'platform-logo.png'));
+        fd.append('Asset_Name', `${bundle.appearance.platformName || 'Platform'} Logo`);
+        fd.append('Asset_Category', 'Logos');
+        fd.append('Asset_Usage', 'Header / Nav');
+        fd.append('Asset_Status', 'Active');
+        if (selectedTenantId != null) fd.append('Tenant_Id', String(selectedTenantId));
+        await platformConfigApi.createCustomAsset(fd);
+      }
+
+      if (bundle.appearance.faviconUrl?.startsWith('data:')) {
+        const fd = new FormData();
+        fd.append('Asset_File', await dataUrlToFile(bundle.appearance.faviconUrl, 'platform-favicon.png'));
+        fd.append('Asset_Name', `${bundle.appearance.platformName || 'Platform'} Favicon`);
+        fd.append('Asset_Category', 'Favicons');
+        fd.append('Asset_Usage', 'Browser Tab');
+        fd.append('Asset_Status', 'Active');
+        if (selectedTenantId != null) fd.append('Tenant_Id', String(selectedTenantId));
+        await platformConfigApi.createCustomAsset(fd);
+      }
+
       await platformConfigApi.saveBrandingSetting({
         Tenant_Id: selectedTenantId,
         Branding_Platform_Name: bundle.appearance.platformName,
@@ -320,8 +348,9 @@ export function BrandingUiScreen({
         White_Label_Help_And_Docs_URL: bundle.whiteLabel.helpDocsUrl,
         White_Label_Custom_Footer_Text: bundle.whiteLabel.customFooterText,
       });
-    } catch {
-      // Fallback to localStorage if backend is offline
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save branding settings to database');
+      return;
     }
     try {
       window.localStorage.setItem(
@@ -342,7 +371,7 @@ export function BrandingUiScreen({
 
   const handleResetDefault = async () => {
     try {
-      await platformConfigApi.resetBrandingSetting('all');
+      await platformConfigApi.resetBrandingSetting('all', selectedTenantId ?? undefined);
     } catch {
       // Ignore if backend is offline
     }

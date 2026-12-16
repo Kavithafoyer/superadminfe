@@ -395,9 +395,16 @@ export function UsersTab({
                         className="h-3.5 w-3.5 inline text-[#6222cc] cursor-pointer"
                       />
                       <Trash2
-                        onClick={() => {
-                          setUsers((prev) => prev.filter((item) => item.id !== u.id));
-                          toast.success(`Removed ${u.name}`);
+                        onClick={async () => {
+                          try {
+                            if (/^\d+$/.test(String(u.id))) {
+                              await platformConfigApi.deleteUser(u.id);
+                            }
+                            setUsers((prev) => prev.filter((item) => item.id !== u.id));
+                            toast.success(`Removed ${u.name} from database`);
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Failed to delete user');
+                          }
                         }}
                         className="h-3.5 w-3.5 inline text-muted-foreground hover:text-destructive cursor-pointer"
                       />

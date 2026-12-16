@@ -159,6 +159,8 @@ export const platformConfigApi = {
       method: 'PATCH',
       body: payload instanceof FormData ? payload : JSON.stringify(payload),
     }),
+  deletePlatformTenant: (id: number | string) =>
+    fetchFromApi(`superadmin/PlatformTenantCRUD/?id=${id}`, { method: 'DELETE' }),
   checkPlatformTenantDomain: (domain: string) =>
     fetchFromApi(`superadmin/PlatformTenantDomainCheck/?domain=${encodeURIComponent(domain)}`),
 
@@ -175,6 +177,12 @@ export const platformConfigApi = {
     fetchFromApi(`superadmin/GeneralSettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   saveGeneralSetting: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/GeneralSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  // 11b. Organization Settings (existing CRMorganizationCRUD -> Userorganizationmaster)
+  getOrganizationSetting: (id?: number | string) =>
+    fetchFromApi(`useradmin/CRMorganizationCRUD/${id ? `?id=${id}` : ''}`),
+  saveOrganizationSetting: (payload: Record<string, any>) =>
+    fetchFromApi('useradmin/CRMorganizationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
 
   // 12. Module Configuration
   getModuleMasters: () => fetchFromApi('superadmin/ModuleMasterlistwithoutpaginaton/'),

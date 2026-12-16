@@ -185,15 +185,16 @@ export function TenantSettingsScreen() {
     toast.success("Exported tenants CSV");
   };
 
-  const handleDelete = (id: string) => {
-    const next = tenants.filter((t) => t.id !== id);
-    setTenants(next);
+  const handleDelete = async (id: string) => {
     try {
-      window.localStorage.setItem(TENANT_SETTINGS_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
+      if (/^\d+$/.test(String(id))) {
+        await platformConfigApi.deletePlatformTenant(id);
+      }
+      setTenants((prev) => prev.filter((t) => t.id !== id));
+      toast.success("Tenant removed from database");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete tenant");
     }
-    toast.success("Tenant removed");
   };
 
   const saveDefaults = () => {

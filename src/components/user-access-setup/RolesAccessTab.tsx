@@ -190,10 +190,17 @@ export function RolesAccessTab({
                         className="h-3.5 w-3.5 inline text-[#6222cc] cursor-pointer"
                       />
                       <Trash2
-                        onClick={() => {
+                        onClick={async () => {
                           if (roles.length <= 1) return;
-                          setRoles((prev) => prev.filter((x) => x.id !== r.id));
-                          toast.success(`Deleted "${r.name}"`);
+                          try {
+                            if (/^\d+$/.test(String(r.id))) {
+                              await platformConfigApi.deleteRoleMaster(r.id);
+                            }
+                            setRoles((prev) => prev.filter((x) => x.id !== r.id));
+                            toast.success(`Deleted "${r.name}" from database`);
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Failed to delete role');
+                          }
                         }}
                         className="h-3.5 w-3.5 inline text-muted-foreground hover:text-destructive cursor-pointer"
                       />
@@ -434,7 +441,22 @@ export function RolesAccessTab({
           <Button
             type="button"
             size="sm"
-            onClick={() => activeRole && toast.success(`Saved permissions for "${activeRole.name}"`)}
+            onClick={async () => {
+              if (!activeRole) return;
+              try {
+                if (/^\d+$/.test(String(activeRole.id))) {
+                  await platformConfigApi.updateRoleMaster({
+                    id: Number(activeRole.id),
+                    Role_Name: activeRole.name,
+                    Role_Description: activeRole.description,
+                    Is_Active: activeRole.status === 'Active',
+                  });
+                }
+                toast.success(`Saved "${activeRole.name}" to database`);
+              } catch (err: any) {
+                toast.error(err?.message || 'Failed to save role');
+              }
+            }}
             className="bg-[#6222cc] hover:bg-[#521bb0] text-white font-semibold"
           >
             <Check className="h-3.5 w-3.5 mr-1.5" />

@@ -6,15 +6,18 @@ import {
   ArrowLeft,
   ArrowRight,
   BarChart3,
+  Box,
   Building2,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Copy,
   Database,
   FileText,
+  Flag,
   GitBranch,
   GraduationCap,
   Info,
@@ -28,7 +31,9 @@ import {
   Save,
   Search,
   Settings,
+  Share2,
   Shield,
+  Target,
   Trash2,
   UserCheck,
   Users,
@@ -1398,135 +1403,315 @@ export function FeatureConfigurationScreen() {
         {/* Step 4: Review & Create */}
         {step === 4 && (
           <div className="space-y-4">
+            {/* Top Review Banner */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-sm">
-              <div>
-                <h2 className="text-sm font-semibold">Review &amp; Create</h2>
-                <p className="text-xs text-muted-foreground">
-                  Review the complete configuration for this feature before creating it.
-                </p>
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                  <ClipboardCheck className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold">Review &amp; Create</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Review the complete configuration for this feature before creating it.
+                  </p>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 font-medium">
-                  Module: <strong>{selectedModule}</strong> &nbsp;|&nbsp; Feature:{" "}
-                  <strong>{currentFeature.name}</strong>
-                </span>
-                <span className="rounded-full bg-emerald-100 px-3 py-1 font-medium text-emerald-700">
+                <div className="inline-flex items-center gap-2 rounded-lg border border-purple-200/80 bg-purple-50/70 px-3 py-1.5 font-medium dark:border-purple-900/50 dark:bg-purple-950/30">
+                  <span className="inline-flex items-center gap-1.5">
+                    <GraduationCap className="h-3.5 w-3.5 text-[#6222cc]" />
+                    <span className="text-muted-foreground">Module:</span>
+                    <strong>{selectedModule}</strong>
+                  </span>
+                  <span className="text-muted-foreground">|</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users className="h-3.5 w-3.5 text-[#6222cc]" />
+                    <span className="text-muted-foreground">Feature:</span>
+                    <strong>{currentFeature.name}</strong>
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-semibold text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                   Ready to Create
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3 text-xs">
-              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <h3 className="font-semibold">Basic Details</h3>
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
-                  >
-                    <Pencil className="h-3 w-3" /> Edit
-                  </button>
-                </div>
-                <p>Module: <strong>{selectedModule}</strong></p>
-                <p>Feature Name: <strong>{currentFeature.name}</strong></p>
-                <p>Feature Code: <strong>{currentFeature.code}</strong></p>
-                <p>Category: <strong>{currentFeature.category}</strong></p>
-                <p>Display Order: <strong>{currentFeature.displayOrder}</strong></p>
-                <p>Status: <strong className="text-emerald-600">{currentFeature.status}</strong></p>
-              </div>
-
-              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <h3 className="font-semibold">Features &amp; Settings</h3>
-                  <button
-                    type="button"
-                    onClick={() => setStep(2)}
-                    className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
-                  >
-                    <Pencil className="h-3 w-3" /> Edit
-                  </button>
-                </div>
-                <p>Selected Features: <strong className="text-[#6222cc]">{features.length} features</strong></p>
-                <p className="text-emerald-600">✓ Allow Lead Capture from Website</p>
-                <p className="text-emerald-600">✓ Enable Auto Assignment</p>
-                <p className="text-emerald-600">✓ Enable AI Lead Scoring</p>
-                <p className="text-emerald-600">✓ Enable Follow-up &amp; Tasks</p>
-              </div>
-
-              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <h3 className="font-semibold">Workflow &amp; Access</h3>
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
-                  >
-                    <Pencil className="h-3 w-3" /> Edit
-                  </button>
-                </div>
-                <p>Default Workflow: <strong>{advancedRules.workflowValue}</strong></p>
-                <div className="flex items-center gap-1 py-1 text-[11px]">
-                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-1 text-emerald-700"><Play className="h-3 w-3" />Create</span>
-                  <span>→</span>
-                  <span className="rounded bg-purple-50 px-2 py-1 text-[#6222cc]">Process</span>
-                  <span>→</span>
-                  <span className="rounded bg-amber-50 px-2 py-1 text-amber-700">Approve</span>
-                  <span>→</span>
-                  <span className="rounded bg-blue-50 px-2 py-1 text-blue-700">Complete</span>
-                </div>
-                <p>Role Access: {rolePerms.length} roles ({rolePerms.map((r) => r.role).join(", ")})</p>
-              </div>
-
-              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-1.5">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <h3 className="font-semibold">Business Rules</h3>
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
-                  >
-                    <Pencil className="h-3 w-3" /> Edit
-                  </button>
-                </div>
-                {rules.map((r) => (
-                  <p key={r.id} className="text-emerald-600">✓ {r.name}</p>
-                ))}
-              </div>
-
-              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-1.5">
-                <div className="flex items-center justify-between border-b border-border pb-2">
-                  <h3 className="font-semibold">Dependencies &amp; Integration</h3>
-                  <button
-                    type="button"
-                    onClick={() => setStep(3)}
-                    className="inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
-                  >
-                    <Pencil className="h-3 w-3" /> Edit
-                  </button>
-                </div>
-                <p>Feature Dependencies: <strong>{advancedRules.dependencyValue}</strong></p>
-                <p>Data Scoping: <strong>{advancedRules.dataScopingValue}</strong></p>
-                <p className="text-emerald-600">✓ WhatsApp / Email Integration</p>
-                <p className="text-emerald-600">✓ {advancedRules.workflowValue}</p>
-              </div>
-
+              {/* 1. Basic Details */}
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
-                <h3 className="border-b border-border pb-2 font-semibold">Configuration Summary</h3>
-                <div className="grid grid-cols-2 gap-2 text-center">
-                  <div className="rounded-lg bg-purple-50 p-2 dark:bg-purple-950/30">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                      <FileText className="h-3.5 w-3.5" />
+                    </span>
+                    Basic Details
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-[#6222cc] hover:bg-muted"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                </div>
+                <dl className="space-y-2">
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Module</dt>
+                    <dd className="font-medium">{selectedModule}</dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Feature Name</dt>
+                    <dd className="font-medium">{currentFeature.name}</dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Feature Code</dt>
+                    <dd className="font-mono font-medium">{currentFeature.code}</dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Category</dt>
+                    <dd className="font-medium">{currentFeature.category}</dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Description</dt>
+                    <dd className="text-muted-foreground leading-relaxed">
+                      {currentFeature.description || "—"}
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Display Order</dt>
+                    <dd className="font-medium">{currentFeature.displayOrder}</dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] items-center gap-2">
+                    <dt className="text-muted-foreground">Status</dt>
+                    <dd>
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        currentFeature.status === "Enabled"
+                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                          : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                      }`}>
+                        <CheckCircle2 className="h-3 w-3" />
+                        {currentFeature.status}
+                      </span>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* 2. Features & Settings */}
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                      <Settings className="h-3.5 w-3.5" />
+                    </span>
+                    Features &amp; Settings
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-[#6222cc] hover:bg-muted"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                </div>
+                <dl className="space-y-2.5">
+                  <div className="grid grid-cols-[105px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Selected Features</dt>
+                    <dd className="font-semibold text-[#6222cc]">{features.length} features</dd>
+                  </div>
+                  <div className="grid grid-cols-[105px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Key Settings</dt>
+                    <dd className="space-y-1.5">
+                      {[
+                        { enabled: currentFeature.keyConfig?.websiteCapture, label: "Allow Lead Capture from Website" },
+                        { enabled: currentFeature.keyConfig?.autoAssignment, label: "Enable Auto Assignment" },
+                        { enabled: currentFeature.keyConfig?.aiScoring, label: "Enable AI Lead Scoring" },
+                        { enabled: currentFeature.keyConfig?.followUpTasks, label: "Enable Follow-up & Tasks" },
+                      ]
+                        .filter((item) => item.enabled)
+                        .map((item) => (
+                          <div key={item.label} className="flex items-center gap-1.5">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                            <span className="font-medium">{item.label}</span>
+                          </div>
+                        ))}
+                      {![
+                        currentFeature.keyConfig?.websiteCapture,
+                        currentFeature.keyConfig?.autoAssignment,
+                        currentFeature.keyConfig?.aiScoring,
+                        currentFeature.keyConfig?.followUpTasks,
+                      ].some(Boolean) && (
+                        <span className="text-muted-foreground">No key settings enabled</span>
+                      )}
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-[105px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Other Settings</dt>
+                    <dd className="space-y-1 text-muted-foreground">
+                      <p>Customization: <strong className="text-foreground">{currentFeature.customized ? "Allowed" : "Standard"}</strong></p>
+                      <p>Mobile App: <strong className="text-foreground">{currentFeature.keyConfig?.showInMobile ? "Enabled" : "Hidden"}</strong></p>
+                      <p>Audit Logging: <strong className="text-foreground">{currentFeature.keyConfig?.auditLogging ? "Enabled" : "Disabled"}</strong></p>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* 3. Workflow & Access */}
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                      <GitBranch className="h-3.5 w-3.5" />
+                    </span>
+                    Workflow &amp; Access
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-[#6222cc] hover:bg-muted"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                </div>
+                <dl className="space-y-2.5">
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Default Workflow</dt>
+                    <dd className="font-medium">{advancedRules.workflowValue}</dd>
+                  </div>
+                  <div className="grid grid-cols-[92px_1fr] items-start gap-2">
+                    <dt className="pt-1 text-muted-foreground">Workflow Steps</dt>
+                    <dd className="flex flex-nowrap items-center gap-0.5 overflow-x-auto text-[10px] font-medium">
+                      <span className="inline-flex shrink-0 flex-col items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50/80 px-1.5 py-1 text-emerald-700">
+                        <Play className="h-3 w-3" />Create
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">→</span>
+                      <span className="inline-flex shrink-0 flex-col items-center gap-0.5 rounded-md border border-purple-200 bg-purple-50/80 px-1.5 py-1 text-[#6222cc]">
+                        <Settings className="h-3 w-3" />Process
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">→</span>
+                      <span className="inline-flex shrink-0 flex-col items-center gap-0.5 rounded-md border border-amber-200 bg-amber-50/80 px-1.5 py-1 text-amber-700">
+                        <CheckCircle2 className="h-3 w-3" />Approve
+                      </span>
+                      <span className="shrink-0 text-muted-foreground">→</span>
+                      <span className="inline-flex shrink-0 flex-col items-center gap-0.5 rounded-md border border-blue-200 bg-blue-50/80 px-1.5 py-1 text-blue-700">
+                        <Flag className="h-3 w-3" />Complete
+                      </span>
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Role Access</dt>
+                    <dd className="font-medium">
+                      {rolePerms.length} roles ({rolePerms.map((r) => r.role).join(", ")})
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-[100px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Access Level</dt>
+                    <dd className="text-muted-foreground">
+                      Configured with view, create, edit, delete, assign and export permissions
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* 4. Business Rules */}
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                      <Target className="h-3.5 w-3.5" />
+                    </span>
+                    Business Rules
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-[#6222cc] hover:bg-muted"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {rules.map((r) => (
+                    <div key={r.id} className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                      <span className="font-medium">{r.name}</span>
+                    </div>
+                  ))}
+                  {rules.length === 0 && (
+                    <p className="text-muted-foreground">No business rules configured.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* 5. Dependencies & Integration */}
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+                <div className="flex items-center justify-between border-b border-border pb-2.5">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                      <Link2 className="h-3.5 w-3.5" />
+                    </span>
+                    Dependencies &amp; Integration
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-[11px] font-medium text-[#6222cc] hover:bg-muted"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                </div>
+                <dl className="space-y-2.5">
+                  <div className="grid grid-cols-[115px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Feature Dependencies</dt>
+                    <dd className="font-medium">{advancedRules.dependencyValue}</dd>
+                  </div>
+                  <div className="grid grid-cols-[115px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Data Scoping</dt>
+                    <dd className="font-medium">{advancedRules.dataScopingValue}</dd>
+                  </div>
+                  <div className="grid grid-cols-[115px_1fr] gap-2">
+                    <dt className="text-muted-foreground">Integrations</dt>
+                    <dd className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span className="font-medium">WhatsApp / Email Integration</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span className="font-medium">{advancedRules.workflowValue}</span>
+                      </div>
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* 6. Configuration Summary */}
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
+                <h3 className="flex items-center gap-2 border-b border-border pb-2.5 text-sm font-semibold">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc] dark:bg-purple-950/40">
+                    <BarChart3 className="h-3.5 w-3.5" />
+                  </span>
+                  Configuration Summary
+                </h3>
+                <div className="grid grid-cols-2 gap-2.5 text-center sm:grid-cols-4 md:grid-cols-2 xl:grid-cols-4">
+                  <div className="rounded-xl border border-purple-100 bg-purple-50/70 p-2.5 dark:border-purple-900/40 dark:bg-purple-950/30">
+                    <Box className="mx-auto mb-1 h-4 w-4 text-[#6222cc]" />
                     <p className="text-base font-bold">{features.length}</p>
                     <p className="text-[11px] text-muted-foreground">Features</p>
                   </div>
-                  <div className="rounded-lg bg-emerald-50 p-2 dark:bg-emerald-950/30">
+                  <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-2.5 dark:border-emerald-900/40 dark:bg-emerald-950/30">
+                    <Users className="mx-auto mb-1 h-4 w-4 text-emerald-600" />
                     <p className="text-base font-bold">{rolePerms.length}</p>
                     <p className="text-[11px] text-muted-foreground">Roles</p>
                   </div>
-                  <div className="rounded-lg bg-blue-50 p-2 dark:bg-blue-950/30">
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-2.5 dark:border-blue-900/40 dark:bg-blue-950/30">
+                    <Target className="mx-auto mb-1 h-4 w-4 text-blue-600" />
                     <p className="text-base font-bold">{rules.length}</p>
                     <p className="text-[11px] text-muted-foreground">Business Rules</p>
                   </div>
-                  <div className="rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30">
+                  <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-2.5 dark:border-amber-900/40 dark:bg-amber-950/30">
+                    <Share2 className="mx-auto mb-1 h-4 w-4 text-amber-600" />
                     <p className="text-base font-bold">1</p>
                     <p className="text-[11px] text-muted-foreground">Workflow</p>
                   </div>

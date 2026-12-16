@@ -31,6 +31,13 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const TOP_TABS = [
   { label: "Platform Configuration", href: "/platform-configuration", icon: Layers, active: true },
@@ -156,6 +163,10 @@ function readArrayCount(key: string, fallback: number): number {
 export function PlatformConfigurationHub() {
   const [selectedTenant, setSelectedTenant] = useState("");
   const [tenantOptions, setTenantOptions] = useState<string[]>([]);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [statusDetails, setStatusDetails] = useState<
+    Array<{ label: string; href: string; configured: boolean; detail: string }>
+  >([]);
   const [metrics, setMetrics] = useState({
     modules: 0,
     tenants: 0,
@@ -170,15 +181,41 @@ export function PlatformConfigurationHub() {
     let tenantsCount = 0;
     let profilesCount = 0;
     let workersCount = 0;
+    let modulesCount = 0;
+    let usersCount = 0;
+    let featuresCount = 0;
+    let hasGeneral = false;
+    let hasRetention = false;
+    let hasNotifications = false;
+    let retentionCount = 0;
+    let notificationsCount = 0;
+    let generalId: number | null = null;
     let healthStatus = "Healthy";
     const dynamicTenants: string[] = [];
 
     try {
-      const [tenantsRes, profilesRes, workersRes, queuesRes] = await Promise.allSettled([
+      const [
+        tenantsRes,
+        profilesRes,
+        workersRes,
+        queuesRes,
+        modulesRes,
+        usersRes,
+        featuresRes,
+        generalRes,
+        retentionRes,
+        notifRes,
+      ] = await Promise.allSettled([
         platformConfigApi.getPlatformTenants(),
         platformConfigApi.getAccessProfiles(),
         platformConfigApi.getBackgroundWorkers(),
         platformConfigApi.getJobQueues(),
+        platformConfigApi.getModuleMasters(),
+        platformConfigApi.getUsersList(),
+        platformConfigApi.getFeatureConfiguration({}),
+        platformConfigApi.getGeneralSetting(),
+        platformConfigApi.getRetentionSettings(),
+        platformConfigApi.getNotificationEvents(),
       ]);
 
       if (tenantsRes.status === "fulfilled" && Array.isArray(tenantsRes.value)) {
@@ -198,6 +235,32 @@ export function PlatformConfigurationHub() {
       if (queuesRes.status === "fulfilled" && Array.isArray(queuesRes.value)) {
         workersCount += queuesRes.value.length;
       }
+      if (modulesRes.status === "fulfilled") {
+        const list = Array.isArray(modulesRes.value) ? modulesRes.value : (modulesRes.value?.results || modulesRes.value?.data || []);
+        modulesCount = Array.isArray(list) ? list.length : 0;
+      }
+      if (usersRes.status === "fulfilled") {
+        const list = Array.isArray(usersRes.value) ? usersRes.value : (usersRes.value?.results || usersRes.value?.data || []);
+        usersCount = Array.isArray(list) ? list.length : 0;
+      }
+      if (featuresRes.status === "fulfilled") {
+        const list = Array.isArray(featuresRes.value) ? featuresRes.value : (featuresRes.value?.results || featuresRes.value?.data || []);
+        featuresCount = Array.isArray(list) ? list.length : 0;
+      }
+    if (generalRes.status === "fulfilled" && generalRes.value?.id) {
+      hasGeneral = true;
+      generalId = Number(generalRes.value.id);
+    }
+    if (retentionRes.status === "fulfilled") {
+      const list = Array.isArray(retentionRes.value) ? retentionRes.value : (retentionRes.value?.data || retentionRes.value?.results || []);
+      retentionCount = Array.isArray(list) ? list.length : 0;
+      hasRetention = retentionCount > 0;
+    }
+    if (notifRes.status === "fulfilled") {
+      const list = Array.isArray(notifRes.value) ? notifRes.value : (notifRes.value?.results || notifRes.value?.data || []);
+      notificationsCount = Array.isArray(list) ? list.length : 0;
+      hasNotifications = notificationsCount > 0;
+    }
     } catch {
       healthStatus = "API Unreachable";
     }
@@ -208,29 +271,19 @@ export function PlatformConfigurationHub() {
       uniqueTenants.includes(prev) ? prev : uniqueTenants[0] ?? ""
     );
 
-    const modulesCount = readArrayCount("pegatto_module_configuration_v1", 0);
-    const usersCount = readArrayCount("pegatto_uas_users_v1", 0);
-    let featuresCount = 0;
-    try {
-      const rawFeat = window.localStorage.getItem("pegatto_feature_configuration_v1");
-      if (rawFeat) {
-        const parsed = JSON.parse(rawFeat);
-        if (Array.isArray(parsed?.features)) featuresCount = parsed.features.length;
-      }
-    } catch {
-      // ignore
-    }
-
-    const configuredChecks = [
-      modulesCount > 0,
-      tenantsCount > 0,
-      usersCount > 0,
-      profilesCount > 0,
-      featuresCount > 0,
-      Boolean(window.localStorage.getItem("pegatto_general_settings_v1")),
-      Boolean(window.localStorage.getItem("pegatto_data_retention_policy_v1")),
-      Boolean(window.localStorage.getItem("pegatto_notification_events_v1")),
+    const detailItems = [
+      { label: "Module Configuration", href: "/module-configuration", configured: modulesCount > 0, detail: `${modulesCount} modules in DB` },
+      { label: "Tenant Settings", href: "/tenant-settings", configured: tenantsCount > 0, detail: `${tenantsCount} tenants in DB` },
+      { label: "Users", href: "/user-access-setup/users", configured: usersCount > 0, detail: `${usersCount} users in DB` },
+      { label: "Access Profiles", href: "/user-access-setup/access-profiles", configured: profilesCount > 0, detail: `${profilesCount} access profiles in DB` },
+      { label: "Feature Configuration", href: "/feature-configuration", configured: featuresCount > 0, detail: `${featuresCount} feature configs in DB` },
+      { label: "General Settings", href: "/general-settings", configured: hasGeneral, detail: hasGeneral ? `Configured (Record #${generalId})` : "Not configured" },
+      { label: "Data & Retention", href: "/data-retention-policy", configured: hasRetention, detail: `${retentionCount} retention rules in DB` },
+      { label: "Notification Settings", href: "/notification-setting", configured: hasNotifications, detail: `${notificationsCount} notification events in DB` },
     ];
+    setStatusDetails(detailItems);
+
+    const configuredChecks = detailItems.map((d) => d.configured);
     const pct = Math.min(100, Math.round((configuredChecks.filter(Boolean).length / configuredChecks.length) * 100));
 
     setMetrics({
@@ -244,7 +297,7 @@ export function PlatformConfigurationHub() {
     });
 
     if (showToast) {
-      toast.success("Platform configurations synced from live backend & state");
+      toast.success("Platform configurations synced from live backend");
     }
   };
 
@@ -414,12 +467,13 @@ export function PlatformConfigurationHub() {
                     </span>
                     <strong>{pendingPct}%</strong>
                   </div>
-                  <Link
-                    href="/system-parameters"
-                    className="mt-2 inline-flex w-full items-center justify-center rounded-lg border border-border py-1.5 text-xs font-medium hover:bg-muted"
+                  <button
+                    type="button"
+                    onClick={() => setDetailsOpen(true)}
+                    className="mt-2 inline-flex w-full items-center justify-center rounded-lg border border-border py-1.5 text-xs font-medium hover:bg-muted cursor-pointer"
                   >
                     View Details
-                  </Link>
+                  </button>
                 </div>
               </div>
             </div>
@@ -469,6 +523,54 @@ export function PlatformConfigurationHub() {
           </div>
         </div>
       </div>
+      <Dialog open={detailsOpen} onOpenChange={setDetailsOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Configuration Status Details</DialogTitle>
+            <DialogDescription>
+              Live database readiness across Platform Configuration modules ({metrics.configuredPct}% Configured).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+            {statusDetails.map((item) => (
+              <div
+                key={item.label}
+                className="flex items-center justify-between rounded-lg border border-border px-3 py-2 text-xs"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      item.configured ? "bg-emerald-500" : "bg-amber-400"
+                    }`}
+                  />
+                  <div>
+                    <p className="font-semibold text-foreground">{item.label}</p>
+                    <p className="text-[11px] text-muted-foreground">{item.detail}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      item.configured
+                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                        : "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                    }`}
+                  >
+                    {item.configured ? "Configured" : "Pending"}
+                  </span>
+                  <Link
+                    href={item.href}
+                    onClick={() => setDetailsOpen(false)}
+                    className="rounded-md border border-border px-2 py-1 text-[11px] font-medium hover:bg-muted"
+                  >
+                    Open
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

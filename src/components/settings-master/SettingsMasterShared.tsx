@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
-import { TENANTS, useSettingsTenant } from './SettingsTenant';
+import { useSettingsTenant } from './SettingsTenant';
 
 interface SettingsMasterHeaderProps {
   breadcrumbs: string[];
@@ -21,7 +21,7 @@ export function SettingsMasterHeader({
   title,
   subtitle,
 }: SettingsMasterHeaderProps) {
-  const { tenant: selectedTenant, setTenant: setSelectedTenant } = useSettingsTenant();
+  const { tenant: selectedTenant, setTenant: setSelectedTenant, tenants } = useSettingsTenant();
 
   return (
     <div className="space-y-3">
@@ -53,7 +53,7 @@ export function SettingsMasterHeader({
             aria-label="Select Tenant"
             className="appearance-none bg-white border border-slate-200/90 rounded-xl pl-8 pr-8 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-[#6222cc]/40 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 cursor-pointer"
           >
-            {TENANTS.map((t) => (
+            {tenants.map((t) => (
               <option key={t} value={t}>
                 Tenant: {t}
               </option>

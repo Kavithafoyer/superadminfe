@@ -54,6 +54,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   ASSET_CATEGORIES,
   ASSET_USAGE_OPTIONS,
@@ -86,6 +87,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean }) {
+  const { selectedTenantId } = usePlatformTenants();
   const [assets, setAssets] = useState<CustomAssetItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<AssetCategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,7 +100,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     let active = true;
     const loadAssets = async () => {
       try {
-        const res = await platformConfigApi.getCustomAssetsAll();
+        const res = await platformConfigApi.getCustomAssetsAll(selectedTenantId ?? undefined);
         if (!active || !Array.isArray(res)) return;
         const apiHost = normalizeApiUrl();
         const mapped: CustomAssetItem[] = res.map((a: any) => {
@@ -133,7 +135,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     };
     loadAssets();
     return () => { active = false; };
-  }, []);
+  }, [selectedTenantId]);
 
   // Upload modal state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -245,12 +247,22 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     setSelectedIds([]);
   };
 
-  const handleToggleSingleStatus = (asset: CustomAssetItem) => {
+  const handleToggleSingleStatus = async (asset: CustomAssetItem) => {
     const nextStatus: AssetStatus = asset.status === 'Active' ? 'Inactive' : 'Active';
-    setAssets((prev) =>
-      prev.map((a) => (a.id === asset.id ? { ...a, status: nextStatus } : a))
-    );
-    toast.success(`${asset.name} marked as ${nextStatus}`);
+    try {
+      if (/^\d+$/.test(asset.id)) {
+        await platformConfigApi.updateCustomAsset({
+          id: Number(asset.id),
+          Asset_Status: nextStatus,
+        });
+      }
+      setAssets((prev) =>
+        prev.map((a) => (a.id === asset.id ? { ...a, status: nextStatus } : a))
+      );
+      toast.success(`${asset.name} marked as ${nextStatus} in database`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update asset status');
+    }
   };
 
   const handleCopyUrl = async (asset: CustomAssetItem) => {

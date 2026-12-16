@@ -287,7 +287,7 @@ export function AuthenticationScreen() {
 
   const handleResetDefault = async () => {
     try {
-      await platformConfigApi.resetAuthenticationSetting();
+      await platformConfigApi.resetAuthenticationSetting(selectedTenantId ?? undefined);
     } catch {
       // Ignore if offline
     }

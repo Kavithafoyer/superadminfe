@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Bell,
@@ -89,18 +89,168 @@ const DEFAULT_SETTINGS: GeneralSettingsState = {
   forcePasswordDays: 90,
 };
 
+const LANGUAGE_OPTIONS = [
+  "English (India)",
+  "English (US)",
+  "English (UK)",
+  "Hindi (India)",
+  "Tamil (India)",
+  "Spanish",
+  "French",
+  "German",
+  "Arabic",
+];
+
+const TIMEZONE_OPTIONS = [
+  "Asia/Kolkata (IST)",
+  "UTC",
+  "America/New_York (EST)",
+  "America/Los_Angeles (PST)",
+  "Europe/London (GMT)",
+  "Europe/Berlin (CET)",
+  "Asia/Dubai (GST)",
+  "Asia/Singapore (SGT)",
+  "Asia/Tokyo (JST)",
+  "Australia/Sydney (AEST)",
+];
+
+const DATE_FORMAT_OPTIONS = [
+  "DD MMM YYYY (02 Dec 2026)",
+  "YYYY-MM-DD (2026-12-02)",
+  "DD/MM/YYYY (02/12/2026)",
+  "MM/DD/YYYY (12/02/2026)",
+  "DD-MM-YYYY (02-12-2026)",
+];
+
+const TIME_FORMAT_OPTIONS = [
+  "12 Hour (AM/PM)",
+  "24 Hour",
+];
+
+const CURRENCY_OPTIONS = [
+  "INR (₹)",
+  "USD ($)",
+  "EUR (€)",
+  "GBP (£)",
+  "AED (د.إ)",
+  "SGD (S$)",
+  "JPY (¥)",
+  "AUD (A$)",
+];
+
+const WEEK_START_OPTIONS = [
+  "Monday",
+  "Sunday",
+  "Saturday",
+];
+
+function EditableSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  options: string[];
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filterMode, setFilterMode] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setFilterMode(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filtered = filterMode && value.trim()
+    ? options.filter((opt) => opt.toLowerCase().includes(value.toLowerCase()))
+    : options;
+  const displayOptions = filtered.length > 0 ? filtered : options;
+
+  return (
+    <div ref={containerRef} className="relative">
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => {
+          setOpen(true);
+          setFilterMode(false);
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setFilterMode(true);
+        }}
+        className="h-9 w-full rounded-lg border border-border bg-background pl-3 pr-8 text-xs focus:border-[#6222cc] focus:outline-none"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Toggle options"
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setFilterMode(false);
+        }}
+        className="absolute right-0 top-0 flex h-9 w-8 items-center justify-center text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border bg-card py-1 text-xs shadow-lg"
+        >
+          {displayOptions.map((opt) => (
+            <li
+              key={opt}
+              role="option"
+              aria-selected={opt === value}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(opt);
+                setOpen(false);
+                setFilterMode(false);
+              }}
+              className={`cursor-pointer px-3 py-1.5 hover:bg-muted ${
+                opt === value ? "bg-[#6222cc]/10 font-semibold text-[#6222cc]" : ""
+              }`}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function GeneralSettingsScreen() {
   const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [form, setForm] = useState<GeneralSettingsState>(DEFAULT_SETTINGS);
-  const [lastUpdated, setLastUpdated] = useState("02 Dec 2026, 10:24 AM");
+  const [lastUpdated, setLastUpdated] = useState("—");
   const [settingId, setSettingId] = useState<number | null>(null);
+  const [apiStatus, setApiStatus] = useState<"Operational" | "Loading..." | "API Unreachable">("Loading...");
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         const res = await platformConfigApi.getGeneralSetting(selectedTenantId ?? undefined);
-        if (!active || !res) return;
+        if (!active) return;
+        if (!res) {
+          setApiStatus("Operational");
+          return;
+        }
+        setApiStatus("Operational");
         setSettingId(res.id ?? null);
         const cfg = res.Config_JSON && Object.keys(res.Config_JSON).length > 0
           ? res.Config_JSON
@@ -117,8 +267,11 @@ export function GeneralSettingsScreen() {
         setForm({ ...DEFAULT_SETTINGS, ...cfg });
         if (res.Updated_Date) {
           setLastUpdated(new Date(res.Updated_Date).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+        } else {
+          setLastUpdated("Not saved yet");
         }
       } catch (err) {
+        if (active) setApiStatus("API Unreachable");
         console.warn("Failed to load general settings:", err);
       }
     })();
@@ -127,7 +280,7 @@ export function GeneralSettingsScreen() {
 
   const handleSave = async () => {
     try {
-      await platformConfigApi.saveGeneralSetting({
+      const saved = await platformConfigApi.saveGeneralSetting({
         ...(settingId ? { id: settingId } : {}),
         Tenant_Id: selectedTenantId,
         Platform_Name: form.platformName,
@@ -140,6 +293,8 @@ export function GeneralSettingsScreen() {
         Week_Start_Day: form.weekStartDay,
         Config_JSON: form,
       });
+      if (saved?.id) setSettingId(saved.id);
+      setApiStatus("Operational");
       setLastUpdated(new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
       toast.success("General platform settings saved to database");
     } catch (err: any) {
@@ -214,7 +369,7 @@ export function GeneralSettingsScreen() {
             <CheckCircle2 className="h-5 w-5 text-emerald-600" />
             <div>
               <p className="text-[11px] text-muted-foreground">Platform Status</p>
-              <p className="text-xs font-bold">Operational</p>
+              <p className="text-xs font-bold">{apiStatus}</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5 rounded-xl border border-purple-200 bg-purple-50/70 p-3 dark:border-purple-900/50 dark:bg-purple-950/30">
@@ -235,7 +390,7 @@ export function GeneralSettingsScreen() {
             <Calendar className="h-5 w-5 text-amber-600" />
             <div>
               <p className="text-[11px] text-muted-foreground">Date Format</p>
-              <p className="text-xs font-bold">DD MMM YYYY</p>
+              <p className="text-xs font-bold">{form.dateFormat.split(" (")[0] || form.dateFormat}</p>
             </div>
           </div>
           <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/70 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
@@ -290,82 +445,67 @@ export function GeneralSettingsScreen() {
                 <label className="mb-1 block font-medium">
                   Default Language <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <EditableSelect
                   value={form.defaultLanguage}
-                  onChange={(e) => setForm({ ...form, defaultLanguage: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="English (India)">English (India)</option>
-                  <option value="English (US)">English (US)</option>
-                  <option value="English (UK)">English (UK)</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, defaultLanguage: val })}
+                  options={LANGUAGE_OPTIONS}
+                  placeholder="Type or select language"
+                />
               </div>
               <div>
                 <label className="mb-1 block font-medium">
                   Default Time Zone <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <EditableSelect
                   value={form.defaultTimeZone}
-                  onChange={(e) => setForm({ ...form, defaultTimeZone: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="Asia/Kolkata (IST)">Asia/Kolkata (IST)</option>
-                  <option value="UTC">UTC</option>
-                  <option value="America/New_York (EST)">America/New_York (EST)</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, defaultTimeZone: val })}
+                  options={TIMEZONE_OPTIONS}
+                  placeholder="Type or select time zone"
+                />
               </div>
               <div>
                 <label className="mb-1 block font-medium">
                   Date Format <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <EditableSelect
                   value={form.dateFormat}
-                  onChange={(e) => setForm({ ...form, dateFormat: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="DD MMM YYYY (02 Dec 2026)">DD MMM YYYY (02 Dec 2026)</option>
-                  <option value="YYYY-MM-DD (2026-12-02)">YYYY-MM-DD (2026-12-02)</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, dateFormat: val })}
+                  options={DATE_FORMAT_OPTIONS}
+                  placeholder="Type or select date format"
+                />
               </div>
               <div>
                 <label className="mb-1 block font-medium">
                   Time Format <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <EditableSelect
                   value={form.timeFormat}
-                  onChange={(e) => setForm({ ...form, timeFormat: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="12 Hour (AM/PM)">12 Hour (AM/PM)</option>
-                  <option value="24 Hour">24 Hour</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, timeFormat: val })}
+                  options={TIME_FORMAT_OPTIONS}
+                  placeholder="Type or select time format"
+                />
               </div>
               <div>
                 <label className="mb-1 block font-medium">
                   Currency <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <EditableSelect
                   value={form.currency}
-                  onChange={(e) => setForm({ ...form, currency: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="INR (₹)">INR (₹)</option>
-                  <option value="USD ($)">USD ($)</option>
-                  <option value="EUR (€)">EUR (€)</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, currency: val })}
+                  options={CURRENCY_OPTIONS}
+                  placeholder="Type or select currency"
+                />
               </div>
               <div>
                 <label className="mb-1 block font-medium">
                   Week Start Day <span className="text-rose-500">*</span>
                 </label>
-                <select
+                <EditableSelect
                   value={form.weekStartDay}
-                  onChange={(e) => setForm({ ...form, weekStartDay: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="Monday">Monday</option>
-                  <option value="Sunday">Sunday</option>
-                </select>
+                  onChange={(val) => setForm({ ...form, weekStartDay: val })}
+                  options={WEEK_START_OPTIONS}
+                  placeholder="Type or select week start day"
+                />
               </div>
             </div>
 

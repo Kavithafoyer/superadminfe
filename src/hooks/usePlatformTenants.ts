@@ -4,13 +4,26 @@ import { useEffect, useState } from "react";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
 
 export const GLOBAL_TENANT_LABEL = "All Tenants (Global Default)";
+const TENANT_SCOPE_STORAGE_KEY = "pegatto_selected_tenant_scope";
 
 export function usePlatformTenants() {
   const [tenants, setTenants] = useState<string[]>([GLOBAL_TENANT_LABEL]);
   const [tenantMap, setTenantMap] = useState<Record<string, number | null>>({
     [GLOBAL_TENANT_LABEL]: null,
   });
-  const [selectedTenant, setSelectedTenant] = useState<string>(GLOBAL_TENANT_LABEL);
+  const [selectedTenant, setSelectedTenantState] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return window.sessionStorage.getItem(TENANT_SCOPE_STORAGE_KEY) || GLOBAL_TENANT_LABEL;
+    }
+    return GLOBAL_TENANT_LABEL;
+  });
+
+  const setSelectedTenant = (val: string) => {
+    setSelectedTenantState(val);
+    if (typeof window !== "undefined") {
+      window.sessionStorage.setItem(TENANT_SCOPE_STORAGE_KEY, val);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -29,7 +42,7 @@ export function usePlatformTenants() {
           }
           setTenantMap(map);
           setTenants(names);
-          setSelectedTenant((prev) => (names.includes(prev) ? prev : GLOBAL_TENANT_LABEL));
+          setSelectedTenantState((prev) => (names.includes(prev) ? prev : GLOBAL_TENANT_LABEL));
         }
       } catch {
         if (active) {
