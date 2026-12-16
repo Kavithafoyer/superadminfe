@@ -3468,7 +3468,54 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body: payload,
       }),
-      invalidatesTags: ["AddonSubscriptions", "Subscriptions"],
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    getAddonSubscriptionById: builder.query<any, string | number>({
+      query: (id) => ({
+        url: "superadmin/Addsubscriptionrequest/",
+        method: "GET",
+        params: { id },
+      }),
+      providesTags: ["AddonSubscriptions"],
+    }),
+    updateAddonSubscriptionRequest: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/Addsubscriptionrequest/",
+        method: "PATCH",
+        body: payload,
+      }),
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    deleteAddonSubscriptionRequest: builder.mutation<any, string | number>({
+      query: (id) => ({
+        url: "superadmin/Addsubscriptionrequest/",
+        method: "DELETE",
+        params: { id },
+      }),
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    createAddonSubscriptionPost: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/AddsubscriptionrequestCRUDPost/",
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    filterAddonSubscriptions: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/Addsubscriptionrequestfilter/",
+        method: "POST",
+        body: payload,
+      }),
+    }),
+    searchAddonSubscriptions: builder.query<any, string>({
+      query: (search) => ({
+        url: "superadmin/Addsubscriptionrequestsearch/",
+        method: "GET",
+        params: { search },
+      }),
+      providesTags: ["AddonSubscriptions"],
     }),
     updateAddonSubscription: builder.mutation<
       any,
@@ -5939,6 +5986,12 @@ export const {
   useDeleteAdditionalLicenseMutation,
   useGetAddonSubscriptionListQuery,
   useCreateAddonSubscriptionMutation,
+  useGetAddonSubscriptionByIdQuery,
+  useUpdateAddonSubscriptionRequestMutation,
+  useDeleteAddonSubscriptionRequestMutation,
+  useCreateAddonSubscriptionPostMutation,
+  useFilterAddonSubscriptionsMutation,
+  useLazySearchAddonSubscriptionsQuery,
   useUpdateAddonSubscriptionMutation,
   useDeleteAddonSubscriptionMutation,
   useGetAdditionalStorageListQuery,

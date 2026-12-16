@@ -17,6 +17,10 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
+  useIncidentProductsWithoutPaginationQuery,
+  useIncidentManagementFiltersQuery,
+  useExportIncidentsMutation,
+  type IncidentExportFormat,
   useIncidentConfigListQuery,
   useIncidentConfigCreateMutation,
   useIncidentConfigUpdateMutation,
@@ -63,10 +67,7 @@ import {
   type IncidentSLAPolicyRecord,
   type IncidentStatus,
 } from '@/service/api/incidentManagementApi';
-import {
-  useGetProductMasterListQuery,
-  useGetUserAdminListQuery,
-} from '@/service/api/superAdminService';
+
 
 // --------------------------------------------------
 // TYPES & CONSTANTS
@@ -106,7 +107,8 @@ function formatIsoDate(date: Date): string {
 }
 
 function shiftDays(days: number): string {
-  const d = new Date();
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const d = new Date(today + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + days);
   return formatIsoDate(d);
 }
@@ -304,8 +306,8 @@ export default function IncidentManagementPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [page, setPage] = useState(1);
   const [duration, setDuration] = useState<(typeof PERIODS)[number]>('Last 7 Days');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(() => shiftDays(-6));
+  const [toDate, setToDate] = useState(() => shiftDays(0));
   const [healthProductId, setHealthProductId] = useState('');
 
   // Editor & Modals
@@ -330,6 +332,7 @@ export default function IncidentManagementPage() {
     Priority_Id: '',
     Source_Id: '',
     Affected_Tenants: [] as string[],
+    Affected_Profiles: [] as string[],
     All_Tenants_Affected: false,
   });
 
@@ -395,7 +398,7 @@ export default function IncidentManagementPage() {
 
   const periodParams = useMemo(() => {
     if (duration === 'Custom') {
-      if (fromDate && toDate && fromDate <= toDate) {
+      if (fromDate && toDate && fromDate <= toDate && Date.parse(toDate) - Date.parse(fromDate) < 366 * 86400000) {
         return { From_Date: fromDate, To_Date: toDate };
       }
       return undefined;
@@ -409,35 +412,35 @@ export default function IncidentManagementPage() {
   // QUERIES (DROPDOWNS & MASTER DATA)
   // --------------------------------------------------
 
-  const configDropdownQuery = useIncidentConfigurationDropdownQuery();
-  const productsQuery = useGetProductMasterListQuery();
-  const usersQuery = useGetUserAdminListQuery();
+  const configDropdownQuery = useIncidentConfigurationDropdownQuery(undefined, { refetchOnMountOrArgChange: true });
+  const options = useIncidentManagementFiltersQuery(undefined, { refetchOnMountOrArgChange: true });
+  const [download, downloadState] = useExportIncidentsMutation();
+  const [format, setFormat] = useState<IncidentExportFormat>('csv');
+  const dated = activeTab !== 'Service Health' && activeTab !== 'Configuration';
+  const invalidDates = dated && !periodParams;
 
-  const configs = configDropdownQuery.data ?? [];
-  const categories = useMemo(() => configs.filter(c => c.Configuration_Type?.toLowerCase() === 'category'), [configs]);
+  const configs = configDropdownQuery.currentData ?? [];
+  const products = options.data?.products ?? [];
+  const productList = useIncidentProductsWithoutPaginationQuery(undefined, {
+    skip: editor !== 'create', refetchOnMountOrArgChange: true,
+  });
+  const productQuery = editor === 'create' ? productList : options;
+  const editorProducts = productQuery.isError ? [] : editor === 'create' ? productList.currentData ?? [] : products;
+  const productOrg = (id: string) => editorProducts.find(p => String(p.id) === id)?.organization_id ?? options.data?.organization_id;
+  const editorOrg = editor && editor !== 'create' ? editor.Organization_Id : productOrg(newIncident.Product_Id);
+  const editorConfigs = configs.filter(c => c.Organization_Id == null || c.Organization_Id === editorOrg);
+  const categories = editorConfigs.filter(c => c.Configuration_Type?.toLowerCase() === 'category');
+  const editorPriorities = editorConfigs.filter(c => c.Configuration_Type?.toLowerCase() === 'priority');
   const priorities = useMemo(() => configs.filter(c => c.Configuration_Type?.toLowerCase() === 'priority'), [configs]);
-  const sources = useMemo(() => configs.filter(c => c.Configuration_Type?.toLowerCase() === 'source'), [configs]);
+  const sources = editorConfigs.filter(c => c.Configuration_Type?.toLowerCase() === 'source');
   const teams = useMemo(() => configs.filter(c => c.Configuration_Type?.toLowerCase() === 'team'), [configs]);
 
-  const products = useMemo(() => {
-    return (productsQuery.data ?? []).map((p) => {
-      const rec = p as unknown as Record<string, unknown>;
-      return {
-        id: Number(rec.id),
-        label: String(rec.Product_Name || rec.product_name || rec.Product_Code || p.id),
-      };
-    }).filter(p => Number.isFinite(p.id) && p.id > 0);
-  }, [productsQuery.data]);
-
-  const users = useMemo(() => {
-    return (usersQuery.data ?? []).map((u) => {
-      const fullName = `${u.first_name || ''} ${u.last_name || ''}`.trim();
-      return {
-        id: Number(u.id),
-        label: fullName || u.username || u.email || `User #${u.id}`,
-      };
-    }).filter(u => Number.isFinite(u.id) && u.id > 0);
-  }, [usersQuery.data]);
+  const missingSettings = [
+    !categories.length && 'category',
+    !editorPriorities.length && 'priority',
+    !sources.length && 'source',
+  ].filter(Boolean);
+  const users = options.data?.users ?? [];
 
   const configNameMap = useMemo(() => {
     const map = new Map<number, string>();
@@ -459,90 +462,85 @@ export default function IncidentManagementPage() {
 
   // Affected Tenants Dropdown (when a product is selected in Incident editor)
   const affectedTenantsQuery = useIncidentAffectedTenantDropdownQuery(
-    { Product_Id: Number(newIncident.Product_Id), page_size: 100 },
-    { skip: !editor || !newIncident.Product_Id },
+    { Product_Id: Number(newIncident.Product_Id), allPages: true, include_profiles: 1,
+      Organization_Id: editorOrg ?? undefined },
+    { skip: !editor || !newIncident.Product_Id, refetchOnMountOrArgChange: true },
   );
-  const tenantChoices = affectedTenantsQuery.data?.results ?? [];
+  const [tenantSearch, setTenantSearch] = useState('');
+  const tenantChoices = newIncident.Product_Id && !affectedTenantsQuery.isError && !affectedTenantsQuery.isFetching
+    ? affectedTenantsQuery.currentData?.results ?? [] : [];
+  const visibleTenants = tenantChoices.filter(tenant =>
+    ('tenant_name' in tenant ? tenant.tenant_name + ' ' + tenant.tenant_code : tenant.Organization_Name).toLowerCase().includes(tenantSearch.trim().toLowerCase()));
 
   // --------------------------------------------------
   // QUERIES (TAB DATA)
   // --------------------------------------------------
 
-  const overviewQuery = useIncidentOverviewQuery(periodParams, { skip: activeTab !== 'Overview' });
-  const trendQuery = useIncidentTrendQuery(periodParams, { skip: activeTab !== 'Overview' });
+  const overviewQuery = useIncidentOverviewQuery(periodParams, { skip: invalidDates || activeTab !== 'Overview' });
+  const trendQuery = useIncidentTrendQuery(periodParams, { skip: invalidDates || activeTab !== 'Overview' });
   const healthQuery = useIncidentServiceHealthQuery(
     healthProductId ? { Product_Id: Number(healthProductId) } : undefined,
     { skip: activeTab !== 'Overview' && activeTab !== 'Service Health' },
   );
 
-  // Incidents list: use Search when searching, Filter when filtering, ListwithPagination otherwise
   const hasSearch = search.trim().length > 0;
   const hasFilter = Boolean(priorityFilter || statusFilter);
-
-  const listQuery = useIncidentMasterListQuery(
-    { page, page_size: 10 },
-    { skip: activeTab !== 'Incidents' || hasSearch || hasFilter },
-  );
-  const searchQuery = useIncidentMasterSearchQuery(
-    { Search: search.trim(), page, page_size: 10 },
-    { skip: activeTab !== 'Incidents' || !hasSearch },
-  );
-  const filterQuery = useIncidentMasterFilterQuery(
-    {
-      Priority_Id: priorityFilter || undefined,
-      Status: statusFilter || undefined,
-      Search: hasSearch ? search.trim() : undefined,
-      page,
-      page_size: 10,
-    },
-    { skip: activeTab !== 'Incidents' || !hasFilter || hasSearch },
-  );
-
-  const activeIncidentListQuery = hasSearch ? searchQuery : hasFilter ? filterQuery : listQuery;
-  const incidentRows = activeIncidentListQuery.data?.results ?? [];
-  const incidentTotalCount = activeIncidentListQuery.data?.count ?? 0;
+  const criteria = {
+    ...periodParams,
+    Priority_Id: priorityFilter || undefined,
+    Status: statusFilter || undefined,
+    Search: search.trim() || undefined,
+  };
+  const listParams = { ...criteria, page, page_size: 10 };
+  const skipList = activeTab !== 'Incidents' || invalidDates;
+  const listQuery = useIncidentMasterListQuery(listParams, { skip: skipList || hasSearch || hasFilter });
+  const searchQuery = useIncidentMasterSearchQuery(listParams, { skip: skipList || !hasSearch || hasFilter });
+  const filterQuery = useIncidentMasterFilterQuery(listParams, { skip: skipList || !hasFilter });
+  const activeIncidentListQuery = hasFilter ? filterQuery : hasSearch ? searchQuery : listQuery;
+  const incidentRows = activeIncidentListQuery.currentData?.results ?? [];
+  const incidentTotalCount = activeIncidentListQuery.currentData?.count ?? 0;
 
   // Details modal
   const detailsQuery = useIncidentDetailsQuery(selectedIncidentId ?? 0, {
     skip: selectedIncidentId === null,
   });
-  const selectedIncident = detailsQuery.data ?? null;
+  const selectedIncident = detailsQuery.currentData ?? null;
 
   // SLAs
-  const slaOverviewQuery = useIncidentSlaOverviewQuery(periodParams, { skip: activeTab !== 'SLAs' });
+  const slaOverviewQuery = useIncidentSlaOverviewQuery(periodParams, { skip: invalidDates || activeTab !== 'SLAs' });
   const slaTrackingQuery = useIncidentSlaTrackingQuery(
-    { ...(periodParams || {}), page_size: 50 },
-    { skip: activeTab !== 'SLAs' },
+    { ...periodParams, allPages: true },
+    { skip: invalidDates || activeTab !== 'SLAs' },
   );
   const slaPoliciesQuery = useIncidentSlaPolicyListQuery(
-    { page_size: 100 },
-    { skip: activeTab !== 'SLAs' && activeTab !== 'Incidents' },
+    { allPages: true },
+    { skip: activeTab !== 'SLAs' && activeTab !== 'Incidents', refetchOnMountOrArgChange: true },
   );
-  const slaPolicies = slaPoliciesQuery.data?.results ?? [];
+  const slaPolicies = slaPoliciesQuery.currentData?.results ?? [];
 
   // Reviews (RCA & Post-Incident)
   const rcaReviewsQuery = useIncidentReviewListQuery(
-    { Review_Type: 'root_cause', page_size: 100 },
-    { skip: activeTab !== 'Root Cause' },
+    { ...periodParams, Review_Type: 'root_cause', allPages: true },
+    { skip: invalidDates || activeTab !== 'Root Cause' },
   );
   const postReviewsQuery = useIncidentReviewListQuery(
-    { Review_Type: 'post_incident', page_size: 100 },
-    { skip: activeTab !== 'Post-Incident' },
+    { ...periodParams, Review_Type: 'post_incident', allPages: true },
+    { skip: invalidDates || activeTab !== 'Post-Incident' },
   );
   const resolvedIncidentsQuery = useIncidentMasterWithoutPaginationQuery(
-    { Status: 'Resolved' },
+    { Status: 'Resolved', Needs_Review: activeTab === 'Root Cause' ? 'root_cause' : 'post_incident' },
     { skip: activeTab !== 'Root Cause' && activeTab !== 'Post-Incident' },
   );
-  const rcaReports = rcaReviewsQuery.data?.results ?? [];
-  const postReviews = postReviewsQuery.data?.results ?? [];
-  const resolvedIncidents = resolvedIncidentsQuery.data ?? [];
+  const rcaReports = rcaReviewsQuery.currentData?.results ?? [];
+  const postReviews = postReviewsQuery.currentData?.results ?? [];
+  const resolvedIncidents = resolvedIncidentsQuery.currentData ?? [];
 
   // Configuration tab list
   const configListQuery = useIncidentConfigListQuery(
-    { Configuration_Type: configType, page_size: 100 },
+    { Configuration_Type: configType, allPages: true },
     { skip: activeTab !== 'Configuration' },
   );
-  const configRows = configListQuery.data?.results ?? [];
+  const configRows = configListQuery.currentData?.results ?? [];
 
   // --------------------------------------------------
   // MUTATIONS
@@ -571,6 +569,8 @@ export default function IncidentManagementPage() {
   const [deleteSla] = useIncidentSlaPolicyDeleteMutation();
 
   const [createReview, createReviewState] = useIncidentReviewCreateMutation();
+  const [draftReview, setDraftReview] = useState<IncidentReviewRecord | null>(null);
+  const [updateReview, updateReviewState] = useIncidentReviewUpdateMutation();
   const [deleteReview] = useIncidentReviewDeleteMutation();
   const [completeReview] = useIncidentReviewCompleteMutation();
   const [updateReviewAction, updateReviewActionState] = useIncidentReviewActionUpdateMutation();
@@ -587,34 +587,28 @@ export default function IncidentManagementPage() {
   const showSuccess = (text: string) => setFeedback({ type: 'success', text });
   const showError = (err: unknown) => setFeedback({ type: 'error', text: typeof err === 'string' ? err : extractApiError(err) });
 
+  const tabQueries = {
+    Overview: [overviewQuery, trendQuery],
+    Incidents: [activeIncidentListQuery],
+    'Service Health': [healthQuery],
+    SLAs: [slaOverviewQuery, slaTrackingQuery, slaPoliciesQuery],
+    'Root Cause': [rcaReviewsQuery, resolvedIncidentsQuery],
+    'Post-Incident': [postReviewsQuery, resolvedIncidentsQuery],
+    Configuration: [configListQuery],
+  }[activeTab];
+  const tabError = tabQueries.find(query => query.isError);
+  const tabLoading = tabQueries.some(query => query.isFetching && !query.currentData);
   const handleRefresh = () => {
     setFeedback(null);
-    configDropdownQuery.refetch();
-    if (activeTab === 'Overview') {
-      overviewQuery.refetch();
-      trendQuery.refetch();
-      healthQuery.refetch();
-    } else if (activeTab === 'Incidents') {
-      activeIncidentListQuery.refetch();
-      slaPoliciesQuery.refetch();
-    } else if (activeTab === 'Service Health') {
-      healthQuery.refetch();
-    } else if (activeTab === 'SLAs') {
-      slaOverviewQuery.refetch();
-      slaTrackingQuery.refetch();
-      slaPoliciesQuery.refetch();
-    } else if (activeTab === 'Root Cause') {
-      rcaReviewsQuery.refetch();
-      resolvedIncidentsQuery.refetch();
-    } else if (activeTab === 'Post-Incident') {
-      postReviewsQuery.refetch();
-      resolvedIncidentsQuery.refetch();
-    } else if (activeTab === 'Configuration') {
-      configListQuery.refetch();
+    const queries = new Set([...tabQueries, options, productList, configDropdownQuery, affectedTenantsQuery,
+      detailsQuery, healthQuery, slaPoliciesQuery]);
+    for (const query of queries) {
+      if (!query.isUninitialized && !query.isFetching) void query.refetch();
     }
   };
 
   const openEditor = (incident?: IncidentMasterRecord) => {
+    setTenantSearch('');
     editorTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSelectedIncidentId(null);
     setEditorError('');
@@ -627,6 +621,7 @@ export default function IncidentManagementPage() {
       Category_Id: incident ? String(incident.Category_Id) : '',
       Priority_Id: incident ? String(incident.Priority_Id) : '',
       Source_Id: incident ? String(incident.Source_Id) : '',
+      Affected_Profiles: (incident?.Affected_Profiles ?? []).map(String),
       Affected_Tenants: incident ? (incident.Affected_Tenants ?? []).map(String) : [],
       All_Tenants_Affected: incident?.All_Tenants_Affected ?? false,
     });
@@ -644,10 +639,13 @@ export default function IncidentManagementPage() {
 
   const selectedPolicy = useMemo(() => {
     if (!newIncident.Priority_Id) return null;
-    return slaPolicies.find(
-      p => String(p.Priority_Id) === newIncident.Priority_Id && p.Status?.toLowerCase() === 'active',
-    ) ?? null;
-  }, [slaPolicies, newIncident.Priority_Id]);
+    const active = slaPolicies.filter(p =>
+      String(p.Priority_Id) === newIncident.Priority_Id && p.Status?.toLowerCase() === 'active');
+    const scoped = active.filter(p => p.Organization_Id === editorOrg);
+    const applicable = scoped.length ? scoped : active.filter(p => p.Organization_Id == null);
+    const policy = applicable.length === 1 ? applicable[0] : null;
+    return policy && policy.Response_Time > 0 && policy.Resolution_Time >= policy.Response_Time ? policy : null;
+  }, [slaPolicies, newIncident.Priority_Id, editorOrg]);
 
   const handleSaveIncident = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -657,7 +655,25 @@ export default function IncidentManagementPage() {
     if (!newIncident.Product_Id || !newIncident.Category_Id || !newIncident.Priority_Id || !newIncident.Source_Id) {
       return setEditorError('Select Product, Category, Priority, and Source.');
     }
-    if (!newIncident.All_Tenants_Affected && !newIncident.Affected_Tenants.length) {
+    if (!editing && !editorProducts.some(p => p.can_create && String(p.id) === newIncident.Product_Id)) {
+      return setEditorError('Select an available product.');
+    }
+    if (!editing && (!categories.some(c => String(c.id) === newIncident.Category_Id) ||
+      !editorPriorities.some(c => String(c.id) === newIncident.Priority_Id) ||
+      !sources.some(c => String(c.id) === newIncident.Source_Id))) {
+      return setEditorError('Review the category, priority and source for this product.');
+    }
+    if (!editing && (!selectedPolicy || slaPoliciesQuery.isError || options.isError)) {
+      return setEditorError('Select a priority with a valid active SLA policy.');
+    }
+    const invalidTenant = newIncident.Affected_Tenants.some(id =>
+      !tenantChoices.some(t => 'Organization_Name' in t && String(t.id) === id));
+    const invalidProfile = newIncident.Affected_Profiles.some(id =>
+      !tenantChoices.some(t => 'tenant_name' in t && String(t.id) === id));
+    if (!newIncident.All_Tenants_Affected && (invalidTenant || invalidProfile)) {
+      return setEditorError('Review the affected tenants for this product.');
+    }
+    if (!newIncident.All_Tenants_Affected && !newIncident.Affected_Tenants.length && !newIncident.Affected_Profiles.length) {
       return setEditorError('Select at least one affected tenant or mark all tenants affected.');
     }
 
@@ -668,6 +684,7 @@ export default function IncidentManagementPage() {
         Category_Id: Number(newIncident.Category_Id),
         Source_Id: Number(newIncident.Source_Id),
         All_Tenants_Affected: newIncident.All_Tenants_Affected,
+        Affected_Profiles: newIncident.All_Tenants_Affected ? [] : newIncident.Affected_Profiles.map(Number),
         Affected_Tenants: newIncident.All_Tenants_Affected ? [] : newIncident.Affected_Tenants.map(Number),
       };
       if (editing && editor) {
@@ -675,6 +692,7 @@ export default function IncidentManagementPage() {
         showSuccess(`Updated ${editor.Incident_Id}.`);
       } else {
         payload.Product_Id = Number(newIncident.Product_Id);
+        if (editorOrg != null) payload.Organization_Id = editorOrg;
         payload.Priority_Id = Number(newIncident.Priority_Id);
         const created = await createIncident(payload).unwrap();
         showSuccess(`Created ${created.Incident_Id}.`);
@@ -688,6 +706,7 @@ export default function IncidentManagementPage() {
   const handleDeleteIncident = async (item: IncidentMasterRecord) => {
     try {
       await deleteIncident(item.id).unwrap();
+      if (page > 1 && incidentRows.length === 1) setPage(page - 1);
       showSuccess(`Deleted ${item.Incident_Id}.`);
       if (selectedIncidentId === item.id) setSelectedIncidentId(null);
     } catch (err) {
@@ -942,6 +961,35 @@ export default function IncidentManagementPage() {
     }
   };
 
+  const saveDraftReview = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!draftReview) return;
+    const fields = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      await updateReview({ ...fields, id: draftReview.id }).unwrap();
+      setDraftReview(null);
+      showSuccess('Review draft updated.');
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const draftActions = (review: IncidentReviewRecord) => (
+    <>
+      <Button variant="outline" size="sm" onClick={() => setDraftReview(review)}>Edit</Button>
+      <Button variant="outline" size="sm" onClick={() => handleCompleteReview(review)}>Complete</Button>
+      <Button variant="ghost" size="sm" aria-label="Delete review draft" onClick={async () => {
+        if (!window.confirm('Delete draft review #' + review.id + '?')) return;
+        try {
+          await deleteReview(review.id).unwrap();
+          showSuccess('Review draft deleted.');
+        } catch (error) {
+          showError(error);
+        }
+      }}><Trash2 className="h-4 w-4 text-rose-600" /></Button>
+    </>
+  );
+
   const handleCompleteReview = async (review: IncidentReviewRecord) => {
     try {
       await completeReview({ Review_Id: review.id }).unwrap();
@@ -966,34 +1014,19 @@ export default function IncidentManagementPage() {
     }
   };
 
-  const exportIncidents = () => {
-    const rows = [
-      ['ID', 'Title', 'Priority', 'Status', 'Assigned To', 'Opened', 'Product'],
-      ...incidentRows.map(i => [
-        i.Incident_Id,
-        i.Incident_Title,
-        i.Priority_Name || configNameMap.get(i.Priority_Id) || i.Priority_Id,
-        i.Status,
-        i.Allocated_Developer?.name || (i.Allocated_To ? userNameMap.get(i.Allocated_To) || i.Allocated_To : 'Unallocated'),
-        formatDateTime(i.Created_Date),
-        i.Product_Name || productNameMap.get(i.Product_Id) || i.Product_Id,
-      ]),
-    ];
-    const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'incident-management.csv';
-    link.click();
-    URL.revokeObjectURL(url);
+  const exportIncidents = async () => {
+    try {
+      await download({ ...criteria, format }).unwrap();
+    } catch (error) {
+      showError(error);
+    }
   };
 
   // --------------------------------------------------
   // DERIVED OVERVIEW & HEALTH DATA
   // --------------------------------------------------
 
-  const overview = overviewQuery.data;
+  const overview = overviewQuery.currentData;
   const overviewTotal = overview?.Total_Incidents ?? 0;
   const overviewOpen = overview?.Overview_Groups?.Open ?? 0;
   const overviewInProgress = overview?.Overview_Groups?.In_Progress ?? 0;
@@ -1024,14 +1057,14 @@ export default function IncidentManagementPage() {
     pct: overviewTotal ? ((s.count / overviewTotal) * 100).toFixed(1) : '0.0',
   }));
 
-  const trendData = (trendQuery.data ?? []).map(p => ({
+  const trendData = (trendQuery.currentData ?? []).map(p => ({
     day: formatDateShort(p.Date),
     Opened: p.Open,
     Resolved: p.Resolved,
     'In Progress': p.In_Progress,
   }));
 
-  const health = healthQuery.data;
+  const health = healthQuery.currentData;
   const serviceRows = useMemo(() => {
     const s = health?.Services;
     const m = health?.Metrics ?? {};
@@ -1046,8 +1079,8 @@ export default function IncidentManagementPage() {
     ];
   }, [health]);
 
-  const slaOverview = slaOverviewQuery.data;
-  const slaTrackingRows = slaTrackingQuery.data?.results ?? [];
+  const slaOverview = slaOverviewQuery.currentData;
+  const slaTrackingRows = slaTrackingQuery.currentData?.results ?? [];
   const breachRows = slaTrackingRows.filter(
     i => i.SLA?.response.status === 'breached' || i.SLA?.resolution.status === 'breached',
   );
@@ -1209,13 +1242,43 @@ export default function IncidentManagementPage() {
                 disabled={editing}
                 value={newIncident.Product_Id}
                 className={`${FIELD_CLASS} disabled:bg-slate-50 disabled:text-slate-500`}
-                onChange={e => setNewIncident(prev => ({ ...prev, Product_Id: e.target.value, Affected_Tenants: [], All_Tenants_Affected: false }))}
+                onChange={e => {
+                  const product = e.target.value;
+                  setTenantSearch('');
+                  const org = productOrg(product);
+                  const keep = (id: string) => configs.some(c => String(c.id) === id &&
+                    (c.Organization_Id == null || c.Organization_Id === org)) ? id : '';
+                  setNewIncident(prev => ({
+                    ...prev, Product_Id: product, Affected_Profiles: [], Affected_Tenants: [], All_Tenants_Affected: false,
+                    Category_Id: keep(prev.Category_Id), Priority_Id: keep(prev.Priority_Id), Source_Id: keep(prev.Source_Id),
+                  }));
+                  setEditorError('');
+                }}
               >
-                <option value="">Select product</option>
-                {products.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                <option value="">{productQuery.isLoading ? 'Loading products…' : productQuery.isError ? 'Products unavailable'
+                  : !editing && !editorProducts.some(p => p.can_create) ? 'No eligible products' : 'Select product'}</option>
+                {editorProducts.filter(p => editing || p.can_create).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
               </select>
             </label>
 
+            {configDropdownQuery.isFetching ? <p role="status">Loading incident settings…</p>
+              : configDropdownQuery.isError || options.isError ? (
+                <p role="alert">Could not load dropdowns. <button type="button" className="underline" onClick={handleRefresh}>Retry</button></p>
+              ) : !options.isFetching && missingSettings.length > 0 && !newIncident.Product_Id ? (
+                <p className="text-xs text-slate-600">Select a product to see its available incident settings.</p>
+              ) : !options.isFetching && missingSettings.length > 0 && (
+                <div role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+                  Missing active settings: {missingSettings.join(', ')}. Add them in Configuration, then set an SLA for each priority.
+                  <div className="mt-2 flex gap-3">
+                    <button type="button" className="underline" onClick={() => {
+                      resetConfigForm();
+                      setConfigType(!categories.length ? 'category' : !editorPriorities.length ? 'priority' : 'source');
+                      setActiveTab('Configuration');
+                    }}>Open Configuration</button>
+                    <button type="button" className="underline" onClick={handleRefresh}>Refresh options</button>
+                  </div>
+                </div>
+              )}
             <label className="block space-y-1.5 text-xs font-semibold">
               <span>Category *</span>
               <select
@@ -1239,7 +1302,7 @@ export default function IncidentManagementPage() {
                 onChange={e => setNewIncident(prev => ({ ...prev, Priority_Id: e.target.value }))}
               >
                 <option value="">Select priority</option>
-                {priorities.map(p => <option key={p.id} value={p.id}>{p.Configuration_Name}</option>)}
+                {editorPriorities.map(p => <option key={p.id} value={p.id}>{p.Configuration_Name}</option>)}
               </select>
             </label>
 
@@ -1261,7 +1324,7 @@ export default function IncidentManagementPage() {
                 type="checkbox"
                 checked={newIncident.All_Tenants_Affected}
                 disabled={!newIncident.Product_Id}
-                onChange={e => setNewIncident(prev => ({ ...prev, All_Tenants_Affected: e.target.checked, Affected_Tenants: [] }))}
+                onChange={e => setNewIncident(prev => ({ ...prev, All_Tenants_Affected: e.target.checked, Affected_Profiles: [], Affected_Tenants: [] }))}
               />
               All tenants using this product are affected
             </label>
@@ -1273,29 +1336,36 @@ export default function IncidentManagementPage() {
                 {newIncident.Product_Id && affectedTenantsQuery.isFetching && (
                   <p className="text-xs text-slate-500">Loading tenants...</p>
                 )}
-                {newIncident.Product_Id && !affectedTenantsQuery.isFetching && tenantChoices.length === 0 && (
+                {newIncident.Product_Id && !affectedTenantsQuery.isError && !affectedTenantsQuery.isFetching && tenantChoices.length === 0 && (
                   <p className="text-xs text-slate-500">No tenants linked to this product.</p>
                 )}
-                <div className="max-h-40 space-y-1.5 overflow-y-auto">
-                  {tenantChoices.map(tenant => {
+                {tenantChoices.length > 0 && (
+                  <input type="search" aria-label="Search affected tenants" placeholder="Search by name or code"
+                    className={FIELD_CLASS} value={tenantSearch} onChange={e => setTenantSearch(e.target.value)} />
+                )}
+                {tenantChoices.length > 0 && !visibleTenants.length && <p className="text-xs">No matching tenants.</p>}
+                <div className="max-h-48 space-y-1.5 overflow-y-auto">
+                  {visibleTenants.map(tenant => {
                     const id = String(tenant.id);
+                    const field = 'tenant_name' in tenant ? 'Affected_Profiles' : 'Affected_Tenants';
                     return (
-                      <label key={id} className="flex items-center gap-2 text-xs">
+                      <label key={field + id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-slate-50">
                         <input
                           type="checkbox"
                           value={id}
-                          checked={newIncident.Affected_Tenants.includes(id)}
+                          checked={newIncident[field].includes(id)}
                           onChange={e => {
                             const checked = e.target.checked;
                             setNewIncident(prev => ({
                               ...prev,
-                              Affected_Tenants: checked
-                                ? [...prev.Affected_Tenants, id]
-                                : prev.Affected_Tenants.filter(v => v !== id),
+                              [field]: checked ? [...prev[field], id] : prev[field].filter(v => v !== id),
                             }));
                           }}
                         />
-                        {tenant.Organization_Name}
+                        {'tenant_name' in tenant ? <>
+                          <span>{tenant.tenant_name}</span>
+                          <span className="ml-auto text-slate-500">{tenant.tenant_code}</span>
+                        </> : tenant.Organization_Name}
                       </label>
                     );
                   })}
@@ -1305,12 +1375,23 @@ export default function IncidentManagementPage() {
 
             {editing ? (
               <p className="text-xs text-slate-500">Product and priority are fixed after creation.</p>
+            ) : slaPoliciesQuery.isFetching || options.isFetching ? (
+              <p role="status">Loading SLA policies…</p>
+            ) : slaPoliciesQuery.isError || options.isError ? (
+              <p role="alert">SLA information unavailable. Retry loading the settings.</p>
             ) : selectedPolicy ? (
               <p className="text-xs text-slate-500">
                 SLA ({selectedPolicy.SLA_Name}): respond within {selectedPolicy.Response_Time}m, resolve within {selectedPolicy.Resolution_Time}m.
               </p>
             ) : newIncident.Priority_Id ? (
-              <p className="text-xs text-amber-700">No active SLA policy found for this priority. Configure one in the SLAs tab first.</p>
+              <p className="text-xs text-amber-700">This priority needs exactly one applicable active policy.{' '}
+                <button type="button" className="underline" onClick={() => {
+                  if (!editingSla && !slaForm.Priority_Id) {
+                    setSlaForm(prev => ({ ...prev, Priority_Id: newIncident.Priority_Id }));
+                  }
+                  setActiveTab('SLAs');
+                }}>Open SLAs</button>
+              </p>
             ) : null}
           </fieldset>
 
@@ -1324,7 +1405,12 @@ export default function IncidentManagementPage() {
             <Button type="button" variant="outline" onClick={closeEditor}>Cancel</Button>
             <Button
               type="submit"
-              disabled={createIncidentState.isLoading || updateIncidentState.isLoading}
+              disabled={createIncidentState.isLoading || updateIncidentState.isLoading ||
+                (!newIncident.All_Tenants_Affected && (affectedTenantsQuery.isError || affectedTenantsQuery.isFetching)) ||
+                configDropdownQuery.isFetching ||
+                (!editing && (productList.isFetching || productList.isError || slaPoliciesQuery.isFetching || slaPoliciesQuery.isError || options.isFetching ||
+                  options.isError || configDropdownQuery.isError || missingSettings.length > 0 ||
+                  (!!newIncident.Priority_Id && !selectedPolicy)))}
               className="gap-1.5 bg-[#5916ee] text-white hover:bg-[#4810c7]"
             >
               {(createIncidentState.isLoading || updateIncidentState.isLoading)
@@ -1367,12 +1453,12 @@ export default function IncidentManagementPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative inline-flex items-center text-[#5916ee]">
+          {dated && <><label className="relative inline-flex items-center text-[#5916ee]">
             <CalendarDays className="pointer-events-none absolute left-3 h-4 w-4" aria-hidden="true" />
             <select
               aria-label="Reporting period"
               value={duration}
-              onChange={e => setDuration(e.target.value as (typeof PERIODS)[number])}
+              onChange={e => { setDuration(e.target.value as (typeof PERIODS)[number]); setPage(1); }}
               className="h-9 appearance-none rounded-lg border border-indigo-200 bg-white pl-9 pr-8 text-xs font-semibold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
             >
               {PERIODS.map(period => <option key={period}>{period}</option>)}
@@ -1381,18 +1467,18 @@ export default function IncidentManagementPage() {
           </label>
           {duration === 'Custom' && (
             <div className="flex gap-2">
-              <input aria-label="From date" type="date" value={fromDate} max={toDate || undefined} onChange={e => setFromDate(e.target.value)} className={FIELD_CLASS} />
-              <input aria-label="To date" type="date" value={toDate} min={fromDate || undefined} onChange={e => setToDate(e.target.value)} className={FIELD_CLASS} />
+              <label>From<input aria-label="From date" type="date" value={fromDate} max={toDate || undefined} onChange={e => { setFromDate(e.target.value); setPage(1); }} className={FIELD_CLASS} /></label>
+              <label>To<input aria-label="To date" type="date" value={toDate} min={fromDate || undefined} onChange={e => { setToDate(e.target.value); setPage(1); }} className={FIELD_CLASS} /></label>
             </div>
-          )}
+          )}</>}
 
           <Button
             id="incident-create-trigger"
             size="sm"
-            onClick={() => openEditor()}
+            onClick={() => editor === 'create' ? setActiveTab('Incidents') : openEditor()}
             className="h-9 gap-2 bg-[#5916ee] px-4 text-white hover:bg-[#4810c7]"
           >
-            <Plus className="h-4 w-4" /> Create Incident
+            <Plus className="h-4 w-4" /> {editor === 'create' ? 'Resume incident' : 'Create Incident'}
           </Button>
 
           <Button
@@ -1417,7 +1503,7 @@ export default function IncidentManagementPage() {
                 key={tab.name}
                 onClick={() => {
                   setActiveTab(tab.name);
-                  if (tab.name !== 'Incidents') setEditor(null);
+                  if (tab.name !== 'Incidents' && editor !== 'create') setEditor(null);
                   if (tab.name === 'Service Health' && !healthQuery.isUninitialized) {
                     healthQuery.refetch();
                   }
@@ -1438,6 +1524,21 @@ export default function IncidentManagementPage() {
       </div>
 
       {/* FEEDBACK */}
+      {invalidDates && <p role="alert">Choose a valid From and To date, up to 366 days inclusive.</p>}
+      {!invalidDates && tabError && (
+        <div role="alert" className="rounded-lg border p-3 text-sm text-rose-700">
+          Could not load {activeTab}. {extractApiError(tabError.error)}{' '}
+          <Button variant="outline" size="sm" onClick={handleRefresh}>Retry</Button>
+        </div>
+      )}
+      {!invalidDates && !tabError && tabLoading && <p role="status">Loading {activeTab}…</p>}
+      {[options, configDropdownQuery, affectedTenantsQuery, slaPoliciesQuery, healthQuery, productList].map((query, index) =>
+        query.isError && !tabQueries.some(q => q === query) ? (
+          <div key={index} role="alert" className="text-xs text-rose-700">
+            Could not load {['products and users', 'incident settings', 'affected tenants', 'SLA policies', 'service health', 'incident products'][index]}.{' '}
+            <Button variant="outline" size="sm" onClick={() => query.refetch()}>Retry</Button>
+          </div>
+        ) : null)}
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
@@ -1458,7 +1559,7 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           OVERVIEW
       ================================================== */}
-      {activeTab === 'Overview' && (
+      {activeTab === 'Overview' && !invalidDates && !tabError && !tabLoading && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             <MetricCard overview label="Total Incidents" value={overviewQuery.isLoading ? '…' : String(overviewTotal)} icon={AlertTriangle} />
@@ -1634,13 +1735,13 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           INCIDENTS
       ================================================== */}
-      {activeTab === 'Incidents' && (
+      {activeTab === 'Incidents' && !invalidDates && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <MetricCard label="Total Incidents" value={String(incidentTotalCount)} icon={AlertTriangle} />
-            <MetricCard label="Open (this page)" value={String(incidentRows.filter(i => i.Status === 'Open').length)} icon={CircleAlert} color="amber" />
-            <MetricCard label="In Progress (this page)" value={String(incidentRows.filter(i => i.Status === 'In Progress').length)} icon={Activity} color="blue" />
-            <MetricCard label="Resolved (this page)" value={String(incidentRows.filter(i => i.Status === 'Resolved').length)} icon={CheckCircle2} color="green" />
+            <MetricCard label="Total Incidents" value={tabError || tabLoading ? "—" : String(incidentTotalCount)} icon={AlertTriangle} />
+            <MetricCard label="Open (this page)" value={tabError || tabLoading ? "—" : String(incidentRows.filter(i => i.Status === 'Open').length)} icon={CircleAlert} color="amber" />
+            <MetricCard label="In Progress (this page)" value={tabError || tabLoading ? "—" : String(incidentRows.filter(i => i.Status === 'In Progress').length)} icon={Activity} color="blue" />
+            <MetricCard label="Resolved (this page)" value={tabError || tabLoading ? "—" : String(incidentRows.filter(i => i.Status === 'Resolved').length)} icon={CheckCircle2} color="green" />
           </div>
 
           <div className={`grid items-start gap-4 ${editor ? 'lg:grid-cols-[minmax(0,1fr)_minmax(18rem,34%)]' : 'grid-cols-1'}`}>
@@ -1649,9 +1750,18 @@ export default function IncidentManagementPage() {
                 title="Incident Register"
                 icon={FileText}
                 action={
-                  <Button size="sm" variant="outline" disabled={!incidentRows.length} onClick={exportIncidents} className="gap-1.5 border-purple-200 text-purple-700">
-                    <Download className="h-3.5 w-3.5" /> Export
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <select className={FIELD_CLASS} aria-label="Export format" value={format}
+                      onChange={e => setFormat(e.target.value as IncidentExportFormat)}>
+                      <option value="csv">CSV</option>
+                      <option value="xlsx">Excel (.xlsx)</option>
+                      <option value="pdf">PDF</option>
+                    </select>
+                    <Button size="sm" variant="outline" disabled={!incidentTotalCount || !!tabError || activeIncidentListQuery.isFetching || downloadState.isLoading}
+                      onClick={exportIncidents} className="gap-1.5 border-purple-200 text-purple-700">
+                      <Download className="h-3.5 w-3.5" /> {downloadState.isLoading ? 'Exporting…' : 'Export'}
+                    </Button>
+                  </div>
                 }
               />
 
@@ -1682,7 +1792,7 @@ export default function IncidentManagementPage() {
                     className="h-10 rounded-lg border border-slate-200 px-3 text-xs outline-none"
                   >
                     <option value="">All Statuses</option>
-                    {INCIDENT_STATUSES.map(status => <option key={status} value={status}>{status}</option>)}
+                    {options.data?.statuses.map(status => <option key={status} value={status}>{status}</option>)}
                   </select>
 
                   <Button size="sm" onClick={() => openEditor()} className="h-10 gap-1.5 bg-[#5916ee] text-white hover:bg-[#4810c7]">
@@ -1696,7 +1806,7 @@ export default function IncidentManagementPage() {
                   </p>
                 )}
 
-                <IncidentTable rows={incidentRows} loading={activeIncidentListQuery.isFetching} />
+                {!tabError && <><IncidentTable rows={incidentRows} loading={activeIncidentListQuery.isFetching} />
 
                 <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
                   <span>Showing {incidentRows.length} of {incidentTotalCount} incidents (Page {page})</span>
@@ -1704,7 +1814,7 @@ export default function IncidentManagementPage() {
                     <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Previous</Button>
                     <Button size="sm" variant="outline" disabled={page * 10 >= incidentTotalCount} onClick={() => setPage(p => p + 1)}>Next</Button>
                   </div>
-                </div>
+                </div></>}
               </CardContent>
             </Card>
             {editorPanel}
@@ -1715,7 +1825,7 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           SERVICE HEALTH
       ================================================== */}
-      {activeTab === 'Service Health' && (
+      {activeTab === 'Service Health' && !invalidDates && !tabError && !tabLoading && (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1786,7 +1896,7 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           SLAS
       ================================================== */}
-      {activeTab === 'SLAs' && (
+      {activeTab === 'SLAs' && !invalidDates && !tabError && !tabLoading && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <MetricCard
@@ -1933,7 +2043,7 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           ROOT CAUSE
       ================================================== */}
-      {activeTab === 'Root Cause' && (
+      {activeTab === 'Root Cause' && !invalidDates && !tabError && !tabLoading && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <MetricCard label="Total RCA Reports" value={String(rcaReports.length)} icon={GitBranch} />
@@ -2015,25 +2125,7 @@ export default function IncidentManagementPage() {
                       <td className="p-3"><StatusBadge status={report.Status} /></td>
                       <td className="p-3">
                         <div className="flex items-center gap-2">
-                          {report.Status !== 'Completed' && (
-                            <Button size="sm" variant="outline" onClick={() => handleCompleteReview(report)}>Complete</Button>
-                          )}
-                          {report.Status !== 'Completed' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await deleteReview(report.id).unwrap();
-                                  showSuccess(`Deleted review #${report.id}.`);
-                                } catch (err) {
-                                  showError(err);
-                                }
-                              }}
-                              className="rounded p-1 text-rose-600 hover:bg-rose-50"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                          {report.Status !== 'Completed' && draftActions(report)}
                         </div>
                       </td>
                     </tr>
@@ -2048,7 +2140,7 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           POST INCIDENT
       ================================================== */}
-      {activeTab === 'Post-Incident' && (
+      {activeTab === 'Post-Incident' && !invalidDates && !tabError && !tabLoading && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <MetricCard label="Post-Incident Reviews" value={String(postReviews.length)} icon={ClipboardCheck} />
@@ -2149,7 +2241,7 @@ export default function IncidentManagementPage() {
                       <td className="p-3"><StatusBadge status={review.Status} /></td>
                       <td className="p-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <StatusBadge status={review.Action_Status || 'Pending'} />
+                          {review.Action_Status ? <StatusBadge status={review.Action_Status} /> : '—'}
                           {review.Action_Owner && (
                             <Button
                               type="button"
@@ -2163,11 +2255,7 @@ export default function IncidentManagementPage() {
                               Update Action
                             </Button>
                           )}
-                          {review.Status !== 'Completed' && (
-                            <Button type="button" variant="outline" size="sm" onClick={() => handleCompleteReview(review)}>
-                              Complete Review
-                            </Button>
-                          )}
+                          {review.Status !== 'Completed' && draftActions(review)}
                         </div>
                       </td>
                     </tr>
@@ -2182,7 +2270,7 @@ export default function IncidentManagementPage() {
       {/* ==================================================
           CONFIGURATION
       ================================================== */}
-      {activeTab === 'Configuration' && (
+      {activeTab === 'Configuration' && !invalidDates && !tabError && !tabLoading && (
         <div className="space-y-4">
           <form onSubmit={handleSaveConfig} className="space-y-4">
             <Card>
@@ -2358,7 +2446,9 @@ export default function IncidentManagementPage() {
               </div>
             </div>
 
-            {detailsQuery.isLoading || !selectedIncident ? (
+            {detailsQuery.isError ? (
+              <div role="alert" className="p-5">Could not load this incident. <Button onClick={() => detailsQuery.refetch()}>Retry</Button></div>
+            ) : detailsQuery.isFetching || !selectedIncident ? (
               <div className="flex items-center justify-center gap-2 p-10 text-xs text-slate-500">
                 <Loader2 className="h-4 w-4 animate-spin text-[#5916ee]" /> Loading incident details...
               </div>
@@ -2378,6 +2468,10 @@ export default function IncidentManagementPage() {
 
                 {[
                   ['Product', selectedIncident.Product?.Product_Name || selectedIncident.Product_Name || '—'],
+                  ['Affected tenants', selectedIncident.All_Tenants_Affected ? 'All tenants using this product' : [
+                    ...(selectedIncident.Profile_Details ?? []).map(t => t.tenant_name + ' (' + t.tenant_code + ')'),
+                    ...(selectedIncident.Tenant_Details ?? []).map(t => t.Organization_Name),
+                  ].join(', ') || '—'],
                   ['Category', selectedIncident.Category_Name || '—'],
                   ['Source', selectedIncident.Source_Name || '—'],
                   ['Assigned Team', selectedIncident.Assigned_Team_Name || 'Unassigned'],
@@ -2464,6 +2558,31 @@ export default function IncidentManagementPage() {
       )}
 
       {/* UPDATE PREVENTIVE ACTION STATUS MODAL */}
+      {draftReview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <form role="dialog" aria-label="Edit review draft" onSubmit={saveDraftReview}
+            className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-auto rounded-xl bg-white p-5 text-sm">
+            <h2 className="font-bold">Edit review draft #{draftReview.id}</h2>
+            {(draftReview.Review_Type === 'root_cause'
+              ? ['Review_Title', 'Impact_Analysis', 'Root_Cause', 'Corrective_Action', 'Preventive_Action'] as const
+              : ['Review_Title', 'Lessons_Learned', 'Preventive_Action'] as const
+            ).map(key => (
+              <label key={key} className="block">
+                {key.replaceAll('_', ' ')}
+                <textarea className="block w-full rounded border p-2" name={key} defaultValue={draftReview[key] ?? ''}
+                  rows={key === 'Review_Title' ? 1 : 2} maxLength={key === 'Review_Title' ? 250 : undefined}
+                  required={key !== 'Preventive_Action' || draftReview.Review_Type === 'post_incident'} />
+              </label>
+            ))}
+            {updateReviewState.isError && <p role="alert">{extractApiError(updateReviewState.error)}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => { setDraftReview(null); updateReviewState.reset(); }}>Cancel</Button>
+              <Button type="submit" disabled={updateReviewState.isLoading}>Save changes</Button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {updatingReviewAction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
           <form onSubmit={handleUpdateReviewAction} className="w-full max-w-sm space-y-4 rounded-xl bg-white p-5 shadow-xl">

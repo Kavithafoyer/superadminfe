@@ -21,19 +21,12 @@ import {
   Search,
   Settings,
   Webhook,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,6 +48,8 @@ import {
   INITIAL_REGISTRY_INTEGRATIONS,
   RegistryIntegrationItem,
 } from './integrationData';
+import { IntegrationCategoriesTab } from './IntegrationCategoriesTab';
+import { useIntegrationCategoryWithoutPaginationQuery } from '@/service/api/integrationCategoryApi';
 
 type RegistryMainTab =
   | 'integrations'
@@ -166,6 +161,15 @@ export function IntegrationRegistryScreen() {
   const [testing, setTesting] = useState(false);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const { data: apiCategories = [] } = useIntegrationCategoryWithoutPaginationQuery();
+  const categoryOptions = useMemo(
+    () =>
+      apiCategories
+        .filter((c) => c.Is_Active)
+        .map((c) => c.Category_Name)
+        .filter(Boolean),
+    [apiCategories],
+  );
   const [newName, setNewName] = useState('');
   const [newSubtitle, setNewSubtitle] = useState('');
   const [newCategory, setNewCategory] =
@@ -311,7 +315,7 @@ export function IntegrationRegistryScreen() {
                   className="h-9 rounded-md border border-input bg-white px-3 text-xs font-medium text-slate-700"
                 >
                   <option value="All Categories">All Categories</option>
-                  {REGISTRY_CATEGORIES.map((cat) => (
+                  {categoryOptions.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>
@@ -363,7 +367,10 @@ export function IntegrationRegistryScreen() {
                       return (
                         <tr
                           key={item.id}
-                          onClick={() => setSelectedId(item.id)}
+                          onClick={() => {
+                            setAddModalOpen(false);
+                            setSelectedId(item.id);
+                          }}
                           className={cn(
                             'cursor-pointer transition-colors',
                             isSelected ? 'bg-purple-50/60' : 'hover:bg-slate-50/80'
@@ -498,7 +505,104 @@ export function IntegrationRegistryScreen() {
             </CardContent>
           </Card>
 
-          {/* Right Panel: Selected Integration Details */}
+          {/* Right Panel: Add Integration (Inline) OR Selected Integration Details */}
+          {addModalOpen ? (
+            <Card className="lg:col-span-4 border-slate-200/90 shadow-xs overflow-hidden py-0 gap-0">
+              <div className="flex items-start justify-between gap-2 bg-[#f3eafa] px-5 py-4 border-b border-purple-100">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">Add Integration</h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Fill in details to register a new integration.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <StatusPill active activeLabel="Active" inactiveLabel="Inactive" />
+                  <button
+                    type="button"
+                    aria-label="Close add integration panel"
+                    onClick={() => setAddModalOpen(false)}
+                    className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-white/70 cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+              <CardContent className="p-5">
+                <form onSubmit={handleAddIntegration} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Integration Name *</Label>
+                    <Input
+                      required
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      placeholder="e.g. SendGrid Mail API"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Description</Label>
+                    <Input
+                      value={newSubtitle}
+                      onChange={(e) => setNewSubtitle(e.target.value)}
+                      placeholder="Short summary of what this integration does"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Category</Label>
+                      <select
+                        value={newCategory}
+                        onChange={(e) =>
+                          setNewCategory(e.target.value as RegistryIntegrationItem['category'])
+                        }
+                        className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                      >
+                        <option value="">Select category</option>
+                        {categoryOptions.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Protocol</Label>
+                      <select
+                        value={newProtocol}
+                        onChange={(e) =>
+                          setNewProtocol(e.target.value as RegistryIntegrationItem['protocol'])
+                        }
+                        className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                      >
+                        <option value="REST API">REST API</option>
+                        <option value="SMTP">SMTP</option>
+                        <option value="GraphQL">GraphQL</option>
+                        <option value="Webhook">Webhook</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setAddModalOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
+                    >
+                      Save
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          ) : (
           <Card className="lg:col-span-4 border-slate-200/90 shadow-xs">
             <CardHeader className="pb-3">
               <div className="flex items-start justify-between gap-2">
@@ -707,38 +811,11 @@ export function IntegrationRegistryScreen() {
               )}
             </CardContent>
           </Card>
+          )}
         </div>
       )}
 
-      {activeTab === 'categories' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {REGISTRY_CATEGORIES.map((category) => {
-            const items = integrations.filter((i) => i.category === category);
-            return (
-              <Card key={category} className="border-slate-200/90 shadow-xs">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CategoryPill category={category} />
-                    <span className="text-xs font-semibold text-slate-500">
-                      {items.length} registered
-                    </span>
-                  </div>
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-1.5">
-                  {items.map((item) => (
-                    <span
-                      key={item.id}
-                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                    >
-                      {item.name}
-                    </span>
-                  ))}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
+      {activeTab === 'categories' && <IntegrationCategoriesTab />}
 
       {activeTab === 'credentials' && (
         <Card className="border-slate-200/90 shadow-xs">
@@ -895,76 +972,6 @@ export function IntegrationRegistryScreen() {
         </Card>
       )}
 
-      {/* Add Integration Modal */}
-      <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Register New Integration</DialogTitle>
-            <DialogDescription>
-              Add a new platform or third-party integration to the Pegatto registry.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAddIntegration} className="space-y-3.5">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Integration Name *</Label>
-              <Input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. SendGrid Mail API"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Description</Label>
-              <Input
-                value={newSubtitle}
-                onChange={(e) => setNewSubtitle(e.target.value)}
-                placeholder="Short summary of what this integration does"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Category</Label>
-                <select
-                  value={newCategory}
-                  onChange={(e) =>
-                    setNewCategory(e.target.value as RegistryIntegrationItem['category'])
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-white px-3 text-sm"
-                >
-                  {REGISTRY_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Protocol</Label>
-                <select
-                  value={newProtocol}
-                  onChange={(e) =>
-                    setNewProtocol(e.target.value as RegistryIntegrationItem['protocol'])
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-white px-3 text-sm"
-                >
-                  <option value="REST API">REST API</option>
-                  <option value="SMTP">SMTP</option>
-                  <option value="GraphQL">GraphQL</option>
-                  <option value="Webhook">Webhook</option>
-                </select>
-              </div>
-            </div>
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
-                Register Integration
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -506,6 +506,7 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  /* Operations & Forms (commented out)
   {
     title: 'Operations & Forms',
     items: [
@@ -521,6 +522,7 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  */
   {
     title: 'Administration',
     items: [
