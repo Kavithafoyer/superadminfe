@@ -686,6 +686,11 @@ export const getMenuGroups = (): MenuSection[] => [
           },
           {
             icon: Building2,
+            label: 'Organization Settings',
+            path: '/settings-master/organization-settings',
+          },
+          {
+            icon: Building2,
             label: 'Tenant Settings',
             path: '/tenant-settings',
             subItems: [
@@ -897,10 +902,11 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Settings & Master',
         path: '/settings-master/country-currency',
         subItems: [
-          {
-            label: 'Organization Settings',
-            path: '/settings-master/organization-settings',
-          },
+          // Hidden from Settings & Master (moved under Platform Configuration)
+          // {
+          //   label: 'Organization Settings',
+          //   path: '/settings-master/organization-settings',
+          // },
           {
             label: 'Country & Currency',
             path: '/settings-master/country-currency',

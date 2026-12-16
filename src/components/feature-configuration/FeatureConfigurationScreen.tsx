@@ -55,6 +55,13 @@ interface FeatureItem {
   displayOrder: number;
   description: string;
   customized?: boolean;
+  fieldsConfig?: Array<{
+    id: string;
+    label: string;
+    type: "Text" | "Email" | "Phone" | "Select" | "Number" | "Date";
+    required: boolean;
+    visible: boolean;
+  }>;
   keyConfig: {
     websiteCapture: boolean;
     autoAssignment: boolean;
@@ -371,6 +378,26 @@ export function FeatureConfigurationScreen() {
         }
         if (Array.isArray(res.Role_Access) && res.Role_Access.length > 0) {
           setRolePerms(res.Role_Access);
+        } else {
+          try {
+            const profiles = await platformConfigApi.getAccessProfiles();
+            if (active && Array.isArray(profiles) && profiles.length > 0) {
+              setRolePerms(
+                profiles.map((p: any, idx: number) => ({
+                  role: String(p.Profile_Name || p.name || `Role ${idx + 1}`),
+                  accessLevel: (idx === 0 ? "Full Access" : "Standard") as RolePermissionRow["accessLevel"],
+                  view: true,
+                  create: idx < 2,
+                  edit: idx < 2,
+                  del: idx === 0,
+                  assign: idx < 2,
+                  exp: idx < 2,
+                }))
+              );
+            }
+          } catch {
+            // keep current rolePerms if AccessProfileCRUD is unavailable
+          }
         }
         setAdvancedRules((prev) => ({
           ...prev,
@@ -465,31 +492,29 @@ export function FeatureConfigurationScreen() {
         Module_Name: selectedModule,
         Feature_Name: currentFeature.name,
       });
-      if (existing?.id) {
-        await platformConfigApi.saveFeatureConfiguration({
-          id: existing.id,
-          Module_Name: selectedModule,
-          Feature_Name: currentFeature.name,
-          Is_Enabled: currentFeature.status === "Enabled",
-          Is_Draft: asDraft,
-          Feature_Dependency_Enabled: advancedRules.dependencyEnabled,
-          Feature_Dependency_Value: advancedRules.dependencyValue,
-          Conditional_Visibility_Enabled: advancedRules.conditionalVisibility,
-          Conditional_Visibility_Value: advancedRules.visibilityValue,
-          Field_Level_Access_Enabled: advancedRules.fieldLevelAccess,
-          Data_Scoping_Enabled: advancedRules.dataScoping,
-          Data_Scoping_Value: advancedRules.dataScopingValue,
-          Automation_Workflow_Enabled: advancedRules.automationWorkflow,
-          Automation_Workflow_Value: advancedRules.workflowValue,
-          Role_Access: rolePerms,
-          Business_Rules: rules.map((r) => ({
-            Rule_Name: r.name,
-            Condition_Logic: r.condition,
-            Action: r.action,
-            Status: r.status,
-          })),
-        });
-      }
+      await platformConfigApi.saveFeatureConfiguration({
+        ...(existing?.id ? { id: existing.id } : {}),
+        Module_Name: selectedModule,
+        Feature_Name: currentFeature.name,
+        Is_Enabled: currentFeature.status === "Enabled",
+        Is_Draft: asDraft,
+        Feature_Dependency_Enabled: advancedRules.dependencyEnabled,
+        Feature_Dependency_Value: advancedRules.dependencyValue,
+        Conditional_Visibility_Enabled: advancedRules.conditionalVisibility,
+        Conditional_Visibility_Value: advancedRules.visibilityValue,
+        Field_Level_Access_Enabled: advancedRules.fieldLevelAccess,
+        Data_Scoping_Enabled: advancedRules.dataScoping,
+        Data_Scoping_Value: advancedRules.dataScopingValue,
+        Automation_Workflow_Enabled: advancedRules.automationWorkflow,
+        Automation_Workflow_Value: advancedRules.workflowValue,
+        Role_Access: rolePerms,
+        Business_Rules: rules.map((r) => ({
+          Rule_Name: r.name,
+          Condition_Logic: r.condition,
+          Action: r.action,
+          Status: r.status,
+        })),
+      });
     } catch {
       // Fallback to localStorage if offline
     }
@@ -1018,25 +1043,416 @@ export function FeatureConfigurationScreen() {
                   </div>
                 )}
 
-                {featureDetailTab !== "settings" && (
-                  <div className="rounded-lg border border-border bg-muted/20 p-4 text-xs text-muted-foreground space-y-2">
-                    <p className="font-semibold text-foreground">
-                      {featureDetailTab === "fields" && "Fields & Forms"}
-                      {featureDetailTab === "rules" && "Business Rules"}
-                      {featureDetailTab === "access" && "Access & Roles"}
-                      {featureDetailTab === "dependencies" && "Feature Dependencies"}
-                    </p>
-                    <p>
-                      Detailed rules, role permissions, and dependencies for{" "}
-                      <strong>{currentFeature.name}</strong> can be configured in Step 3 (Rules &amp; Access).
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setStep(3)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#6222cc] hover:underline"
-                    >
-                      Go to Rules &amp; Access →
-                    </button>
+                {featureDetailTab === "fields" && (() => {
+                  const fieldsList = currentFeature.fieldsConfig ?? [
+                    { id: "fld-1", label: "Lead Name", type: "Text" as const, required: true, visible: true },
+                    { id: "fld-2", label: "Mobile Number", type: "Phone" as const, required: true, visible: true },
+                    { id: "fld-3", label: "Email Address", type: "Email" as const, required: false, visible: true },
+                    { id: "fld-4", label: "Lead Source", type: "Select" as const, required: true, visible: true },
+                  ];
+                  const updateFields = (next: typeof fieldsList) =>
+                    updateCurrentFeature({ fieldsConfig: next });
+                  return (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="text-xs font-semibold">Fields &amp; Forms</h3>
+                          <p className="text-[11px] text-muted-foreground">
+                            Configure form fields, types, and visibility for {currentFeature.name}.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateFields([
+                              ...fieldsList,
+                              {
+                                id: `fld-${Date.now()}`,
+                                label: `Custom Field ${fieldsList.length + 1}`,
+                                type: "Text",
+                                required: false,
+                                visible: true,
+                              },
+                            ])
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#6222cc] px-3 text-xs font-medium text-white hover:bg-[#521bb0]"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Field
+                        </button>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                              <th className="p-2">Field Label</th>
+                              <th className="p-2">Type</th>
+                              <th className="p-2 text-center">Required</th>
+                              <th className="p-2 text-center">Visible</th>
+                              <th className="p-2 text-right"></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border">
+                            {fieldsList.map((fld) => (
+                              <tr key={fld.id}>
+                                <td className="p-2">
+                                  <input
+                                    type="text"
+                                    value={fld.label}
+                                    onChange={(e) =>
+                                      updateFields(
+                                        fieldsList.map((f) =>
+                                          f.id === fld.id ? { ...f, label: e.target.value } : f
+                                        )
+                                      )
+                                    }
+                                    className="h-7 w-full rounded border border-border bg-background px-2 text-xs"
+                                  />
+                                </td>
+                                <td className="p-2">
+                                  <select
+                                    value={fld.type}
+                                    onChange={(e) =>
+                                      updateFields(
+                                        fieldsList.map((f) =>
+                                          f.id === fld.id
+                                            ? { ...f, type: e.target.value as typeof fld.type }
+                                            : f
+                                        )
+                                      )
+                                    }
+                                    className="h-7 rounded border border-border bg-background px-2 text-xs"
+                                  >
+                                    <option value="Text">Text</option>
+                                    <option value="Email">Email</option>
+                                    <option value="Phone">Phone</option>
+                                    <option value="Select">Select</option>
+                                    <option value="Number">Number</option>
+                                    <option value="Date">Date</option>
+                                  </select>
+                                </td>
+                                <td className="p-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={fld.required}
+                                    onChange={() =>
+                                      updateFields(
+                                        fieldsList.map((f) =>
+                                          f.id === fld.id ? { ...f, required: !f.required } : f
+                                        )
+                                      )
+                                    }
+                                    className="h-3.5 w-3.5 accent-[#6222cc]"
+                                  />
+                                </td>
+                                <td className="p-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={fld.visible}
+                                    onChange={() =>
+                                      updateFields(
+                                        fieldsList.map((f) =>
+                                          f.id === fld.id ? { ...f, visible: !f.visible } : f
+                                        )
+                                      )
+                                    }
+                                    className="h-3.5 w-3.5 accent-[#6222cc]"
+                                  />
+                                </td>
+                                <td className="p-2 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateFields(fieldsList.filter((f) => f.id !== fld.id))
+                                    }
+                                    className="rounded p-1 text-muted-foreground hover:text-rose-600"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {featureDetailTab === "rules" && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-xs font-semibold">Business Rules</h3>
+                        <p className="text-[11px] text-muted-foreground">
+                          Validations, conditions, and automation rules for {currentFeature.name}.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddRule}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#6222cc] px-3 text-xs font-medium text-white hover:bg-[#521bb0]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Add Rule
+                      </button>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                            <th className="p-2">#</th>
+                            <th className="p-2">Rule Name</th>
+                            <th className="p-2">Condition</th>
+                            <th className="p-2">Action</th>
+                            <th className="p-2 text-right"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {rules.map((r, i) => (
+                            <tr key={r.id}>
+                              <td className="p-2 text-muted-foreground">{i + 1}</td>
+                              <td className="p-2">
+                                <input
+                                  type="text"
+                                  value={r.name}
+                                  placeholder="Rule name"
+                                  onChange={(e) =>
+                                    setRules((prev) =>
+                                      prev.map((item) =>
+                                        item.id === r.id ? { ...item, name: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  className="h-7 w-full rounded border border-border bg-background px-2 text-xs font-medium"
+                                />
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="text"
+                                  value={r.condition}
+                                  placeholder="If condition..."
+                                  onChange={(e) =>
+                                    setRules((prev) =>
+                                      prev.map((item) =>
+                                        item.id === r.id ? { ...item, condition: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  className="h-7 w-full rounded border border-border bg-background px-2 text-xs"
+                                />
+                              </td>
+                              <td className="p-2">
+                                <input
+                                  type="text"
+                                  value={r.action}
+                                  placeholder="Action (e.g. Send Notification)"
+                                  onChange={(e) =>
+                                    setRules((prev) =>
+                                      prev.map((item) =>
+                                        item.id === r.id ? { ...item, action: e.target.value } : item
+                                      )
+                                    )
+                                  }
+                                  className="h-7 w-full rounded border border-border bg-background px-2 text-xs text-[#6222cc]"
+                                />
+                              </td>
+                              <td className="p-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRules((prev) => prev.filter((item) => item.id !== r.id))
+                                  }
+                                  className="rounded p-1 text-muted-foreground hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {featureDetailTab === "access" && (
+                  <div className="space-y-3">
+                    <div>
+                      <h3 className="text-xs font-semibold">Access &amp; Roles</h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Configure role permissions for {currentFeature.name}.
+                      </p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                            <th className="p-2">Role</th>
+                            <th className="p-2">Access Level</th>
+                            <th className="p-2 text-center">View</th>
+                            <th className="p-2 text-center">Create</th>
+                            <th className="p-2 text-center">Edit</th>
+                            <th className="p-2 text-center">Delete</th>
+                            <th className="p-2 text-center">Assign</th>
+                            <th className="p-2 text-center">Export</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {rolePerms.map((rp) => (
+                            <tr key={rp.role}>
+                              <td className="p-2 font-semibold">{rp.role}</td>
+                              <td className="p-2">
+                                <select
+                                  value={rp.accessLevel}
+                                  onChange={(e) =>
+                                    setRolePerms((prev) =>
+                                      prev.map((row) =>
+                                        row.role === rp.role
+                                          ? {
+                                              ...row,
+                                              accessLevel: e.target
+                                                .value as RolePermissionRow["accessLevel"],
+                                            }
+                                          : row
+                                      )
+                                    )
+                                  }
+                                  className="h-7 rounded border border-border bg-background px-2 text-[11px]"
+                                >
+                                  <option value="Full Access">Full Access</option>
+                                  <option value="Manage">Manage</option>
+                                  <option value="Standard">Standard</option>
+                                  <option value="Limited">Limited</option>
+                                </select>
+                              </td>
+                              {(["view", "create", "edit", "del", "assign", "exp"] as const).map(
+                                (field) => (
+                                  <td key={field} className="p-2 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={rp[field]}
+                                      onChange={() =>
+                                        setRolePerms((prev) =>
+                                          prev.map((row) =>
+                                            row.role === rp.role
+                                              ? { ...row, [field]: !row[field] }
+                                              : row
+                                          )
+                                        )
+                                      }
+                                      className="h-3.5 w-3.5 accent-[#6222cc]"
+                                    />
+                                  </td>
+                                )
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {featureDetailTab === "dependencies" && (
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <h3 className="text-xs font-semibold">Dependencies &amp; Contextual Rules</h3>
+                      <p className="text-[11px] text-muted-foreground">
+                        Configure feature dependencies, data scoping, and workflow automation.
+                      </p>
+                    </div>
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-12 items-center gap-2">
+                        <span className="col-span-4 font-medium">Feature Dependency</span>
+                        <div className="col-span-2">
+                          <ToggleSwitch
+                            checked={advancedRules.dependencyEnabled}
+                            onCheckedChange={(v) =>
+                              setAdvancedRules({ ...advancedRules, dependencyEnabled: v })
+                            }
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          list="feature-dep-options-step2"
+                          value={advancedRules.dependencyValue}
+                          placeholder="Type or select required feature"
+                          onChange={(e) =>
+                            setAdvancedRules({ ...advancedRules, dependencyValue: e.target.value })
+                          }
+                          className="col-span-6 h-8 rounded-lg border border-border bg-background px-2.5"
+                        />
+                        <datalist id="feature-dep-options-step2">
+                          <option value="None" />
+                          {features
+                            .filter((f) => f.id !== currentFeature.id)
+                            .map((f) => (
+                              <option key={f.id} value={`Requires ${f.name}`} />
+                            ))}
+                        </datalist>
+                      </div>
+                      <div className="grid grid-cols-12 items-center gap-2">
+                        <span className="col-span-4 font-medium">Conditional Visibility</span>
+                        <div className="col-span-2">
+                          <ToggleSwitch
+                            checked={advancedRules.conditionalVisibility}
+                            onCheckedChange={(v) =>
+                              setAdvancedRules({ ...advancedRules, conditionalVisibility: v })
+                            }
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={advancedRules.visibilityValue}
+                          onChange={(e) =>
+                            setAdvancedRules({ ...advancedRules, visibilityValue: e.target.value })
+                          }
+                          className="col-span-6 h-8 rounded-lg border border-border bg-background px-2.5"
+                        />
+                      </div>
+                      <div className="grid grid-cols-12 items-center gap-2">
+                        <span className="col-span-4 font-medium">Data Scoping</span>
+                        <div className="col-span-2">
+                          <ToggleSwitch
+                            checked={advancedRules.dataScoping}
+                            onCheckedChange={(v) =>
+                              setAdvancedRules({ ...advancedRules, dataScoping: v })
+                            }
+                          />
+                        </div>
+                        <select
+                          value={advancedRules.dataScopingValue}
+                          onChange={(e) =>
+                            setAdvancedRules({ ...advancedRules, dataScopingValue: e.target.value })
+                          }
+                          className="col-span-6 h-8 rounded-lg border border-border bg-background px-2.5"
+                        >
+                          <option value="Own / Team / All Data">Own / Team / All Data</option>
+                          <option value="Own Data Only">Own Data Only</option>
+                          <option value="All Organization Data">All Organization Data</option>
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-12 items-center gap-2">
+                        <span className="col-span-4 font-medium">Automation (Workflow)</span>
+                        <div className="col-span-2">
+                          <ToggleSwitch
+                            checked={advancedRules.automationWorkflow}
+                            onCheckedChange={(v) =>
+                              setAdvancedRules({ ...advancedRules, automationWorkflow: v })
+                            }
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={advancedRules.workflowValue}
+                          onChange={(e) =>
+                            setAdvancedRules({ ...advancedRules, workflowValue: e.target.value })
+                          }
+                          className="col-span-6 h-8 rounded-lg border border-border bg-background px-2.5"
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1131,17 +1547,65 @@ export function FeatureConfigurationScreen() {
                       {rules.map((r, i) => (
                         <tr key={r.id}>
                           <td className="p-2 text-muted-foreground">{i + 1}</td>
-                          <td className="p-2 font-semibold">{r.name}</td>
-                          <td className="p-2 text-muted-foreground">{r.condition}</td>
                           <td className="p-2">
-                            <span className="rounded-full bg-[#6222cc]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#6222cc]">
-                              {r.action}
-                            </span>
+                            <input
+                              type="text"
+                              value={r.name}
+                              onChange={(e) =>
+                                setRules((prev) =>
+                                  prev.map((item) =>
+                                    item.id === r.id ? { ...item, name: e.target.value } : item
+                                  )
+                                )
+                              }
+                              className="h-7 w-full rounded border border-border bg-background px-2 text-xs font-medium"
+                            />
                           </td>
                           <td className="p-2">
-                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                              {r.status}
-                            </span>
+                            <input
+                              type="text"
+                              value={r.condition}
+                              onChange={(e) =>
+                                setRules((prev) =>
+                                  prev.map((item) =>
+                                    item.id === r.id ? { ...item, condition: e.target.value } : item
+                                  )
+                                )
+                              }
+                              className="h-7 w-full rounded border border-border bg-background px-2 text-xs"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={r.action}
+                              onChange={(e) =>
+                                setRules((prev) =>
+                                  prev.map((item) =>
+                                    item.id === r.id ? { ...item, action: e.target.value } : item
+                                  )
+                                )
+                              }
+                              className="h-7 w-full rounded border border-border bg-background px-2 text-xs text-[#6222cc]"
+                            />
+                          </td>
+                          <td className="p-2">
+                            <select
+                              value={r.status}
+                              onChange={(e) =>
+                                setRules((prev) =>
+                                  prev.map((item) =>
+                                    item.id === r.id
+                                      ? { ...item, status: e.target.value as "Active" | "Inactive" }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="h-7 rounded border border-border bg-background px-2 text-[11px]"
+                            >
+                              <option value="Active">Active</option>
+                              <option value="Inactive">Inactive</option>
+                            </select>
                           </td>
                           <td className="p-2 text-right">
                             <button
