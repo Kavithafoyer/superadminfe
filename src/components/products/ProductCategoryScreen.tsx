@@ -21,6 +21,7 @@ import {
   Power,
   Loader2,
   AlertCircle,
+  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -321,6 +322,13 @@ export function ProductCategoryScreen({
     );
   };
 
+  // Reset filters
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('All');
+    setCurrentPage(1);
+  };
+
   // Export to CSV
   const handleExportCsv = () => {
     if (categories.length === 0) {
@@ -358,14 +366,14 @@ export function ProductCategoryScreen({
   const totalPages = Math.max(1, Math.ceil(totalCount / 10));
 
   return (
-    <div className="w-full space-y-6 pb-12 font-sans text-slate-800 antialiased">
+    <div className="w-full space-y-5 pb-12 font-sans text-slate-800 antialiased">
       {/* ==============================================================
-          1. TOP HEADER - CLEANED (HELP DESIGN & SUBTITLE REMOVED)
+          1. TOP HEADER - MATCHING PRODUCT MASTER DESIGN FORMAT
          ============================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div className="flex items-center gap-3.5">
-          <div className="p-2.5 bg-purple-50 border border-purple-200 rounded-xl shadow-xs">
-            <Tag className="h-7 w-7 text-[#6222cc]" />
+          <div className="p-2.5 bg-purple-50 border border-purple-100/80 rounded-xl shadow-xs">
+            <Tag className="h-8 w-8 text-[#6222cc]" />
           </div>
           <div>
             <div className="flex items-center gap-2 text-xs font-medium text-slate-500 mb-0.5">
@@ -381,10 +389,13 @@ export function ProductCategoryScreen({
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Product Category
             </h1>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Create and manage product categories, status, and descriptions
+            </p>
           </div>
         </div>
 
-        {/* Action Buttons Top Right: Help button and dialog removed */}
+        {/* Action Buttons Top Right */}
         <div className="flex items-center gap-2.5 self-start sm:self-auto">
           <Button
             type="button"
@@ -399,7 +410,7 @@ export function ProductCategoryScreen({
             type="button"
             variant="outline"
             onClick={() => setIsImportExportOpen(true)}
-            className="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium text-xs sm:text-sm h-9 px-3.5 rounded-lg flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-xs sm:text-sm h-9 px-3.5 rounded-lg flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
             <Upload className="h-3.5 w-3.5 text-slate-600" />
             <span>Import / Export</span>
@@ -408,24 +419,23 @@ export function ProductCategoryScreen({
       </div>
 
       {/* ==============================================================
-          2. MAIN 2-COLUMN SPLIT LAYOUT
-             VISIBLE BORDER DIFFERENTIATING LIST AND CREATE/EDIT PANELS
+          2. MAIN 2-COLUMN SPLIT LAYOUT (MATCHING PRODUCT MASTER)
          ============================================================== */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* ============================================================
-            LEFT COLUMN: LIST PAGE (WITH VISIBLE BORDER)
+            LEFT COLUMN: TABLE CONTAINER
            ============================================================ */}
         <div
           className={cn(
-            'space-y-4 transition-all duration-300',
+            'space-y-3 transition-all duration-300',
             isDrawerOpen ? 'lg:col-span-7' : 'lg:col-span-12'
           )}
         >
-          {/* SEARCH & STATUS FILTER BAR: Redesigned modern search, refresh next to status removed */}
-          <div className="bg-white p-3 rounded-xl border-2 border-slate-300 shadow-sm flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            {/* Modern Search Design */}
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          {/* Filter Bar matching Product Master */}
+          <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
+            {/* Search Input */}
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
               <Input
                 value={searchQuery}
                 onChange={(e) => {
@@ -433,7 +443,7 @@ export function ProductCategoryScreen({
                   setCurrentPage(1);
                 }}
                 placeholder="Search by Category ID, Category Name, or Organization..."
-                className="pl-9 pr-8 h-9 text-xs bg-slate-50/60 hover:bg-white focus:bg-white border-slate-300 rounded-lg text-slate-800 placeholder:text-slate-400 transition-all focus-visible:ring-1 focus-visible:ring-[#6222cc]"
+                className="pl-8.5 pr-8 h-8.5 text-xs bg-white border-slate-200/90 rounded-lg placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-[#6222cc]"
               />
               {searchQuery && (
                 <button
@@ -446,29 +456,39 @@ export function ProductCategoryScreen({
               )}
             </div>
 
-            {/* Status Filter (Refresh button next to it is completely removed) */}
-            <div className="flex items-center gap-2">
-              <div className="relative min-w-[130px]">
+            {/* Status Dropdown */}
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-[11px] font-semibold text-slate-500">Status</span>
+              <div className="relative">
                 <select
                   value={statusFilter}
                   onChange={(e) => {
                     setStatusFilter(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="w-full h-9 pl-3 pr-8 text-xs bg-white border border-slate-300 rounded-lg text-slate-700 font-medium outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer appearance-none shadow-2xs"
+                  className="h-8.5 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-2.5 pr-6 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                 >
-                  <option value="All">All Statuses</option>
+                  <option value="All">All</option>
                   {statusOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
                   ))}
                 </select>
-                <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <ChevronDown className="h-3 w-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
             </div>
+
+            {/* Reset Button */}
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="text-[#6222cc] hover:text-[#521cb0] text-xs font-semibold px-2 py-1 transition-colors cursor-pointer"
+            >
+              Reset
+            </button>
           </div>
 
-          {/* Table Container - Visible border differentiating list */}
-          <div className="bg-white rounded-xl border-2 border-slate-300 shadow-sm overflow-hidden">
+          {/* Table Container matching Product Master */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
             {isError && (
               <div className="p-3.5 bg-rose-50 border-b border-rose-200 text-rose-700 text-xs flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -487,8 +507,7 @@ export function ProductCategoryScreen({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
-                  {/* PROPER HEADERS: Category ID, Category Name, Status, Organization Name, Actions */}
-                  <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-bold select-none text-[11px] uppercase tracking-wider">
+                  <tr className="bg-slate-50/80 text-slate-700 border-b border-slate-200 font-semibold text-[11px]">
                     <th className="py-3 px-3 w-8 text-center">
                       <button
                         type="button"
@@ -504,14 +523,14 @@ export function ProductCategoryScreen({
                         )}
                       </button>
                     </th>
-                    <th className="py-3 px-3.5 font-bold">Category ID</th>
-                    <th className="py-3 px-3.5 font-bold">Category Name</th>
-                    <th className="py-3 px-3 text-center font-bold">Status</th>
-                    <th className="py-3 px-3.5 font-bold">Organization Name</th>
-                    <th className="py-3 px-3 text-center font-bold">Actions</th>
+                    <th className="py-3 px-3 font-semibold text-slate-800">Category ID</th>
+                    <th className="py-3 px-3 font-semibold text-slate-800">Category Name</th>
+                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Status</th>
+                    <th className="py-3 px-3 font-semibold text-slate-800">Organization Name</th>
+                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
+                <tbody className="divide-y divide-slate-100">
                   {isLoading ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-slate-400">
@@ -549,13 +568,15 @@ export function ProductCategoryScreen({
                           key={c.id}
                           onClick={() => handleSelectCategory(c)}
                           className={cn(
-                            'group transition-colors cursor-pointer hover:bg-purple-50/50',
-                            isSelected && 'bg-purple-50/80 border-l-4 border-[#6222cc]'
+                            'cursor-pointer transition-colors',
+                            isSelected && isDrawerOpen
+                              ? 'bg-[#f8f5ff] border-l-2 border-l-[#6222cc]'
+                              : 'hover:bg-slate-50/70'
                           )}
                         >
                           {/* 1. Selection Checkbox */}
                           <td
-                            className="py-3.5 px-3 text-center"
+                            className="py-3 px-3 text-center"
                             onClick={(e) => handleToggleRowSelect(c.id, e)}
                           >
                             <button
@@ -571,40 +592,38 @@ export function ProductCategoryScreen({
                           </td>
 
                           {/* 2. Category ID */}
-                          <td className="py-3.5 px-3.5 whitespace-nowrap">
-                            <span className="font-mono text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-200/90 px-2 py-0.5 rounded">
-                              {c.Category_Id || c.Category_Code || '-'}
-                            </span>
+                          <td className="py-3 px-3 font-mono text-slate-700 text-xs font-semibold whitespace-nowrap">
+                            {c.Category_Id || c.Category_Code || '-'}
                           </td>
 
                           {/* 3. Category Name */}
-                          <td className="py-3.5 px-3.5">
+                          <td className="py-3 px-3 whitespace-nowrap">
                             <div className="flex items-center gap-2.5">
                               <ProductBadgeIcon
                                 type={c.Category_Name || c.Category_Code}
-                                size="sm"
+                                size="md"
                               />
                               <div className="min-w-0">
-                                <p className="font-bold text-slate-900 text-xs truncate">
+                                <span className="font-semibold text-slate-900 block truncate">
                                   {c.Category_Name || c.Category_Code}
-                                </p>
+                                </span>
                                 {c.Description && (
-                                  <p className="text-[11px] text-slate-500 truncate max-w-[220px]">
+                                  <span className="text-[11px] text-slate-500 truncate max-w-[220px] block">
                                     {c.Description}
-                                  </p>
+                                  </span>
                                 )}
                               </div>
                             </div>
                           </td>
 
                           {/* 4. Status */}
-                          <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                          <td className="py-3 px-3 text-center whitespace-nowrap">
                             <span
                               className={cn(
-                                'inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
+                                'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
                                 c.Is_Active
                                   ? 'bg-[#dcfce7] text-[#15803d]'
-                                  : 'bg-slate-100 text-slate-600'
+                                  : 'bg-slate-100 text-slate-700'
                               )}
                             >
                               {c.Is_Active ? 'Active' : 'Inactive'}
@@ -612,8 +631,8 @@ export function ProductCategoryScreen({
                           </td>
 
                           {/* 5. Organization Name */}
-                          <td className="py-3.5 px-3.5 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5 text-slate-700 font-medium">
+                          <td className="py-3 px-3 text-slate-700 text-xs whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
                               <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                               <span className="truncate max-w-[160px]">
                                 {c.organization_name || 'Foyer tech'}
@@ -623,7 +642,7 @@ export function ProductCategoryScreen({
 
                           {/* 6. Actions */}
                           <td
-                            className="py-3.5 px-3 text-center whitespace-nowrap"
+                            className="py-3 px-3 text-center whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="flex items-center justify-center gap-1.5">
@@ -631,7 +650,7 @@ export function ProductCategoryScreen({
                                 type="button"
                                 onClick={() => handleSelectCategory(c)}
                                 title="Edit Category"
-                                className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-purple-100/60 transition-colors cursor-pointer"
+                                className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-purple-50 transition-colors cursor-pointer"
                               >
                                 <Edit2 className="h-3.5 w-3.5" />
                               </button>
@@ -661,29 +680,29 @@ export function ProductCategoryScreen({
               </table>
             </div>
 
-            {/* Pagination Footer */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 text-xs text-slate-500 bg-white">
+            {/* Pagination Footer matching Product Master */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-xs text-slate-500 bg-white">
               <div>
                 Showing {filteredCategories.length} of {totalCount} categories
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   disabled={currentPage <= 1 || isFetching}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:opacity-40 cursor-pointer"
+                  className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:text-slate-300 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <span className="h-6 px-2.5 rounded bg-[#6222cc] text-white font-semibold text-xs flex items-center justify-center shadow-xs">
+                <span className="h-6 w-6 rounded bg-[#6222cc] text-white font-semibold text-xs flex items-center justify-center shadow-xs">
                   {currentPage}
                 </span>
                 <button
                   type="button"
                   disabled={currentPage >= totalPages || isFetching}
                   onClick={() => setCurrentPage((p) => p + 1)}
-                  className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:opacity-40 cursor-pointer"
+                  className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:text-slate-300 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -693,14 +712,12 @@ export function ProductCategoryScreen({
         </div>
 
         {/* ============================================================
-            RIGHT COLUMN: CREATE / EDIT DRAWER PANEL (WITH VISIBLE BORDER)
-            ONLY INCLUDES: Category ID, Product Category (Name), Status, Description
-            NO AUTOGENERATION NOTE / NO REFRESH BUTTON
+            RIGHT COLUMN: CREATE / EDIT DRAWER PANEL (MATCHING PRODUCT MASTER)
            ============================================================ */}
         {isDrawerOpen && (
-          <div className="lg:col-span-5 bg-white rounded-2xl border-2 border-slate-300 shadow-sm p-5 space-y-4">
-            {/* Header: Title + Status + Close Button */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
+            {/* Header: Category Icon + Name + Badge + Close Button */}
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2.5 min-w-0">
                 <ProductBadgeIcon
                   type={
@@ -710,24 +727,17 @@ export function ProductCategoryScreen({
                   }
                   size="md"
                 />
-                <div className="truncate">
-                  <h3 className="text-base font-bold text-slate-900 truncate">
-                    {drawerMode === 'add_category'
-                      ? 'Create Product Category'
-                      : categoryForm.Category_Name || 'Edit Category'}
-                  </h3>
-                  <span className="text-[11px] font-mono text-slate-400">
-                    {drawerMode === 'add_category'
-                      ? 'New Category Record'
-                      : `ID: ${categoryForm.Category_Id || '-'}`}
-                  </span>
-                </div>
+                <h3 className="text-base font-bold text-slate-900 truncate">
+                  {drawerMode === 'add_category'
+                    ? 'New Category'
+                    : categoryForm.Category_Name || 'Edit Category'}
+                </h3>
                 <span
                   className={cn(
-                    'px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ml-1',
+                    'px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0',
                     categoryForm.Is_Active
                       ? 'bg-[#dcfce7] text-[#15803d]'
-                      : 'bg-slate-100 text-slate-600'
+                      : 'bg-slate-100 text-slate-700'
                   )}
                 >
                   {categoryForm.Is_Active ? 'Active' : 'Inactive'}
@@ -739,47 +749,65 @@ export function ProductCategoryScreen({
                 type="button"
                 onClick={() => setIsDrawerOpen(false)}
                 className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
-                title="Close panel"
+                title="Close side panel"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
+            {/* Pill Tab matching Product Master */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+              <button
+                type="button"
+                className="px-3.5 py-1.5 rounded-lg font-semibold bg-[#6222cc] text-white shadow-xs whitespace-nowrap cursor-pointer"
+              >
+                Category Details
+              </button>
+            </div>
+
             {/* FORM: ONLY Category ID, Product Category, Status, Description */}
-            <form onSubmit={handleSaveCategory} className="space-y-4 text-xs">
-              {/* Field 1: Category ID (clean label, autogeneration note removed, disabled) */}
-              <div className="space-y-1.5">
-                <label className="font-semibold text-slate-700">Category ID</label>
-                <Input
-                  readOnly
-                  disabled
-                  value={
-                    drawerMode === 'add_category'
-                      ? 'Auto-generated'
-                      : categoryForm.Category_Id || '-'
-                  }
-                  className="h-9 font-mono text-xs bg-slate-100 text-slate-600 border-slate-300 rounded-lg cursor-not-allowed select-none font-semibold"
-                />
+            <form onSubmit={handleSaveCategory} className="space-y-3.5 text-xs">
+              {drawerMode === 'add_category' && (
+                <div className="p-2.5 bg-purple-50 border border-purple-100 rounded-lg text-xs text-[#6222cc] font-semibold flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4" />
+                  <span>Creating New Product Category Record</span>
+                </div>
+              )}
+
+              {/* Row 1: Product Category & Category ID (2-column grid matching Product Master) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">
+                    Product Category <span className="text-red-500">*</span>
+                  </label>
+                  <Input
+                    value={categoryForm.Category_Name || ''}
+                    onChange={(e) =>
+                      setCategoryForm({ ...categoryForm, Category_Name: e.target.value })
+                    }
+                    placeholder="e.g. CRM, Education ERP"
+                    className="h-8.5 text-xs bg-white border-slate-200 rounded-lg font-medium"
+                    required
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700">Category ID</label>
+                  <Input
+                    readOnly
+                    disabled
+                    value={
+                      drawerMode === 'add_category'
+                        ? 'Auto-generated'
+                        : categoryForm.Category_Id || '-'
+                    }
+                    className="h-8.5 font-mono text-xs bg-slate-50 text-slate-600 border-slate-200 rounded-lg cursor-not-allowed select-none font-semibold"
+                  />
+                </div>
               </div>
 
-              {/* Field 2: Product Category (Category Name) */}
-              <div className="space-y-1.5">
-                <label className="font-semibold text-slate-700">
-                  Product Category <span className="text-red-500">*</span>
-                </label>
-                <Input
-                  value={categoryForm.Category_Name || ''}
-                  onChange={(e) =>
-                    setCategoryForm({ ...categoryForm, Category_Name: e.target.value })
-                  }
-                  placeholder="e.g. CRM, Education ERP, HRMS"
-                  className="h-9 text-xs bg-white border-slate-300 rounded-lg font-medium"
-                  required
-                />
-              </div>
-
-              {/* Field 3: Status */}
-              <div className="space-y-1.5">
+              {/* Row 2: Status */}
+              <div className="space-y-1">
                 <label className="font-semibold text-slate-700">Status</label>
                 <div className="relative">
                   <select
@@ -790,7 +818,7 @@ export function ProductCategoryScreen({
                         Is_Active: e.target.value === 'Active',
                       })
                     }
-                    className="w-full h-9 appearance-none pl-7 pr-3 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 font-medium outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                    className="w-full h-8.5 appearance-none pl-7 pr-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                   >
                     {statusOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -806,26 +834,26 @@ export function ProductCategoryScreen({
                 </div>
               </div>
 
-              {/* Field 4: Description */}
-              <div className="space-y-1.5">
+              {/* Row 3: Description */}
+              <div className="space-y-1">
                 <label className="font-semibold text-slate-700">Description</label>
                 <Textarea
-                  rows={4}
+                  rows={3}
                   value={categoryForm.Description || ''}
                   onChange={(e) =>
                     setCategoryForm({ ...categoryForm, Description: e.target.value })
                   }
                   placeholder="Enter category description..."
-                  className="text-xs bg-white border-slate-300 rounded-lg resize-none"
+                  className="text-xs bg-white border-slate-200 rounded-lg resize-none"
                 />
               </div>
 
-              {/* Form Action Buttons */}
-              <div className="flex items-center gap-2.5 pt-3 border-t border-slate-200">
+              {/* Form Action Buttons matching Product Master */}
+              <div className="flex items-center gap-2.5 pt-3">
                 <Button
                   type="submit"
                   disabled={isCreating || isUpdating}
-                  className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                  className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isCreating || isUpdating ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -833,7 +861,11 @@ export function ProductCategoryScreen({
                     <Check className="h-4 w-4" />
                   )}
                   <span>
-                    {drawerMode === 'add_category' ? 'Create Category' : 'Update Category'}
+                    {isCreating || isUpdating
+                      ? 'Saving...'
+                      : drawerMode === 'add_category'
+                        ? 'Create Category'
+                        : 'Update Category'}
                   </span>
                 </Button>
                 <Button
@@ -846,7 +878,7 @@ export function ProductCategoryScreen({
                       setIsDrawerOpen(false);
                     }
                   }}
-                  className="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-medium text-xs sm:text-sm px-4 py-2 rounded-lg cursor-pointer"
+                  className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-xs sm:text-sm px-4 py-2 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </Button>
@@ -863,9 +895,9 @@ export function ProductCategoryScreen({
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md rounded-2xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-base text-slate-900">
+            <DialogTitle className="text-base font-bold text-slate-900">
               Delete Product Category?
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
@@ -876,12 +908,12 @@ export function ProductCategoryScreen({
               ?
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter className="gap-2 sm:gap-0 pt-2">
             <Button
               variant="outline"
               size="sm"
               onClick={() => setDeleteTarget(null)}
-              className="text-xs"
+              className="text-xs border-slate-200"
             >
               Cancel
             </Button>
@@ -889,7 +921,7 @@ export function ProductCategoryScreen({
               size="sm"
               disabled={isDeleting}
               onClick={handleConfirmDelete}
-              className="bg-rose-600 hover:bg-rose-700 text-white text-xs"
+              className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
             >
               {isDeleting ? 'Deleting...' : 'Delete Category'}
             </Button>
@@ -901,9 +933,9 @@ export function ProductCategoryScreen({
           4. IMPORT / EXPORT MODAL
          ============================================================== */}
       <Dialog open={isImportExportOpen} onOpenChange={setIsImportExportOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md rounded-2xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-base text-slate-900 flex items-center gap-2">
+            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Upload className="h-4 w-4 text-[#6222cc]" />
               Import / Export Product Categories
             </DialogTitle>
@@ -913,22 +945,15 @@ export function ProductCategoryScreen({
           </DialogHeader>
 
           <div className="space-y-3 py-2 text-xs">
-            <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl flex items-center justify-between">
-              <div>
-                <p className="font-semibold text-slate-800">Export Categories to CSV</p>
-                <p className="text-[11px] text-slate-500">
-                  Export {totalCount} records from server
-                </p>
-              </div>
-              <Button
-                size="sm"
-                onClick={handleExportCsv}
-                className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs"
-              >
-                <Download className="h-3.5 w-3.5 mr-1" />
-                Export
-              </Button>
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleExportCsv}
+              className="w-full justify-start h-10 border-slate-200 gap-2 hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4 text-[#6222cc]" />
+              <span>Export Product Categories (CSV) — {totalCount} records</span>
+            </Button>
           </div>
 
           <DialogFooter>
@@ -936,7 +961,7 @@ export function ProductCategoryScreen({
               variant="outline"
               size="sm"
               onClick={() => setIsImportExportOpen(false)}
-              className="text-xs"
+              className="text-xs border-slate-200"
             >
               Close
             </Button>
