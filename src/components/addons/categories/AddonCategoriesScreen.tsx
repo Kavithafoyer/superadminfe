@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Layers,
   Plus,
@@ -35,6 +35,7 @@ import { toast } from 'sonner';
 import { useDebounce } from '@/hooks/use-debounce';
 import {
   addonCategoryStatuses,
+  useLazyGetAddonCategoriesQuery,
   useGetAddonCategoriesPaginatedQuery,
   useSearchAddonCategoriesQuery,
   useFilterAddonCategoriesQuery,
@@ -53,7 +54,7 @@ import { CategoryIcon, categoryIcons } from './categoryIcons';
 import { CategoryOverviewDialog } from './CategoryOverviewDialog';
 
 type Category = Omit<CategoryRecord, 'addonsCount' | 'parentCategory'>;
-const categoryColumns = ['Description', 'Add-ons', 'Status', 'Display Order'] as const;
+const categoryColumns = ['Description', /* 'Add-ons', */ 'Status' /* , 'Display Order' */] as const;
 const purpleOutline = 'border-purple-200 text-[#6d19e8] hover:bg-purple-50 hover:text-[#5814bd] dark:border-purple-800 dark:text-purple-300 dark:hover:bg-purple-950';
 
 function toCategory(category: AddonCategoryDto): Category {
@@ -238,6 +239,7 @@ export function AddonCategoriesScreen() {
   const detailLoadFailed = detail.isError && !detail.isFetching;
   const [saveCategory, saveState] = useSaveAddonCategoryMutation();
   const [deleteCategory, deleteState] = useDeleteAddonCategoryMutation();
+  const [triggerGetAllCategories] = useLazyGetAddonCategoriesQuery();
   const mutationPending = saveState.isLoading || deleteState.isLoading;
   const mutationLock = useRef(false);
   const addons = useGetMarketplaceAddonsQuery();
@@ -253,14 +255,34 @@ export function AddonCategoriesScreen() {
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<Category | null>(null);
+  const [openActionId, setOpenActionId] = useState<string | null>(null);
+  const [actionMenuPos, setActionMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  useEffect(() => {
+    if (!openActionId) return;
+    const closeMenu = () => {
+      setOpenActionId(null);
+      setActionMenuPos(null);
+    };
+    document.addEventListener('click', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('resize', closeMenu);
+    return () => {
+      document.removeEventListener('click', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('resize', closeMenu);
+    };
+  }, [openActionId]);
 
   const resetEditor = () => {
+    setOverview((current) => (current.open ? { ...current, open: false } : current));
     setSelectedCategoryId('');
     setFormData(null);
   };
 
   const handleSelectCategory = (category: Category) => {
     if (mutationLock.current) return;
+    setOverview((current) => (current.open ? { ...current, open: false } : current));
     if (selectedCategoryId === category.id) return;
     setSelectedCategoryId(category.id);
     setSelectedRowIds([category.id]);
@@ -387,14 +409,17 @@ export function AddonCategoriesScreen() {
   const handleExport = async () => {
     try {
       const XLSX = await import('xlsx');
-      const rows = filteredCategories.map((category) => ({
+      const exportSource = (!searchTerm && !statusFilter)
+        ? (await triggerGetAllCategories().unwrap()).map(toCategory)
+        : filteredCategories;
+      const rows = exportSource.map((category) => ({
         'Category Code': category.code,
         'Category Name': category.name,
         ...Object.fromEntries(Object.entries({
           Description: category.description,
-          'Add-ons': countFor(category) ?? '',
+          // 'Add-ons': countFor(category) ?? '',
           Status: category.status,
-          'Display Order': category.displayOrder,
+          // 'Display Order': category.displayOrder,
         }).filter(([column]) => !hiddenColumns.includes(column))),
       }));
       const workbook = XLSX.utils.book_new();
@@ -467,7 +492,7 @@ export function AddonCategoriesScreen() {
             key={label}
             className="flex min-h-20 min-w-0 items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white px-2.5 py-3 shadow-xs sm:gap-4 sm:px-4 dark:border-slate-800 dark:bg-slate-900"
           >
-            <div aria-hidden="true" className={`flex size-9 shrink-0 items-center justify-center rounded-full sm:size-12 ${color}`}>
+            <div aria-hidden="true" className={`flex size - 9 shrink - 0 items - center justify - center rounded - full sm: size - 12 ${ color } `}>
               <Icon className="size-5 sm:size-6" />
             </div>
             <div className="min-w-0">
@@ -497,11 +522,11 @@ export function AddonCategoriesScreen() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xl font-bold">Categories ({filteredCategories.length})</h2>
               <div className="flex gap-2">
-                <Button type="button" variant="outline" className={`h-9 ${purpleOutline}`} disabled={!filteredCategories.length} onClick={handleExport}>
+                <Button type="button" variant="outline" className={`h - 9 ${ purpleOutline } `} disabled={!filteredCategories.length} onClick={handleExport}>
                   <FileDown /> Export
                 </Button>
                 <DropdownMenu>
-                  <DropdownMenuTrigger render={<Button type="button" variant="outline" className={`h-9 ${purpleOutline}`} />}>
+                  <DropdownMenuTrigger render={<Button type="button" variant="outline" className={`h - 9 ${ purpleOutline } `} />}>
                     <Columns /> Columns
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -574,7 +599,7 @@ export function AddonCategoriesScreen() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {!paginatedCategories.length && (
                   <tr>
-                    <td colSpan={8 - hiddenColumns.length} className="px-4 py-8 text-center text-slate-500">
+                    <td colSpan={4 + categoryColumns.length - hiddenColumns.length} className="px-4 py-8 text-center text-slate-500">
                       {tableLoading ? 'Loading categories…' : tableError ? (
                         <div role="alert" className="flex items-center justify-center gap-3">
                           {requestError(tableError.error, 'Unable to load categories.')}
@@ -592,11 +617,11 @@ export function AddonCategoriesScreen() {
                     <tr
                       key={cat.id}
                       onClick={() => handleSelectCategory(cat)}
-                      className={`cursor-pointer transition-colors ${
-                        (isSelected || isChecked)
-                          ? 'bg-[#f3e8ff] dark:bg-purple-950/60'
-                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
-                      }`}
+                      className={`cursor - pointer transition - colors ${
+  (isSelected || isChecked)
+    ? 'bg-[#f3e8ff] dark:bg-purple-950/60'
+    : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+} `}
                     >
                       <td className="py-3 px-3" onClick={(e) => handleToggleRow(cat.id, e)}>
                         <input
@@ -609,7 +634,7 @@ export function AddonCategoriesScreen() {
                       <td className="py-3 px-3">
                         <button
                           type="button"
-                          id={`category-overview-trigger-${cat.id}`}
+                          id={`category - overview - trigger - ${ cat.id } `}
                           aria-haspopup="dialog"
                           onClick={(event) => {
                             event.stopPropagation();
@@ -627,27 +652,27 @@ export function AddonCategoriesScreen() {
                       {!hiddenColumns.includes('Description') && (
                         <td className="min-w-36 max-w-56 break-words px-3 py-3 text-muted-foreground">{cat.description}</td>
                       )}
-                      {!hiddenColumns.includes('Add-ons') && (
+                      {/* {!hiddenColumns.includes('Add-ons') && (
                         <td className="px-3 py-3 text-center tabular-nums">{countFor(cat) ?? '?'}</td>
-                      )}
+                      )} */}
                       {!hiddenColumns.includes('Status') && (
                         <td className="py-3 px-3">
                           <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-semibold ${
-                              cat.status === 'Active'
-                                ? 'bg-[#bbf7b0] text-green-950 dark:bg-green-950 dark:text-green-300'
-                                : cat.status === 'Draft'
-                                ? 'bg-[#ffe27a] text-amber-950 dark:bg-amber-950 dark:text-amber-300'
-                                : 'bg-[#fecdd3] text-red-900 dark:bg-rose-950 dark:text-rose-300'
-                            }`}
+                            className={`inline - flex items - center px - 2.5 py - 0.5 rounded - full text - sm font - semibold ${
+  cat.status === 'Active'
+    ? 'bg-[#bbf7b0] text-green-950 dark:bg-green-950 dark:text-green-300'
+    : cat.status === 'Draft'
+      ? 'bg-[#ffe27a] text-amber-950 dark:bg-amber-950 dark:text-amber-300'
+      : 'bg-[#fecdd3] text-red-900 dark:bg-rose-950 dark:text-rose-300'
+} `}
                           >
                             {cat.status}
                           </span>
                         </td>
                       )}
-                      {!hiddenColumns.includes('Display Order') && (
+                      {/* {!hiddenColumns.includes('Display Order') && (
                         <td className="px-3 py-3 text-center tabular-nums">{cat.displayOrder ?? '?'}</td>
-                      )}
+                      )} */}
                       <td className="py-3 px-3 text-right">
                         <div
                           className="flex items-center justify-end gap-1"
@@ -662,30 +687,75 @@ export function AddonCategoriesScreen() {
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
-                          <DropdownMenu modal={false}>
-                            <DropdownMenuTrigger
-                              type="button"
-                              disabled={mutationPending}
-                              aria-label={`Actions for ${cat.name}`}
-                              className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                          <button
+                            type="button"
+                            disabled={mutationPending}
+                            aria-label={`Actions for ${ cat.name }`}
+                            aria-expanded={openActionId === cat.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              if (openActionId === cat.id) {
+                                setOpenActionId(null);
+                                setActionMenuPos(null);
+                              } else {
+                                const menuHeight = 128;
+                                const openUp = rect.bottom + menuHeight > window.innerHeight;
+                                setOpenActionId(cat.id);
+                                setActionMenuPos({
+                                  top: openUp ? rect.top - menuHeight - 4 : rect.bottom + 4,
+                                  left: Math.max(8, rect.right - 156),
+                                });
+                              }
+                            }}
+                            className="p-1 rounded text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+                          {openActionId === cat.id && actionMenuPos && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              style={{ top: actionMenuPos.top, left: actionMenuPos.left }}
+                              className="fixed z-50 w-40 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-1.5 shadow-xl flex flex-col text-left text-sm"
                             >
-                              <MoreVertical className="h-3.5 w-3.5" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => setOverview({ id: cat.id, open: true })}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setActionMenuPos(null);
+                                  setOverview({ id: cat.id, open: true });
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-700 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-800 cursor-pointer"
+                              >
                                 <Eye className="size-3.5 text-[#6d19e8]" />
-                                Overview
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleSelectCategory(cat)} className="text-sm">
+                                <span>Overview</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setActionMenuPos(null);
+                                  handleSelectCategory(cat);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-slate-700 dark:text-slate-200 hover:bg-purple-50 dark:hover:bg-slate-800 cursor-pointer"
+                              >
                                 <Pencil className="size-3.5 text-[#6d19e8]" />
-                                Edit Record
-                              </DropdownMenuItem>
-                              <DropdownMenuItem variant="destructive" onClick={() => handleDeletePrompt(cat)} className="text-sm">
+                                <span>Edit Record</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenActionId(null);
+                                  setActionMenuPos(null);
+                                  handleDeletePrompt(cat);
+                                }}
+                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 border-t border-slate-100 dark:border-slate-800 mt-1 pt-1.5 cursor-pointer"
+                              >
                                 <Trash2 className="size-3.5" />
-                                Delete
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -742,11 +812,11 @@ export function AddonCategoriesScreen() {
                     key={idx}
                     type="button"
                     onClick={() => setCurrentPage(idx + 1)}
-                    className={`h-6 w-6 rounded text-sm font-medium flex items-center justify-center ${
-                      currentPage === idx + 1
-                        ? 'bg-[#6d19e8] text-white'
-                        : 'text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
+                    className={`h - 6 w - 6 rounded text - sm font - medium flex items - center justify - center ${
+  currentPage === idx + 1
+    ? 'bg-[#6d19e8] text-white'
+    : 'text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800'
+} `}
                   >
                     {idx + 1}
                   </button>
@@ -772,38 +842,175 @@ export function AddonCategoriesScreen() {
           </div>
         </div>
 
-        {/* Category editor */}
+        {/* Category editor or inline overview */}
         <div className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
-          {/* Card Top Title & Status */}
-          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] px-5 py-4 sm:px-6 dark:border-purple-900 dark:bg-purple-950/60">
-            <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-                {isCreatingNew ? 'Create Category' : 'Edit Category'}
-              </h2>
-            </div>
-            {formData && (
-              <span
-                className={`px-2.5 py-0.5 rounded-full text-sm font-semibold ${
-                  formData.status === 'Active'
-                    ? 'bg-[#008019] text-white dark:bg-green-800'
-                    : formData.status === 'Draft'
-                    ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
-                    : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                }`}
-              >
-                {formData.status}
-              </span>
-            )}
-            {!formData && !detailLoadFailed && <Skeleton aria-hidden="true" className="h-5 w-14 rounded-full" />}
-          </div>
+          {overview.open ? (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] px-5 py-4 sm:px-6 dark:border-purple-900 dark:bg-purple-950/60">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                    Category Overview
+                  </h2>
+                </div>
+                {overviewCategory && (
+                  <span
+                    className={`px - 2.5 py - 0.5 rounded - full text - sm font - semibold ${
+  overviewCategory.Status === 'Active'
+    ? 'bg-[#008019] text-white dark:bg-green-800'
+    : overviewCategory.Status === 'Draft'
+      ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+      : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+} `}
+                  >
+                    {overviewCategory.Status}
+                  </span>
+                )}
+              </div>
 
-          {!formData && (detailLoadFailed ? (
+              {overviewCategory ? (
+                <div>
+                  <div className="space-y-4 p-5 text-sm sm:px-6">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                          Category Code
+                        </label>
+                        <Input
+                          value={overviewCategory.AddonCategory_Id || overviewCategory.Category_Code || '—'}
+                          disabled
+                          className="h-9 bg-muted text-sm font-normal disabled:opacity-100 md:text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                          Category Name
+                        </label>
+                        <Input
+                          value={overviewCategory.Category_Name || '—'}
+                          disabled
+                          className="h-9 bg-muted text-sm font-normal disabled:opacity-100 md:text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                        Description
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={overviewCategory.Description?.trim() || 'No description provided.'}
+                        disabled
+                        className="block min-h-24 w-full resize-none rounded-lg border border-slate-200 bg-muted px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:text-slate-200"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 items-end">
+                      <div>
+                        <label className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
+                          Status
+                        </label>
+                        <Input
+                          value={overviewCategory.Status || '—'}
+                          disabled
+                          className="h-9 bg-muted text-sm font-normal disabled:opacity-100 md:text-sm"
+                        />
+                      </div>
+                      <label className="flex h-9 items-center gap-2.5 font-medium">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={Boolean(overviewCategory.Show_In_Marketplace)}
+                          disabled
+                          className="peer sr-only"
+                        />
+                        <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-slate-300 after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#6d19e8] peer-checked:after:translate-x-4 dark:bg-slate-700" />
+                        <span>Show in Marketplace</span>
+                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                        <CategoryIcon value={overviewCategory.Category_Icon} categoryName={overviewCategory.Category_Name} className="size-5" />
+                      </div>
+                      <div>
+                        <p className="font-semibold text-slate-700 dark:text-slate-300">Category Icon</p>
+                        <p className="text-xs text-slate-500">{overviewCategory.Category_Icon || 'Default icon'}</p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-3 dark:border-slate-800">
+                      <div>
+                        <span className="block font-semibold text-slate-700 dark:text-slate-300">Created</span>
+                        <span className="text-slate-500">{overviewCategory.Created_Date || '—'}</span>
+                      </div>
+                      <div>
+                        <span className="block font-semibold text-slate-700 dark:text-slate-300">Last updated</span>
+                        <span className="text-slate-500">{overviewCategory.Updated_Date || '—'}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 bg-slate-50/50 px-5 py-4 sm:px-6 dark:border-slate-800 dark:bg-slate-800/20">
+                    <Button
+                      variant="outline"
+                      type="button"
+                      onClick={() => setOverview((current) => ({ ...current, open: false }))}
+                      className={`h - 9 px - 4 text - sm ${ purpleOutline } `}
+                    >
+                      Close
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        const target = toCategory(overviewCategory);
+                        setOverview((current) => ({ ...current, open: false }));
+                        handleSelectCategory(target);
+                      }}
+                      className="h-9 px-4 text-sm font-medium bg-[#6d19e8] hover:bg-[#5814bd] text-white rounded-lg shadow-xs"
+                    >
+                      Edit Category
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <p role="status" className="p-6 text-sm text-slate-500">
+                  This category is unavailable.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              {/* Card Top Title & Status */}
+              <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] px-5 py-4 sm:px-6 dark:border-purple-900 dark:bg-purple-950/60">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                    {isCreatingNew ? 'Create Category' : 'Edit Category'}
+                  </h2>
+                </div>
+                {formData && (
+                  <span
+                    className={`px - 2.5 py - 0.5 rounded - full text - sm font - semibold ${
+  formData.status === 'Active'
+    ? 'bg-[#008019] text-white dark:bg-green-800'
+    : formData.status === 'Draft'
+      ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+      : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+} `}
+                  >
+                    {formData.status}
+                  </span>
+                )}
+                {!formData && !detailLoadFailed && <Skeleton aria-hidden="true" className="h-5 w-14 rounded-full" />}
+              </div>
+
+          {!overview.open && !formData && (detailLoadFailed ? (
             <div role="alert" className="flex items-center gap-3 p-4 text-sm text-slate-500">
               {requestError(detail.error, 'Unable to load this category.')}
               <Button variant="outline" size="sm" onClick={() => detail.refetch()}>Retry</Button>
             </div>
           ) : <CategoryEditorSkeleton />)}
-          {formData && (
+          {!overview.open && formData && (
             <fieldset disabled={mutationPending} className="min-w-0">
               {/* Form Content */}
               <div className="space-y-4 p-5 text-sm sm:px-6">
@@ -851,7 +1058,7 @@ export function AddonCategoriesScreen() {
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 items-end">
                   <div>
                     <label htmlFor="addon-category-status" className="mb-1 block font-semibold text-slate-700 dark:text-slate-300">
                       Status
@@ -867,21 +1074,21 @@ export function AddonCategoriesScreen() {
                       ))}
                     </select>
                   </div>
-                  <div>
+                  <label className="flex h-9 items-center gap-2.5 font-medium cursor-pointer">
+                    <input type="checkbox" role="switch" checked={formData.showInMarketplace}
+                      onChange={(event) => setFormData({ ...formData, showInMarketplace: event.target.checked })}
+                      className="peer sr-only" />
+                    <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-slate-300 after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#6d19e8] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-purple-600 peer-focus-visible:ring-offset-2 dark:bg-slate-700" />
+                    <span>Show in Marketplace</span>
+                  </label>
+                  {/* <div>
                     <label htmlFor="addon-category-order" className="mb-1 block font-semibold">Display Order</label>
                     <Input id="addon-category-order" type="number" min={0} step={1}
                       value={Number.isNaN(formData.displayOrder) ? '' : formData.displayOrder}
                       onChange={(event) => setFormData({ ...formData, displayOrder: event.target.valueAsNumber })}
                       className="mb-0 h-9" />
-                  </div>
+                  </div> */}
                 </div>
-                <label className="flex items-center gap-2 font-medium">
-                  <input type="checkbox" role="switch" checked={formData.showInMarketplace}
-                    onChange={(event) => setFormData({ ...formData, showInMarketplace: event.target.checked })}
-                    className="peer sr-only" />
-                  <span aria-hidden="true" className="relative h-6 w-10 rounded-full bg-slate-300 after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-[#6d19e8] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-purple-600 peer-focus-visible:ring-offset-2 dark:bg-slate-700" />
-                  Show in Marketplace
-                </label>
                 <CategoryIconPicker
                   key={selectedCategoryId}
                   value={formData.icon ?? ''}
@@ -896,12 +1103,12 @@ export function AddonCategoriesScreen() {
                   variant="outline"
                   type="button"
                   onClick={resetEditor}
-                  className={`h-9 px-4 text-sm ${purpleOutline}`}
+                  className={`h - 9 px - 4 text - sm ${ purpleOutline } `}
                 >
                   Cancel
                 </Button>
 
-                <Button type="button" variant="outline" onClick={() => handleSaveForm(true)} className={`h-9 ${purpleOutline}`}>
+                <Button type="button" variant="outline" onClick={() => handleSaveForm(true)} className={`h - 9 ${ purpleOutline } `}>
                   Save as Draft
                 </Button>
                 <Button
@@ -914,14 +1121,10 @@ export function AddonCategoriesScreen() {
               </div>
             </fieldset>
           )}
+            </>
+          )}
         </div>
       </div>
-
-      <CategoryOverviewDialog
-        open={overview.open}
-        category={overviewCategory}
-        onClose={() => setOverview((current) => ({ ...current, open: false }))}
-      />
 
       {/* Delete Confirmation Dialog */}
       <ConfirmDeleteDialog
@@ -930,7 +1133,7 @@ export function AddonCategoriesScreen() {
         onConfirm={handleConfirmDelete}
         loading={deleteState.isLoading}
         title="Delete Category"
-        description={`Are you sure you want to delete category "${itemToDelete?.name}" (${itemToDelete?.code})?`}
+        description={`Are you sure you want to delete category "${itemToDelete?.name}"(${ itemToDelete?.code }) ? `}
       />
     </div>
   );
