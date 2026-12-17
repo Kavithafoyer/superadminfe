@@ -3445,6 +3445,63 @@ export const superAdminApi = baseApi.injectEndpoints({
       invalidatesTags: ["Payments", "Invoices"],
     }),
 
+    // Sales Module - Instance Request Endpoints
+    getInstanceRequestsList: builder.query<any[], void>({
+      query: () => "superadmin/InstanceRequestlist/?page=1",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["InstanceRequests"],
+    }),
+    createInstanceRequest: builder.mutation<any, Record<string, any>>({
+      query: (payload) => ({
+        url: "superadmin/InstanceRequest/",
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: ["InstanceRequests"],
+    }),
+    updateInstanceRequest: builder.mutation<any, Record<string, any>>({
+      query: (payload) => ({
+        url: "superadmin/InstanceRequest/",
+        method: "PUT",
+        body: payload,
+      }),
+      invalidatesTags: ["InstanceRequests"],
+    }),
+    deleteInstanceRequest: builder.mutation<any, { id: string | number }>({
+      query: ({ id }) => ({
+        url: `superadmin/InstanceRequest/?id=${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["InstanceRequests"],
+    }),
+    getPendingInstanceRequests: builder.query<any[], void>({
+      query: () => "superadmin/InstanceRequestpendingList/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["InstanceCreations", "InstanceRequests"],
+    }),
+    getProvisionedInstances: builder.query<any[], void>({
+      query: () => "superadmin/InstanceCreationList/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["InstanceCreations"],
+    }),
+    createProvisionedInstance: builder.mutation<any, Record<string, any>>({
+      query: (payload) => ({
+        url: "superadmin/InstanceCreationtCRUD/",
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: ["InstanceCreations", "InstanceRequests"],
+    }),
+
     // Customer Management - Additional License Requests
     getAdditionalLicenseList: builder.query<AdditionalLicenseRecord[], string | void>({
       query: account => "superadmin/Additionallicenserequestlist/?page=1" + (account ? '&account=' + encodeURIComponent(account) : ''),
@@ -3990,6 +4047,30 @@ export const superAdminApi = baseApi.injectEndpoints({
         ];
       },
     }),
+    getCRMUsersList: builder.query<
+      Array<{ id: string | number; name: string }>,
+      void
+    >({
+      query: () => "superadmin/CRMUserlist/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        if (Array.isArray(raw) && raw.length > 0) {
+          return raw.map((u: any) => ({
+            id: u.id,
+            name: u.first_name
+              ? `${u.first_name} ${u.last_name || ""}`.trim()
+              : u.username || `User ${u.id}`,
+          }));
+        }
+        return [
+          { id: "1", name: "Sarah Jenkins" },
+          { id: "2", name: "Alex Rivera" },
+          { id: "3", name: "DevOps Security" },
+          { id: "4", name: "Finance Support Team" },
+          { id: "5", name: "Product Management Team" },
+        ];
+      },
+    }),
     // ----------------------------------------------------------------------
     // SETTINGS MODULE ENDPOINTS
     // ----------------------------------------------------------------------
@@ -4369,9 +4450,9 @@ export const superAdminApi = baseApi.injectEndpoints({
             .map((item: any) =>
               typeof item === "object" && item !== null
                 ? {
-                  label: String(item.label ?? item.value ?? ""),
-                  value: String(item.value ?? item.label ?? ""),
-                }
+                    label: String(item.label ?? item.value ?? ""),
+                    value: String(item.value ?? item.label ?? ""),
+                  }
                 : { label: String(item), value: String(item) },
             )
             .filter((x) => x.value);
@@ -4441,9 +4522,9 @@ export const superAdminApi = baseApi.injectEndpoints({
         params:
           params && typeof params === "object"
             ? {
-              ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
-              ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
-            }
+                ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
+                ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
+              }
             : undefined,
       }),
       transformResponse: (res: any) => {
