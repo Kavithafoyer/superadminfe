@@ -23,7 +23,7 @@ type Props = {
 export function ReportPage({ report, title, subtitle, icon: Icon, children }: Props) {
   const options = useUsageReportFiltersQuery(report, { refetchOnMountOrArgChange: true });
   const choices = options.currentData;
-  const [period, setPeriod] = useState<Period>('last_30_days');
+  const [period, setPeriod] = useState<Period>('last_12_months');
   const [dates, setDates] = useState({ from_date: '', to_date: '' });
   const [product, setProduct] = useState('');
   const [partner, setPartner] = useState('');
@@ -58,7 +58,7 @@ export function ReportPage({ report, title, subtitle, icon: Icon, children }: Pr
   const plans = choices?.plans?.filter(p => !product || p.Product == null || String(p.Product) === product);
 
   function resetFilters() {
-    setPeriod('last_30_days');
+    setPeriod('last_12_months');
     setDates({ from_date: '', to_date: '' });
     setProduct('');
     setPartner('');

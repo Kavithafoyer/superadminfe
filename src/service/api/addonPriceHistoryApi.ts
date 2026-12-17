@@ -241,7 +241,8 @@ export async function downloadAddonPriceHistoryExportCsv(params?: {
   if (params?.addon_name) queryParams.set("addon_name", params.addon_name);
   if (params?.search) queryParams.set("search", params.search);
 
-  const url = `http://127.0.0.1:8000/pegatto_superadmin/superadmin/AddonPriceHistoryExport/${
+  const apiBase = (process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+  const url = `${apiBase}/pegatto_superadmin/superadmin/AddonPriceHistoryExport/${
     queryParams.toString() ? `?${queryParams.toString()}` : ""
   }`;
 

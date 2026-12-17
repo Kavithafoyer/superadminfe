@@ -111,8 +111,8 @@ export function ProductCategoryCreateScreen() {
 
       {/* FORM CARD WITH VISIBLE BORDER */}
       <form onSubmit={handleSave} className="space-y-6">
-        <div className="bg-white rounded-2xl border-2 border-slate-300 p-6 shadow-sm space-y-5">
-          <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-200 pb-3">
+        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-2xs space-y-4">
+          <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-2">
             <span className="p-1.5 rounded-lg bg-purple-50 text-[#6222cc]">
               <Tag className="h-4 w-4" />
             </span>
@@ -120,40 +120,41 @@ export function ProductCategoryCreateScreen() {
           </div>
 
           {/* ONLY Category ID, Product Category, Status, Description */}
-          <div className="space-y-4 text-xs">
-            {/* Field 1: Category ID (clean label, autogeneration note removed, disabled) */}
-            <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700">Category ID</label>
-              <Input
-                readOnly
-                disabled
-                value="Auto-generated"
-                className="h-9 font-mono text-xs bg-slate-100 text-slate-500 border-slate-300 rounded-lg cursor-not-allowed select-none font-semibold"
-              />
+          <div className="space-y-3.5 text-xs">
+            {/* Row 1: Product Category & Category ID */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Product Category <span className="text-red-500">*</span>
+                </label>
+                <Input
+                  placeholder="e.g. CRM, Education ERP, HRMS"
+                  value={form.Category_Name}
+                  onChange={(e) => setForm({ ...form, Category_Name: e.target.value })}
+                  className="h-8.5 text-xs font-medium bg-white border-slate-200 rounded-lg"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Category ID</label>
+                <Input
+                  readOnly
+                  disabled
+                  value="Auto-generated"
+                  className="h-8.5 font-mono text-xs bg-slate-50 text-slate-500 border-slate-200 rounded-lg cursor-not-allowed select-none font-semibold"
+                />
+              </div>
             </div>
 
-            {/* Field 2: Product Category (Category Name) */}
-            <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700">
-                Product Category <span className="text-red-500">*</span>
-              </label>
-              <Input
-                placeholder="e.g. CRM, Education ERP, HRMS"
-                value={form.Category_Name}
-                onChange={(e) => setForm({ ...form, Category_Name: e.target.value })}
-                className="h-9 text-xs font-medium border-slate-300 rounded-lg"
-                required
-              />
-            </div>
-
-            {/* Field 3: Status */}
-            <div className="space-y-1.5">
+            {/* Row 2: Status */}
+            <div className="space-y-1">
               <label className="font-semibold text-slate-700">Status</label>
               <div className="relative">
                 <select
                   value={form.Is_Active ? 'Active' : 'Inactive'}
                   onChange={(e) => setForm({ ...form, Is_Active: e.target.value === 'Active' })}
-                  className="w-full h-9 pl-3 pr-8 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 font-medium outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer appearance-none"
+                  className="w-full h-8.5 pl-3 pr-8 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 font-medium outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer appearance-none"
                 >
                   {statusOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -163,15 +164,15 @@ export function ProductCategoryCreateScreen() {
               </div>
             </div>
 
-            {/* Field 4: Description */}
-            <div className="space-y-1.5">
+            {/* Row 3: Description */}
+            <div className="space-y-1">
               <label className="font-semibold text-slate-700">Description</label>
               <Textarea
-                rows={4}
+                rows={3}
                 placeholder="Category details and description..."
                 value={form.Description}
                 onChange={(e) => setForm({ ...form, Description: e.target.value })}
-                className="text-xs resize-none border-slate-300 rounded-lg"
+                className="text-xs resize-none bg-white border-slate-200 rounded-lg"
               />
             </div>
           </div>

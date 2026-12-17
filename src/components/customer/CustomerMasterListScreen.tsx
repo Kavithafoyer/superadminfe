@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Users,
@@ -33,6 +33,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 
+import {
+  downloadAccountsExportCsv,
+  useDeleteAccountMutation,
+  useGetAccountLookupsQuery,
+  useGetAccountsPaginatedListQuery,
+  useSearchCustomerAccountsPaginatedQuery,
+} from '@/service/api/superAdminService';
+
 export interface CustomerMasterItem {
   id: string;
   customerId: string;
@@ -47,91 +55,10 @@ export interface CustomerMasterItem {
   since: string;
 }
 
-const INITIAL_CUSTOMERS: CustomerMasterItem[] = [
-  {
-    id: 'cust-1',
-    customerId: 'CUST-8812',
-    name: 'Euro Textiles Pvt Ltd',
-    industry: 'Textiles & Manufacturing',
-    contactPerson: 'Vikram Patel',
-    email: 'vikram@eurotextiles.com',
-    product: 'Pegatto CRM',
-    plan: 'Professional',
-    arr: '₹49,99,000',
-    status: 'Active',
-    since: '01 Oct 2025',
-  },
-  {
-    id: 'cust-2',
-    customerId: 'CUST-EDU-0001',
-    name: 'Bright Future School',
-    industry: 'Education',
-    contactPerson: 'Mr. Ramesh Kumar',
-    email: 'ramesh@bfsschool.edu.in',
-    product: 'Pegatto Education',
-    plan: 'Professional',
-    arr: '₹12,00,000',
-    status: 'Active',
-    since: '01 Mar 2024',
-  },
-  {
-    id: 'cust-3',
-    customerId: 'CUST-IT-0002',
-    name: 'TechFlow Solutions',
-    industry: 'Information Technology',
-    contactPerson: 'Ms. Priya Sharma',
-    email: 'priya@techflow.io',
-    product: 'Pegatto IT',
-    plan: 'Enterprise',
-    arr: '₹24,50,000',
-    status: 'Active',
-    since: '15 Jan 2024',
-  },
-  {
-    id: 'cust-4',
-    customerId: 'CUST-RET-0003',
-    name: 'Metro Retail Mart',
-    industry: 'Retail & Supermarkets',
-    contactPerson: 'Mr. Rajesh Verma',
-    email: 'rajesh@metroretail.com',
-    product: 'Pegatto Retail',
-    plan: 'Business',
-    arr: '₹8,40,000',
-    status: 'Expiring',
-    since: '10 Nov 2024',
-  },
-  {
-    id: 'cust-5',
-    customerId: 'CUST-PEO-0004',
-    name: 'Global Workforce Corp',
-    industry: 'HRMS & Staffing',
-    contactPerson: 'Mr. Sunil Nair',
-    email: 'sunil@globalworkforce.com',
-    product: 'Pegatto People',
-    plan: 'Standard',
-    arr: '₹4,80,000',
-    status: 'Active',
-    since: '05 May 2025',
-  },
-  {
-    id: 'cust-6',
-    customerId: 'CUST-REA-0005',
-    name: 'Apex Infrastructure Ltd',
-    industry: 'Real Estate & Properties',
-    contactPerson: 'Mrs. Deepa Menon',
-    email: 'deepa@apexinfras.com',
-    product: 'Pegatto Real Estate',
-    plan: 'Enterprise',
-    arr: '₹18,00,000',
-    status: 'Active',
-    since: '20 Jul 2024',
-  },
-];
-
 export function CustomerMasterListScreen() {
   const router = useRouter();
 
-  const [customers, setCustomers] = useState<CustomerMasterItem[]>(INITIAL_CUSTOMERS);
+  const [page, setPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterIndustry, setFilterIndustry] = useState('All Industries');
   const [filterStatus, setFilterStatus] = useState('All Statuses');
@@ -141,16 +68,38 @@ export function CustomerMasterListScreen() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [customerToDelete, setCustomerToDelete] = useState<CustomerMasterItem | null>(null);
 
+  const hasSearch = searchQuery.trim().length > 0;
+  const { data: lookups } = useGetAccountLookupsQuery();
+  const listQuery = useGetAccountsPaginatedListQuery({ page }, { skip: hasSearch });
+  const searchApiQuery = useSearchCustomerAccountsPaginatedQuery(
+    { search: searchQuery.trim(), page },
+    { skip: !hasSearch }
+  );
+  const [deleteAccount] = useDeleteAccountMutation();
+
+  const rawRows = (hasSearch ? searchApiQuery.data?.results : listQuery.data?.results) ?? [];
+
+  const customers: CustomerMasterItem[] = useMemo(
+    () =>
+      rawRows.map((acc: any) => ({
+        id: String(acc.id),
+        customerId: acc.Account_Id || `ACC-${acc.id}`,
+        name: acc.Account_Name || '—',
+        industry: acc.Industry || '—',
+        contactPerson: acc.Contact_Name || acc.Customer_Name || '—',
+        email: acc.Email || '—',
+        product: acc.Product_Name || '—',
+        plan: acc.Plan_Name || acc.Account_Classification || '—',
+        arr: acc.ARR ? `₹${Number(acc.ARR).toLocaleString('en-IN')}` : '—',
+        status: (acc.Status as CustomerMasterItem['status']) || 'Active',
+        since: acc.Created_Date ? String(acc.Created_Date).slice(0, 10) : '—',
+      })),
+    [rawRows]
+  );
+
   const filteredCustomers = customers.filter((c) => {
     if (filterIndustry !== 'All Industries' && c.industry !== filterIndustry) return false;
     if (filterStatus !== 'All Statuses' && c.status !== filterStatus) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchCode = c.customerId.toLowerCase().includes(q);
-      const matchName = c.name.toLowerCase().includes(q);
-      const matchPerson = c.contactPerson.toLowerCase().includes(q);
-      if (!matchCode && !matchName && !matchPerson) return false;
-    }
     return true;
   });
 
@@ -161,12 +110,17 @@ export function CustomerMasterListScreen() {
     setDeleteModalOpen(true);
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (customerToDelete) {
-      setCustomers((prev) => prev.filter((c) => c.id !== customerToDelete.id));
-      toast.success(`Customer "${customerToDelete.name}" (${customerToDelete.customerId}) deleted successfully`);
-      setDeleteModalOpen(false);
-      setCustomerToDelete(null);
+      try {
+        await deleteAccount({ id: Number(customerToDelete.id) || customerToDelete.id }).unwrap();
+        toast.success(`Customer "${customerToDelete.name}" (${customerToDelete.customerId}) deleted successfully`);
+      } catch (err: any) {
+        toast.error(err?.data?.Error || 'Failed to delete customer');
+      } finally {
+        setDeleteModalOpen(false);
+        setCustomerToDelete(null);
+      }
     }
   };
 
@@ -209,7 +163,7 @@ export function CustomerMasterListScreen() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => toast.success('Customer master exported to CSV')}
+            onClick={() => void downloadAccountsExportCsv({ status: filterStatus !== 'All Statuses' ? filterStatus : undefined })}
             className="h-9 gap-1.5 text-xs font-semibold border-slate-200 text-slate-700 hover:bg-slate-50"
           >
             <Download className="h-3.5 w-3.5 text-slate-500" />
@@ -246,13 +200,12 @@ export function CustomerMasterListScreen() {
                 onChange={(e) => setFilterIndustry(e.target.value)}
                 className="h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#1574fe] cursor-pointer"
               >
-                <option>All Industries</option>
-                <option>Textiles &amp; Manufacturing</option>
-                <option>Education</option>
-                <option>Information Technology</option>
-                <option>Retail &amp; Supermarkets</option>
-                <option>HRMS &amp; Staffing</option>
-                <option>Real Estate &amp; Properties</option>
+                <option value="All Industries">All Industries</option>
+                {(lookups?.industries ?? []).map((ind) => (
+                  <option key={ind} value={ind}>
+                    {ind}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>
@@ -266,10 +219,12 @@ export function CustomerMasterListScreen() {
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#1574fe] cursor-pointer"
               >
-                <option>All Statuses</option>
-                <option>Active</option>
-                <option>Expiring</option>
-                <option>Prospect</option>
+                <option value="All Statuses">All Statuses</option>
+                {(lookups?.statuses ?? []).map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>

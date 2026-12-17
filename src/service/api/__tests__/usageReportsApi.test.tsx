@@ -49,7 +49,7 @@ function mount(page: typeof pages[number], mode: 'ok' | 'empty' | 'error' | 'bad
     const path = url.pathname.split('/superadmin/reports/')[1];
     const dates = { from_date: '2026-03-01', to_date: '2026-03-30' };
     if (path === slug + '/filters/') return Response.json({ data: {
-      date_ranges: [{ value: 'last_30_days', ...dates }, { value: 'last_90_days', ...dates, from_date: '2025-12-31' }, { value: 'custom' }],
+      date_ranges: [{ value: 'last_30_days', ...dates }, { value: 'last_90_days', ...dates, from_date: '2025-12-31' }, { value: 'last_12_months', ...dates, from_date: '2025-04-01' }, { value: 'custom' }],
       formats: ['csv', 'xlsx', 'pdf'], partners: [{ id: 8, name: 'Partner A' }],
       ...(['subscription-revenue', 'customer-growth-retention', 'addon-sales'].includes(slug) && { customers: [{ id: 12, name: 'Customer A' }] }),
       ...(slug !== 'partner-performance' && { products: [{ id: 4, name: 'Product A' }] }),
@@ -106,12 +106,12 @@ const expectedValues = {
   'addon-sales': ['57'],
 };
 
-it('keeps the executive overview focused on six cards and one table', async () => {
+it('keeps the executive overview focused on tenant cards, partner performance and one table', async () => {
   mount(pages[0]);
   const total = await screen.findByText('Total tenants', { selector: 'p' });
-  expect(total.closest('.grid')?.children).toHaveLength(6);
+  expect(total.closest('.grid')?.children).toHaveLength(5);
   expect(screen.getAllByRole('table')).toHaveLength(1);
-  expect(screen.queryByText('Partner Performance')).toBeNull();
+  expect(screen.getByText('Partner Performance')).toBeTruthy();
 });
 
 it('uses the filtered product response for tenant classifications', async () => {
@@ -137,15 +137,22 @@ for (const page of pages) {
     const { requests, download } = mount(page);
     await screen.findByText('817');
     if (page[0] === 'customer-growth-retention') {
-      expect(screen.queryByText('Retention rate', { selector: 'p' })).toBeNull();
-      expect(screen.queryByText('Estimated lifetime revenue')).toBeNull();
+      expect(screen.getByText('Retention rate', { selector: 'p' })).toBeTruthy();
+      expect(screen.getByText('Estimated lifetime revenue')).toBeTruthy();
       expect(screen.getByText('-2')).toBeTruthy();
       expect(screen.getByText('12.5 days')).toBeTruthy();
       expect(screen.getByText('0%')).toBeTruthy();
     }
-    expect(screen.queryByText('Renewal rate', { selector: 'p' })).toBeNull();
-    expect(screen.queryByText('Trial tenants')).toBeNull();
-    expect(screen.queryByText('Free core tenants')).toBeNull();
+    if (['product-wise-reports', 'subscription-revenue'].includes(page[0])) {
+      expect(screen.getByText('Renewal rate', { selector: 'p' })).toBeTruthy();
+    }
+    if (page[0] === 'executive-dashboard') {
+      expect(screen.getByText('Trial tenants')).toBeTruthy();
+      expect(screen.getByText('Free core tenants')).toBeTruthy();
+    } else {
+      expect(screen.queryByText('Trial tenants')).toBeNull();
+      expect(screen.queryByText('Free core tenants')).toBeNull();
+    }
     const byCustomer = ['subscription-revenue', 'customer-growth-retention', 'addon-sales'].includes(page[0]);
     const byPartner = page[0] === 'partner-performance';
     await screen.findByText(byPartner ? 'Partner A' : 'Product A');
@@ -174,7 +181,7 @@ for (const page of pages) {
     });
     fireEvent.click(screen.getByText('Reset filters'));
     await screen.findByText('817');
-    expect((screen.getByLabelText('Date range') as HTMLSelectElement).value).toBe('last_30_days');
+    expect((screen.getByLabelText('Date range') as HTMLSelectElement).value).toBe('last_12_months');
     if (page[0] === 'product-wise-reports') {
       await waitFor(() => expect(document.querySelector('.recharts-line-curve')).toBeTruthy());
     }
@@ -185,7 +192,7 @@ for (const page of pages) {
     change(label, id);
     await waitFor(() => expect(exportButton().disabled).toBe(false));
     const scope = { [key]: id };
-    expect(Object.fromEntries(requests.at(-1)!.searchParams)).toEqual({ ...scope, date_range: 'last_30_days' });
+    expect(Object.fromEntries(requests.at(-1)!.searchParams)).toEqual({ ...scope, date_range: 'last_12_months' });
     if (page[0] === 'customer-growth-retention') {
       await screen.findByText('2 (100%)');
       expect(screen.getByText('1 (50%)')).toBeTruthy();
@@ -193,7 +200,7 @@ for (const page of pages) {
     fireEvent.click(exportButton());
     await waitFor(() => expect(download).toHaveBeenCalledWith(page[0] + '.csv'));
     const exported = requests.at(-1)!;
-    expect(Object.fromEntries(exported.searchParams)).toEqual({ ...scope, date_range: 'last_30_days', format: 'csv' });
+    expect(Object.fromEntries(exported.searchParams)).toEqual({ ...scope, date_range: 'last_12_months', format: 'csv' });
     if (byCustomer) {
       fireEvent.click(screen.getByText('Reset filters'));
       expect((screen.getByLabelText('Customer') as HTMLSelectElement).value).toBe('');

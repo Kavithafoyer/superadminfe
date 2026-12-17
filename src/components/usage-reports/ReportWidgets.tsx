@@ -42,16 +42,15 @@ const overviewIcons: Record<string, typeof Activity> = {
 export function Metrics({ data, fields, overview, secondary, fiveColumns }: {
   data: Dashboard; fields: Field[]; overview?: boolean; secondary?: Record<string, Field>; fiveColumns?: boolean;
 }) {
-  const cards = fields.flatMap(([key, label, unit]) => {
+  const cards = fields.map(([key, label, unit]) => {
     const value = metricValue(data.kpis[key], key, unit);
     const extra = secondary?.[key];
-    const other = extra && metricValue(data.kpis[extra[0]], extra[0], extra[2]);
-    if (value === null) {
-      return extra && other != null
-        ? [{ key: extra[0], label: extra[1], unit: extra[2], value: other, detail: undefined }] : [];
+    const other = extra ? metricValue(data.kpis[extra[0]], extra[0], extra[2]) : null;
+    if (value === null && extra && other != null) {
+      return { key: extra[0], label: extra[1], unit: extra[2], value: other as number | null, detail: undefined };
     }
-    const detail = extra && other != null ? { label: extra[1], value: display(other, extra[2]) } : undefined;
-    return [{ key, label, unit, value, detail }];
+    const detail = extra ? { label: extra[1], value: display(other, extra[2]) } : undefined;
+    return { key, label, unit, value, detail };
   });
   if (!cards.length) return null;
   if (overview) return <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
