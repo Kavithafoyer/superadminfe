@@ -179,8 +179,8 @@ export const platformConfigApi = {
     fetchFromApi('superadmin/GeneralSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
 
   // 11b. Organization Settings (existing CRMorganizationCRUD -> Userorganizationmaster)
-  getOrganizationSetting: (id?: number | string) =>
-    fetchFromApi(`useradmin/CRMorganizationCRUD/${id ? `?id=${id}` : ''}`),
+  getOrganizationSetting: (tenantId?: number | string) =>
+    fetchFromApi(`useradmin/CRMorganizationCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   saveOrganizationSetting: (payload: Record<string, any>) =>
     fetchFromApi('useradmin/CRMorganizationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
 
@@ -231,6 +231,7 @@ export const platformConfigApi = {
     fetchRootApi(`api/sa/notifications/events/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteNotificationEvent: (id: number | string) =>
     fetchRootApi(`api/sa/notifications/events/${id}/`, { method: 'DELETE' }),
+  getNotificationFeed: () => fetchRootApi('api/sa/notifications/feed/'),
 
   // 17. General Security, Session & Access, Data Protection, Compliance
   getGeneralSecuritySetting: (tenantId?: number | string) =>

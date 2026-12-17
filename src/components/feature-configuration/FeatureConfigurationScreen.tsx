@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 
 const STORAGE_KEY = "pegatto_feature_configuration_v1";
@@ -329,8 +330,8 @@ const STEPS = [
 
 export function FeatureConfigurationScreen() {
   const router = useRouter();
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [step, setStep] = useState(2);
-  const [selectedTenant, setSelectedTenant] = useState(TENANTS[0]);
   const [selectedModule, setSelectedModule] = useState(MODULES[0]);
   const [features, setFeatures] = useState<FeatureItem[]>(INITIAL_FEATURES);
   const [selectedFeatureId, setSelectedFeatureId] = useState(INITIAL_FEATURES[0].id);
@@ -361,6 +362,7 @@ export function FeatureConfigurationScreen() {
     const loadFeatureConfig = async () => {
       try {
         const res = await platformConfigApi.getFeatureConfiguration({
+          ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
           Module_Name: selectedModule,
           Feature_Name: currentFeature?.name || "Lead Management",
         });
@@ -428,7 +430,7 @@ export function FeatureConfigurationScreen() {
     };
     loadFeatureConfig();
     return () => { active = false; };
-  }, [selectedModule]);
+  }, [selectedModule, selectedTenantId]);
 
   const currentFeature = useMemo(
     () => features.find((f) => f.id === selectedFeatureId) ?? features[0],
@@ -489,11 +491,13 @@ export function FeatureConfigurationScreen() {
   const handleSaveAll = async (asDraft = false) => {
     try {
       const existing = await platformConfigApi.getFeatureConfiguration({
+        ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
         Module_Name: selectedModule,
         Feature_Name: currentFeature.name,
       });
       await platformConfigApi.saveFeatureConfiguration({
         ...(existing?.id ? { id: existing.id } : {}),
+        Tenant_Id: selectedTenantId,
         Module_Name: selectedModule,
         Feature_Name: currentFeature.name,
         Is_Enabled: currentFeature.status === "Enabled",
@@ -562,7 +566,7 @@ export function FeatureConfigurationScreen() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm focus:border-[#6222cc] focus:outline-none"
             >
-              {TENANTS.map((t) => (
+              {tenantList.map((t) => (
                 <option key={t} value={t}>
                   Tenant: {t}
                 </option>

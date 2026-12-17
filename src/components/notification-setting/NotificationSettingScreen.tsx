@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bell,
@@ -32,6 +32,14 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
@@ -229,14 +237,147 @@ type MainTab =
   | "delivery"
   | "logs";
 
+function EditableComboSelect({
+  value,
+  options,
+  onChange,
+  placeholder,
+  className = "",
+}: {
+  value: string;
+  options: string[];
+  onChange: (val: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filterMode, setFilterMode] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setFilterMode(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, []);
+
+  const filtered =
+    filterMode && value.trim()
+      ? options.filter((o) => o.toLowerCase().includes(value.toLowerCase()))
+      : options;
+  const list = filtered.length > 0 ? filtered : options;
+
+  return (
+    <div ref={ref} className={`relative ${className}`}>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => {
+          setOpen(true);
+          setFilterMode(false);
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setFilterMode(true);
+        }}
+        className="h-9 w-full rounded-lg border border-border bg-background pl-3 pr-8 text-xs focus:border-[#6222cc] focus:outline-none"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Toggle options"
+        onClick={() => {
+          setOpen((p) => !p);
+          setFilterMode(false);
+        }}
+        className="absolute right-0 top-0 flex h-9 w-8 items-center justify-center text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border bg-card py-1 text-xs shadow-lg"
+        >
+          {list.map((opt) => (
+            <li
+              key={opt}
+              role="option"
+              aria-selected={opt === value}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(opt);
+                setOpen(false);
+                setFilterMode(false);
+              }}
+              className={`cursor-pointer px-3 py-1.5 hover:bg-muted ${
+                opt === value ? "bg-[#6222cc]/10 font-semibold text-[#6222cc]" : ""
+              }`}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function NotificationSettingScreen() {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<MainTab>("general");
-  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [events, setEvents] = useState<NotificationEventItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All Events");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<NotificationEventItem | null>(null);
+  const [sysParamId, setSysParamId] = useState<number | null>(null);
+  const [sysParamConfig, setSysParamConfig] = useState<Record<string, any>>({});
+
+  // Custom Template Categories + Modals
+  const [customTplCategories, setCustomTplCategories] = useState<string[]>([]);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState<TemplateItem>({
+    id: "",
+    name: "",
+    category: "Tenant & User Management",
+    channels: ["Email", "In-App"],
+    subject: "",
+    body: "",
+    variables: ["{{UserName}}"],
+    status: "Active",
+    lastUpdated: "Just now",
+  });
+
+  // Channel Config & Delivery Rules & Logs
+  const [channelConfig, setChannelConfig] = useState({
+    smtpHost: "smtp.gmail.com",
+    smtpPort: "587",
+    fromEmail: "noreply@pegatto.in",
+    whatsappProvider: "Meta Cloud API",
+    whatsappSender: "",
+    smsGateway: "Twilio",
+    smsSenderId: "PEGATO",
+    pushProvider: "Firebase FCM",
+  });
+  const [deliveryRules, setDeliveryRules] = useState({
+    maxRetries: 3,
+    retryDelayMinutes: 5,
+    enableQuietHours: false,
+    quietStart: "22:00",
+    quietEnd: "07:00",
+    digestMode: "Instant",
+  });
+  const [feedLogs, setFeedLogs] = useState<any[]>([]);
+  const [logsSearch, setLogsSearch] = useState("");
 
   // General Settings states (Screenshot 3)
   const [prefs, setPrefs] = useState({
@@ -277,39 +418,105 @@ export function NotificationSettingScreen() {
   const [selectedTpl, setSelectedTpl] = useState<TemplateItem | null>(null);
   const [previewChannel, setPreviewChannel] = useState<"Email" | "WhatsApp" | "SMS" | "In-App">("Email");
 
+  const saveNotificationConfig = async (overrides: Record<string, any> = {}, successMsg = "Notification settings saved to database") => {
+    try {
+      const latestRes = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
+      const latestCfg = (latestRes?.Config_JSON && typeof latestRes.Config_JSON === "object"
+        ? latestRes.Config_JSON
+        : sysParamConfig) as Record<string, any>;
+      const recordId = latestRes?.id ?? sysParamId;
+      const nextNotif = {
+        prefs,
+        channelsState,
+        defaultRecipients,
+        notifTypes,
+        templates,
+        customTplCategories,
+        channelConfig,
+        deliveryRules,
+        ...overrides,
+      };
+      const nextConfigJson = {
+        ...latestCfg,
+        notifications: nextNotif,
+      };
+      const saved = await platformConfigApi.saveSystemParameterSetting({
+        ...(recordId ? { id: recordId } : {}),
+        Tenant_Id: selectedTenantId,
+        Config_JSON: nextConfigJson,
+      });
+      setSysParamId(saved?.id ?? recordId ?? null);
+      setSysParamConfig(saved?.Config_JSON ?? nextConfigJson);
+      toast.success(successMsg);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save notification settings to database");
+    }
+  };
+
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await platformConfigApi.getNotificationEvents();
+        const [evRes, sysRes, feedRes] = await Promise.allSettled([
+          platformConfigApi.getNotificationEvents(),
+          platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined),
+          platformConfigApi.getNotificationFeed(),
+        ]);
         if (!active) return;
-        const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
-        const mapped: NotificationEventItem[] = list.map((ev: any, idx: number) => ({
-          id: String(ev.id ?? ev.event_code ?? idx),
-          eventName: ev.event_name || ev.event_code || `Event ${idx + 1}`,
-          category: ev.app_name || "System & Compliance",
-          eventType: "System Event",
-          description: `${ev.event_name || ev.event_code} (${ev.model_name || "Platform"})`,
-          triggerType: "Instant",
-          whenToTrigger: ev.model_name || "Immediately on event",
-          durationValue: 0,
-          durationUnit: "Minutes",
-          condition: "Always",
-          channels: ["Email", "In-App"],
-          template: "Default Template",
-          priority: "Medium",
-          recipients: ["Super Admin"],
-          status: ev.is_active === false ? "Inactive" : "Active",
-        }));
-        if (mapped.length > 0) setEvents(mapped);
+        if (evRes.status === "fulfilled") {
+          const res = evRes.value;
+          const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+          const mapped: NotificationEventItem[] = list.map((ev: any, idx: number) => ({
+            id: String(ev.id ?? ev.event_code ?? idx),
+            eventName: ev.event_name || ev.event_code || `Event ${idx + 1}`,
+            category: ev.app_name || "System & Compliance",
+            eventType: "System Event",
+            description: `${ev.event_name || ev.event_code} (${ev.model_name || "Platform"})`,
+            triggerType: "Instant",
+            whenToTrigger: ev.model_name || "Immediately on event",
+            durationValue: 0,
+            durationUnit: "Minutes",
+            condition: "Always",
+            channels: ["Email", "In-App"],
+            template: "Default Template",
+            priority: "Medium",
+            recipients: ["Super Admin"],
+            status: ev.is_active === false ? "Inactive" : "Active",
+          }));
+          setEvents(mapped);
+        }
+        if (sysRes.status === "fulfilled" && sysRes.value) {
+          setSysParamId(sysRes.value.id ?? null);
+          const cfg = (sysRes.value.Config_JSON && typeof sysRes.value.Config_JSON === "object"
+            ? sysRes.value.Config_JSON
+            : {}) as Record<string, any>;
+          setSysParamConfig(cfg);
+          const n = cfg.notifications;
+          if (n && typeof n === "object") {
+            if (n.prefs) setPrefs((p) => ({ ...p, ...n.prefs }));
+            if (Array.isArray(n.channelsState)) setChannelsState(n.channelsState);
+            if (Array.isArray(n.defaultRecipients)) setDefaultRecipients(n.defaultRecipients);
+            if (Array.isArray(n.notifTypes)) setNotifTypes(n.notifTypes);
+            if (Array.isArray(n.templates)) setTemplates(n.templates);
+            if (Array.isArray(n.customTplCategories)) setCustomTplCategories(n.customTplCategories);
+            if (n.channelConfig) setChannelConfig((c) => ({ ...c, ...n.channelConfig }));
+            if (n.deliveryRules) setDeliveryRules((d) => ({ ...d, ...n.deliveryRules }));
+          }
+        }
+        if (feedRes.status === "fulfilled") {
+          const fList = Array.isArray(feedRes.value)
+            ? feedRes.value
+            : (feedRes.value?.results || feedRes.value?.data || []);
+          setFeedLogs(Array.isArray(fList) ? fList : []);
+        }
       } catch (err) {
-        console.error("Failed to load notification events:", err);
+        console.error("Failed to load notification settings:", err);
       }
     })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedTenantId]);
 
   const dynamicEventCategories = useMemo(
     () =>
@@ -323,17 +530,18 @@ export function NotificationSettingScreen() {
     [events]
   );
 
-  const dynamicTemplateCategories = useMemo(
-    () =>
-      TEMPLATE_CATEGORIES.map((cat) => ({
-        name: cat.name,
-        count:
-          cat.name === "All Templates"
-            ? templates.length
-            : templates.filter((t) => t.category === cat.name).length,
-      })),
-    [templates]
-  );
+  const dynamicTemplateCategories = useMemo(() => {
+    const baseNames = TEMPLATE_CATEGORIES.map((c) => c.name);
+    const tplCatNames = templates.map((t) => t.category).filter(Boolean);
+    const allNames = Array.from(new Set([...baseNames, ...customTplCategories, ...tplCatNames]));
+    return allNames.map((name) => ({
+      name,
+      count:
+        name === "All Templates"
+          ? templates.length
+          : templates.filter((t) => t.category === name).length,
+    }));
+  }, [templates, customTplCategories]);
 
   const filteredEvents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -524,14 +732,18 @@ export function NotificationSettingScreen() {
                         }
                         className="h-8 w-16 rounded border border-border bg-background px-2 text-center"
                       />
-                      <select
+                      <input
+                        type="text"
+                        list="retention-unit-options"
                         value={prefs.retentionUnit}
                         onChange={(e) => setPrefs({ ...prefs, retentionUnit: e.target.value })}
-                        className="h-8 rounded border border-border bg-background px-2"
-                      >
-                        <option value="Days">Days</option>
-                        <option value="Months">Months</option>
-                      </select>
+                        className="h-8 w-24 rounded border border-border bg-background px-2 text-xs"
+                      />
+                      <datalist id="retention-unit-options">
+                        <option value="Days" />
+                        <option value="Months" />
+                        <option value="Years" />
+                      </datalist>
                     </div>
                   </div>
                 </div>
@@ -730,7 +942,7 @@ export function NotificationSettingScreen() {
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => toast.success("Saved notification general settings")}
+                onClick={() => void saveNotificationConfig({}, "Saved notification general settings to database")}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0]"
               >
                 <Save className="h-3.5 w-3.5" />
@@ -777,7 +989,10 @@ export function NotificationSettingScreen() {
               </div>
               <button
                 type="button"
-                onClick={() => toast.info("Create Category dialog")}
+                onClick={() => {
+                  setNewCategoryName("");
+                  setCategoryModalOpen(true);
+                }}
                 className="inline-flex h-8 w-full items-center justify-center gap-1 rounded-lg border border-border font-medium hover:bg-muted"
               >
                 <Plus className="h-3.5 w-3.5 text-[#6222cc]" />
@@ -811,20 +1026,18 @@ export function NotificationSettingScreen() {
                     <button
                       type="button"
                       onClick={() => {
-                        const created: TemplateItem = {
+                        setTemplateDraft({
                           id: `tpl-${Date.now()}`,
-                          name: `Custom Template ${templates.length + 1}`,
-                          category: "Custom Templates",
+                          name: "",
+                          category: selectedTplCat === "All Templates" ? "Custom Templates" : selectedTplCat,
                           channels: ["Email", "In-App"],
-                          subject: "Custom Notification Subject",
-                          body: "Hello {{UserName}}, this is a custom notification.",
+                          subject: "",
+                          body: "Hello {{UserName}}, ",
                           variables: ["{{UserName}}"],
                           status: "Active",
-                          lastUpdated: "Just now",
-                        };
-                        setTemplates((prev) => [created, ...prev]);
-                        setSelectedTpl(created);
-                        toast.success(`Created "${created.name}"`);
+                          lastUpdated: new Date().toLocaleString(),
+                        });
+                        setTemplateModalOpen(true);
                       }}
                       className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#6222cc] px-3.5 font-medium text-white hover:bg-[#521bb0]"
                     >
@@ -885,28 +1098,27 @@ export function NotificationSettingScreen() {
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => setSelectedTpl(tpl)}
+                                title="Edit template"
+                                onClick={() => {
+                                  setSelectedTpl(tpl);
+                                  setTemplateDraft({ ...tpl });
+                                  setTemplateModalOpen(true);
+                                }}
                                 className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const dup = { ...tpl, id: `tpl-${Date.now()}`, name: `${tpl.name} Copy` };
-                                  setTemplates((prev) => [...prev, dup]);
-                                  toast.success(`Duplicated "${tpl.name}"`);
-                                }}
-                                className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (templates.length <= 1) return;
-                                  setTemplates((prev) => prev.filter((x) => x.id !== tpl.id));
-                                  toast.success(`Deleted "${tpl.name}"`);
+                                title="Delete template"
+                                onClick={async () => {
+                                  const nextTemplates = templates.filter((x) => x.id !== tpl.id);
+                                  setTemplates(nextTemplates);
+                                  if (selectedTpl?.id === tpl.id) setSelectedTpl(nextTemplates[0] ?? null);
+                                  await saveNotificationConfig(
+                                    { templates: nextTemplates },
+                                    `Deleted "${tpl.name}" from database`
+                                  );
                                 }}
                                 className="rounded p-1 hover:text-rose-600"
                               >
@@ -1131,22 +1343,85 @@ export function NotificationSettingScreen() {
           </div>
         )}
 
-        {/* Remaining tabs: Channel Configuration, Delivery Rules, Logs & History */}
-        {(activeTab === "channels" || activeTab === "delivery" || activeTab === "logs") && (
+        {/* Channel Configuration */}
+        {activeTab === "channels" && (
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4 text-xs">
-            <h2 className="text-sm font-semibold capitalize flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-[#6222cc]" />
-              {activeTab === "channels" && "Channel Configuration (SMTP, WhatsApp Business, SMS, Push)"}
-              {activeTab === "delivery" && "Delivery Rules & Retry Policies"}
-              {activeTab === "logs" && "Notification Logs & Delivery History"}
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <Share2 className="h-4 w-4 text-[#6222cc]" />
+              Channel Configuration (SMTP, WhatsApp Business, SMS, Push)
             </h2>
-            <p className="text-muted-foreground">
-              All notification channels and delivery rules are active and synchronized with Events &amp; Templates.
-            </p>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div>
+                <label className="mb-1 block font-medium">SMTP Host</label>
+                <input
+                  type="text"
+                  value={channelConfig.smtpHost}
+                  onChange={(e) => setChannelConfig({ ...channelConfig, smtpHost: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">SMTP Port</label>
+                <input
+                  type="text"
+                  value={channelConfig.smtpPort}
+                  onChange={(e) => setChannelConfig({ ...channelConfig, smtpPort: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">From Email</label>
+                <input
+                  type="email"
+                  value={channelConfig.fromEmail}
+                  onChange={(e) => setChannelConfig({ ...channelConfig, fromEmail: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">WhatsApp Provider</label>
+                <input
+                  type="text"
+                  list="wa-provider-list"
+                  value={channelConfig.whatsappProvider}
+                  onChange={(e) => setChannelConfig({ ...channelConfig, whatsappProvider: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+                <datalist id="wa-provider-list">
+                  <option value="Meta Cloud API" />
+                  <option value="Twilio WhatsApp" />
+                  <option value="Gupshup" />
+                </datalist>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">SMS Gateway</label>
+                <input
+                  type="text"
+                  list="sms-gateway-list"
+                  value={channelConfig.smsGateway}
+                  onChange={(e) => setChannelConfig({ ...channelConfig, smsGateway: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+                <datalist id="sms-gateway-list">
+                  <option value="Twilio" />
+                  <option value="MSG91" />
+                  <option value="AWS SNS" />
+                </datalist>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">SMS Sender ID</label>
+                <input
+                  type="text"
+                  value={channelConfig.smsSenderId}
+                  onChange={(e) => setChannelConfig({ ...channelConfig, smsSenderId: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+            </div>
             <div className="flex justify-end">
               <button
                 type="button"
-                onClick={() => toast.success("Saved configuration")}
+                onClick={() => void saveNotificationConfig({}, "Channel configuration saved to database")}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
               >
                 <Save className="h-3.5 w-3.5" />
@@ -1155,6 +1430,308 @@ export function NotificationSettingScreen() {
             </div>
           </div>
         )}
+
+        {/* Delivery Rules */}
+        {activeTab === "delivery" && (
+          <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4 text-xs">
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <Sliders className="h-4 w-4 text-[#6222cc]" />
+              Delivery Rules &amp; Retry Policies
+            </h2>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div>
+                <label className="mb-1 block font-medium">Max Retry Attempts</label>
+                <input
+                  type="number"
+                  value={deliveryRules.maxRetries}
+                  onChange={(e) => setDeliveryRules({ ...deliveryRules, maxRetries: Number(e.target.value) || 0 })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Retry Delay (Minutes)</label>
+                <input
+                  type="number"
+                  value={deliveryRules.retryDelayMinutes}
+                  onChange={(e) => setDeliveryRules({ ...deliveryRules, retryDelayMinutes: Number(e.target.value) || 1 })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Digest / Batch Mode</label>
+                <input
+                  type="text"
+                  list="digest-mode-list"
+                  value={deliveryRules.digestMode}
+                  onChange={(e) => setDeliveryRules({ ...deliveryRules, digestMode: e.target.value })}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+                <datalist id="digest-mode-list">
+                  <option value="Instant" />
+                  <option value="Hourly Digest" />
+                  <option value="Daily Summary" />
+                </datalist>
+              </div>
+              <div className="flex items-center justify-between rounded-lg border border-border p-3 md:col-span-3">
+                <div>
+                  <p className="font-semibold">Enable Quiet Hours</p>
+                  <p className="text-[11px] text-muted-foreground">Pause non-urgent notifications during off-hours ({deliveryRules.quietStart} – {deliveryRules.quietEnd})</p>
+                </div>
+                <ToggleSwitch
+                  checked={deliveryRules.enableQuietHours}
+                  onCheckedChange={(v) => setDeliveryRules({ ...deliveryRules, enableQuietHours: v })}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void saveNotificationConfig({}, "Delivery rules saved to database")}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save Changes
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Logs & History */}
+        {activeTab === "logs" && (
+          <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold flex items-center gap-2">
+                <History className="h-4 w-4 text-[#6222cc]" />
+                Notification Logs &amp; Delivery History ({feedLogs.length})
+              </h2>
+              <input
+                type="text"
+                value={logsSearch}
+                onChange={(e) => setLogsSearch(e.target.value)}
+                placeholder="Search notification logs..."
+                className="h-8 w-64 rounded-lg border border-border bg-background px-3"
+              />
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                    <th className="p-2">Title / Event</th>
+                    <th className="p-2">Message</th>
+                    <th className="p-2">Channel</th>
+                    <th className="p-2">Status</th>
+                    <th className="p-2">Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {feedLogs
+                    .filter((item) => {
+                      const q = logsSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        String(item.title || item.subject || "").toLowerCase().includes(q) ||
+                        String(item.message || item.body || "").toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 25)
+                    .map((item, idx) => (
+                      <tr key={item.id ?? idx}>
+                        <td className="p-2 font-semibold">{item.title || item.subject || item.event_name || "Notification"}</td>
+                        <td className="p-2 text-muted-foreground max-w-[360px] truncate">{item.message || item.body || "—"}</td>
+                        <td className="p-2">{item.channel || "In-App"}</td>
+                        <td className="p-2">
+                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                            {item.is_read ? "Read" : (item.status || "Delivered")}
+                          </span>
+                        </td>
+                        <td className="p-2 text-muted-foreground">{item.created_at ? new Date(item.created_at).toLocaleString() : "—"}</td>
+                      </tr>
+                    ))}
+                  {feedLogs.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="p-6 text-center text-muted-foreground">
+                        No notification delivery logs found in database yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Create Category Modal */}
+        <Dialog open={categoryModalOpen} onOpenChange={setCategoryModalOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Create Template Category</DialogTitle>
+              <DialogDescription>Add a new category to organize notification templates.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-2 text-xs">
+              <label className="block font-medium">Category Name *</label>
+              <input
+                type="text"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                placeholder="e.g. Onboarding Alerts"
+                className="h-9 w-full rounded-lg border border-border bg-background px-3"
+              />
+            </div>
+            <DialogFooter>
+              <button type="button" onClick={() => setCategoryModalOpen(false)} className="h-8 rounded-lg border border-border px-3 text-xs">Cancel</button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const trimmed = newCategoryName.trim();
+                  if (!trimmed) {
+                    toast.error("Category name is required");
+                    return;
+                  }
+                  const nextCats = Array.from(new Set([...customTplCategories, trimmed]));
+                  setCustomTplCategories(nextCats);
+                  setSelectedTplCat(trimmed);
+                  setCategoryModalOpen(false);
+                  await saveNotificationConfig({ customTplCategories: nextCats }, `Category "${trimmed}" saved to database`);
+                }}
+                className="h-8 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
+              >
+                Save Category
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Create / Edit Template Modal */}
+        <Dialog open={templateModalOpen} onOpenChange={setTemplateModalOpen}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>
+                {templates.some((t) => t.id === templateDraft.id)
+                  ? "Edit Notification Template"
+                  : "Create Notification Template"}
+              </DialogTitle>
+              <DialogDescription>Save template to the database for {selectedTenant}.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3 py-2 text-xs">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-medium">Template Name *</label>
+                  <input
+                    type="text"
+                    value={templateDraft.name}
+                    onChange={(e) => setTemplateDraft({ ...templateDraft, name: e.target.value })}
+                    placeholder="e.g. Welcome Email"
+                    className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Category *</label>
+                  <EditableComboSelect
+                    value={templateDraft.category}
+                    options={dynamicTemplateCategories
+                      .filter((c) => c.name !== "All Templates")
+                      .map((c) => c.name)}
+                    onChange={(val) => setTemplateDraft({ ...templateDraft, category: val })}
+                    placeholder="Type or select category"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block font-medium">Channels *</label>
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    {(["Email", "WhatsApp", "SMS", "In-App"] as const).map((ch) => (
+                      <label key={ch} className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={templateDraft.channels.includes(ch)}
+                          onChange={() => {
+                            const exists = templateDraft.channels.includes(ch);
+                            setTemplateDraft({
+                              ...templateDraft,
+                              channels: exists
+                                ? templateDraft.channels.filter((c) => c !== ch)
+                                : [...templateDraft.channels, ch],
+                            });
+                          }}
+                          className="accent-[#6222cc]"
+                        />
+                        <span>{ch}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block font-medium">Status</label>
+                  <EditableComboSelect
+                    value={templateDraft.status}
+                    options={["Active", "Inactive"]}
+                    onChange={(val) =>
+                      setTemplateDraft({
+                        ...templateDraft,
+                        status: val === "Inactive" ? "Inactive" : "Active",
+                      })
+                    }
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Subject *</label>
+                <input
+                  type="text"
+                  value={templateDraft.subject}
+                  onChange={(e) => setTemplateDraft({ ...templateDraft, subject: e.target.value })}
+                  placeholder="Notification subject line"
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-medium">Message Body *</label>
+                <textarea
+                  rows={3}
+                  value={templateDraft.body}
+                  onChange={(e) => setTemplateDraft({ ...templateDraft, body: e.target.value })}
+                  className="w-full rounded-lg border border-border bg-background p-2.5"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <button type="button" onClick={() => setTemplateModalOpen(false)} className="h-8 rounded-lg border border-border px-3 text-xs">Cancel</button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!templateDraft.name.trim() || !templateDraft.subject.trim()) {
+                    toast.error("Template Name and Subject are required");
+                    return;
+                  }
+                  if (templateDraft.channels.length === 0) {
+                    toast.error("Select at least one notification channel");
+                    return;
+                  }
+                  const updatedDraft: TemplateItem = {
+                    ...templateDraft,
+                    lastUpdated: new Date().toLocaleString(),
+                  };
+                  const exists = templates.some((t) => t.id === updatedDraft.id);
+                  const nextTemplates = exists
+                    ? templates.map((t) => (t.id === updatedDraft.id ? updatedDraft : t))
+                    : [updatedDraft, ...templates];
+                  setTemplates(nextTemplates);
+                  setSelectedTpl(updatedDraft);
+                  setSelectedTplCat("All Templates");
+                  setTemplateModalOpen(false);
+                  await saveNotificationConfig(
+                    { templates: nextTemplates },
+                    `Template "${updatedDraft.name}" saved to database`
+                  );
+                }}
+                className="h-8 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
+              >
+                Save Template
+              </button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
