@@ -1,17 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Calendar, ChevronDown, Download, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
-
-export type DateRangeOption = 'last_30_days' | 'last_90_days' | 'last_12_months' | 'ytd';
-
-export const DATE_RANGE_LABELS: Record<DateRangeOption, string> = {
-  last_30_days: 'Last 30 Days  (02 Nov – 01 Dec 2026)',
-  last_90_days: 'Last 90 Days  (02 Sep – 01 Dec 2026)',
-  last_12_months: 'Last 12 Months  (Dec 2025 – Nov 2026)',
-  ytd: 'Year to Date  (Jan 2026 – Dec 2026)',
-};
 
 export function exportCsv(filename: string, headers: string[], rows: (string | number)[][]) {
   const escape = (val: string | number) => {
@@ -33,73 +24,9 @@ export function exportCsv(filename: string, headers: string[], rows: (string | n
   URL.revokeObjectURL(url);
 }
 
-interface ReportsHeaderProps {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  dateRange: DateRangeOption;
-  onDateRangeChange: (val: DateRangeOption) => void;
-  onExport: () => void;
-}
-
-export function ReportsHeader({
-  icon,
-  title,
-  subtitle,
-  dateRange,
-  onDateRangeChange,
-  onExport,
-}: ReportsHeaderProps) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-start gap-3">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-100 to-indigo-50 text-[#6222cc] shadow-sm ring-1 ring-violet-200/60">
-          {icon}
-        </div>
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-            <span className="text-slate-700 font-semibold">Reports &amp; Analytics</span>{' '}
-            <span className="text-slate-400 font-normal">&gt;</span>{' '}
-            <span>{title}</span>
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500 sm:text-sm">{subtitle}</p>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="relative">
-          <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
-          <select
-            aria-label="Date range"
-            value={dateRange}
-            onChange={(e) => onDateRangeChange(e.target.value as DateRangeOption)}
-            className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-xs font-medium text-slate-700 shadow-sm transition hover:border-slate-300 focus:border-violet-400 focus:outline-none sm:text-sm"
-          >
-            {Object.entries(DATE_RANGE_LABELS).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        </div>
-
-        <button
-          type="button"
-          onClick={onExport}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-violet-200 bg-white px-3.5 text-xs font-semibold text-[#6222cc] shadow-sm transition hover:bg-violet-50 sm:text-sm"
-        >
-          <Download className="h-4 w-4" />
-          Export
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export type KpiTone = 'violet' | 'emerald' | 'sky' | 'amber' | 'rose' | 'slate';
 
-const TONE_CLASSES: Record<KpiTone, { card: string; icon: string }> = {
+export const TONE_CLASSES: Record<KpiTone, { card: string; icon: string }> = {
   violet: {
     card: 'from-violet-50/90 via-purple-50/50 to-white border-violet-100/80',
     icon: 'bg-violet-100 text-[#6222cc]',
@@ -164,11 +91,11 @@ export function KpiTile({
         {icon}
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[11px] font-medium text-slate-500">{label}</p>
+        <p className="text-[11px] font-medium text-slate-500">{label}</p>
         <div className="mt-0.5 flex items-baseline gap-2">
           <span
             className={cn(
-              'font-bold tracking-tight text-slate-900',
+              'min-w-0 break-words font-bold tracking-tight text-slate-900',
               compact ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'
             )}
           >

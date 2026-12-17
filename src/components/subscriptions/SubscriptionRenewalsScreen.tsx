@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   useGetSubscriptionsListQuery,
   useGetRenewalDueListQuery,
@@ -139,7 +139,8 @@ export function SubscriptionRenewalsScreen() {
 
   const [selectedRenewalId, setSelectedRenewalId] = useState<string>('');
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
-  const [detailTab, setDetailTab] = useState<'overview' | 'usage' | 'invoice' | 'payment' | 'reminders'>('overview');
+  const requestedTab = useSearchParams().get('tab');
+  const [detailTab, setDetailTab] = useState<'overview' | 'usage' | 'invoice' | 'payment' | 'reminders'>(requestedTab === 'reminders' ? 'reminders' : 'overview');
 
   // Trial Action Modal State
   const [trialModal, setTrialModal] = useState<null | 'extend' | 'convert'>(null);
@@ -711,9 +712,15 @@ export function SubscriptionRenewalsScreen() {
         Subject: reminderSubject.trim() || undefined,
         Message: reminderMessage.trim() || undefined,
       }).unwrap();
-      toast.success(
-        res?.Message || res?.message || `Renewal reminder sent for ${selectedRenewal.subscriptionNo}`
-      );
+      const delivery = res?.Data?.Status;
+      if (delivery !== 'sent') {
+        toast.error(delivery === 'partial'
+          ? 'Reminder delivered on one channel only. Check the reminder log.'
+          : 'Reminder delivery could not be confirmed. Check the reminder log.');
+        refetchRenewalDetail();
+        return;
+      }
+      toast.success('Reminder sent for ' + selectedRenewal.subscriptionNo);
       setReminderSubject('');
       setReminderMessage('');
       refetchRenewalDetail();

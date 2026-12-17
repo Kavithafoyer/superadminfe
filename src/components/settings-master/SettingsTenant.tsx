@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
 
-export const TENANTS = ['Foyer Technology Pvt. Ltd.', 'Aana Solutions', 'NOVAC Technologies', 'Vyabi Solutions'];
+export const TENANTS: string[] = [];
 
 interface SettingsTenantContextValue {
   tenant: string;
@@ -16,7 +16,7 @@ interface SettingsTenantContextValue {
 
 const SettingsTenant = createContext<SettingsTenantContextValue>({
   tenant: TENANTS[0],
-  setTenant: (_name: string) => {},
+  setTenant: (_name: string) => { },
   tenants: TENANTS,
   tenantId: null,
 });

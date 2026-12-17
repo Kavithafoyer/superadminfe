@@ -47,6 +47,7 @@ export interface StandardInvoiceData {
   Amount_Excl_Tax?: string | number;
   amountExclTax?: number;
   Tax_Percentage?: string | number;
+  taxPercentage?: number;
   Tax_Amount?: string | number;
   gst18?: number;
   Total_Amount?: string | number;
@@ -135,7 +136,7 @@ function normalizeInvoiceView(invoice: StandardInvoiceData, companyDetails?: Com
   const customerEmail = invoice.customer_email || invoice.Sent_To_Email || '';
   const customerGstin = invoice.customer_gstin || '';
 
-  const taxPct = Number(invoice.Tax_Percentage ?? 18);
+  const taxPct = Number(invoice.Tax_Percentage ?? invoice.taxPercentage ?? 0);
   const exclTax = Number(invoice.Amount_Excl_Tax ?? invoice.amountExclTax ?? 0);
   const taxAmt = Number(invoice.Tax_Amount ?? invoice.gst18 ?? 0);
   const grandTotal = Number(invoice.Total_Amount ?? invoice.amount ?? 0);
@@ -169,7 +170,7 @@ function normalizeInvoiceView(invoice: StandardInvoiceData, companyDetails?: Com
   const amountPaid =
     invoice.amount_paid !== undefined ? Number(invoice.amount_paid) : isPaid ? grandTotal : 0;
   const balanceDue = Math.max(0, grandTotal - amountPaid);
-  const taxMode = invoice.tax_mode || 'CGST_SGST';
+  const taxMode = invoice.tax_mode;
   const halfTax = Number((taxAmt / 2).toFixed(2));
 
   return {
@@ -374,20 +375,20 @@ export function StandardInvoiceTemplate({ invoice, companyDetails }: StandardInv
             <span>Taxable Amount</span>
             <span className="tabular-nums">{formatMoney(v.taxableAmount, v.sym)}</span>
           </div>
-          {v.taxMode === 'IGST' ? (
+          {v.taxMode !== 'CGST_SGST' ? (
             <div className="flex justify-between text-slate-600">
-              <span>IGST ({v.taxPct}%)</span>
+              <span>{v.taxMode === 'IGST' ? 'IGST' : 'Tax'} ({v.taxPct}%)</span>
               <span className="tabular-nums">{formatMoney(v.taxAmt, v.sym)}</span>
             </div>
           ) : (
             <>
               <div className="flex justify-between text-slate-600">
-                <span>CGST ({(v.taxPct / 2).toFixed(1)}%)</span>
+                <span>CGST ({v.taxPct / 2}%)</span>
                 <span className="tabular-nums">{formatMoney(v.halfTax, v.sym)}</span>
               </div>
               <div className="flex justify-between text-slate-600">
-                <span>SGST ({(v.taxPct / 2).toFixed(1)}%)</span>
-                <span className="tabular-nums">{formatMoney(v.halfTax, v.sym)}</span>
+                <span>SGST ({v.taxPct / 2}%)</span>
+                <span className="tabular-nums">{formatMoney(v.taxAmt - v.halfTax, v.sym)}</span>
               </div>
             </>
           )}
@@ -469,10 +470,10 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
     .join('');
 
   const taxRowsHtml =
-    v.taxMode === 'IGST'
-      ? `<div><span>IGST (${v.taxPct}%)</span><span>${formatMoney(v.taxAmt, v.sym)}</span></div>`
-      : `<div><span>CGST (${(v.taxPct / 2).toFixed(1)}%)</span><span>${formatMoney(v.halfTax, v.sym)}</span></div>
-         <div><span>SGST (${(v.taxPct / 2).toFixed(1)}%)</span><span>${formatMoney(v.halfTax, v.sym)}</span></div>`;
+    v.taxMode !== 'CGST_SGST'
+      ? `<div><span>${v.taxMode === 'IGST' ? 'IGST' : 'Tax'} (${v.taxPct}%)</span><span>${formatMoney(v.taxAmt, v.sym)}</span></div>`
+      : `<div><span>CGST (${v.taxPct / 2}%)</span><span>${formatMoney(v.halfTax, v.sym)}</span></div>
+         <div><span>SGST (${v.taxPct / 2}%)</span><span>${formatMoney(v.taxAmt - v.halfTax, v.sym)}</span></div>`;
 
   win.document.write(`
     <!doctype html>

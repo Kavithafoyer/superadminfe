@@ -58,8 +58,12 @@ function getApiErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+export interface EmailConfigsScreenProps {
+  embedded?: boolean;
+}
+
 /** SMTP email configuration management screen with table, drawer CRUD, test email, and delete confirmation. */
-export function EmailConfigsScreen() {
+export function EmailConfigsScreen({ embedded = false }: EmailConfigsScreenProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingConfig, setEditingConfig] = useState<CmsEmailConfig | null>(null);
   const [testingConfig, setTestingConfig] = useState<CmsEmailConfig | null>(null);
@@ -97,27 +101,43 @@ export function EmailConfigsScreen() {
   }
 
   return (
-    <section className="space-y-6">
-      <CmsPageHeader
-        title="Email Configs"
-        description="Manage encrypted SMTP profiles used for website notifications, newsletters, and careers emails."
-        badge="email-configs"
-        breadcrumbs={[
-          { label: 'Website CMS' },
-          { label: 'Foyertech Website', href: '/website-cms/foyertech/pages' },
-          { label: 'Email Configs' },
-        ]}
-        actions={
+    <section className={embedded ? 'space-y-4' : 'space-y-6'}>
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted-foreground">
+            Manage encrypted SMTP profiles used for website notifications, newsletters, and careers emails.
+          </p>
           <Button
             type="button"
             onClick={handleOpenCreate}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
+            className="ml-auto bg-primary text-primary-foreground hover:bg-primary/90"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             + Add SMTP Profile
           </Button>
-        }
-      />
+        </div>
+      ) : (
+        <CmsPageHeader
+          title="Email Configs"
+          description="Manage encrypted SMTP profiles used for website notifications, newsletters, and careers emails."
+          badge="email-configs"
+          breadcrumbs={[
+            { label: 'Website CMS' },
+            { label: 'Foyertech Website', href: '/website-cms/foyertech/pages' },
+            { label: 'Email Configs' },
+          ]}
+          actions={
+            <Button
+              type="button"
+              onClick={handleOpenCreate}
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              + Add SMTP Profile
+            </Button>
+          }
+        />
+      )}
 
       {isLoading ? (
         <Card className="border-border bg-card">

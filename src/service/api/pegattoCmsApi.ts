@@ -1,4 +1,5 @@
 import { baseApi } from "../baseApi";
+import { type CmsDocumentSchema } from "./foyertechCmsApi";
 
 /** Client-side upload limit for Pegatto CMS images (2 MB). */
 export const PEGATTO_MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -176,7 +177,14 @@ export interface PegattoMediaRef {
 }
 
 export interface PegattoMediaReference {
-  type: "author" | "post" | "post_inline" | "landing_page" | "product_demo";
+  type:
+    | "author"
+    | "post"
+    | "post_inline"
+    | "landing_page"
+    | "product_demo"
+    | "page"
+    | "product_page";
   id: number;
   slug: string | null;
   title: string;
@@ -761,6 +769,38 @@ export interface PegattoEmailSettingsPayload {
   notify_comments?: boolean;
 }
 
+export interface PegattoAllSchemasResponse {
+  pages: Record<string, CmsDocumentSchema>;
+  product: CmsDocumentSchema;
+}
+
+export interface PegattoPageSummary {
+  id: number;
+  slug: string;
+  title: string;
+  updated_at: string;
+  updated_by: number | null;
+}
+
+export interface PegattoPageDetail extends PegattoPageSummary {
+  content: Record<string, unknown>;
+  resolved_media: Record<string, PegattoMediaRef>;
+  revalidation?: PegattoRevalidationResult;
+}
+
+export interface PegattoProductPageSummary extends PegattoPageSummary {
+  display_order: number;
+}
+
+export interface PegattoProductPageDetail extends PegattoPageDetail {
+  display_order: number;
+}
+
+export interface PegattoPatchDocumentPayload {
+  title?: string;
+  content?: Record<string, unknown>;
+}
+
 /** Validate media file extension/MIME and enforce 2 MB image / 80 MB video limits before upload. */
 export function validatePegattoMediaFile(file: File): string | null {
   if (!file || file.size <= 0) {
@@ -854,12 +894,35 @@ type PegattoListTagType =
   | "PegattoCmsNewsletter"
   | "PegattoCmsAssessmentTemplates"
   | "PegattoCmsAssessmentSubmissions"
-  | "PegattoCmsEmailConfigs";
+  | "PegattoCmsEmailConfigs"
+  | "PegattoCmsPages"
+  | "PegattoCmsProductPages";
+
+type PegattoSlugTagType = "PegattoCmsPages" | "PegattoCmsProductPages";
 
 function listTags(tagType: PegattoListTagType, items?: { id: number }[]) {
   const base = [{ type: tagType, id: "LIST" as const }];
   if (!items) return base;
   return [...items.map((item) => ({ type: tagType, id: item.id })), ...base];
+}
+
+function slugListTags(tagType: PegattoSlugTagType, items?: { slug: string }[]) {
+  const base = [{ type: tagType, id: "LIST" as const }];
+  if (!items) return base;
+  return [...items.map((item) => ({ type: tagType, id: item.slug })), ...base];
+}
+
+function slugPatchTags(
+  tagType: PegattoSlugTagType,
+  error: unknown,
+  slug: string,
+) {
+  return error
+    ? []
+    : [
+        { type: tagType, id: slug },
+        { type: tagType, id: "LIST" as const },
+      ];
 }
 
 function itemMutationTags(
@@ -927,6 +990,8 @@ export const pegattoCmsApi = baseApi.injectEndpoints({
           "PegattoCmsPosts",
           "PegattoCmsLandingPages",
           "PegattoCmsProductDemos",
+          "PegattoCmsPages",
+          "PegattoCmsProductPages",
         ]),
     }),
     deletePegattoMedia: builder.mutation<void, { id: number; force?: boolean }>({
@@ -940,6 +1005,8 @@ export const pegattoCmsApi = baseApi.injectEndpoints({
           "PegattoCmsPosts",
           "PegattoCmsLandingPages",
           "PegattoCmsProductDemos",
+          "PegattoCmsPages",
+          "PegattoCmsProductPages",
         ]),
     }),
 
@@ -1433,6 +1500,56 @@ export const pegattoCmsApi = baseApi.injectEndpoints({
       invalidatesTags: (_result, error) =>
         error ? [] : ["PegattoCmsEmailSettings"],
     }),
+
+    // Schemas, Pages & Product Pages
+    getPegattoSchemas: builder.query<PegattoAllSchemasResponse, void>({
+      query: () => `${PEGATTO_ADMIN_BASE}/schemas/`,
+      providesTags: ["PegattoCmsSchemas"],
+    }),
+    getPegattoPages: builder.query<PegattoPageSummary[], void>({
+      query: () => `${PEGATTO_ADMIN_BASE}/pages/`,
+      providesTags: (result) => slugListTags("PegattoCmsPages", result),
+    }),
+    getPegattoPage: builder.query<PegattoPageDetail, string>({
+      query: (slug) => `${PEGATTO_ADMIN_BASE}/pages/${slug}/`,
+      providesTags: (_result, _error, slug) => [
+        { type: "PegattoCmsPages", id: slug },
+      ],
+    }),
+    patchPegattoPage: builder.mutation<
+      PegattoPageDetail,
+      { slug: string; body: PegattoPatchDocumentPayload }
+    >({
+      query: ({ slug, body }) => ({
+        url: `${PEGATTO_ADMIN_BASE}/pages/${slug}/`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: (_result, error, { slug }) =>
+        slugPatchTags("PegattoCmsPages", error, slug),
+    }),
+    getPegattoProductPages: builder.query<PegattoProductPageSummary[], void>({
+      query: () => `${PEGATTO_ADMIN_BASE}/product-pages/`,
+      providesTags: (result) => slugListTags("PegattoCmsProductPages", result),
+    }),
+    getPegattoProductPage: builder.query<PegattoProductPageDetail, string>({
+      query: (slug) => `${PEGATTO_ADMIN_BASE}/product-pages/${slug}/`,
+      providesTags: (_result, _error, slug) => [
+        { type: "PegattoCmsProductPages", id: slug },
+      ],
+    }),
+    patchPegattoProductPage: builder.mutation<
+      PegattoProductPageDetail,
+      { slug: string; body: PegattoPatchDocumentPayload }
+    >({
+      query: ({ slug, body }) => ({
+        url: `${PEGATTO_ADMIN_BASE}/product-pages/${slug}/`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: (_result, error, { slug }) =>
+        slugPatchTags("PegattoCmsProductPages", error, slug),
+    }),
   }),
 });
 
@@ -1491,4 +1608,11 @@ export const {
   useTestPegattoEmailConfigMutation,
   useGetPegattoEmailSettingsQuery,
   useUpdatePegattoEmailSettingsMutation,
+  useGetPegattoSchemasQuery,
+  useGetPegattoPagesQuery,
+  useGetPegattoPageQuery,
+  usePatchPegattoPageMutation,
+  useGetPegattoProductPagesQuery,
+  useGetPegattoProductPageQuery,
+  usePatchPegattoProductPageMutation,
 } = pegattoCmsApi;

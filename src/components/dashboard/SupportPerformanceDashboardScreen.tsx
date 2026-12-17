@@ -28,73 +28,60 @@ import {
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { DonutBreakdownCard, exportRowsToCsv } from './SupportDashboardShared';
+import { DonutBreakdownCard } from './SupportDashboardShared';
 
-const DAILY_TREND = [
-  { day: 'Nov 1', created: 52, resolved: 44 },
-  { day: 'Nov 5', created: 68, resolved: 60 },
-  { day: 'Nov 10', created: 66, resolved: 58 },
-  { day: 'Nov 15', created: 64, resolved: 54 },
-  { day: 'Nov 20', created: 62, resolved: 50 },
-  { day: 'Nov 25', created: 80, resolved: 69 },
-  { day: 'Nov 30', created: 60, resolved: 53 },
-];
+import {
+  useGetSupportPerformanceDashboardQuery,
+  useGetSupportPerformanceFiltersQuery,
+  useExportSupportPerformanceMutation,
+  type PerformanceParams, type SupportFormat,
+} from '@/service/api/supportDashboardsApi';
 
-const STATUS_SLICES = [
-  { name: 'Resolved', value: 1156, color: '#6d28d9', labelText: 'Resolved – 1,156 (92.6%)' },
-  { name: 'In Progress', value: 62, color: '#3b82f6', labelText: 'In Progress – 62 (5.0%)' },
-  { name: 'On Hold', value: 18, color: '#facc15', labelText: 'On Hold – 18 (1.4%)' },
-  { name: 'Reopened', value: 12, color: '#ef4444', labelText: 'Reopened – 12 (1.0%)' },
-];
+const field = 'h-9 max-w-48 rounded-lg border bg-white dark:bg-slate-900 px-2 text-xs';
+const colors = ['#6d28d9', '#22c55e', '#eab308', '#2563eb', '#ec4899', '#0891b2', '#64748b'];
 
-const SLA_TREND = [
-  { day: 'Nov 1', sla: 92.0 },
-  { day: 'Nov 5', sla: 92.8 },
-  { day: 'Nov 10', sla: 94.7 },
-  { day: 'Nov 15', sla: 94.9 },
-  { day: 'Nov 20', sla: 95.1 },
-  { day: 'Nov 25', sla: 96.0 },
-  { day: 'Nov 30', sla: 96.2 },
-];
+function range(days: number) {
+  const end = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const start = new Date(end + 'T00:00:00Z');
+  start.setUTCDate(start.getUTCDate() - days + 1);
+  return { start_date: start.toISOString().slice(0, 10), end_date: end };
+}
 
-const CATEGORY_BREAKDOWN = [
-  { name: 'Technical Issue', pct: 32, count: 399, color: 'bg-[#6d28d9]' },
-  { name: 'How To / Usage', pct: 20, count: 250, color: 'bg-[#8b5cf6]' },
-  { name: 'Bug / Defect', pct: 16, count: 200, color: 'bg-[#a78bfa]' },
-  { name: 'Configuration', pct: 12, count: 150, color: 'bg-[#a78bfa]' },
-  { name: 'Product Query', pct: 10, count: 125, color: 'bg-[#c4b5fd]' },
-  { name: 'Others', pct: 10, count: 124, color: 'bg-[#c4b5fd]' },
-];
-
-const TEAM_ROWS = [
-  { initials: 'KR', bg: 'bg-purple-100 text-[#6222cc]', name: 'Karthik R', assigned: 286, resolved: 272, avgRes: '4.1 hrs', sla: '97.2%' },
-  { initials: 'PS', bg: 'bg-indigo-100 text-indigo-700', name: 'Priya S', assigned: 248, resolved: 235, avgRes: '4.5 hrs', sla: '96.8%' },
-  { initials: 'SM', bg: 'bg-rose-100 text-rose-700', name: 'Suresh M', assigned: 231, resolved: 214, avgRes: '4.9 hrs', sla: '95.7%' },
-  { initials: 'AV', bg: 'bg-amber-100 text-amber-700', name: 'Anitha V', assigned: 180, resolved: 169, avgRes: '4.6 hrs', sla: '96.1%' },
-  { initials: 'VP', bg: 'bg-purple-100 text-[#6222cc]', name: 'Vignesh P', assigned: 142, resolved: 134, avgRes: '4.8 hrs', sla: '95.1%' },
-];
-
-const INSIGHTS = [
-  { prefix: 'SLA compliance at ', bold: '96.2%', suffix: ' (↑ 2.8 pp)' },
-  { prefix: 'Average resolution time ', bold: 'improved by 32%', suffix: '' },
-  { prefix: 'Ticket volume increased by ', bold: '12%', suffix: ' vs. previous period' },
-  { prefix: '', bold: '92.6%', suffix: ' of tickets resolved within SLA' },
-  { prefix: '', bold: 'Technical Issues', suffix: ' is the top category (32%)' },
-];
+function display(value: number | null | undefined, unit = '') {
+  return value == null ? '—' : value.toLocaleString('en-IN') + unit;
+}
 
 export function SupportPerformanceDashboardScreen() {
-  const [period, setPeriod] = useState('Last 30 Days');
-  const [product, setProduct] = useState('All Products');
-  const [group, setGroup] = useState('All Groups');
+  const [period, setPeriod] = useState('30');
+  const [filters, setFilters] = useState<PerformanceParams>(() => ({ ...range(30), support_type: 'all' }));
+  const [format, setFormat] = useState<SupportFormat>('csv');
+  const { start_date, end_date } = filters;
+  const invalid = !start_date || !end_date || start_date < '1900-01-01' || start_date > end_date ||
+    Date.parse(end_date) - Date.parse(start_date) > 3660 * 86400000;
+  const options = useGetSupportPerformanceFiltersQuery();
+  const dashboard = useGetSupportPerformanceDashboardQuery(filters, { skip: invalid, refetchOnMountOrArgChange: true });
+  const [download, { isLoading: exporting }] = useExportSupportPerformanceMutation();
+  const data = dashboard.currentData;
 
-  const handleExport = () => {
-    exportRowsToCsv(
-      'support-performance.csv',
-      ['Agent', 'Assigned', 'Resolved', 'Avg. Resolution', 'SLA %'],
-      TEAM_ROWS.map((r) => [r.name, r.assigned, r.resolved, r.avgRes, r.sla])
-    );
-    toast.success('Support Performance exported to CSV');
-  };
+  async function handleExport() {
+    try {
+      await download({ ...filters, format }).unwrap();
+    } catch {
+      toast.error('Could not download support performance. Please retry.');
+    }
+  }
+
+  function metric(key: keyof NonNullable<typeof data>['kpis'], unit = '') {
+    const delta = data?.changes[key];
+    const inverse = key === 'avg_assignment_minutes' || key === 'avg_resolution_hours';
+    const neutral = !delta || key === 'total_tickets' || key === 'in_progress';
+    return {
+      value: display(data?.kpis[key], unit),
+      pill: delta == null ? '—' : (delta > 0 ? '+' : '') + delta + (key === 'sla_compliance' ? ' pp' : '%'),
+      pillClass: neutral ? 'bg-slate-100 text-slate-600' :
+        (inverse ? delta < 0 : delta > 0) ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700',
+    };
+  }
 
   return (
     <div className="flex flex-col gap-4 w-full pb-8">
@@ -114,103 +101,98 @@ export function SupportPerformanceDashboardScreen() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-end gap-2.5 shrink-0">
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold text-slate-500">Period</span>
-            <select
-              value={period}
-              onChange={(e) => setPeriod(e.target.value)}
-              className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-              <option value="Last 30 Days">Last 30 Days</option>
-              <option value="Last 7 Days">Last 7 Days</option>
-              <option value="Last 90 Days">Last 90 Days</option>
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold text-slate-500">Product</span>
-            <select
-              value={product}
-              onChange={(e) => setProduct(e.target.value)}
-              className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-              <option value="All Products">All Products</option>
-              <option value="Education">Education</option>
-              <option value="CRM">CRM</option>
-              <option value="Retail">Retail</option>
-            </select>
-          </div>
-
-          <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold text-slate-500">Support Group</span>
-            <select
-              value={group}
-              onChange={(e) => setGroup(e.target.value)}
-              className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer"
-            >
-              <option value="All Groups">All Groups</option>
-              <option value="Tier 1">Tier 1</option>
-              <option value="Tier 2">Tier 2</option>
-              <option value="Implementation">Implementation</option>
-            </select>
-          </div>
-
-          <Button
-            type="button"
-            onClick={handleExport}
-            className="h-9 px-4 text-xs font-semibold bg-[#6222cc] hover:bg-[#5219b0] text-white gap-1.5 rounded-lg cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export
+        <div className="flex flex-wrap items-center gap-2">
+          <select aria-label="Export format" className={field} value={format}
+            onChange={e => setFormat(e.target.value as SupportFormat)}>
+            <option value="csv">CSV</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="pdf">PDF</option>
+          </select>
+          <Button disabled={invalid || !data || dashboard.isError || exporting || dashboard.isFetching}
+            onClick={handleExport} className="bg-[#6222cc] text-white">
+            <Download className="h-4 w-4" /> {exporting ? 'Exporting…' : 'Export'}
           </Button>
         </div>
       </div>
-
+      <div className="flex flex-wrap items-center gap-3 p-3 border rounded-xl text-xs bg-white dark:bg-slate-900">
+        <select aria-label="Period" className={field} value={period} onChange={e => {
+          setPeriod(e.target.value);
+          if (e.target.value) setFilters({ ...filters, ...range(Number(e.target.value)) });
+        }}>
+          {[7, 30, 90].map(days => <option key={days} value={days}>Last {days} days</option>)}
+          <option value="">Custom dates</option>
+        </select>
+        {(['start_date', 'end_date'] as const).map(key => (
+          <label key={key} className="flex items-center gap-2">
+            {key === 'start_date' ? 'From' : 'To'}
+            <input type="date" className={field} required value={filters[key]} min="1900-01-01"
+              onChange={e => { setPeriod(''); setFilters({ ...filters, [key]: e.target.value }); }} />
+          </label>
+        ))}
+        <select aria-label="Support type" className={field} value={filters.support_type}
+          onChange={e => setFilters({ ...filters, support_type: e.target.value })}>
+          <option value="all">All support</option>
+          <option value="customer">Customer</option>
+          <option value="partner">Partner</option>
+        </select>
+        {([
+          ['product_id', 'Product', options.data?.products],
+          ['group', 'Group', options.data?.groups.map(name => ({ id: name, name }))],
+          ['agent_id', 'Agent', options.data?.agents],
+        ] as const).map(([key, label, items]) => (
+          <select key={key} aria-label={label} className={field} disabled={!items} value={filters[key] ?? ''}
+            onChange={e => setFilters({ ...filters, [key]: e.target.value || undefined })}>
+            <option value="">All {label.toLowerCase()}s</option>
+            {items?.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        ))}
+        <Button variant="outline" onClick={() => {
+          setFilters({ ...range(30), support_type: 'all' });
+          setPeriod('30');
+        }}>Reset</Button>
+        {options.isError && <div role="alert">Could not load filters. <Button onClick={() => options.refetch()}>Retry</Button></div>}
+      </div>
+      {invalid ? <p role="alert">Choose valid dates in order, up to 3,661 days apart inclusive.</p>
+        : dashboard.isError ? <p role="alert">Could not load support performance. <Button onClick={() => dashboard.refetch()}>Retry</Button></p>
+        : !data ? <p role="status">Loading support performance…</p>
+        : !data.kpis.total_tickets ? <p role="status">No tickets for these filters.</p>
+        : <>
+      <p className="text-xs text-slate-500">
+        Tickets grouped by creation date. Changes compare the preceding period of equal length.
+        SLA measures eligible fixed tickets closed by their due date.
+      </p>
       {/* Row 1: 6 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
           {
             icon: <Folder className="h-4 w-4 text-[#6222cc]" />,
             label: 'Total Tickets',
-            value: '1,248',
-            pill: '↑ +12%',
-            pillClass: 'bg-emerald-100 text-emerald-700',
+            ...metric('total_tickets'),
           },
           {
             icon: <CheckCircle2 className="h-4 w-4 text-[#6222cc]" />,
             label: 'Resolved',
-            value: '1,156',
-            pill: '↑ +15%',
-            pillClass: 'bg-emerald-100 text-emerald-700',
+            ...metric('resolved'),
           },
           {
             icon: <RefreshCw className="h-4 w-4 text-[#6222cc]" />,
             label: 'In Progress',
-            value: '62',
-            pill: '↓ -8%',
-            pillClass: 'bg-rose-100 text-rose-700',
+            ...metric('in_progress'),
           },
           {
             icon: <Clock className="h-4 w-4 text-[#6222cc]" />,
-            label: 'Avg. First Response',
-            value: '18 min',
-            pill: '↓ -28%',
-            pillClass: 'bg-emerald-100 text-emerald-700',
+            label: 'Avg. Assignment Time',
+            ...metric('avg_assignment_minutes', ' min'),
           },
           {
             icon: <CheckCircle2 className="h-4 w-4 text-[#6222cc]" />,
             label: 'Avg. Resolution Time',
-            value: '4.6 hrs',
-            pill: '↓ -32%',
-            pillClass: 'bg-emerald-100 text-emerald-700',
+            ...metric('avg_resolution_hours', ' hrs'),
           },
           {
             icon: <Target className="h-4 w-4 text-[#6222cc]" />,
             label: 'SLA Compliance',
-            value: '96.2%',
-            pill: '↑ +2.8 pp',
-            pillClass: 'bg-emerald-100 text-emerald-700',
+            ...metric('sla_compliance', '%'),
           },
         ].map((card) => (
           <div
@@ -255,10 +237,10 @@ export function SupportPerformanceDashboardScreen() {
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={DAILY_TREND} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+              <BarChart data={data.ticket_trend} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={{ fontSize: '12px', borderRadius: '8px' }} />
                 <Bar dataKey="created" name="Created" fill="#c4b5fd" radius={[3, 3, 0, 0]} barSize={12} />
                 <Bar dataKey="resolved" name="Resolved" fill="#6d28d9" radius={[3, 3, 0, 0]} barSize={12} />
@@ -271,9 +253,11 @@ export function SupportPerformanceDashboardScreen() {
         <DonutBreakdownCard
           title="Tickets by Status"
           icon={<Layers className="h-4 w-4 text-[#6222cc]" />}
-          centerValue="1,248"
+          centerValue={display(data.kpis.total_tickets)}
           centerSubtitle="Tickets"
-          slices={STATUS_SLICES}
+          slices={data.tickets_by_status.map((item, index) => ({
+            ...item, color: colors[index % colors.length], labelText: item.name + ' · ' + display(item.value),
+          }))}
         />
 
         {/* SLA Compliance Trend Area Chart */}
@@ -286,12 +270,12 @@ export function SupportPerformanceDashboardScreen() {
               </h3>
             </div>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-700">
-              96.2%
+              {display(data.kpis.sla_compliance, '%')}
             </span>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={SLA_TREND} margin={{ top: 10, right: 10, left: -16, bottom: 0 }}>
+              <AreaChart data={data.ticket_trend} margin={{ top: 10, right: 10, left: -16, bottom: 0 }}>
                 <defs>
                   <linearGradient id="slaGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.35} />
@@ -301,13 +285,13 @@ export function SupportPerformanceDashboardScreen() {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                 <YAxis
-                  domain={[90, 100]}
+                  domain={[0, 100]}
                   tickFormatter={(v) => `${v}%`}
                   tick={{ fontSize: 11, fill: '#64748b' }}
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip formatter={(v: any) => [`${v}%`, 'SLA Compliance']} contentStyle={{ fontSize: '12px', borderRadius: '8px' }} />
+                <Tooltip formatter={(v) => [`${v}%`, 'SLA Compliance']} contentStyle={{ fontSize: '12px', borderRadius: '8px' }} />
                 <Area
                   type="monotone"
                   dataKey="sla"
@@ -333,15 +317,15 @@ export function SupportPerformanceDashboardScreen() {
             </h3>
           </div>
           <div className="space-y-3 flex-1 justify-center flex flex-col">
-            {CATEGORY_BREAKDOWN.map((cat) => (
+            {data.category_breakdown.map((cat, index) => (
               <div key={cat.name} className="grid grid-cols-12 items-center gap-2 text-xs">
                 <span className="col-span-4 font-medium text-slate-700 dark:text-slate-300 truncate">
                   {cat.name}
                 </span>
                 <div className="col-span-5 h-3.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                   <div
-                    className={cn('h-full rounded-full', cat.color)}
-                    style={{ width: `${Math.min(100, cat.pct * 2.8)}%` }}
+                    className="h-full rounded-full"
+                    style={{ backgroundColor: colors[index % colors.length], width: `${cat.pct}%` }}
                   />
                 </div>
                 <span className="col-span-3 text-right font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap">
@@ -372,17 +356,18 @@ export function SupportPerformanceDashboardScreen() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {TEAM_ROWS.map((agent) => (
-                  <tr key={agent.name} className="hover:bg-purple-50/25">
+                {!data.team_performance.length && <tr><td colSpan={5}>No assigned agents.</td></tr>}
+                {data.team_performance.map((agent) => (
+                  <tr key={agent.id} className="hover:bg-purple-50/25">
                     <td className="py-2.5">
                       <div className="flex items-center gap-2">
                         <span
                           className={cn(
                             'w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0',
-                            agent.bg
+                            'bg-purple-100 text-purple-700'
                           )}
                         >
-                          {agent.initials}
+                          {agent.name.slice(0, 2).toUpperCase()}
                         </span>
                         <span className="font-semibold text-slate-900 dark:text-slate-100">
                           {agent.name}
@@ -396,11 +381,11 @@ export function SupportPerformanceDashboardScreen() {
                       {agent.resolved}
                     </td>
                     <td className="py-2.5 text-center font-medium text-slate-800 dark:text-slate-200">
-                      {agent.avgRes}
+                      {display(agent.avg_resolution_hours, ' hrs')}
                     </td>
                     <td className="py-2.5 text-right">
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
-                        {agent.sla}
+                        {display(agent.sla, '%')}
                       </span>
                     </td>
                   </tr>
@@ -417,19 +402,18 @@ export function SupportPerformanceDashboardScreen() {
             <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Key Insights</h3>
           </div>
           <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
-            {INSIGHTS.map((ins, i) => (
+            {data.key_insights.map((ins, i) => (
               <div key={i} className="flex items-start gap-2.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <p className="leading-snug">
-                  {ins.prefix}
-                  <strong className="text-slate-900 dark:text-slate-100">{ins.bold}</strong>
-                  {ins.suffix}
+                  {ins}
                 </p>
               </div>
             ))}
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 }

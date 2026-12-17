@@ -248,46 +248,37 @@ export const getMenuGroups = (): MenuSection[] => [
     title: 'Customer Management',
     items: [
       {
-        icon: Building2,
-        label: 'Tenant Management',
-        path: '/tenant-management/onboarding',
+        icon: CreditCard,
+        label: 'Purchase & Activation',
+        path: '/purchase-activation/purchases',
         subItems: [
-          // Hidden from top-level Tenant Management (moved under Platform Configuration)
-          // {
-          //   label: 'Tenants (All)',
-          //   path: '/tenant-management/all',
-          // },
-          // {
-          //   label: 'Tenant Registration',
-          //   path: '/tenant-management/registration',
-          // },
           {
-            label: 'Approval & Onboarding',
-            path: '/tenant-management/onboarding',
-          },
-          // {
-          //   label: 'Tenant Provisioning',
-          //   path: '/tenant-management/provisioning',
-          // },
-          {
-            label: 'Tenant Status & Lifecycle',
-            path: '/tenant-management/lifecycle',
+            label: 'Purchases',
+            path: '/purchase-activation/purchases',
           },
           {
-            label: 'Tenant Usage & Limits',
-            path: '/tenant-management/usage',
-          },
-          // {
-          //   label: 'Tenant Settings',
-          //   path: '/tenant-management/settings',
-          // },
-          {
-            label: 'Tenant Suspension & Reactivation',
-            path: '/tenant-management/suspension',
+            label: 'Invoices',
+            path: '/purchase-activation/invoices',
           },
           {
-            label: 'Tenant Data Export & Deletion',
-            path: '/tenant-management/export-deletion',
+            label: 'Payment Transactions',
+            path: '/purchase-activation/payment-transactions',
+          },
+          {
+            label: 'Activation Queue',
+            path: '/purchase-activation/activation-queue',
+          },
+          {
+            label: 'Activations',
+            path: '/purchase-activation/activations',
+          },
+          {
+            label: 'Extension Purchases',
+            path: '/purchase-activation/extension-purchases',
+          },
+          {
+            label: 'Extension Catalog',
+            path: '/purchase-activation/extensions',
           },
         ],
       },
@@ -554,88 +545,9 @@ export const getMenuGroups = (): MenuSection[] => [
           { label: 'Security & Compliance', path: '/system-admin/security-compliance' },
         ],
       },
-      {
-        icon: Server,
-        label: 'Instance Requests',
-        path: '/sales/instance-requests',
-      },
-      {
-        icon: Cpu,
-        label: 'Instance Creation',
-        path: '/sales/instance-creation',
-      },
     ],
   },
-  {
-    title: 'License & Operations',
-    items: [
-      {
-        icon: Building2,
-        label: 'Customer Accounts',
-        path: '/accounts',
-      },
-      {
-        icon: UserPlus,
-        label: 'Additional License',
-        path: '/customer/additional-license',
-      },
-      {
-        icon: HardDrive,
-        label: 'Additional Storage',
-        path: '/customer/additional-storage',
-      },
-      {
-        icon: CalendarClock,
-        label: 'Renewal Due',
-        path: '/customer/renewal-due',
-      },
-      {
-        icon: UserMinus,
-        label: 'Cancel Plan',
-        path: '/customer/cancel-plan',
-      },
-    ],
-  },
-  {
-    title: 'Task Management',
-    items: [
-      {
-        icon: CheckSquare,
-        label: 'List Task',
-        path: '/task-management/tasks',
-      },
-      {
-        icon: Kanban,
-        label: 'Task Status',
-        path: '/task-management/status',
-      },
-      {
-        icon: BarChart2,
-        label: 'Task Gantt Chart',
-        path: '/task-management/gantt',
-      },
-      {
-        icon: Calendar,
-        label: 'Task Calendar',
-        path: '/task-management/calendar',
-      },
-    ],
-  },
-  {
-    title: 'Ticket Management',
-    items: [
-      {
-        icon: Users,
-        label: 'Ticket Groups',
-        path: '/ticket-management/groups',
-      },
-      {
-        icon: Ticket,
-        label: 'Ticket Created List',
-        path: '/ticket-management/tickets',
-      },
-    ],
-  },
+  /* Operations & Forms (commented out)
   {
     title: 'Operations & Forms',
     items: [
@@ -651,6 +563,7 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  */
   {
     title: 'Administration',
     items: [
@@ -1021,11 +934,13 @@ export const getMenuGroups = (): MenuSection[] => [
       {
         icon: Layers,
         label: 'Pegatto Website',
-        path: '/website-cms/pegatto/blog',
+        path: '/website-cms/pegatto/pages',
         subItems: [
+          { label: 'Pages & Overviews', path: '/website-cms/pegatto/pages' },
           { label: 'Blog & Content', path: '/website-cms/pegatto/blog' },
           { label: 'Landing Pages & Demos', path: '/website-cms/pegatto/landing-pages' },
           { label: 'Media Library', path: '/website-cms/pegatto/media' },
+          { label: 'Site Settings', path: '/website-cms/pegatto/site-settings' },
           { label: 'Engagement', path: '/website-cms/pegatto/engagement' },
           { label: 'Email & SMTP', path: '/website-cms/pegatto/email' },
         ],
@@ -1143,6 +1058,16 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
     );
   }
 
+  // Website CMS: Pegatto Pages & Overviews groups pages and product-pages
+  if (targetPath === '/website-cms/pegatto/pages') {
+    return (
+      currentPath === '/website-cms/pegatto/pages' ||
+      currentPath.startsWith('/website-cms/pegatto/pages/') ||
+      currentPath === '/website-cms/pegatto/product-pages' ||
+      currentPath.startsWith('/website-cms/pegatto/product-pages/')
+    );
+  }
+
   // Website CMS: Pegatto Engagement groups engagement tab hub + direct alert deep-links
   if (targetPath === '/website-cms/pegatto/engagement') {
     return (
@@ -1250,11 +1175,11 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
               const isItemActive = isRouteActive(item.path, pathname);
               const isChildActive = Boolean(
                 hasSubItems &&
-                  item.subItems?.some(
-                    (sub) =>
-                      isRouteActive(sub.path, pathname) ||
-                      Boolean(sub.subItems?.some((nested) => isRouteActive(nested.path, pathname)))
-                  )
+                item.subItems?.some(
+                  (sub) =>
+                    isRouteActive(sub.path, pathname) ||
+                    Boolean(sub.subItems?.some((nested) => isRouteActive(nested.path, pathname)))
+                )
               );
               const isLinkActive = isItemActive || (item.path === '/usage' && isChildActive);
 

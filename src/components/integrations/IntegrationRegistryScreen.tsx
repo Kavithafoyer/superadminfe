@@ -1,60 +1,72 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FileText,
   FolderKanban,
   KeyRound,
-  MoreVertical,
+  Loader2,
   Pencil,
   Play,
   Plug,
   Plus,
-  RefreshCw,
   Search,
   Settings,
+  Trash2,
   Webhook,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import {
+  exportIntegrationLogsCsv,
+  exportIntegrationProvidersCsv,
+  useIntCategoryWithoutPaginationQuery,
+  useIntCredentialCreateMutation,
+  useIntCredentialDeleteMutation,
+  useIntCredentialListQuery,
+  useIntCredentialUpdateMutation,
+  useIntLogListQuery,
+  useIntLogSearchQuery,
+  useIntLogsSummaryKpiQuery,
+  useIntProviderCreateMutation,
+  useIntProviderDeleteMutation,
+  useIntProviderFilterQuery,
+  useIntProviderListQuery,
+  useIntProviderSearchQuery,
+  useIntProviderTestConnectionMutation,
+  useIntProviderToggleStatusMutation,
+  useIntProviderUpdateMutation,
+  useIntProviderWithoutPaginationQuery,
+  type IntegrationCredentialRecord,
+  type IntegrationProtocol,
+  type IntegrationProviderRecord,
+} from '@/service/api/integrationManagementApi';
+import {
+  useIntegrationOverviewDashboardQuery,
+  useIntegrationProviderInterlinkQuery,
+} from '@/service/api/integrationPhase3Api';
 import {
   BrandAvatar,
   CategoryPill,
   HeaderTabItem,
   IntegrationPageHeader,
   StatusPill,
-  ToggleSwitch,
 } from './IntegrationShared';
-import {
-  INITIAL_INTEGRATION_LOGS,
-  INITIAL_REGISTRY_INTEGRATIONS,
-  RegistryIntegrationItem,
-} from './integrationData';
+import { IntegrationCategoriesTab } from './IntegrationCategoriesTab';
 
 type RegistryMainTab =
   | 'integrations'
@@ -80,15 +92,25 @@ const DETAIL_TABS: Array<{ id: RegistryDetailTab; label: string; icon: React.Ele
   { id: 'logs', label: 'Logs', icon: FileText },
 ];
 
-const REGISTRY_CATEGORIES: RegistryIntegrationItem['category'][] = [
-  'Communication',
-  'Social Media',
-  'Collaboration',
-  'HR / Attendance',
-  'AI / Voice',
-];
+const PROTOCOLS: IntegrationProtocol[] = ['REST API', 'SMTP', 'OAuth2', 'GraphQL', 'Webhook'];
+const PAGE_SIZE = 10;
 
-const PAGE_SIZE = 8;
+function extractError(err: unknown): string {
+  if (!err || typeof err !== 'object') return 'Request failed. Please try again.';
+  const data = (err as { data?: unknown }).data;
+  if (typeof data === 'string') return data;
+  if (data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.message === 'string') return obj.message;
+    if (typeof obj.Error === 'string') return obj.Error;
+    if (typeof obj.detail === 'string') return obj.detail;
+    const parts = Object.entries(obj).map(([k, v]) =>
+      `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`,
+    );
+    if (parts.length) return parts.join(' | ');
+  }
+  return 'Request failed. Please try again.';
+}
 
 function CopyableDetailRow({
   label,
@@ -106,10 +128,10 @@ function CopyableDetailRow({
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      toast.success(`${label} copied to clipboard`);
+      toast.success(`${label} copied`);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      toast.error('Unable to copy to clipboard');
+      toast.error('Unable to copy');
     }
   };
 
@@ -118,30 +140,18 @@ function CopyableDetailRow({
       <span className="text-slate-500 font-medium shrink-0 w-28">{label}</span>
       <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
         <span className="text-slate-800 font-medium break-all text-right">
-          {secret && !revealed ? '••••••••••••••••' : value}
+          {secret && !revealed ? '••••••••••••' : value || '—'}
         </span>
-        {secret && (
-          <button
-            type="button"
-            onClick={() => setRevealed((r) => !r)}
-            aria-label={revealed ? `Hide ${label}` : `Show ${label}`}
-            className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer shrink-0"
-          >
+        {secret && value && (
+          <button type="button" onClick={() => setRevealed((r) => !r)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
             {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           </button>
         )}
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label={`Copy ${label}`}
-          className="p-1 text-slate-400 hover:text-slate-700 rounded cursor-pointer shrink-0"
-        >
-          {copied ? (
-            <Check className="h-3.5 w-3.5 text-emerald-600" />
-          ) : (
-            <Copy className="h-3.5 w-3.5" />
-          )}
-        </button>
+        {value && (
+          <button type="button" onClick={handleCopy} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -150,125 +160,283 @@ function CopyableDetailRow({
 export function IntegrationRegistryScreen() {
   const [activeTab, setActiveTab] = useState<RegistryMainTab>('integrations');
   const [detailTab, setDetailTab] = useState<RegistryDetailTab>('configuration');
-  const [integrations, setIntegrations] = useState<RegistryIntegrationItem[]>(
-    INITIAL_REGISTRY_INTEGRATIONS
-  );
-  const [selectedId, setSelectedId] = useState<string>(
-    INITIAL_REGISTRY_INTEGRATIONS[0].id
-  );
-  const [draft, setDraft] = useState<RegistryIntegrationItem>(
-    INITIAL_REGISTRY_INTEGRATIONS[0]
-  );
+
+  // Integrations filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('All Categories');
-  const [statusFilter, setStatusFilter] = useState('All Status');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const [testing, setTesting] = useState(false);
 
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newSubtitle, setNewSubtitle] = useState('');
-  const [newCategory, setNewCategory] =
-    useState<RegistryIntegrationItem['category']>('Communication');
-  const [newProtocol, setNewProtocol] =
-    useState<RegistryIntegrationItem['protocol']>('REST API');
+  // Add / Edit Provider inline side panel
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [editingProvider, setEditingProvider] = useState<IntegrationProviderRecord | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [deleteProviderTarget, setDeleteProviderTarget] = useState<IntegrationProviderRecord | null>(null);
+  const [providerForm, setProviderForm] = useState({
+    Provider_Name: '',
+    Provider_Code: '',
+    Category_Id: '',
+    Protocol: 'REST API',
+    Version: 'v1.0',
+    Description: '',
+    Webhook_URL: '',
+  });
 
-  const selectedIntegration =
-    integrations.find((item) => item.id === selectedId) ?? integrations[0];
+  // Credential form state
+  const [credPanelOpen, setCredPanelOpen] = useState(false);
+  const [editingCred, setEditingCred] = useState<IntegrationCredentialRecord | null>(null);
+  const [deleteCredTarget, setDeleteCredTarget] = useState<IntegrationCredentialRecord | null>(null);
+  const [credForm, setCredForm] = useState({
+    Integration_Id: '',
+    App_Id: '',
+    Phone_Instance_Id: '',
+    Api_Key: '',
+    Api_Secret: '',
+    Access_Token: '',
+    Verify_Token: '',
+  });
 
-  useEffect(() => {
-    if (selectedIntegration) {
-      setDraft(selectedIntegration);
-    }
-  }, [selectedIntegration]);
+  // Logs filters
+  const [logSearch, setLogSearch] = useState('');
+  const [logPage, setLogPage] = useState(1);
 
-  const filteredIntegrations = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return integrations.filter((item) => {
-      const matchesCat =
-        categoryFilter === 'All Categories' || item.category === categoryFilter;
-      const matchesStatus =
-        statusFilter === 'All Status' || item.status === statusFilter;
-      const matchesSearch =
-        !q ||
-        item.name.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.protocol.toLowerCase().includes(q);
-      return matchesCat && matchesStatus && matchesSearch;
+  // --------------------------------------------------
+  // QUERIES
+  // --------------------------------------------------
+
+  const categoriesQuery = useIntCategoryWithoutPaginationQuery();
+  const categories = useMemo(
+    () => (categoriesQuery.data ?? []).filter((c) => c.Is_Active),
+    [categoriesQuery.data],
+  );
+  const categoryNameMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const c of categoriesQuery.data ?? []) map.set(c.id, c.Category_Name);
+    return map;
+  }, [categoriesQuery.data]);
+
+  const hasSearch = searchQuery.trim().length > 0;
+  const hasFilter = Boolean(categoryFilter || statusFilter);
+
+  const listQuery = useIntProviderListQuery(
+    { page: currentPage, page_size: PAGE_SIZE },
+    { skip: hasSearch || hasFilter },
+  );
+  const searchApiQuery = useIntProviderSearchQuery(
+    { search: searchQuery.trim(), page: currentPage },
+    { skip: !hasSearch },
+  );
+  const filterApiQuery = useIntProviderFilterQuery(
+    {
+      Category_Id: categoryFilter ? Number(categoryFilter) : undefined,
+      Status: statusFilter || undefined,
+      page: currentPage,
+      page_size: PAGE_SIZE,
+    },
+    { skip: !hasFilter || hasSearch },
+  );
+
+  const activeProviderQuery = hasSearch ? searchApiQuery : hasFilter ? filterApiQuery : listQuery;
+  const providers = activeProviderQuery.data?.results ?? [];
+  const totalProviders = activeProviderQuery.data?.count ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalProviders / PAGE_SIZE));
+
+  const allProvidersDropdownQuery = useIntProviderWithoutPaginationQuery(undefined, {
+    skip: activeTab !== 'credentials',
+  });
+  const providerNameMap = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const p of providers) map.set(p.id, p.Provider_Name);
+    for (const p of allProvidersDropdownQuery.data ?? []) map.set(p.id, p.Provider_Name);
+    return map;
+  }, [providers, allProvidersDropdownQuery.data]);
+
+  const selectedProvider =
+    providers.find((p) => p.id === selectedId) ?? providers[0] ?? null;
+
+  const interlinkQuery = useIntegrationProviderInterlinkQuery(selectedProvider?.id ?? 0, {
+    skip: !selectedProvider?.id,
+  });
+  const overviewDashboardQuery = useIntegrationOverviewDashboardQuery(undefined, {
+    skip: activeTab !== 'api-usage',
+  });
+
+  const credentialsQuery = useIntCredentialListQuery(
+    { page: 1, page_size: 100 },
+    { skip: activeTab !== 'credentials' && !selectedProvider },
+  );
+  const credentials = credentialsQuery.data?.results ?? [];
+  const selectedCredential = selectedProvider
+    ? credentials.find((c) => Number(c.Integration_Id) === selectedProvider.id) ?? null
+    : null;
+
+  const logKpiQuery = useIntLogsSummaryKpiQuery(undefined, {
+    skip: activeTab !== 'logs' && activeTab !== 'api-usage',
+  });
+  const logListQuery = useIntLogListQuery(
+    { page: logPage, page_size: PAGE_SIZE },
+    { skip: (activeTab !== 'logs' && activeTab !== 'integrations') || logSearch.trim().length > 0 },
+  );
+  const logSearchQuery = useIntLogSearchQuery(
+    { search: logSearch.trim(), page: logPage },
+    { skip: activeTab !== 'logs' || logSearch.trim().length === 0 },
+  );
+  const activeLogQuery = logSearch.trim() ? logSearchQuery : logListQuery;
+  const logs = activeLogQuery.data?.results ?? [];
+  const totalLogs = activeLogQuery.data?.count ?? 0;
+
+  // --------------------------------------------------
+  // MUTATIONS
+  // --------------------------------------------------
+
+  const [createProvider, createProviderState] = useIntProviderCreateMutation();
+  const [updateProvider, updateProviderState] = useIntProviderUpdateMutation();
+  const [deleteProvider] = useIntProviderDeleteMutation();
+  const [testConnection, testConnectionState] = useIntProviderTestConnectionMutation();
+  const [toggleStatus] = useIntProviderToggleStatusMutation();
+
+  const [createCredential, createCredState] = useIntCredentialCreateMutation();
+  const [updateCredential, updateCredState] = useIntCredentialUpdateMutation();
+  const [deleteCredential] = useIntCredentialDeleteMutation();
+
+  // --------------------------------------------------
+  // HANDLERS — PROVIDERS
+  // --------------------------------------------------
+
+  const openAddProvider = () => {
+    setEditingProvider(null);
+    setProviderForm({
+      Provider_Name: '',
+      Provider_Code: '',
+      Category_Id: '',
+      Protocol: 'REST API',
+      Version: 'v1.0',
+      Description: '',
+      Webhook_URL: '',
     });
-  }, [integrations, searchQuery, categoryFilter, statusFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredIntegrations.length / PAGE_SIZE));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedItems = useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE;
-    return filteredIntegrations.slice(start, start + PAGE_SIZE);
-  }, [filteredIntegrations, safePage]);
-
-  const handleToggleConnection = (id: string) => {
-    const target = integrations.find((i) => i.id === id);
-    const nextStatus =
-      target?.status === 'Connected' ? 'Disconnected' : 'Connected';
-    setIntegrations((prev) =>
-      prev.map((item) =>
-        item.id === id ? { ...item, status: nextStatus } : item
-      )
-    );
-    toast.success(`${target?.name ?? 'Integration'} marked as ${nextStatus}.`);
+    setAddPanelOpen(true);
   };
 
-  const handleTestConnection = () => {
-    setTesting(true);
-    setTimeout(() => {
-      setTesting(false);
-      toast.success(`${draft.name} (${draft.protocol}) connection test passed.`);
-    }, 550);
+  const openEditProvider = (p: IntegrationProviderRecord) => {
+    setEditingProvider(p);
+    setProviderForm({
+      Provider_Name: p.Provider_Name || '',
+      Provider_Code: p.Provider_Code || '',
+      Category_Id: p.Category_Id ? String(p.Category_Id) : '',
+      Protocol: p.Protocol || 'REST API',
+      Version: p.Version || 'v1.0',
+      Description: p.Description || '',
+      Webhook_URL: p.Webhook_URL || '',
+    });
+    setAddPanelOpen(true);
   };
 
-  const handleSaveChanges = () => {
-    setIntegrations((prev) =>
-      prev.map((item) => (item.id === draft.id ? draft : item))
-    );
-    toast.success(`${draft.name} configuration saved.`);
-  };
-
-  const handleAddIntegration = (e: React.FormEvent) => {
+  const handleSaveProvider = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) {
+    if (!providerForm.Provider_Name.trim()) {
       toast.error('Integration Name is required.');
       return;
     }
-    const id = `reg-${Date.now()}`;
-    const slug = newName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const created: RegistryIntegrationItem = {
-      id,
-      name: newName.trim(),
-      subtitle: newSubtitle.trim() || `${newCategory} ${newProtocol} integration`,
-      brandKey: slug.split('-')[0],
-      category: newCategory,
-      protocol: newProtocol,
-      status: 'Connected',
-      lastSync: '07 Dec 2026 03:20 PM',
-      version: 'v1.0',
-      appId: '********1024',
-      phoneNumberId: '********8890',
-      accessToken: `tok_${slug}_sample_99182736`,
-      webhookUrl: `https://app.pegatto.in/api/integrations/${slug}/webhook`,
-      verifyToken: '********4455',
-      syncMessagesToTickets: true,
-      autoCreateTicket: false,
-      sendUpdatesViaChannel: true,
-      requestsToday: 0,
-      errorRate: '0.00%',
-      avgLatencyMs: 120,
-    };
-    setIntegrations((prev) => [...prev, created]);
-    setSelectedId(id);
-    setAddModalOpen(false);
-    setNewName('');
-    setNewSubtitle('');
-    toast.success(`${created.name} registered successfully.`);
+    try {
+      const payload = {
+        Provider_Name: providerForm.Provider_Name.trim(),
+        Provider_Code: providerForm.Provider_Code.trim() || null,
+        Category_Id: providerForm.Category_Id ? Number(providerForm.Category_Id) : null,
+        Protocol: providerForm.Protocol,
+        Version: providerForm.Version.trim() || 'v1.0',
+        Description: providerForm.Description.trim() || null,
+        Webhook_URL: providerForm.Webhook_URL.trim() || null,
+      };
+      if (editingProvider) {
+        const updated = await updateProvider({ id: editingProvider.id, ...payload }).unwrap();
+        setSelectedId(updated.id);
+        toast.success(`Updated "${updated.Provider_Name}".`);
+      } else {
+        const created = await createProvider(payload).unwrap();
+        setSelectedId(created.id);
+        toast.success(`Registered "${created.Provider_Name}".`);
+      }
+      setAddPanelOpen(false);
+      setEditingProvider(null);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
   };
+
+  const handleTestConnection = async (provider: IntegrationProviderRecord) => {
+    try {
+      const res = await testConnection({ id: provider.id }).unwrap();
+      toast.success(res.message || 'Connection test succeeded.');
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  const handleToggleProvider = async (provider: IntegrationProviderRecord) => {
+    const nextActive = !provider.Is_Active;
+    try {
+      await toggleStatus({
+        id: provider.id,
+        Is_Active: nextActive,
+        confirm: !nextActive && provider.Status === 'Connected' ? true : undefined,
+      }).unwrap();
+      toast.success(`${provider.Provider_Name} ${nextActive ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  // --------------------------------------------------
+  // HANDLERS — CREDENTIALS
+  // --------------------------------------------------
+
+  const openAddCredential = (providerId?: number) => {
+    setEditingCred(null);
+    setCredForm({
+      Integration_Id: providerId ? String(providerId) : '',
+      App_Id: '',
+      Phone_Instance_Id: '',
+      Api_Key: '',
+      Api_Secret: '',
+      Access_Token: '',
+      Verify_Token: '',
+    });
+    setCredPanelOpen(true);
+  };
+
+  const handleSaveCredential = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!credForm.Integration_Id) {
+      toast.error('Select an Integration.');
+      return;
+    }
+    try {
+      const payload = {
+        Integration_Id: Number(credForm.Integration_Id),
+        App_Id: credForm.App_Id.trim() || null,
+        Phone_Instance_Id: credForm.Phone_Instance_Id.trim() || null,
+        Api_Key: credForm.Api_Key.trim() || null,
+        Api_Secret: credForm.Api_Secret.trim() || null,
+        Access_Token: credForm.Access_Token.trim() || null,
+        Verify_Token: credForm.Verify_Token.trim() || null,
+      };
+      if (editingCred) {
+        await updateCredential({ id: editingCred.id, ...payload }).unwrap();
+        toast.success('Credential updated.');
+      } else {
+        await createCredential(payload).unwrap();
+        toast.success('Credential saved.');
+      }
+      setCredPanelOpen(false);
+      setEditingCred(null);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  // --------------------------------------------------
+  // RENDER
+  // --------------------------------------------------
 
   return (
     <div className="space-y-5">
@@ -281,12 +449,13 @@ export function IntegrationRegistryScreen() {
         onTabChange={setActiveTab}
       />
 
+      {/* ==================================================
+          TAB 1: INTEGRATIONS (PROVIDERS)
+      ================================================== */}
       {activeTab === 'integrations' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Panel: Registry Table */}
           <Card className="lg:col-span-8 border-slate-200/90 shadow-xs">
             <CardContent className="pt-5 space-y-4">
-              {/* Filter Bar */}
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -310,10 +479,10 @@ export function IntegrationRegistryScreen() {
                   aria-label="Filter by category"
                   className="h-9 rounded-md border border-input bg-white px-3 text-xs font-medium text-slate-700"
                 >
-                  <option value="All Categories">All Categories</option>
-                  {REGISTRY_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
+                  <option value="">All Categories</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.Category_Name}
                     </option>
                   ))}
                 </select>
@@ -327,14 +496,26 @@ export function IntegrationRegistryScreen() {
                   aria-label="Filter by status"
                   className="h-9 rounded-md border border-input bg-white px-3 text-xs font-medium text-slate-700"
                 >
-                  <option value="All Status">All Status</option>
+                  <option value="">All Status</option>
                   <option value="Connected">Connected</option>
                   <option value="Disconnected">Disconnected</option>
+                  <option value="Disabled">Disabled</option>
+                  <option value="Error">Error</option>
                 </select>
 
                 <Button
                   type="button"
-                  onClick={() => setAddModalOpen(true)}
+                  variant="outline"
+                  onClick={() => exportIntegrationProvidersCsv()}
+                  className="h-9 text-xs gap-1.5"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export
+                </Button>
+
+                <Button
+                  type="button"
+                  onClick={openAddProvider}
                   className="h-9 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs"
                 >
                   <Plus className="h-3.5 w-3.5 mr-1" />
@@ -342,155 +523,97 @@ export function IntegrationRegistryScreen() {
                 </Button>
               </div>
 
-              {/* Table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                      <th className="py-2.5 px-2 w-8">#</th>
+                      <th className="py-2.5 px-2">Code</th>
                       <th className="py-2.5 px-2">Integration</th>
                       <th className="py-2.5 px-2">Category</th>
                       <th className="py-2.5 px-2">Protocol</th>
                       <th className="py-2.5 px-2">Status</th>
-                      <th className="py-2.5 px-2">Last Sync</th>
                       <th className="py-2.5 px-2 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {paginatedItems.map((item, idx) => {
-                      const isSelected = item.id === selectedIntegration.id;
-                      const rowNum = (safePage - 1) * PAGE_SIZE + idx + 1;
-                      return (
-                        <tr
-                          key={item.id}
-                          onClick={() => setSelectedId(item.id)}
-                          className={cn(
-                            'cursor-pointer transition-colors',
-                            isSelected ? 'bg-purple-50/60' : 'hover:bg-slate-50/80'
-                          )}
-                        >
-                          <td className="py-3 px-2 text-slate-500 font-medium">
-                            {rowNum}
-                          </td>
-                          <td className="py-3 px-2">
-                            <div className="flex items-center gap-2.5">
-                              <BrandAvatar brandKey={item.brandKey} size="sm" />
-                              <div className="min-w-0">
-                                <div className="font-semibold text-slate-900 truncate">
-                                  {item.name}
-                                </div>
-                                <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
-                                  {item.subtitle}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-2">
-                            <CategoryPill category={item.category} />
-                          </td>
-                          <td className="py-3 px-2 text-slate-700 font-medium whitespace-nowrap">
-                            {item.protocol}
-                          </td>
-                          <td className="py-3 px-2">
-                            <StatusPill
-                              active={item.status === 'Connected'}
-                              activeLabel="Connected"
-                              inactiveLabel="Disconnected"
-                            />
-                          </td>
-                          <td className="py-3 px-2 text-slate-500 whitespace-nowrap">
-                            {item.lastSync}
-                          </td>
-                          <td className="py-3 px-2 text-right">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedId(item.id);
-                                  setDetailTab('configuration');
-                                }}
-                                aria-label={`Edit ${item.name}`}
-                                className="p-1 text-slate-500 hover:text-[#6222cc] rounded hover:bg-white cursor-pointer"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-white cursor-pointer"
-                                >
-                                  <MoreVertical className="h-3.5 w-3.5" />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    onClick={() => handleToggleConnection(item.id)}
-                                  >
-                                    {item.status === 'Connected'
-                                      ? 'Disconnect'
-                                      : 'Reconnect'}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() => {
-                                      setSelectedId(item.id);
-                                      setDetailTab('usage');
-                                    }}
-                                  >
-                                    View API Usage
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {paginatedItems.length === 0 && (
+                    {activeProviderQuery.isFetching ? (
                       <tr>
-                        <td
-                          colSpan={7}
-                          className="py-8 text-center text-xs text-slate-500"
-                        >
-                          No integrations found matching your filters.
+                        <td colSpan={6} className="py-8 text-center text-slate-500">
+                          <Loader2 className="h-4 w-4 animate-spin inline mr-2 text-[#6222cc]" />
+                          Loading integrations...
                         </td>
                       </tr>
+                    ) : providers.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-500">
+                          No integrations registered yet. Click &ldquo;Add Integration&rdquo; to register one.
+                        </td>
+                      </tr>
+                    ) : (
+                      providers.map((item) => {
+                        const isSelected = selectedProvider?.id === item.id;
+                        const catLabel = item.Category_Id
+                          ? categoryNameMap.get(item.Category_Id) || `#${item.Category_Id}`
+                          : 'Uncategorized';
+                        return (
+                          <tr
+                            key={item.id}
+                            onClick={() => {
+                              setAddPanelOpen(false);
+                              setSelectedId(item.id);
+                            }}
+                            className={cn(
+                              'cursor-pointer transition-colors',
+                              isSelected ? 'bg-purple-50/60' : 'hover:bg-slate-50/80',
+                            )}
+                          >
+                            <td className="py-3 px-2 font-semibold text-[#6222cc] whitespace-nowrap">
+                              {item.Provider_Code || item.Integration_Id}
+                            </td>
+                            <td className="py-3 px-2">
+                              <div className="flex items-center gap-2.5">
+                                <BrandAvatar brandKey={item.Provider_Name.toLowerCase()} size="sm" />
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-900 truncate">{item.Provider_Name}</div>
+                                  <div className="text-[11px] text-slate-500 truncate max-w-[180px]">{item.Description || '—'}</div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-3 px-2"><CategoryPill category={catLabel} /></td>
+                            <td className="py-3 px-2 text-slate-700 font-medium whitespace-nowrap">{item.Protocol}</td>
+                            <td className="py-3 px-2">
+                              <StatusPill
+                                active={item.Status === 'Connected'}
+                                activeLabel="Connected"
+                                inactiveLabel={item.Status || 'Disconnected'}
+                              />
+                            </td>
+                            <td className="py-3 px-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                                <button type="button" onClick={() => openEditProvider(item)} className="p-1 text-slate-500 hover:text-[#6222cc] rounded cursor-pointer">
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button type="button" onClick={() => setDeleteProviderTarget(item)} className="p-1 text-slate-500 hover:text-rose-600 rounded cursor-pointer">
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
 
-              {/* Pagination Footer */}
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-                <span>
-                  Showing{' '}
-                  {filteredIntegrations.length === 0
-                    ? 0
-                    : (safePage - 1) * PAGE_SIZE + 1}{' '}
-                  - {Math.min(safePage * PAGE_SIZE, filteredIntegrations.length)} of{' '}
-                  {filteredIntegrations.length} integrations
-                </span>
+                <span>Showing {providers.length} of {totalProviders} integrations</span>
                 <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="h-7 w-7"
-                    disabled={safePage <= 1}
-                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  >
+                  <Button type="button" variant="outline" size="icon-sm" disabled={currentPage <= 1} onClick={() => setCurrentPage((p) => p - 1)}>
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </Button>
-                  <span className="h-7 min-w-7 px-2 inline-flex items-center justify-center rounded-md bg-[#6222cc] text-white font-semibold">
-                    {safePage}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="h-7 w-7"
-                    disabled={safePage >= totalPages}
-                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  >
+                  <span className="px-2 font-medium">{currentPage} / {totalPages}</span>
+                  <Button type="button" variant="outline" size="icon-sm" disabled={currentPage >= totalPages} onClick={() => setCurrentPage((p) => p + 1)}>
                     <ChevronRight className="h-3.5 w-3.5" />
                   </Button>
                 </div>
@@ -498,473 +621,533 @@ export function IntegrationRegistryScreen() {
             </CardContent>
           </Card>
 
-          {/* Right Panel: Selected Integration Details */}
-          <Card className="lg:col-span-4 border-slate-200/90 shadow-xs">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-3 min-w-0">
-                  <BrandAvatar brandKey={draft.brandKey} size="lg" />
-                  <div className="min-w-0">
-                    <CardTitle className="text-sm font-bold text-slate-900 truncate">
-                      {draft.name}
-                    </CardTitle>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      {draft.category} | Version: {draft.version}
-                    </p>
-                  </div>
+          {/* Right Panel: Add/Edit Integration (Inline) OR Selected Provider Details */}
+          {addPanelOpen ? (
+            <Card className="lg:col-span-4 border-slate-200/90 shadow-xs overflow-hidden py-0 gap-0">
+              <div className="flex items-start justify-between gap-2 bg-[#f3eafa] px-5 py-4 border-b border-purple-100">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    {editingProvider ? 'Edit Integration' : 'Add Integration'}
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {editingProvider ? `Update ${editingProvider.Integration_Id}.` : 'Fill in details to register a new integration.'}
+                  </p>
                 </div>
-                <StatusPill
-                  active={draft.status === 'Connected'}
-                  activeLabel="Connected"
-                  inactiveLabel="Disconnected"
-                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddPanelOpen(false);
+                    setEditingProvider(null);
+                  }}
+                  className="p-1 text-slate-500 hover:text-slate-800 rounded hover:bg-white/70 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
+              <CardContent className="p-5">
+                <form onSubmit={handleSaveProvider} className="space-y-3.5">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Code</Label>
+                      <Input
+                        value={providerForm.Provider_Code}
+                        onChange={(e) => setProviderForm((f) => ({ ...f, Provider_Code: e.target.value }))}
+                        placeholder="e.g. SENDGRID"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Version</Label>
+                      <Input
+                        value={providerForm.Version}
+                        onChange={(e) => setProviderForm((f) => ({ ...f, Version: e.target.value }))}
+                        placeholder="v1.0"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Integration Name *</Label>
+                    <Input
+                      required
+                      value={providerForm.Provider_Name}
+                      onChange={(e) => setProviderForm((f) => ({ ...f, Provider_Name: e.target.value }))}
+                      placeholder="e.g. SendGrid Mail API"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Category</Label>
+                      <select
+                        value={providerForm.Category_Id}
+                        onChange={(e) => setProviderForm((f) => ({ ...f, Category_Id: e.target.value }))}
+                        className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                      >
+                        <option value="">Select category</option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>{cat.Category_Name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Protocol</Label>
+                      <select
+                        value={providerForm.Protocol}
+                        onChange={(e) => setProviderForm((f) => ({ ...f, Protocol: e.target.value }))}
+                        className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                      >
+                        {PROTOCOLS.map((proto) => <option key={proto} value={proto}>{proto}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Webhook URL</Label>
+                    <Input
+                      value={providerForm.Webhook_URL}
+                      onChange={(e) => setProviderForm((f) => ({ ...f, Webhook_URL: e.target.value }))}
+                      placeholder="https://..."
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Description</Label>
+                    <Input
+                      value={providerForm.Description}
+                      onChange={(e) => setProviderForm((f) => ({ ...f, Description: e.target.value }))}
+                      placeholder="Short summary"
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setAddPanelOpen(false)}>Cancel</Button>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={createProviderState.isLoading || updateProviderState.isLoading}
+                      className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
+                    >
+                      {createProviderState.isLoading || updateProviderState.isLoading ? 'Saving…' : 'Save'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          ) : selectedProvider ? (
+            <Card className="lg:col-span-4 border-slate-200/90 shadow-xs">
+              <CardHeader className="pb-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <BrandAvatar brandKey={selectedProvider.Provider_Name.toLowerCase()} size="lg" />
+                    <div className="min-w-0">
+                      <CardTitle className="text-sm font-bold text-slate-900 truncate">
+                        {selectedProvider.Provider_Name}
+                      </CardTitle>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {selectedProvider.Integration_Id} · {selectedProvider.Version || 'v1.0'}
+                      </p>
+                    </div>
+                  </div>
+                  <StatusPill
+                    active={selectedProvider.Status === 'Connected'}
+                    activeLabel="Connected"
+                    inactiveLabel={selectedProvider.Status || 'Disconnected'}
+                  />
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center gap-4 border-b border-slate-200">
+                  {DETAIL_TABS.map((tab) => {
+                    const Icon = tab.icon;
+                    const active = detailTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setDetailTab(tab.id)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 pb-2.5 text-xs font-semibold border-b-2 cursor-pointer',
+                          active ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800',
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {detailTab === 'configuration' && (
+                  <div className="space-y-2">
+                    <CopyableDetailRow label="Protocol" value={selectedProvider.Protocol} />
+                    <CopyableDetailRow label="Webhook URL" value={selectedProvider.Webhook_URL || ''} />
+                    <CopyableDetailRow label="API Key" value={selectedCredential?.Api_Key || ''} secret />
+                    <CopyableDetailRow label="Access Token" value={selectedCredential?.Access_Token || ''} secret />
+                    {selectedProvider.Last_Test_Message && (
+                      <p className="rounded-lg bg-slate-50 p-2.5 text-[11px] text-slate-600">
+                        {selectedProvider.Last_Test_Message}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={testConnectionState.isLoading}
+                        onClick={() => handleTestConnection(selectedProvider)}
+                        className="bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs gap-1.5"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        {testConnectionState.isLoading ? 'Testing…' : 'Test Connection'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleToggleProvider(selectedProvider)}
+                        className="text-xs"
+                      >
+                        {selectedProvider.Is_Active ? 'Disable' : 'Enable'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {detailTab === 'usage' && (
+                  <div className="text-xs text-slate-600 space-y-2">
+                    <p>Protocol: <strong>{selectedProvider.Protocol}</strong></p>
+                    <p>Last Sync: <strong>{selectedProvider.Last_Sync_At ? new Date(selectedProvider.Last_Sync_At).toLocaleString() : 'Never'}</strong></p>
+                    <p>Last Tested: <strong>{selectedProvider.Last_Tested_At ? new Date(selectedProvider.Last_Tested_At).toLocaleString() : 'Never'}</strong></p>
+                    {interlinkQuery.data && (
+                      <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-1">
+                        <div className="font-semibold text-slate-800">Linked Resources (Interlink)</div>
+                        <div className="grid grid-cols-2 gap-1 text-[11px]">
+                          <span>Credentials: <strong>{interlinkQuery.data.credentials.length}</strong></span>
+                          <span>Webhooks: <strong>{interlinkQuery.data.webhooks.length}</strong></span>
+                          <span>API Keys: <strong>{interlinkQuery.data.api_keys.length}</strong></span>
+                          <span>Connectors: <strong>{interlinkQuery.data.connectors.length}</strong></span>
+                          <span>Gateways: <strong>{interlinkQuery.data.payment_gateways.length}</strong></span>
+                          <span>Logs: <strong>{interlinkQuery.data.logs.length}</strong></span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {detailTab === 'logs' && (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {logs.filter((l) => Number(l.Integration_Id) === selectedProvider.id).slice(0, 6).map((log) => (
+                      <div key={log.id} className="rounded-lg border border-slate-200 p-2.5 text-xs space-y-1">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-800">{log.Log_Type}</span>
+                          <StatusPill active={log.Status === 'Success'} activeLabel="Success" inactiveLabel={log.Status} />
+                        </div>
+                        <p className="text-[11px] text-slate-600">{log.Message || '—'}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="lg:col-span-4 border-slate-200/90 shadow-xs p-6 text-center text-xs text-slate-500">
+              Select an integration or click &ldquo;Add Integration&rdquo;.
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ==================================================
+          TAB 2: CATEGORIES
+      ================================================== */}
+      {activeTab === 'categories' && <IntegrationCategoriesTab />}
+
+      {/* ==================================================
+          TAB 3: CREDENTIALS
+      ================================================== */}
+      {activeTab === 'credentials' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <Card className={credPanelOpen ? 'lg:col-span-8 border-slate-200/90 shadow-xs' : 'lg:col-span-12 border-slate-200/90 shadow-xs'}>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base font-bold text-slate-900">Credentials Vault ({credentials.length})</CardTitle>
+              <Button type="button" size="sm" onClick={() => openAddCredential()} className="bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs gap-1">
+                <Plus className="h-3.5 w-3.5" /> Add Credential
+              </Button>
             </CardHeader>
-
-            <CardContent className="space-y-4">
-              {/* Sub-tabs */}
-              <div className="flex items-center gap-4 border-b border-slate-200">
-                {DETAIL_TABS.map((tab) => {
-                  const Icon = tab.icon;
-                  const active = detailTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setDetailTab(tab.id)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 pb-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer',
-                        active
-                          ? 'border-[#6222cc] text-[#6222cc]'
-                          : 'border-transparent text-slate-500 hover:text-slate-800'
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {detailTab === 'configuration' && (
-                <div className="space-y-4">
-                  {/* Connection Details */}
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="bg-purple-50/80 px-3.5 py-2 border-b border-slate-200/70 flex items-center gap-2">
-                      <Settings className="h-3.5 w-3.5 text-[#6222cc]" />
-                      <span className="text-xs font-bold text-slate-900">
-                        Connection Details
-                      </span>
-                    </div>
-                    <div className="p-3.5 divide-y divide-slate-100">
-                      <CopyableDetailRow label="App ID" value={draft.appId} />
-                      <CopyableDetailRow
-                        label="Phone / Instance ID"
-                        value={draft.phoneNumberId}
-                      />
-                      <CopyableDetailRow
-                        label="Access Token"
-                        value={draft.accessToken}
-                        secret
-                      />
-                      <CopyableDetailRow
-                        label="Webhook URL"
-                        value={draft.webhookUrl}
-                      />
-                      <CopyableDetailRow
-                        label="Verify Token"
-                        value={draft.verifyToken}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Sync & Automation */}
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <div className="bg-purple-50/80 px-3.5 py-2 border-b border-slate-200/70 flex items-center gap-2">
-                      <RefreshCw className="h-3.5 w-3.5 text-[#6222cc]" />
-                      <span className="text-xs font-bold text-slate-900">
-                        Sync &amp; Automation
-                      </span>
-                    </div>
-                    <div className="p-3.5 space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-slate-700 font-medium">
-                          Sync messages to tickets
-                        </span>
-                        <ToggleSwitch
-                          checked={draft.syncMessagesToTickets}
-                          onChange={(val) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              syncMessagesToTickets: val,
-                            }))
-                          }
-                          ariaLabel="Sync messages to tickets"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-slate-700 font-medium">
-                          Auto-create ticket from new message
-                        </span>
-                        <ToggleSwitch
-                          checked={draft.autoCreateTicket}
-                          onChange={(val) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              autoCreateTicket: val,
-                            }))
-                          }
-                          ariaLabel="Auto-create ticket from new message"
-                        />
-                      </div>
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs text-slate-700 font-medium">
-                          Send ticket updates via {draft.name.split(' ')[0]}
-                        </span>
-                        <ToggleSwitch
-                          checked={draft.sendUpdatesViaChannel}
-                          onChange={(val) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              sendUpdatesViaChannel: val,
-                            }))
-                          }
-                          ariaLabel="Send ticket updates"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5 pt-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={handleTestConnection}
-                      disabled={testing}
-                      className="border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs"
-                    >
-                      {testing ? (
-                        <RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 mr-1.5" />
-                      )}
-                      Test Connection
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={handleSaveChanges}
-                      className="bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs"
-                    >
-                      Save Changes
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {detailTab === 'usage' && (
-                <div className="space-y-3">
-                  <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">Requests Today</span>
-                    <span className="text-sm font-bold text-slate-900">
-                      {draft.requestsToday.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">Error Rate</span>
-                    <span className="text-sm font-bold text-emerald-600">
-                      {draft.errorRate}
-                    </span>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 p-3 flex items-center justify-between">
-                    <span className="text-xs text-slate-500">Avg Latency</span>
-                    <span className="text-sm font-bold text-slate-900">
-                      {draft.avgLatencyMs} ms
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {detailTab === 'logs' && (
-                <div className="space-y-2.5">
-                  {INITIAL_INTEGRATION_LOGS.map((log) => (
-                    <div
-                      key={log.id}
-                      className="rounded-lg border border-slate-200 p-2.5 text-xs space-y-1"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-slate-800">{log.action}</span>
-                        <StatusPill
-                          active={log.status === 'Success'}
-                          activeLabel="Success"
-                          inactiveLabel={log.status}
-                        />
-                      </div>
-                      <p className="text-[11px] text-slate-600">{log.message}</p>
-                      <p className="text-[10px] text-slate-400">{log.timestamp}</p>
-                    </div>
+            <CardContent className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                    <th className="py-2.5 px-2">Credential ID</th>
+                    <th className="py-2.5 px-2">Integration</th>
+                    <th className="py-2.5 px-2">App ID</th>
+                    <th className="py-2.5 px-2">Status</th>
+                    <th className="py-2.5 px-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {credentials.length === 0 ? (
+                    <tr><td colSpan={5} className="py-8 text-center text-slate-500">No credentials configured yet.</td></tr>
+                  ) : credentials.map((c) => (
+                    <tr key={c.id} className="hover:bg-purple-50/40">
+                      <td className="py-3 px-2 font-semibold text-[#6222cc]">{c.Credential_Id}</td>
+                      <td className="py-3 px-2 font-medium">{providerNameMap.get(c.Integration_Id) || `#${c.Integration_Id}`}</td>
+                      <td className="py-3 px-2 text-slate-600">{c.App_Id || '—'}</td>
+                      <td className="py-3 px-2"><StatusPill active={Boolean(c.Is_Active)} activeLabel="Active" inactiveLabel="Inactive" /></td>
+                      <td className="py-3 px-2 text-right">
+                        <div className="inline-flex gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCred(c);
+                              setCredForm({
+                                Integration_Id: String(c.Integration_Id),
+                                App_Id: c.App_Id || '',
+                                Phone_Instance_Id: c.Phone_Instance_Id || '',
+                                Api_Key: c.Api_Key || '',
+                                Api_Secret: c.Api_Secret || '',
+                                Access_Token: c.Access_Token || '',
+                                Verify_Token: c.Verify_Token || '',
+                              });
+                              setCredPanelOpen(true);
+                            }}
+                            className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button type="button" onClick={() => setDeleteCredTarget(c)} className="p-1 text-slate-500 hover:text-rose-600 cursor-pointer">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
                   ))}
-                </div>
-              )}
+                </tbody>
+              </table>
             </CardContent>
           </Card>
-        </div>
-      )}
 
-      {activeTab === 'categories' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {REGISTRY_CATEGORIES.map((category) => {
-            const items = integrations.filter((i) => i.category === category);
-            return (
-              <Card key={category} className="border-slate-200/90 shadow-xs">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CategoryPill category={category} />
-                    <span className="text-xs font-semibold text-slate-500">
-                      {items.length} registered
-                    </span>
-                  </div>
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-1.5">
-                  {items.map((item) => (
-                    <span
-                      key={item.id}
-                      className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+          {credPanelOpen && (
+            <Card className="lg:col-span-4 border-slate-200/90 shadow-xs overflow-hidden py-0 gap-0">
+              <div className="flex items-start justify-between gap-2 bg-[#f3eafa] px-5 py-4 border-b border-purple-100">
+                <h2 className="text-sm font-bold text-slate-900">{editingCred ? 'Edit Credential' : 'Add Credential'}</h2>
+                <button type="button" onClick={() => setCredPanelOpen(false)} className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <CardContent className="p-5">
+                <form onSubmit={handleSaveCredential} className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Integration *</Label>
+                    <select
+                      required
+                      value={credForm.Integration_Id}
+                      onChange={(e) => setCredForm((f) => ({ ...f, Integration_Id: e.target.value }))}
+                      className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
                     >
-                      {item.name}
-                    </span>
-                  ))}
-                </CardContent>
-              </Card>
-            );
-          })}
+                      <option value="">Select integration</option>
+                      {(allProvidersDropdownQuery.data ?? []).map((p) => (
+                        <option key={p.id} value={p.id}>{p.Provider_Name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">App ID</Label>
+                    <Input value={credForm.App_Id} onChange={(e) => setCredForm((f) => ({ ...f, App_Id: e.target.value }))} className="h-9 text-xs" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">API Key</Label>
+                    <Input value={credForm.Api_Key} onChange={(e) => setCredForm((f) => ({ ...f, Api_Key: e.target.value }))} className="h-9 text-xs" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">API Secret</Label>
+                    <Input type="password" value={credForm.Api_Secret} onChange={(e) => setCredForm((f) => ({ ...f, Api_Secret: e.target.value }))} className="h-9 text-xs" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Access Token</Label>
+                    <Input type="password" value={credForm.Access_Token} onChange={(e) => setCredForm((f) => ({ ...f, Access_Token: e.target.value }))} className="h-9 text-xs" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Verify Token</Label>
+                    <Input value={credForm.Verify_Token} onChange={(e) => setCredForm((f) => ({ ...f, Verify_Token: e.target.value }))} className="h-9 text-xs" />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <Button type="button" variant="outline" size="sm" onClick={() => setCredPanelOpen(false)}>Cancel</Button>
+                    <Button type="submit" size="sm" disabled={createCredState.isLoading || updateCredState.isLoading} className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
+                      Save
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 
-      {activeTab === 'credentials' && (
+      {/* ==================================================
+          TAB 4: WEBHOOKS
+      ================================================== */}
+      {activeTab === 'webhooks' && (
         <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900">
-              Registered Credentials Vault
-            </CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle className="text-base font-bold text-slate-900">Registered Webhook Endpoints</CardTitle></CardHeader>
           <CardContent className="divide-y divide-slate-100">
-            {integrations.map((item) => (
-              <div
-                key={item.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5">
-                  <BrandAvatar brandKey={item.brandKey} size="sm" />
-                  <div>
-                    <div className="text-xs font-semibold text-slate-900">{item.name}</div>
-                    <div className="text-[11px] text-slate-500">
-                      App ID: {item.appId} &bull; {item.protocol}
-                    </div>
-                  </div>
+            {providers.filter((p) => p.Webhook_URL).length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">No webhook URLs configured on registered integrations.</p>
+            ) : providers.filter((p) => p.Webhook_URL).map((item) => (
+              <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">{item.Provider_Name}</p>
+                  <p className="text-xs text-slate-500 font-mono">{item.Webhook_URL}</p>
                 </div>
-                <StatusPill
-                  active={item.status === 'Connected'}
-                  activeLabel="Connected"
-                  inactiveLabel="Disconnected"
-                />
+                <StatusPill active={item.Status === 'Connected'} activeLabel="Connected" inactiveLabel={item.Status} />
               </div>
             ))}
           </CardContent>
         </Card>
       )}
 
-      {activeTab === 'webhooks' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900">
-              Registered Webhook Endpoints
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                    <th className="py-2.5 px-3">Integration</th>
-                    <th className="py-2.5 px-3">Webhook URL</th>
-                    <th className="py-2.5 px-3">Verify Token</th>
-                    <th className="py-2.5 px-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {integrations.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3 font-semibold text-slate-900">{item.name}</td>
-                      <td className="py-3 px-3 font-mono text-[11px] text-slate-600">
-                        {item.webhookUrl}
-                      </td>
-                      <td className="py-3 px-3 text-slate-500">{item.verifyToken}</td>
-                      <td className="py-3 px-3">
-                        <StatusPill
-                          active={item.status === 'Connected'}
-                          activeLabel="Active"
-                          inactiveLabel="Inactive"
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
+      {/* ==================================================
+          TAB 5: API USAGE (KPI SUMMARY)
+      ================================================== */}
       {activeTab === 'api-usage' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900">
-              API Usage &amp; Latency Overview
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                    <th className="py-2.5 px-3">Integration</th>
-                    <th className="py-2.5 px-3">Requests Today</th>
-                    <th className="py-2.5 px-3">Error Rate</th>
-                    <th className="py-2.5 px-3">Avg Latency</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {integrations.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3 font-semibold text-slate-900">{item.name}</td>
-                      <td className="py-3 px-3 text-slate-700">
-                        {item.requestsToday.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-3 text-emerald-600 font-medium">
-                        {item.errorRate}
-                      </td>
-                      <td className="py-3 px-3 text-slate-600">{item.avgLatencyMs} ms</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { label: 'Total Requests', value: logKpiQuery.data?.total_requests ?? 0, sub: 'All logged calls' },
+              { label: 'Successful', value: logKpiQuery.data?.successful ?? 0, sub: `${logKpiQuery.data?.success_rate ?? 0}%` },
+              { label: 'Failed', value: logKpiQuery.data?.failed ?? 0, sub: `${logKpiQuery.data?.failed_rate ?? 0}%` },
+              { label: 'In Progress', value: logKpiQuery.data?.in_progress ?? 0, sub: `${logKpiQuery.data?.in_progress_rate ?? 0}%` },
+            ].map((k) => (
+              <Card key={k.label} className="border-slate-200/90 shadow-xs">
+                <CardContent className="pt-5">
+                  <p className="text-xs font-medium text-slate-500">{k.label}</p>
+                  <p className="text-2xl font-bold text-slate-900 mt-1">{k.value}</p>
+                  <p className="text-[11px] text-[#6222cc] font-semibold mt-0.5">{k.sub}</p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+
+          {overviewDashboardQuery.data && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {[
+                { label: 'Connected Providers', value: `${overviewDashboardQuery.data.providers_connected} / ${overviewDashboardQuery.data.providers_total}` },
+                { label: 'Connected Connectors', value: overviewDashboardQuery.data.connectors_connected },
+                { label: 'Active API Keys', value: overviewDashboardQuery.data.api_keys_active },
+                { label: 'Active Webhooks', value: overviewDashboardQuery.data.webhooks_active },
+                { label: 'Enabled Gateways', value: overviewDashboardQuery.data.payment_gateways_enabled },
+                { label: 'Comm Messages', value: overviewDashboardQuery.data.comm_messages_total },
+                { label: 'Comm Templates', value: overviewDashboardQuery.data.comm_templates_total },
+                { label: 'Failed Logs', value: `${overviewDashboardQuery.data.logs_failed} / ${overviewDashboardQuery.data.logs_total}` },
+              ].map((item) => (
+                <Card key={item.label} className="border-slate-200/90 shadow-xs">
+                  <CardContent className="pt-4">
+                    <p className="text-xs font-medium text-slate-500">{item.label}</p>
+                    <p className="text-xl font-bold text-slate-900 mt-1">{item.value}</p>
+                  </CardContent>
+                </Card>
+              ))}
             </div>
-          </CardContent>
-        </Card>
+          )}
+        </div>
       )}
 
+      {/* ==================================================
+          TAB 6: CENTRAL LOGS
+      ================================================== */}
       {activeTab === 'logs' && (
         <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900">
-              Registry Activity Logs
-            </CardTitle>
+          <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base font-bold text-slate-900">Integration Logs ({totalLogs})</CardTitle>
+            <div className="flex items-center gap-2">
+              <Input
+                value={logSearch}
+                onChange={(e) => {
+                  setLogSearch(e.target.value);
+                  setLogPage(1);
+                }}
+                placeholder="Search logs..."
+                className="h-8 w-48 text-xs"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={() => exportIntegrationLogsCsv()} className="h-8 text-xs gap-1.5">
+                <Download className="h-3.5 w-3.5" /> Export
+              </Button>
+            </div>
           </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                    <th className="py-2.5 px-3">Timestamp</th>
-                    <th className="py-2.5 px-3">Integration</th>
-                    <th className="py-2.5 px-3">Action</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Details</th>
+          <CardContent className="overflow-x-auto space-y-3">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                  <th className="py-2.5 px-2">Time</th>
+                  <th className="py-2.5 px-2">Integration</th>
+                  <th className="py-2.5 px-2">Type</th>
+                  <th className="py-2.5 px-2">Status</th>
+                  <th className="py-2.5 px-2">Latency</th>
+                  <th className="py-2.5 px-2">Message</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {logs.length === 0 ? (
+                  <tr><td colSpan={6} className="py-8 text-center text-slate-500">No integration logs recorded yet.</td></tr>
+                ) : logs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="py-2.5 px-2 text-slate-500 whitespace-nowrap">
+                      {log.Created_Date ? new Date(log.Created_Date).toLocaleString() : '—'}
+                    </td>
+                    <td className="py-2.5 px-2 font-semibold text-slate-900">{log.Integration_Name || '—'}</td>
+                    <td className="py-2.5 px-2">{log.Log_Type}</td>
+                    <td className="py-2.5 px-2"><StatusPill active={log.Status === 'Success'} activeLabel="Success" inactiveLabel={log.Status} /></td>
+                    <td className="py-2.5 px-2">{log.Response_Time_Ms ?? 0} ms</td>
+                    <td className="py-2.5 px-2 text-slate-600">{log.Message || '—'}</td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {INITIAL_INTEGRATION_LOGS.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{log.timestamp}</td>
-                      <td className="py-3 px-3 font-semibold text-slate-800">{log.source}</td>
-                      <td className="py-3 px-3 text-slate-700">{log.action}</td>
-                      <td className="py-3 px-3">
-                        <StatusPill
-                          active={log.status === 'Success'}
-                          activeLabel="Success"
-                          inactiveLabel={log.status}
-                        />
-                      </td>
-                      <td className="py-3 px-3 text-slate-600">{log.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                ))}
+              </tbody>
+            </table>
+            <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
+              <span>Page {logPage} · {totalLogs} total</span>
+              <div className="flex gap-1.5">
+                <Button size="sm" variant="outline" className="h-7 text-[11px]" disabled={logPage <= 1} onClick={() => setLogPage((p) => p - 1)}>Prev</Button>
+                <Button size="sm" variant="outline" className="h-7 text-[11px]" disabled={logPage * PAGE_SIZE >= totalLogs} onClick={() => setLogPage((p) => p + 1)}>Next</Button>
+              </div>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* Add Integration Modal */}
-      <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Register New Integration</DialogTitle>
-            <DialogDescription>
-              Add a new platform or third-party integration to the Pegatto registry.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAddIntegration} className="space-y-3.5">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Integration Name *</Label>
-              <Input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="e.g. SendGrid Mail API"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Description</Label>
-              <Input
-                value={newSubtitle}
-                onChange={(e) => setNewSubtitle(e.target.value)}
-                placeholder="Short summary of what this integration does"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Category</Label>
-                <select
-                  value={newCategory}
-                  onChange={(e) =>
-                    setNewCategory(e.target.value as RegistryIntegrationItem['category'])
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-white px-3 text-sm"
-                >
-                  {REGISTRY_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Protocol</Label>
-                <select
-                  value={newProtocol}
-                  onChange={(e) =>
-                    setNewProtocol(e.target.value as RegistryIntegrationItem['protocol'])
-                  }
-                  className="h-9 w-full rounded-md border border-input bg-white px-3 text-sm"
-                >
-                  <option value="REST API">REST API</option>
-                  <option value="SMTP">SMTP</option>
-                  <option value="GraphQL">GraphQL</option>
-                  <option value="Webhook">Webhook</option>
-                </select>
-              </div>
-            </div>
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
-                Register Integration
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        isOpen={Boolean(deleteProviderTarget)}
+        onClose={() => setDeleteProviderTarget(null)}
+        onConfirm={async () => {
+          if (!deleteProviderTarget) return;
+          try {
+            await deleteProvider(deleteProviderTarget.id).unwrap();
+            toast.success(`Deleted "${deleteProviderTarget.Provider_Name}".`);
+          } catch (err) {
+            toast.error(extractError(err));
+          } finally {
+            setDeleteProviderTarget(null);
+          }
+        }}
+        title="Delete Integration"
+        description={`Are you sure you want to delete "${deleteProviderTarget?.Provider_Name}"?`}
+      />
+
+      <ConfirmDeleteDialog
+        isOpen={Boolean(deleteCredTarget)}
+        onClose={() => setDeleteCredTarget(null)}
+        onConfirm={async () => {
+          if (!deleteCredTarget) return;
+          try {
+            await deleteCredential(deleteCredTarget.id).unwrap();
+            toast.success(`Deleted credential "${deleteCredTarget.Credential_Id}".`);
+          } catch (err) {
+            toast.error(extractError(err));
+          } finally {
+            setDeleteCredTarget(null);
+          }
+        }}
+        title="Delete Credential"
+        description={`Are you sure you want to delete "${deleteCredTarget?.Credential_Id}"?`}
+      />
     </div>
   );
 }

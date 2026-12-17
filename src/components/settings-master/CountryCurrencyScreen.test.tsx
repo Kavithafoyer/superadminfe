@@ -25,9 +25,17 @@ vi.mock('@/service/api/countryCurrencyApi', () => ({
     currentData: resource === 'Currency' ? [{ id: 7, Currency_Name: 'US Dollar', Currency_Code: 'USD' }] : [],
   }),
   useCountryCurrencyDetailQuery: () => ({}),
+  useCountryCurrencyKpiQuery: () => ({ currentData: { total_countries: 12, total_currencies: 4, active_countries: 10, active_currencies: 3, tenant_mappings: 6 } }),
+  useCountryCurrencyLookupsQuery: () => ({ currentData: { regions: [], exchangeRateSources: [], settingsStatuses: [] } }),
   useSaveCountryCurrencyMutation: () => [save, {}],
   useDeleteCountryCurrencyMutation: () => [vi.fn(), {}],
   exportCountryCurrency: vi.fn(),
+}));
+
+vi.mock('@/service/api/superAdminService', () => ({
+  useGetStatusLookupQuery: () => ({
+    currentData: [{ label: 'Active', value: 'Active' }, { label: 'Inactive', value: 'Inactive' }],
+  }),
 }));
 
 afterEach(() => {
@@ -37,19 +45,20 @@ afterEach(() => {
 
 it('paginates the Countries table and resets to page one for searches and filters', () => {
   render(<CountryCurrencyScreen />);
-  fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-  expect(screen.getByRole('button', { name: 'Australia' })).toBeTruthy();
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ resource: 'Country', mode: 'list', params: { page: 2, search: undefined } }));
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'India' } });
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'search', params: { page: 1, search: 'India' } }));
-  fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'Active' } });
-  expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ mode: 'filter', params: { page: 1, search: undefined, Status: 'Active' } }));
+  const countriesRegion = within(screen.getByRole('region', { name: 'Countries' }));
+  fireEvent.click(countriesRegion.getByRole('button', { name: 'Next' }));
+  expect(countriesRegion.getByRole('button', { name: 'Australia' })).toBeTruthy();
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ resource: 'Country', mode: 'list', params: { page: 2, search: undefined } }));
+  fireEvent.change(countriesRegion.getByRole('searchbox', { name: 'Search' }), { target: { value: 'India' } });
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ resource: 'Country', mode: 'search', params: { page: 1, search: 'India' } }));
+  fireEvent.change(countriesRegion.getByRole('combobox', { name: 'Status' }), { target: { value: 'Active' } });
+  expect(list).toHaveBeenCalledWith(expect.objectContaining({ resource: 'Country', mode: 'filter', params: { page: 1, search: undefined, Status: 'Active' } }));
 });
 
 it('saves the Country form with the selected currency code', async () => {
   render(<CountryCurrencyScreen />);
   fireEvent.click(screen.getByRole('button', { name: 'Add Country' }));
-  const editor = within(await screen.findByRole('dialog', { name: 'Add Country' }));
+  const editor = within(await screen.findByRole('region', { name: 'Add Country' }));
   fireEvent.change(editor.getByLabelText('Country Name'), { target: { value: 'Canada' } });
   fireEvent.change(editor.getByLabelText('ISO Code'), { target: { value: 'ca' } });
   fireEvent.change(editor.getByLabelText('Default Currency'), { target: { value: 'USD' } });

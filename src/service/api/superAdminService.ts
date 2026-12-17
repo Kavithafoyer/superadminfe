@@ -471,6 +471,10 @@ export interface AdditionalLicenseRecord {
 }
 
 export interface AddonSubscriptionRecord {
+  addonMasterid?: number;
+  addonPerAmount?: number;
+  addonTotalAmount?: number;
+  Requestedaddon?: number;
   id: string | number;
   Addonsubscriptionid?: string;
   Addonsubscriptionname?: string;
@@ -603,6 +607,8 @@ export interface TicketGroupRecord {
 }
 
 export interface TicketRecord {
+  Account_Id?: string | number;
+  Tenant_Id?: number;
   id: string | number;
   Ticket_No?: string;
   Ticket_Name?: string;
@@ -2313,6 +2319,34 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
     ),
 
+    // Customer Master Lookups (Industry, Account Classification, Status, SLA Tier, Payment Terms, Countries, Currencies)
+    getAccountLookups: builder.query<
+      {
+        status?: boolean;
+        industries: string[];
+        account_classifications: string[];
+        statuses: string[];
+        sla_tiers: string[];
+        payment_terms: string[];
+        countries: string[];
+        currencies: string[];
+      },
+      void
+    >({
+      query: () => "superadmin/AccountLookups/",
+      transformResponse: (res: any) => ({
+        status: res?.status ?? true,
+        industries: Array.isArray(res?.industries) ? res.industries : [],
+        account_classifications: Array.isArray(res?.account_classifications) ? res.account_classifications : [],
+        statuses: Array.isArray(res?.statuses) ? res.statuses : [],
+        sla_tiers: Array.isArray(res?.sla_tiers) ? res.sla_tiers : [],
+        payment_terms: Array.isArray(res?.payment_terms) ? res.payment_terms : [],
+        countries: Array.isArray(res?.countries) ? res.countries : [],
+        currencies: Array.isArray(res?.currencies) ? res.currencies : [],
+      }),
+      providesTags: ["Accounts"],
+    }),
+
     // Customer Master KPI Metrics and Charts Analytics
     getCustomerKpiAnalytics: builder.query<
       CustomerKpiData,
@@ -3411,9 +3445,66 @@ export const superAdminApi = baseApi.injectEndpoints({
       invalidatesTags: ["Payments", "Invoices"],
     }),
 
+    // Sales Module - Instance Request Endpoints
+    getInstanceRequestsList: builder.query<any[], void>({
+      query: () => "superadmin/InstanceRequestlist/?page=1",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["InstanceRequests"],
+    }),
+    createInstanceRequest: builder.mutation<any, Record<string, any>>({
+      query: (payload) => ({
+        url: "superadmin/InstanceRequest/",
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: ["InstanceRequests"],
+    }),
+    updateInstanceRequest: builder.mutation<any, Record<string, any>>({
+      query: (payload) => ({
+        url: "superadmin/InstanceRequest/",
+        method: "PUT",
+        body: payload,
+      }),
+      invalidatesTags: ["InstanceRequests"],
+    }),
+    deleteInstanceRequest: builder.mutation<any, { id: string | number }>({
+      query: ({ id }) => ({
+        url: `superadmin/InstanceRequest/?id=${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["InstanceRequests"],
+    }),
+    getPendingInstanceRequests: builder.query<any[], void>({
+      query: () => "superadmin/InstanceRequestpendingList/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["InstanceCreations", "InstanceRequests"],
+    }),
+    getProvisionedInstances: builder.query<any[], void>({
+      query: () => "superadmin/InstanceCreationList/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ["InstanceCreations"],
+    }),
+    createProvisionedInstance: builder.mutation<any, Record<string, any>>({
+      query: (payload) => ({
+        url: "superadmin/InstanceCreationtCRUD/",
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: ["InstanceCreations", "InstanceRequests"],
+    }),
+
     // Customer Management - Additional License Requests
-    getAdditionalLicenseList: builder.query<AdditionalLicenseRecord[], void>({
-      query: () => "superadmin/Additionallicenserequestlist/?page=1",
+    getAdditionalLicenseList: builder.query<AdditionalLicenseRecord[], string | void>({
+      query: account => "superadmin/Additionallicenserequestlist/?page=1" + (account ? '&account=' + encodeURIComponent(account) : ''),
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
         return Array.isArray(raw) ? raw : [];
@@ -3451,8 +3542,11 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
 
     // Customer Management - Addon Subscription Requests
-    getAddonSubscriptionList: builder.query<AddonSubscriptionRecord[], void>({
-      query: () => "superadmin/Addsubscriptionrequestlist/?page=1",
+    getActiveCustomerAddons: builder.query<{ id: number; Name: string; Price: number }[], void>({
+      query: () => 'superadmin/AddonListAPI/',
+    }),
+    getAddonSubscriptionList: builder.query<AddonSubscriptionRecord[], string | void>({
+      query: account => "superadmin/Addsubscriptionrequestlist/?page=1" + (account ? '&account=' + encodeURIComponent(account) : ''),
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
         return Array.isArray(raw) ? raw : [];
@@ -3468,7 +3562,54 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body: payload,
       }),
-      invalidatesTags: ["AddonSubscriptions", "Subscriptions"],
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    getAddonSubscriptionById: builder.query<any, string | number>({
+      query: (id) => ({
+        url: "superadmin/Addsubscriptionrequest/",
+        method: "GET",
+        params: { id },
+      }),
+      providesTags: ["AddonSubscriptions"],
+    }),
+    updateAddonSubscriptionRequest: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/Addsubscriptionrequest/",
+        method: "PATCH",
+        body: payload,
+      }),
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    deleteAddonSubscriptionRequest: builder.mutation<any, string | number>({
+      query: (id) => ({
+        url: "superadmin/Addsubscriptionrequest/",
+        method: "DELETE",
+        params: { id },
+      }),
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    createAddonSubscriptionPost: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/AddsubscriptionrequestCRUDPost/",
+        method: "POST",
+        body: payload,
+      }),
+      invalidatesTags: ["AddonSubscriptions", "Subscriptions", "Invoices"],
+    }),
+    filterAddonSubscriptions: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/Addsubscriptionrequestfilter/",
+        method: "POST",
+        body: payload,
+      }),
+    }),
+    searchAddonSubscriptions: builder.query<any, string>({
+      query: (search) => ({
+        url: "superadmin/Addsubscriptionrequestsearch/",
+        method: "GET",
+        params: { search },
+      }),
+      providesTags: ["AddonSubscriptions"],
     }),
     updateAddonSubscription: builder.mutation<
       any,
@@ -3844,17 +3985,22 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
 
     // Tickets List
-    getTicketsList: builder.query<TicketRecord[], void>({
-      query: () => "superadmin/TicketAdditional/",
+    getTicketTenants: builder.query<{id: number; label: string}[], string>({
+      query: account => 'superadmin/TicketTenants/?account=' + encodeURIComponent(account),
+    }),
+    getTicketsList: builder.query<TicketRecord[], string | void>({
+      query: account => account
+        ? 'superadmin/CustomerTickets/?account=' + encodeURIComponent(account)
+        : 'superadmin/TicketAdditional/',
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
-        return Array.isArray(raw) && raw.length > 0 ? raw : MOCK_TICKETS;
+        return Array.isArray(raw) ? raw : [];
       },
       providesTags: ["Tickets"],
     }),
     createTicket: builder.mutation<any, Partial<TicketRecord>>({
       query: (payload) => ({
-        url: "superadmin/TicketCRUD/",
+        url: payload.Account_Id ? 'superadmin/CustomerTickets/' : 'superadmin/TicketCRUD/',
         method: "POST",
         body: payload,
       }),
@@ -3898,6 +4044,30 @@ export const superAdminApi = baseApi.injectEndpoints({
           "Feature Request",
           "Hardware Issue",
           "General Support",
+        ];
+      },
+    }),
+    getCRMUsersList: builder.query<
+      Array<{ id: string | number; name: string }>,
+      void
+    >({
+      query: () => "superadmin/CRMUserlist/",
+      transformResponse: (res: any) => {
+        const raw = res?.data || res?.results || res;
+        if (Array.isArray(raw) && raw.length > 0) {
+          return raw.map((u: any) => ({
+            id: u.id,
+            name: u.first_name
+              ? `${u.first_name} ${u.last_name || ""}`.trim()
+              : u.username || `User ${u.id}`,
+          }));
+        }
+        return [
+          { id: "1", name: "Sarah Jenkins" },
+          { id: "2", name: "Alex Rivera" },
+          { id: "3", name: "DevOps Security" },
+          { id: "4", name: "Finance Support Team" },
+          { id: "5", name: "Product Management Team" },
         ];
       },
     }),
@@ -4280,9 +4450,9 @@ export const superAdminApi = baseApi.injectEndpoints({
             .map((item: any) =>
               typeof item === "object" && item !== null
                 ? {
-                  label: String(item.label ?? item.value ?? ""),
-                  value: String(item.value ?? item.label ?? ""),
-                }
+                    label: String(item.label ?? item.value ?? ""),
+                    value: String(item.value ?? item.label ?? ""),
+                  }
                 : { label: String(item), value: String(item) },
             )
             .filter((x) => x.value);
@@ -4352,9 +4522,9 @@ export const superAdminApi = baseApi.injectEndpoints({
         params:
           params && typeof params === "object"
             ? {
-              ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
-              ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
-            }
+                ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
+                ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
+              }
             : undefined,
       }),
       transformResponse: (res: any) => {
@@ -5918,6 +6088,7 @@ export const {
   useGetAccountFullListQuery,
   useGetAccountByIdQuery,
   useLazyGetAccountByIdQuery,
+  useGetAccountLookupsQuery,
   useGetCustomerKpiAnalyticsQuery,
   useGetCustomerOverviewAnalyticsQuery,
   useLazyGetCustomerOverviewAnalyticsQuery,
@@ -5937,8 +6108,15 @@ export const {
   useCreateAdditionalLicenseMutation,
   useUpdateAdditionalLicenseMutation,
   useDeleteAdditionalLicenseMutation,
+  useGetActiveCustomerAddonsQuery,
   useGetAddonSubscriptionListQuery,
   useCreateAddonSubscriptionMutation,
+  useGetAddonSubscriptionByIdQuery,
+  useUpdateAddonSubscriptionRequestMutation,
+  useDeleteAddonSubscriptionRequestMutation,
+  useCreateAddonSubscriptionPostMutation,
+  useFilterAddonSubscriptionsMutation,
+  useLazySearchAddonSubscriptionsQuery,
   useUpdateAddonSubscriptionMutation,
   useDeleteAddonSubscriptionMutation,
   useGetAdditionalStorageListQuery,
@@ -5961,6 +6139,7 @@ export const {
   useCreateTicketGroupMutation,
   useUpdateTicketGroupMutation,
   useDeleteTicketGroupMutation,
+  useGetTicketTenantsQuery,
   useGetTicketsListQuery,
   useCreateTicketMutation,
   useUpdateTicketMutation,
@@ -6163,10 +6342,6 @@ export const downloadAccountsExportCsv = async (params?: {
         ? localStorage.getItem("DBName") || "crmuseradmin1"
         : "crmuseradmin1";
 
-    if (token) {
-      query.set("token", token);
-    }
-
     const url = `${primaryHost}/${tenantName}/superadmin/AccountExportAPI/?${query.toString()}`;
     const res = await fetch(url, {
       method: "GET",
@@ -6174,7 +6349,6 @@ export const downloadAccountsExportCsv = async (params?: {
         Accept: "text/csv, */*",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         db: dbName,
-        Db: dbName,
       },
     });
 

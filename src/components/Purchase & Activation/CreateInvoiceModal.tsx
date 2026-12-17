@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { usePurchaseTaxPreviewQuery } from '@/service/api/taxMastersApi';
 import { skipToken } from '@reduxjs/toolkit/query';
 import { X, Receipt, Loader2, Eye, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -55,7 +56,7 @@ export function CreateInvoiceModal({
   const purchaseChanged = Boolean(editInvoice && (
     purchaseId !== String(editInvoice.purchaseId ?? '') || customerId !== String(editInvoice.customerId ?? '')
   ));
-  const useSavedBilling = editInvoice && !purchaseChanged;
+  const savedBilling = editInvoice && !purchaseChanged && editInvoice.status !== 'Draft' ? editInvoice : undefined;
   const settlementLocked = Boolean(editInvoice && !['Draft', 'Pending', 'Overdue'].includes(editInvoice.status));
 
   const customers = useGetAccountFullListQuery(undefined, { skip: !isOpen });
@@ -86,23 +87,29 @@ export function CreateInvoiceModal({
   const planName = purchase?.plan_edition_display || purchase?.Plan_Edition_Name || purchase?.plan_name;
   const addons: { id: number; Addon_Name?: string; Addon_Code?: string }[] = purchase?.allocated_addons_details ?? [];
   const addonNames = addons.map((addon) => addon.Addon_Name || addon.Addon_Code || `#${addon.id}`);
-  const totalAmt = useSavedBilling?.amount ?? (purchase?.Amount == null || purchase.Amount === '' ? NaN : Number(purchase.Amount));
-  const currency = String(useSavedBilling?.currency || purchase?.Currency || 'INR').toUpperCase();
+  const needsQuote = Boolean(isOpen && purchase && !savedBilling);
+  const preview = usePurchaseTaxPreviewQuery(
+    needsQuote ? { tax_preview: purchaseId, Invoice_Date: invoiceDate } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
+  const quote = needsQuote ? preview.currentData?.billing : null;
+  const totalAmt = savedBilling?.amount ?? quote?.Total_Amount ?? (purchase?.Amount == null || purchase.Amount === '' ? NaN : Number(purchase.Amount));
+  const currency = String(savedBilling?.currency || purchase?.Currency || 'INR').toUpperCase();
   const currencySymbol = new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: /^[A-Z]{3}$/.test(currency) ? currency : 'INR',
   }).formatToParts(0).find((part) => part.type === 'currency')?.value;
-  const taxRate = Number(useSavedBilling?.taxPercentage ?? subscription?.TaxPercentage ?? 0);
-  const exclTax = useSavedBilling?.amountExclTax ?? Number((totalAmt / (1 + taxRate / 100)).toFixed(2));
-  const gstAmt = useSavedBilling?.gst18 ?? Number((totalAmt - exclTax).toFixed(2));
-  const failedQuery = [customers, purchases, purchaseDetails, subscriptionDetails].find((query) => query.isError);
-  const isLoadingDetails = purchaseDetails.isFetching || subscriptionDetails.isFetching;
+  const taxRate = Number(savedBilling?.taxPercentage ?? quote?.Tax_Percentage ?? subscription?.TaxPercentage ?? 0);
+  const exclTax = savedBilling?.amountExclTax ?? quote?.Amount_Excl_Tax ?? Number((totalAmt / (1 + taxRate / 100)).toFixed(2));
+  const gstAmt = savedBilling?.gst18 ?? quote?.Tax_Amount ?? Number((totalAmt - exclTax).toFixed(2));
+  const failedQuery = [customers, purchases, purchaseDetails, subscriptionDetails, preview].find((query) => query.isError);
+  const isLoadingDetails = purchaseDetails.isFetching || subscriptionDetails.isFetching || (needsQuote && (preview.isFetching || !preview.currentData));
   const canInvoice = Boolean(purchase && customer && customerTenant && Number.isFinite(totalAmt) && totalAmt >= 0 &&
     Number.isFinite(taxRate) && taxRate >= 0 && taxRate < 1000 && /^[A-Z]{3}$/.test(currency) &&
     (!subscriptionId || subscription) &&
     !failedQuery && !isLoadingDetails && !purchases.isFetching);
 
-  const canSave = editInvoice ? Boolean(editInvoice.backendId && (!purchaseChanged || (canChangePurchase && canInvoice))) : canInvoice;
+  const canSave = (!needsQuote || canInvoice) && (editInvoice ? Boolean(editInvoice.backendId && (!purchaseChanged || (canChangePurchase && canInvoice))) : canInvoice);
 
   if (!isOpen) return null;
 
@@ -128,6 +135,7 @@ export function CreateInvoiceModal({
         Tax_Percentage: taxRate,
         Tax_Amount: gstAmt,
         Total_Amount: totalAmt,
+        Check_Tax_Preview: true,
         Status: status,
         Payment_Method: paymentMethod || undefined,
         Payment_Ref_No: paymentRefNo.trim() || null,
@@ -137,6 +145,7 @@ export function CreateInvoiceModal({
         ? updatePurchaseInvoice({
             id: editInvoice.backendId,
             ...(purchaseChanged ? payload : {}),
+            ...(needsQuote ? { Check_Tax_Preview: true, Preview_Total: totalAmt, Preview_Tax: gstAmt } : {}),
             Notes: payload.Notes,
             ...(!settlementLocked ? {
               Invoice_Date: payload.Invoice_Date,
@@ -183,6 +192,7 @@ export function CreateInvoiceModal({
       onSuccess(newInvoice);
       onClose();
     } catch (err: any) {
+      if (needsQuote) preview.refetch();
       toast.error(err?.data?.Error || err?.data?.detail || (editInvoice ? 'Failed to update invoice' : 'Failed to create invoice'));
     }
   };
@@ -290,6 +300,8 @@ export function CreateInvoiceModal({
               <dt>Add-ons on this purchase</dt>
               <dd className="font-semibold">{addonNames.join(', ') || 'None'}</dd>
             </div>
+            <div><dt>Taxable amount</dt><dd className="font-semibold">{formatPurchaseAmount(exclTax, currency)}</dd></div>
+            <div><dt>Tax amount</dt><dd className="font-semibold">{formatPurchaseAmount(gstAmt, currency)}</dd></div>
             <div><dt>Tax rate</dt><dd className="font-semibold">{taxRate}%</dd></div>
             <div><dt>Invoice total</dt><dd className="font-semibold">{formatPurchaseAmount(totalAmt, currency)}</dd></div>
           </dl>
@@ -302,7 +314,7 @@ export function CreateInvoiceModal({
             </label>
             <Input
               type="date"
-              disabled={settlementLocked}
+              disabled={settlementLocked || Boolean(savedBilling)}
               value={invoiceDate}
               onChange={(e) => setInvoiceDate(e.target.value)}
               className="text-xs h-9"

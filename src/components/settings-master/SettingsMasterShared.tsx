@@ -1,10 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Building2, Check, ChevronDown, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { fetchTaxDropdownAccounts } from '@/service/api/taxMastersApi';
 
 import { useSettingsTenant } from './SettingsTenant';
 
@@ -21,7 +22,29 @@ export function SettingsMasterHeader({
   title,
   subtitle,
 }: SettingsMasterHeaderProps) {
-  const { tenant: selectedTenant, setTenant: setSelectedTenant, tenants } = useSettingsTenant();
+  const { tenant: selectedTenant, setTenant: setSelectedTenant } = useSettingsTenant();
+  const [tenants, setTenants] = useState<string[]>([]);
+  const [loadingTenants, setLoadingTenants] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoadingTenants(true);
+    fetchTaxDropdownAccounts()
+      .then((accounts) => {
+        if (!active) return;
+        const names = Array.from(new Set(accounts.map((account) => account.name).filter(Boolean)));
+        setTenants(names);
+        if (!selectedTenant && names.length > 0) {
+          setSelectedTenant(names[0]);
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingTenants(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="space-y-3">
@@ -53,6 +76,12 @@ export function SettingsMasterHeader({
             aria-label="Select Tenant"
             className="appearance-none bg-white border border-slate-200/90 rounded-xl pl-8 pr-8 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-[#6222cc]/40 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 cursor-pointer"
           >
+            {loadingTenants && !tenants.length && (
+              <option value="">Loading tenants…</option>
+            )}
+            {!loadingTenants && !tenants.length && (
+              <option value="">No tenants found</option>
+            )}
             {tenants.map((t) => (
               <option key={t} value={t}>
                 Tenant: {t}
