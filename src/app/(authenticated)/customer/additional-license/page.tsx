@@ -64,8 +64,8 @@ export default function AdditionalLicensePage() {
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
   const routeEditId = (params?.id as string) || (pathname?.includes('/edit/') ? pathname.split('/edit/')[1]?.split('/')[0]?.split('?')[0] : undefined);
 
-  const { data: licenseRequests = [], isLoading, refetch, isFetching } = useGetAdditionalLicenseListQuery();
-  const { data: subscriptions = [], refetch: refetchSubscriptions } = useGetSubscriptionsListQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data: licenseRequests = [], isLoading, refetch, isFetching } = useGetAdditionalLicenseListQuery(searchParams.get('account') || undefined);
+  const { data: subscriptions = [], refetch: refetchSubscriptions } = useGetSubscriptionsListQuery(searchParams.get('account') ? {customerId: searchParams.get('account')!} : undefined, { refetchOnMountOrArgChange: true });
   const [createLicense, { isLoading: isCreating }] = useCreateAdditionalLicenseMutation();
   const [updateLicense, { isLoading: isUpdating }] = useUpdateAdditionalLicenseMutation();
   const [deleteLicense, { isLoading: isDeleting }] = useDeleteAdditionalLicenseMutation();
@@ -119,7 +119,7 @@ export default function AdditionalLicensePage() {
           Licensereqid: rec.Licensereqid || '',
           Customername: rec.Customername || '',
           Planname: rec.Planname || '',
-          Subscription_Id: typeof rec.Subscription_Id === 'object' ? rec.Subscription_Id?.Subscription_Id : rec.Subscription_Id || '',
+          Subscription_Id: typeof rec.Subscription_Id === 'object' ? String(rec.Subscription_Id?.id || '') : rec.Subscription_Id || '',
           Requestedusers: String(rec.Requestedusers || ''),
           UserPerAmount: String(rec.UserPerAmount || ''),
           UserTotalAmount: String(rec.UserTotalAmount || ''),
@@ -137,7 +137,7 @@ export default function AdditionalLicensePage() {
     setFormData(initialFormState);
     setFormErrors({});
     setInternalViewMode('create');
-    router.push('/customer/additional-license/create');
+    router.push('/customer/additional-license/create' + (searchParams.get('account') ? '?account=' + encodeURIComponent(searchParams.get('account')!) : ''));
   };
 
   const handleOpenEdit = (rec: AdditionalLicenseRecord) => {
@@ -146,7 +146,7 @@ export default function AdditionalLicensePage() {
       Licensereqid: rec.Licensereqid || '',
       Customername: rec.Customername || '',
       Planname: rec.Planname || '',
-      Subscription_Id: typeof rec.Subscription_Id === 'object' ? rec.Subscription_Id?.Subscription_Id : rec.Subscription_Id || '',
+      Subscription_Id: typeof rec.Subscription_Id === 'object' ? String(rec.Subscription_Id?.id || '') : rec.Subscription_Id || '',
       Requestedusers: String(rec.Requestedusers || ''),
       UserPerAmount: String(rec.UserPerAmount || ''),
       UserTotalAmount: String(rec.UserTotalAmount || ''),
@@ -182,7 +182,7 @@ export default function AdditionalLicensePage() {
       const roundedRate = Math.round(rate);
       setFormData((prev) => ({
         ...prev,
-        Subscription_Id: sub.Subscription_Id || (sub as any).subscription_id || String(sub.id),
+        Subscription_Id: String(sub.id),
         Customername: sub.Customer_Name || (sub as any).customer_name || '',
         Planname: sub.Plan_Name || (sub as any).plan_name || '',
         UserPerAmount: String(roundedRate),
@@ -249,8 +249,7 @@ export default function AdditionalLicensePage() {
         UserTotalAmount: Number(formData.UserTotalAmount) || Number(formData.Requestedusers) * Number(formData.UserPerAmount),
         RequestDate: formData.RequestDate || new Date().toISOString().split('T')[0],
         Currency_code: formData.Currency_code,
-        Status: 'paid',
-        payment_status: 'paid',
+
       };
 
       if (viewMode === 'edit' && selectedRecord) {
@@ -288,7 +287,7 @@ export default function AdditionalLicensePage() {
         (rec.Planname || '').toLowerCase().includes(q) ||
         (rec.Licensereqid || '').toLowerCase().includes(q);
 
-      const status = (rec.Status || rec.payment_status || 'paid').toLowerCase();
+      const status = (rec.Status || rec.payment_status || (rec.Paymentsflg ? 'paid' : 'pending')).toLowerCase();
       const matchStatus =
         statusFilter === 'all'
           ? true
@@ -385,7 +384,7 @@ export default function AdditionalLicensePage() {
                   >
                     <option value="">-- Choose Subscription to Link --</option>
                     {subscriptions.map((s: any) => (
-                      <option key={s.id} value={s.Subscription_Id || (s as any).subscription_id || String(s.id)}>
+                      <option key={s.id} value={s.id}>
                         {s.Subscription_Id || (s as any).subscription_id || `SUB-${s.id}`} - {s.Customer_Name || (s as any).customer_name} ({s.Plan_Name || (s as any).plan_name})
                       </option>
                     ))}
@@ -782,7 +781,7 @@ export default function AdditionalLicensePage() {
 
                     <td className="py-3 px-4">
                       <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200">
-                        {(rec.Status || rec.payment_status || 'PAID').toUpperCase()}
+                        {(rec.Status || rec.payment_status || (rec.Paymentsflg ? 'PAID' : 'PENDING')).toUpperCase()}
                       </Badge>
                     </td>
 

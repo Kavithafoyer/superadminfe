@@ -41,6 +41,7 @@ import {
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { toast } from 'sonner';
 import {
+  useGetTicketTenantsQuery,
   useGetTicketsListQuery,
   useCreateTicketMutation,
   useUpdateTicketMutation,
@@ -61,7 +62,7 @@ export default function TicketCreatedListPage() {
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
   const routeEditId = (params?.id as string) || (pathname?.includes('/edit/') ? pathname.split('/edit/')[1]?.split('/')[0]?.split('?')[0] : undefined);
 
-  const { data: tickets = [], isLoading, refetch, isFetching } = useGetTicketsListQuery();
+  const { data: tickets = [], isLoading, refetch, isFetching } = useGetTicketsListQuery(undefined, { skip: isCreateRoute });
   const { data: lookups = [] } = useGetTicketRelatedLookupsQuery();
 
   const [createTicket, { isLoading: isCreating }] = useCreateTicketMutation();
@@ -86,6 +87,12 @@ export default function TicketCreatedListPage() {
   const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
   // Form State - strictly blank initial values (NO static prefilled fallback)
+  const account = isCreateRoute ? searchParams.get('account') : null;
+  const { data: tenants = [], isFetching: loadingTenants, isError: tenantError } =
+    useGetTicketTenantsQuery(account || '', { skip: !account });
+  const [tenantId, setTenantId] = useState('');
+  const selectedTenant = tenants.length === 1 ? tenants[0] : tenants.find(t => String(t.id) === tenantId);
+
   const initialForm = {
     Ticket_No: '',
     Ticket_Name: '',
@@ -181,7 +188,7 @@ export default function TicketCreatedListPage() {
 
   const handleBackToList = () => {
     setInternalViewMode('list');
-    router.push('/ticket-management/tickets');
+    router.push(account ? '/customer/overview?tab=tickets&id=' + encodeURIComponent(account) : '/ticket-management/tickets');
   };
 
   const handleOpenView = (t: TicketRecord) => {
@@ -206,7 +213,12 @@ export default function TicketCreatedListPage() {
     }
 
     try {
+      if (account && !selectedTenant) {
+        toast.error('Select a linked tenant before creating the ticket.');
+        return;
+      }
       const payload: Partial<TicketRecord> = {
+        ...(account && selectedTenant ? { Account_Id: account, Tenant_Id: selectedTenant.id } : {}),
         Ticket_No: formData.Ticket_No.trim() || undefined,
         Ticket_Name: formData.Ticket_Name.trim(),
         TicketRelatesto: formData.TicketRelatesto,
@@ -231,7 +243,7 @@ export default function TicketCreatedListPage() {
         toast.success('Ticket created successfully');
       }
       handleBackToList();
-      refetch();
+      if (!isCreateRoute) refetch();
     } catch {
       toast.error('Failed to save ticket');
     }
@@ -286,6 +298,21 @@ export default function TicketCreatedListPage() {
     const isEdit = viewMode === 'edit';
     return (
       <form onSubmit={handleFormSubmit} className="space-y-6">
+        {account && (
+          <div className="space-y-2">
+            <Label htmlFor="ticket-tenant">Customer tenant and product</Label>
+            {loadingTenants ? <p>Loading linked tenants…</p> : tenantError || !tenants.length ? (
+              <p role="alert">{tenantError ? 'Unable to load linked tenants. Check your admin access.' :
+                'No tenant with a product is linked to this account. Link a tenant before creating a customer ticket.'}</p>
+            ) : (
+              <select id="ticket-tenant" className="w-full rounded-md border p-2" required
+                value={selectedTenant?.id ?? ''} onChange={event => setTenantId(event.target.value)}>
+                <option value="">Select tenant</option>
+                {tenants.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+              </select>
+            )}
+          </div>
+        )}
         {/* Top Header Bar matching CBS Pegatto */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-border/50">
           <div className="flex items-center gap-3">
@@ -414,8 +441,8 @@ export default function TicketCreatedListPage() {
                       <option value="New">New</option>
                       <option value="Open">Open</option>
                       <option value="In Progress">In Progress</option>
-                      <option value="Resolved">Resolved</option>
-                      <option value="Closed">Closed</option>
+                      {account ? <option value="Fixed">Fixed</option> : <option value="Resolved">Resolved</option>}
+                      {account ? <option value="Pending">Pending</option> : <option value="Closed">Closed</option>}
                     </select>
                   </div>
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Users,
   CheckCircle2,
@@ -59,6 +59,7 @@ import {
 import { INITIAL_CUSTOMERS, CustomerRecord } from './customerData';
 import {
   useGetAccountsPaginatedListQuery,
+  useGetAccountLookupsQuery,
   useSearchCustomerAccountsPaginatedQuery,
   useGetAccountFullListQuery,
   useGetProductDropdownQuery,
@@ -89,9 +90,7 @@ interface CustomerMasterScreenProps {
 
 const formatToIsoDate = (dateStr?: string): string => {
   if (!dateStr) {
-    const nextYear = new Date();
-    nextYear.setFullYear(nextYear.getFullYear() + 1);
-    return nextYear.toISOString().split('T')[0];
+    return '';
   }
   const trimmed = dateStr.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
@@ -104,9 +103,7 @@ const formatToIsoDate = (dateStr?: string): string => {
     const day = String(parsed.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
   }
-  const fallback = new Date();
-  fallback.setFullYear(fallback.getFullYear() + 1);
-  return fallback.toISOString().split('T')[0];
+  return '';
 };
 
 const mapAccountToCustomer = (
@@ -138,9 +135,9 @@ const mapAccountToCustomer = (
     '—';
   const resolvedPlan = acc.Subscribed_Plan || acc.plan || '—';
   const rawStatusCandidate = String(
-    acc.Client_Status ??
+    acc.Account_Status ??
+      acc.Client_Status ??
       acc.Status_Flag ??
-      acc.Account_Status ??
       (acc.Active_Flag !== false ? 'Active' : 'Inactive')
   ).trim();
   const rawStatus =
@@ -199,9 +196,10 @@ export function CustomerMasterScreen({
   initialSubTab,
 }: CustomerMasterScreenProps) {
   const router = useRouter();
+  const documentAccount = useSearchParams().get('documents');
 
   // Active subtab navigation state (defaults to prop or 'Customer List')
-  const [activeSubTab, setActiveSubTab] = useState(initialSubTab || 'Customer List');
+  const [activeSubTab, setActiveSubTab] = useState(documentAccount ? 'Documents' : initialSubTab || 'Customer List');
 
   useEffect(() => {
     if (initialSubTab) {
@@ -247,7 +245,7 @@ export function CustomerMasterScreen({
 
   // Global full accounts list for overall KPI metrics & cross-page filtering
   const {
-    data: fullAccountsData = [],
+    data: fullAccountsData,
     refetch: refetchFullAccounts,
   } = useGetAccountFullListQuery(undefined, {
     refetchOnMountOrArgChange: true,
@@ -294,6 +292,8 @@ export function CustomerMasterScreen({
     ? searchAccountsResponse?.results ?? []
     : paginatedAccountsResponse?.results ?? [];
 
+  const { data: accountLookups } = useGetAccountLookupsQuery();
+  const [accountClassification, setAccountClassification] = useState<string>('');
   const [createAccountMutation, { isLoading: isCreating }] = useCreateAccountMutation();
   const [updateAccountMutation, { isLoading: isUpdating }] = useUpdateAccountMutation();
   const [deleteAccountMutation, { isLoading: isDeleting }] = useDeleteAccountMutation();
@@ -489,7 +489,7 @@ export function CustomerMasterScreen({
   const [docSearchQuery, setDocSearchQuery] = useState('');
   const [debouncedDocSearch, setDebouncedDocSearch] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState<string>('ALL');
-  const [selectedDocCustomerId, setSelectedDocCustomerId] = useState<string>('ALL');
+  const [selectedDocCustomerId, setSelectedDocCustomerId] = useState<string>(documentAccount || 'ALL');
   const [isUploadDocModalOpen, setIsUploadDocModalOpen] = useState(false);
   const [selectedDocDetail, setSelectedDocDetail] = useState<DocumentMasterRecord | null>(null);
 
@@ -747,7 +747,7 @@ export function CustomerMasterScreen({
           renewalAmount: amt > 0 ? `₹${amt.toLocaleString('en-IN')}` : '—',
           renewalAmountValue: amt,
           status: derivedStatus,
-          paymentStatus: r.Payment_Status || (derivedStatus === 'Active' ? 'Paid' : 'Pending'),
+          paymentStatus: r.Payment_Status || 'Unknown',
           daysRemaining: meta.days,
           daysLabel: meta.label,
           rawRenewal: r,
@@ -783,7 +783,7 @@ export function CustomerMasterScreen({
           renewalAmount: cust.arrValue > 0 && cust.arr ? `₹${cust.arr.replace(/[^0-9,]/g, '')}` : '—',
           renewalAmountValue: cust.arrValue || 0,
           status: derivedStatus,
-          paymentStatus: derivedStatus === 'Active' ? 'Paid' : 'Pending',
+          paymentStatus: 'Unknown',
           daysRemaining: meta.days,
           daysLabel: meta.label,
         });
@@ -888,7 +888,7 @@ export function CustomerMasterScreen({
   const selectedCustomer = useMemo<CustomerRecord | null>(() => {
     const pool = [...customers, ...fullCustomers];
     if (pool.length === 0) return null;
-    return pool.find((c) => c.id === selectedCustomerId) || customers[0] || fullCustomers[0] || null;
+    return selectedCustomerId ? pool.find((c) => c.id === selectedCustomerId) || null : pool[0];
   }, [customers, fullCustomers, selectedCustomerId]);
 
   useEffect(() => {
@@ -934,10 +934,10 @@ export function CustomerMasterScreen({
   useEffect(() => {
     if (drawerMode === 'edit_customer' && selectedCustomer) {
       setFormState({ ...selectedCustomer });
-    } else if (drawerMode === 'edit_customer' && !selectedCustomer && customers.length === 0) {
-      handleStartAddCustomer();
+      const source = fullAccountsData?.find(item => String(item.id) === selectedCustomer.id);
+      setAccountClassification((source as any)?.Account_Classification || '');
     }
-  }, [selectedCustomer, drawerMode, customers.length]);
+  }, [selectedCustomer, drawerMode, fullAccountsData]);
 
   // If initialCustomerId changes from props
   useEffect(() => {
@@ -966,6 +966,7 @@ export function CustomerMasterScreen({
   // Open "Add Customer" mode in right drawer
   const handleStartAddCustomer = () => {
     setDrawerMode('add_customer');
+    setAccountClassification('');
     setActiveDrawerTab('profile');
     setFormState({
       id: `cust-${Date.now().toString(36)}`,
@@ -975,8 +976,8 @@ export function CustomerMasterScreen({
       industryIcon: 'it',
       product: 'Pegatto CRM',
       plan: 'Professional',
-      startDate: '01 Dec 2026',
-      nextRenewal: '30 Nov 2027',
+      startDate: new Date().toISOString().slice(0, 10),
+      nextRenewal: '',
       status: 'Active',
       arr: '0',
       arrValue: 0,
@@ -984,7 +985,7 @@ export function CustomerMasterScreen({
       contactPerson: '',
       phone: '',
       email: '',
-      customerSince: 'Dec 2026',
+      customerSince: new Date().toISOString().slice(0, 7),
       users: 50,
       activeUsers: 45,
       students: 0,
@@ -1005,8 +1006,29 @@ export function CustomerMasterScreen({
   // Handle Save (Create or Update) via Backend Mutations
   const handleSaveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (drawerMode === 'edit_customer' && (!selectedCustomer || selectedCustomer.id !== formState.id)) {
+      toast.error('Wait for the selected account to load or choose a customer.');
+      return;
+    }
     if (!formState.name?.trim()) {
-      toast.error('Please enter customer company name');
+      setActiveDrawerTab('profile');
+      toast.error('Please enter Company Legal Name');
+      return;
+    }
+    if (!formState.status?.trim()) {
+      setActiveDrawerTab('profile');
+      toast.error('Please select Account Status');
+      return;
+    }
+    if (!formState.contactPerson?.trim()) {
+      setActiveDrawerTab('contact');
+      toast.error('Please enter Primary Contact Person');
+      return;
+    }
+    const trimmedEmail = formState.email?.trim() || '';
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setActiveDrawerTab('contact');
+      toast.error('Please enter a valid Official Email');
       return;
     }
 
@@ -1016,26 +1038,26 @@ export function CustomerMasterScreen({
         1
     );
 
-    const payload: Partial<AccountRecord> = {
-      Organization_Name: formState.name,
-      Contact_Name: formState.contactPerson || formState.name,
-      Mail: formState.email || `${formState.name.toLowerCase().replace(/[^a-z0-9]/g, '')}@example.com`,
-      Phone_Number: formState.phone || '+91 98000 00000',
-      Industry: formState.industry || 'Information Technology',
-      Location: formState.location || 'India',
-      Primary_Product: formState.product || 'Pegatto CRM',
-      Subscribed_Plan: formState.plan || 'Standard',
-      Annual_Contract_ARR: formState.arr || '0',
+    const payload: Partial<AccountRecord> & { Account_Classification?: string } = {
+      Organization_Name: formState.name.trim(),
+      Contact_Name: formState.contactPerson.trim(),
+      Mail: trimmedEmail,
+      Phone_Number: formState.phone?.trim() || '',
+      Industry: formState.industry || accountLookups?.industries?.[0] || '',
+      Account_Classification: accountClassification || accountLookups?.account_classifications?.[0] || '',
+      Location: formState.location?.trim() || '',
+      Primary_Product: formState.product || '',
+      Subscribed_Plan: formState.plan || '',
+      Annual_Contract_ARR: String(formState.arr || '0').replace(/,/g, ''),
       Next_Renewal: formatToIsoDate(formState.nextRenewal),
-      Licensed_User_Seats: String(formState.users || 10),
-      Account_Status: formState.status || 'Active',
+      Licensed_User_Seats: String(formState.users ?? 0),
+      Account_Status: formState.status,
       Active_Flag: formState.status === 'Active',
-      Account_Owner: formState.accountOwner || 'Ananya Sharma (VP Accounts)',
-      SLA_Tier: formState.slaTier || '24/7 Mission-Critical Gold',
+      Account_Owner: formState.accountOwner?.trim() || '',
+      SLA_Tier: formState.slaTier || '',
       Description: formState.notes || '',
-      Created_By: currentUserId,
+      ...(drawerMode === 'add_customer' ? { Created_By: currentUserId } : {}),
       Updated_By: currentUserId,
-      Is_Deleted: false,
     };
 
     try {
@@ -2955,14 +2977,15 @@ export function CustomerMasterScreen({
                         Account Status <span className="text-red-500">*</span>
                       </label>
                       <select
-                        value={formState.status || 'Active'}
+                        value={formState.status || accountLookups?.statuses?.[0] || 'Active'}
                         onChange={(e) => setFormState({ ...formState, status: e.target.value as any })}
                         className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
                       >
-                        <option value="Active">Active</option>
-                        <option value="Expiring">Expiring Soon</option>
-                        <option value="Overdue">Overdue</option>
-                        <option value="Prospect">Prospect</option>
+                        {(accountLookups?.statuses ?? ['Active', 'Expiring', 'Overdue', 'Prospect']).map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -2984,30 +3007,32 @@ export function CustomerMasterScreen({
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Industry / Domain</label>
                       <select
-                        value={formState.industry || 'Education'}
+                        value={formState.industry || accountLookups?.industries?.[0] || ''}
                         onChange={(e) => setFormState({ ...formState, industry: e.target.value })}
                         className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
                       >
-                        <option value="Education">Education</option>
-                        <option value="IT Services">IT Services</option>
-                        <option value="Retail">Retail</option>
-                        <option value="Real Estate">Real Estate</option>
-                        <option value="Textiles & Manufacturing">Textiles &amp; Manufacturing</option>
-                        <option value="Healthcare">Healthcare</option>
+                        <option value="">Select Industry</option>
+                        {(accountLookups?.industries ?? []).map((ind) => (
+                          <option key={ind} value={ind}>
+                            {ind}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Account Classification</label>
                       <select
-                        value={formState.location?.includes('Enterprise') ? 'Enterprise' : 'Mid-Market'}
-                        onChange={(e) => setFormState({ ...formState, location: e.target.value })}
+                        value={accountClassification || accountLookups?.account_classifications?.[0] || ''}
+                        onChange={(e) => setAccountClassification(e.target.value)}
                         className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
                       >
-                        <option value="Enterprise">Enterprise Tier 1</option>
-                        <option value="Mid-Market">Mid-Market</option>
-                        <option value="SMB">SMB Fast-Track</option>
-                        <option value="Strategic Partner">Strategic Partner</option>
+                        <option value="">Select Classification</option>
+                        {(accountLookups?.account_classifications ?? []).map((cls) => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -3127,7 +3152,7 @@ export function CustomerMasterScreen({
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Contract Start Date</label>
                       <Input
-                        value={formState.startDate || '01 Jan 2026'}
+                        value={formState.startDate || ''}
                         onChange={(e) => setFormState({ ...formState, startDate: e.target.value })}
                         className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
                       />
@@ -3136,7 +3161,7 @@ export function CustomerMasterScreen({
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Next Renewal Date</label>
                       <Input
-                        value={formState.nextRenewal || '31 Dec 2026'}
+                        value={formState.nextRenewal || ''}
                         onChange={(e) => setFormState({ ...formState, nextRenewal: e.target.value })}
                         className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
                       />
@@ -3206,36 +3231,77 @@ export function CustomerMasterScreen({
                   size="sm"
                   onClick={() => {
                     if (drawerMode === 'add_customer') {
-                      setDrawerMode('edit_customer');
+                      if (activeDrawerTab === 'sla') setActiveDrawerTab('subscriptions');
+                      else if (activeDrawerTab === 'subscriptions') setActiveDrawerTab('contact');
+                      else if (activeDrawerTab === 'contact') setActiveDrawerTab('profile');
+                      else setDrawerMode('edit_customer');
                     } else {
                       setIsDrawerOpen(false);
                     }
                   }}
                   className="h-8.5 px-3.5 text-xs font-semibold border-slate-200 text-slate-700 hover:bg-slate-50"
                 >
-                  Cancel
+                  {drawerMode === 'add_customer' && activeDrawerTab !== 'profile' ? 'Previous' : 'Cancel'}
                 </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={isCreating || isUpdating}
-                  className="h-8.5 px-4 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                >
-                  {isCreating || isUpdating ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Save className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {isCreating
-                      ? 'Creating...'
-                      : isUpdating
-                      ? 'Updating...'
-                      : drawerMode === 'add_customer'
-                      ? 'Create Customer'
-                      : 'Update Customer'}
-                  </span>
-                </Button>
+
+                {drawerMode === 'add_customer' && activeDrawerTab !== 'sla' ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      if (activeDrawerTab === 'profile') {
+                        if (!formState.name?.trim()) {
+                          toast.error('Please enter Company Legal Name');
+                          return;
+                        }
+                        if (!formState.status?.trim()) {
+                          toast.error('Please select Account Status');
+                          return;
+                        }
+                        setActiveDrawerTab('contact');
+                      } else if (activeDrawerTab === 'contact') {
+                        if (!formState.contactPerson?.trim()) {
+                          toast.error('Please enter Primary Contact Person');
+                          return;
+                        }
+                        const trimmedEmail = formState.email?.trim() || '';
+                        if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+                          toast.error('Please enter a valid Official Email');
+                          return;
+                        }
+                        setActiveDrawerTab('subscriptions');
+                      } else if (activeDrawerTab === 'subscriptions') {
+                        setActiveDrawerTab('sla');
+                      }
+                    }}
+                    className="h-8.5 px-4 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isCreating || isUpdating}
+                    className="h-8.5 px-4 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {isCreating || isUpdating ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {isCreating
+                        ? 'Creating...'
+                        : isUpdating
+                        ? 'Updating...'
+                        : drawerMode === 'add_customer'
+                        ? 'Create Customer'
+                        : 'Update Customer'}
+                    </span>
+                  </Button>
+                )}
               </div>
             </form>
           </div>
@@ -3841,7 +3907,7 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push('/customer/subscription-management')}
+              onClick={() => router.push('/sales/subscriptions')}
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <Users className="h-4 w-4 text-[#5046e5]" />
@@ -3851,7 +3917,7 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push('/customer/renewals-expiry')}
+              onClick={() => router.push('/subscriptions/renewals?tab=reminders')}
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <Calendar className="h-4 w-4 text-[#5046e5]" />
@@ -3861,7 +3927,7 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push('/customer/usage')}
+              onClick={() => router.push('/customer/overview?tab=usage')}
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <BarChart2 className="h-4 w-4 text-[#5046e5]" />
