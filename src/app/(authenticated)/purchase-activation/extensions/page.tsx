@@ -1,0 +1,1298 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  CreditCard,
+  Edit2,
+  Eye,
+  Gift,
+  ImagePlus,
+  MessageSquareText,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Star,
+  Tag,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  deleteExtensionReview,
+  deleteProjectExtension,
+  ExtensionReviewListResponse,
+  ExtensionReviewRecord,
+  ExtensionScreenshotItem,
+  listExtensionReviews,
+  listProjectExtensions,
+  ProjectExtensionComponentRecord,
+  saveProjectExtension,
+  updateProjectExtension,
+  uploadExtensionMedia,
+} from '@/service/api/extensionService';
+import { SuperAdminPlayStoreOverview } from '@/components/extensions/SuperAdminPlayStoreOverview';
+
+const PROJECT_OPTIONS = ['ALL', 'IT_CRM', 'EDUCATION_CRM', 'REALESTATE_CRM'];
+
+function formatCurrency(val: string | number | undefined, currency = 'INR') {
+  const n = Number(val || 0);
+  const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : '₹';
+  return `${sym}${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export default function ExtensionCatalogPage() {
+  const [items, setItems] = useState<ProjectExtensionComponentRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [projectFilter, setProjectFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const [activeTab, setActiveTab] = useState<'catalog' | 'reviews'>('catalog');
+  const [reviews, setReviews] = useState<ExtensionReviewRecord[]>([]);
+  const [reviewSummary, setReviewSummary] = useState<ExtensionReviewListResponse['Rating_Summary']>({
+    average_rating: 0,
+    total_reviews: 0,
+    breakdown: { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 },
+  });
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
+
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [formMode, setFormMode] = useState<'edit' | 'preview'>('edit');
+  const [overviewItem, setOverviewItem] = useState<ProjectExtensionComponentRecord | null>(null);
+  const [editingItem, setEditingItem] = useState<ProjectExtensionComponentRecord | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<ProjectExtensionComponentRecord | null>(null);
+
+  const emptyForm = {
+    Project_Code: 'IT_CRM',
+    Component_Key: '',
+    Component_Name: '',
+    Category: 'CRM Extension',
+    Route_Path: '',
+    Description: '',
+    Publisher_Name: 'Foyer CRM Core',
+    Icon_Url: '',
+    Hero_Banner_Url: '',
+    Tagline: '',
+    Overview_Content: '',
+    Feature_Tags_Text: '',
+    Whats_New_Text: '',
+    Screenshots: [] as ExtensionScreenshotItem[],
+    Version: 'v1.0.0',
+    Verified_Badge_Text: 'Verified for CRM',
+    Support_Email: 'support@foyertech.com',
+    Support_Url: '',
+    Module_Requirements_Text: '',
+    Data_Safety_Text: '',
+    Monthly_Price: '1000',
+    Annual_Free_Months: '2',
+    Annual_Price: '',
+    Currency_Code: 'INR',
+    Tax_Percentage: '18',
+    Has_Offer: false,
+    Offer_Title: '',
+    Offer_Type: 'PERCENTAGE' as 'NONE' | 'PERCENTAGE' | 'FLAT' | 'FREE_MONTHS',
+    Offer_Discount_Percentage: '0',
+    Offer_Discount_Amount: '0',
+    Offer_Valid_From: '',
+    Offer_Valid_Until: '',
+    Is_Active: true,
+  };
+
+  const [form, setForm] = useState(emptyForm);
+
+  const loadExtensions = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await listProjectExtensions({
+        Project_Code: projectFilter === 'ALL' ? undefined : projectFilter,
+        search: searchTerm.trim() || undefined,
+      });
+      setItems(data);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load extension catalog');
+    } finally {
+      setLoading(false);
+    }
+  }, [projectFilter, searchTerm]);
+
+  useEffect(() => {
+    loadExtensions();
+  }, [loadExtensions]);
+
+  const loadReviews = useCallback(async () => {
+    setReviewsLoading(true);
+    try {
+      const res = await listExtensionReviews({
+        Project_Code: projectFilter === 'ALL' ? undefined : projectFilter,
+      });
+      setReviews(res?.Data || []);
+      if (res?.Rating_Summary) setReviewSummary(res.Rating_Summary);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load reviews');
+    } finally {
+      setReviewsLoading(false);
+    }
+  }, [projectFilter]);
+
+  useEffect(() => {
+    if (activeTab === 'reviews') {
+      loadReviews();
+    }
+  }, [activeTab, loadReviews]);
+
+  const openCreate = () => {
+    setEditingItem(null);
+    setFormMode('edit');
+    setForm({
+      ...emptyForm,
+      Project_Code: projectFilter === 'ALL' ? 'IT_CRM' : projectFilter,
+    });
+    setIsFormOpen(true);
+  };
+
+  const openEdit = (item: ProjectExtensionComponentRecord) => {
+    setEditingItem(item);
+    setFormMode('edit');
+    setForm({
+      Project_Code: item.Project_Code,
+      Component_Key: item.Component_Key,
+      Component_Name: item.Component_Name,
+      Category: item.Category || '',
+      Route_Path: item.Route_Path || '',
+      Description: item.Description || '',
+      Publisher_Name: item.Publisher_Name || 'Foyer CRM Core',
+      Icon_Url: item.Icon_Url || '',
+      Hero_Banner_Url: item.Hero_Banner_Url || '',
+      Tagline: item.Tagline || '',
+      Overview_Content: item.Overview_Content || '',
+      Feature_Tags_Text: Array.isArray(item.Feature_Tags) ? item.Feature_Tags.join(', ') : '',
+      Whats_New_Text: Array.isArray(item.Whats_New) ? item.Whats_New.join('\n') : '',
+      Screenshots: Array.isArray(item.Screenshots) ? item.Screenshots : [],
+      Version: item.Version || 'v1.0.0',
+      Verified_Badge_Text: item.Verified_Badge_Text || 'Verified for CRM',
+      Support_Email: item.Support_Email || 'support@foyertech.com',
+      Support_Url: item.Support_Url || '',
+      Module_Requirements_Text: Array.isArray(item.Module_Requirements) ? item.Module_Requirements.join('\n') : '',
+      Data_Safety_Text: Array.isArray(item.Data_Safety_Items) ? item.Data_Safety_Items.join('\n') : '',
+      Monthly_Price: String(item.Monthly_Price ?? 0),
+      Annual_Free_Months: String(item.Annual_Free_Months ?? 0),
+      Annual_Price: String(item.Annual_Price ?? 0),
+      Currency_Code: item.Currency_Code || 'INR',
+      Tax_Percentage: String(item.Tax_Percentage ?? 18),
+      Has_Offer: Boolean(item.Has_Offer),
+      Offer_Title: item.Offer_Title || '',
+      Offer_Type: item.Offer_Type || 'NONE',
+      Offer_Discount_Percentage: String(item.Offer_Discount_Percentage ?? 0),
+      Offer_Discount_Amount: String(item.Offer_Discount_Amount ?? 0),
+      Offer_Valid_From: item.Offer_Valid_From || '',
+      Offer_Valid_Until: item.Offer_Valid_Until || '',
+      Is_Active: Boolean(item.Is_Active),
+    });
+    setIsFormOpen(true);
+  };
+
+  const livePreview = useMemo(() => {
+    const monthly = Number(form.Monthly_Price || 0);
+    const freeMonths = Math.min(11, Math.max(0, Number(form.Annual_Free_Months || 0)));
+    const rawAnnual = Number(form.Annual_Price || 0);
+    const annual = rawAnnual > 0 ? rawAnnual : monthly * (12 - freeMonths);
+
+    let effMonthly = monthly;
+    let effAnnual = annual;
+    if (form.Has_Offer) {
+      if (form.Offer_Type === 'PERCENTAGE') {
+        const pct = Math.min(100, Math.max(0, Number(form.Offer_Discount_Percentage || 0))) / 100;
+        effMonthly = Math.max(0, monthly * (1 - pct));
+        effAnnual = Math.max(0, annual * (1 - pct));
+      } else if (form.Offer_Type === 'FLAT') {
+        const flat = Math.max(0, Number(form.Offer_Discount_Amount || 0));
+        effMonthly = Math.max(0, monthly - flat);
+        effAnnual = Math.max(0, annual - flat);
+      }
+    }
+    return { monthly, annual, freeMonths, effMonthly, effAnnual };
+  }, [form]);
+
+  const handleSave = async () => {
+    if (!form.Project_Code || !form.Component_Key.trim() || !form.Component_Name.trim()) {
+      toast.error('Project, Component Key, and Component Name are required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload: any = {
+        Project_Code: form.Project_Code,
+        Component_Key: form.Component_Key.trim(),
+        Component_Name: form.Component_Name.trim(),
+        Category: form.Category.trim() || null,
+        Route_Path: form.Route_Path.trim() || null,
+        Description: form.Description.trim() || null,
+        Publisher_Name: form.Publisher_Name.trim() || 'Foyer CRM Core',
+        Icon_Url: form.Icon_Url.trim() || null,
+        Hero_Banner_Url: form.Hero_Banner_Url.trim() || null,
+        Tagline: form.Tagline.trim() || null,
+        Overview_Content: form.Overview_Content.trim() || null,
+        Feature_Tags: form.Feature_Tags_Text.split(',').map((s) => s.trim()).filter(Boolean),
+        Whats_New: form.Whats_New_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+        Screenshots: form.Screenshots.filter((s) => s.image_url?.trim()),
+        Version: form.Version.trim() || 'v1.0.0',
+        Verified_Badge_Text: form.Verified_Badge_Text.trim() || 'Verified for CRM',
+        Support_Email: form.Support_Email.trim() || 'support@foyertech.com',
+        Support_Url: form.Support_Url.trim() || null,
+        Module_Requirements: form.Module_Requirements_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+        Data_Safety_Items: form.Data_Safety_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+        Monthly_Price: Number(form.Monthly_Price || 0),
+        Annual_Free_Months: Number(form.Annual_Free_Months || 0),
+        Annual_Price: form.Annual_Price ? Number(form.Annual_Price) : 0,
+        Currency_Code: form.Currency_Code,
+        Tax_Percentage: Number(form.Tax_Percentage || 18),
+        Has_Offer: form.Has_Offer,
+        Offer_Title: form.Has_Offer ? form.Offer_Title.trim() || null : null,
+        Offer_Type: form.Has_Offer ? form.Offer_Type : 'NONE',
+        Offer_Discount_Percentage: form.Has_Offer ? Number(form.Offer_Discount_Percentage || 0) : 0,
+        Offer_Discount_Amount: form.Has_Offer ? Number(form.Offer_Discount_Amount || 0) : 0,
+        Offer_Valid_From: form.Has_Offer && form.Offer_Valid_From ? form.Offer_Valid_From : null,
+        Offer_Valid_Until: form.Has_Offer && form.Offer_Valid_Until ? form.Offer_Valid_Until : null,
+        Is_Active: form.Is_Active,
+      };
+
+      if (editingItem) {
+        await updateProjectExtension({ ...payload, Extension_Id: editingItem.Extension_Id });
+        toast.success('Extension updated successfully');
+      } else {
+        await saveProjectExtension({ ...payload, Upsert: true });
+        toast.success('Extension saved to catalog');
+      }
+      setIsFormOpen(false);
+      await loadExtensions();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save extension');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteProjectExtension(deleteTarget.Extension_Id);
+      toast.success('Extension deleted');
+      setDeleteTarget(null);
+      await loadExtensions();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete extension');
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-5 w-full p-6">
+      {/* Header & Breadcrumb (Matches PurchasesScreen) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium mb-1">
+            <span>Purchase &amp; Activation</span>
+            <span className="text-slate-400">&rsaquo;</span>
+            <span className="text-slate-800 dark:text-slate-200 font-bold">Extension Catalog</span>
+          </div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
+            Project-Wise Extension Catalog
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Configure extensions per project with monthly pricing, annual free months, and promotional offers.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('catalog')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+                activeTab === 'catalog' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Catalog ({items.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reviews')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5 ${
+                activeTab === 'reviews' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <MessageSquareText className="h-3.5 w-3.5" />
+              Reviews &amp; Ratings
+            </button>
+          </div>
+          <Link href="/purchase-activation/extension-purchases">
+            <Button variant="outline" className="gap-2 rounded-lg text-xs sm:text-sm h-10 border-slate-200">
+              <CreditCard className="h-4 w-4" />
+              Extension Purchases
+            </Button>
+          </Link>
+          <Button variant="outline" onClick={loadExtensions} disabled={loading} className="gap-2 rounded-lg text-xs sm:text-sm h-10 border-slate-200">
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+          <Button
+            onClick={openCreate}
+            className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-5 h-10 rounded-lg flex items-center gap-2 shadow-xs transition-all cursor-pointer"
+          >
+            <Plus className="h-4 w-4 stroke-[2.5]" />
+            <span>Add Extension</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Horizontal Underline Project Filter Bar */}
+      <div className="border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-6">
+          {PROJECT_OPTIONS.map((proj) => {
+            const active = projectFilter === proj;
+            return (
+              <button
+                key={proj}
+                type="button"
+                onClick={() => setProjectFilter(proj)}
+                className={`pb-3 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#6222cc] text-[#6222cc]'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                {proj === 'ALL' ? 'All Projects' : proj}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-64 pb-2">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Search extension..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-8 h-9 text-xs bg-white"
+          />
+        </div>
+      </div>
+
+      {/* Table or Reviews Analytics */}
+      {activeTab === 'catalog' ? (
+      <Card className="rounded-xl border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+        <CardContent className="pt-5">
+          <div className="rounded-xl border border-slate-200 overflow-x-auto bg-white">
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-slate-50/90 hover:bg-slate-50/90">
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Extension</TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Project</TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Monthly</TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Annual &amp; Free Months</TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Offer</TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Status</TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-10 text-slate-500">
+                      Loading extension catalog...
+                    </TableCell>
+                  </TableRow>
+                ) : items.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-10 text-slate-500">
+                      No extensions configured yet. Click &ldquo;Add Extension&rdquo; to create one.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  items.map((item) => (
+                    <TableRow key={item.Extension_Id}>
+                      <TableCell>
+                        <div className="font-semibold text-slate-900">{item.Component_Name}</div>
+                        <div className="text-xs font-mono text-slate-400">
+                          {item.Component_Key} · {item.Extension_Id}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{item.Project_Code}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">
+                          {formatCurrency(item.Pricing_Summary?.Effective_Monthly_Price ?? item.Monthly_Price, item.Currency_Code)}
+                        </div>
+                        {item.Pricing_Summary?.Offer_Active_Now && (
+                          <div className="text-xs line-through text-slate-400">
+                            {formatCurrency(item.Monthly_Price, item.Currency_Code)}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium">
+                          {formatCurrency(item.Pricing_Summary?.Effective_Annual_Price ?? item.Annual_Price, item.Currency_Code)}
+                        </div>
+                        {item.Annual_Free_Months > 0 && (
+                          <Badge className="mt-1 bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-50 text-[11px] gap-1">
+                            <Gift className="h-3 w-3" />
+                            {item.Annual_Free_Months} mo free
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {item.Has_Offer ? (
+                          <Badge className="bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-50 gap-1">
+                            <Tag className="h-3 w-3" />
+                            {item.Offer_Title || item.Offer_Type}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-slate-400">No Offer</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Badge
+                          className={
+                            item.Is_Active
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                              : 'bg-slate-100 text-slate-600'
+                          }
+                        >
+                          {item.Is_Active ? 'Active' : 'Inactive'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            title="View Play Store Overview"
+                            onClick={() => setOverviewItem(item)}
+                            className="text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                          <Button size="sm" variant="ghost" title="Edit Extension & Overview" onClick={() => openEdit(item)}>
+                            <Edit2 className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-rose-600 hover:text-rose-700"
+                            onClick={() => setDeleteTarget(item)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
+      ) : (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <Card className="rounded-xl border-slate-200/80">
+              <CardContent className="pt-4">
+                <div className="text-xs text-slate-500 font-medium">Average Rating</div>
+                <div className="text-2xl font-extrabold mt-1 flex items-center gap-1.5">
+                  <span>{reviewSummary.average_rating.toFixed(1)}</span>
+                  <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
+                </div>
+              </CardContent>
+            </Card>
+            <Card className="rounded-xl border-slate-200/80">
+              <CardContent className="pt-4">
+                <div className="text-xs text-slate-500 font-medium">Total Verified Reviews</div>
+                <div className="text-2xl font-extrabold mt-1">{reviewSummary.total_reviews}</div>
+              </CardContent>
+            </Card>
+            <Card className="rounded-xl border-slate-200/80">
+              <CardContent className="pt-4">
+                <div className="text-xs text-slate-500 font-medium">5-Star Reviews</div>
+                <div className="text-2xl font-extrabold mt-1 text-emerald-600">{reviewSummary.breakdown['5'] || 0}</div>
+              </CardContent>
+            </Card>
+            <Card className="rounded-xl border-slate-200/80">
+              <CardContent className="pt-4">
+                <div className="text-xs text-slate-500 font-medium">1–3 Star Reviews</div>
+                <div className="text-2xl font-extrabold mt-1 text-amber-600">
+                  {(reviewSummary.breakdown['3'] || 0) + (reviewSummary.breakdown['2'] || 0) + (reviewSummary.breakdown['1'] || 0)}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card className="rounded-xl border-slate-200/80 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+            <CardHeader className="pb-2 flex flex-row items-center justify-between">
+              <CardTitle className="text-sm font-bold">Tenant Extension Reviews</CardTitle>
+              <Button variant="outline" size="sm" onClick={loadReviews} disabled={reviewsLoading} className="h-8 text-xs">
+                <RefreshCw className={`h-3.5 w-3.5 mr-1 ${reviewsLoading ? 'animate-spin' : ''}`} /> Refresh
+              </Button>
+            </CardHeader>
+            <CardContent>
+              <div className="rounded-xl border border-slate-200 overflow-x-auto bg-white">
+                <Table>
+                  <TableHeader className="bg-slate-50">
+                    <TableRow>
+                      <TableHead className="text-[11px] font-semibold uppercase text-slate-500">Extension</TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase text-slate-500">Tenant &amp; Reviewer</TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase text-slate-500">Rating</TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase text-slate-500">Review</TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase text-slate-500">Helpful</TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase text-slate-500 text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {reviewsLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-center py-8 text-xs text-slate-500">
+                          Loading tenant reviews...
+                        </TableCell>
+                      </TableRow>
+                    ) : reviews.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-center py-8 text-xs text-slate-500">
+                          No verified reviews submitted yet.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      reviews.map((rev) => (
+                        <TableRow key={rev.id}>
+                          <TableCell>
+                            <div className="font-semibold text-xs text-slate-900">{rev.Component_Name || rev.Component_Key}</div>
+                            <div className="text-[11px] font-mono text-slate-400">{rev.Project_Code} · {rev.Review_Id}</div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="text-xs font-medium text-slate-800">{rev.Reviewer_Name}</div>
+                            <div className="text-[11px] text-slate-500">{rev.Tenant_Slug} · {rev.Device_Type}</div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700">
+                              <span>{rev.Rating}</span>
+                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            </div>
+                          </TableCell>
+                          <TableCell className="max-w-xs text-xs text-slate-600">{rev.Review_Text}</TableCell>
+                          <TableCell className="text-xs text-slate-500">
+                            Yes: {rev.Helpful_Yes} / No: {rev.Helpful_No}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={async () => {
+                                await deleteExtensionReview(rev.id);
+                                toast.success('Review removed');
+                                loadReviews();
+                              }}
+                              className="h-8 w-8 p-0 text-rose-600 hover:bg-rose-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Create / Edit Dialog */}
+      <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
+              <div>
+                <DialogTitle>{editingItem ? 'Edit Extension Component' : 'Add Project Extension Component'}</DialogTitle>
+                <DialogDescription>
+                  Configure pricing, offers, Play Store overview content &amp; screenshots, and preview live.
+                </DialogDescription>
+              </div>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setFormMode('edit')}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
+                    formMode === 'edit' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  Configure Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormMode('preview')}
+                  className={`px-3 py-1 rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1 ${
+                    formMode === 'preview' ? 'bg-white text-emerald-700 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  <Eye className="h-3.5 w-3.5" /> Live Play Store Preview
+                </button>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {formMode === 'preview' ? (
+            <div className="py-2">
+              <SuperAdminPlayStoreOverview
+                data={{
+                  Extension_Id: editingItem?.Extension_Id,
+                  Project_Code: form.Project_Code,
+                  Component_Key: form.Component_Key || 'preview-module',
+                  Component_Name: form.Component_Name || 'Untitled Extension',
+                  Category: form.Category,
+                  Route_Path: form.Route_Path,
+                  Description: form.Description,
+                  Publisher_Name: form.Publisher_Name,
+                  Icon_Url: form.Icon_Url,
+                  Hero_Banner_Url: form.Hero_Banner_Url,
+                  Tagline: form.Tagline,
+                  Overview_Content: form.Overview_Content,
+                  Feature_Tags: form.Feature_Tags_Text.split(',').map((s) => s.trim()).filter(Boolean),
+                  Whats_New: form.Whats_New_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+                  Screenshots: form.Screenshots,
+                  Version: form.Version,
+                  Verified_Badge_Text: form.Verified_Badge_Text,
+                  Support_Email: form.Support_Email,
+                  Support_Url: form.Support_Url,
+                  Module_Requirements: form.Module_Requirements_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+                  Data_Safety_Items: form.Data_Safety_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+                  Monthly_Price: livePreview.effMonthly,
+                  Annual_Price: livePreview.effAnnual,
+                  Annual_Free_Months: livePreview.freeMonths,
+                  Currency_Code: form.Currency_Code,
+                  Tax_Percentage: Number(form.Tax_Percentage || 18),
+                  Has_Offer: form.Has_Offer,
+                  Offer_Title: form.Offer_Title,
+                }}
+              />
+            </div>
+          ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Project Code</Label>
+              <Select
+                value={form.Project_Code}
+                onValueChange={(v) => setForm((f) => ({ ...f, Project_Code: v || 'IT_CRM' }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="IT_CRM">IT_CRM</SelectItem>
+                  <SelectItem value="EDUCATION_CRM">EDUCATION_CRM</SelectItem>
+                  <SelectItem value="REALESTATE_CRM">REALESTATE_CRM</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Component Key</Label>
+              <Input
+                value={form.Component_Key}
+                onChange={(e) => setForm((f) => ({ ...f, Component_Key: e.target.value }))}
+                placeholder="e.g. call-management"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Component Name</Label>
+              <Input
+                value={form.Component_Name}
+                onChange={(e) => setForm((f) => ({ ...f, Component_Name: e.target.value }))}
+                placeholder="e.g. Call Management"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Category</Label>
+              <Input
+                value={form.Category}
+                onChange={(e) => setForm((f) => ({ ...f, Category: e.target.value }))}
+                placeholder="e.g. Communication"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <Label>CRM Route Path (optional)</Label>
+              <Input
+                value={form.Route_Path}
+                onChange={(e) => setForm((f) => ({ ...f, Route_Path: e.target.value }))}
+                placeholder="e.g. /call-management/call-lists or /chats"
+              />
+            </div>
+
+            <div className="space-y-1.5 md:col-span-2">
+              <Label>Description</Label>
+              <Textarea
+                rows={2}
+                value={form.Description}
+                onChange={(e) => setForm((f) => ({ ...f, Description: e.target.value }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Monthly Price</Label>
+              <Input
+                type="number"
+                value={form.Monthly_Price}
+                onChange={(e) => setForm((f) => ({ ...f, Monthly_Price: e.target.value, Annual_Price: '' }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Annual Free Months</Label>
+              <Input
+                type="number"
+                min={0}
+                max={11}
+                value={form.Annual_Free_Months}
+                onChange={(e) => setForm((f) => ({ ...f, Annual_Free_Months: e.target.value, Annual_Price: '' }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Annual Price (leave 0/blank to auto-calculate)</Label>
+              <Input
+                type="number"
+                value={form.Annual_Price}
+                onChange={(e) => setForm((f) => ({ ...f, Annual_Price: e.target.value }))}
+                placeholder={`Auto: ${livePreview.monthly * (12 - livePreview.freeMonths)}`}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <Label>Currency</Label>
+                <Select
+                  value={form.Currency_Code}
+                  onValueChange={(v) => setForm((f) => ({ ...f, Currency_Code: v || 'INR' }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="INR">INR (₹)</SelectItem>
+                    <SelectItem value="USD">USD ($)</SelectItem>
+                    <SelectItem value="EUR">EUR (€)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Tax %</Label>
+                <Input
+                  type="number"
+                  value={form.Tax_Percentage}
+                  onChange={(e) => setForm((f) => ({ ...f, Tax_Percentage: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="md:col-span-2 flex flex-wrap items-center gap-6 pt-2">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="is-active"
+                  checked={form.Is_Active}
+                  onCheckedChange={(v) => setForm((f) => ({ ...f, Is_Active: Boolean(v) }))}
+                />
+                <Label htmlFor="is-active" className="cursor-pointer font-medium">
+                  Active (visible in CRM)
+                </Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="has-offer"
+                  checked={form.Has_Offer}
+                  onCheckedChange={(v) => setForm((f) => ({ ...f, Has_Offer: Boolean(v) }))}
+                />
+                <Label htmlFor="has-offer" className="cursor-pointer font-medium">
+                  Enable Promotional Offer
+                </Label>
+              </div>
+            </div>
+
+            {form.Has_Offer && (
+              <>
+                <div className="space-y-1.5">
+                  <Label>Offer Title</Label>
+                  <Input
+                    value={form.Offer_Title}
+                    onChange={(e) => setForm((f) => ({ ...f, Offer_Title: e.target.value }))}
+                    placeholder="e.g. Launch 20% Off"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Offer Type</Label>
+                  <Select
+                    value={form.Offer_Type}
+                    onValueChange={(v: any) => setForm((f) => ({ ...f, Offer_Type: v }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="PERCENTAGE">Percentage Discount</SelectItem>
+                      <SelectItem value="FLAT">Flat Discount</SelectItem>
+                      <SelectItem value="FREE_MONTHS">Free Months</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {form.Offer_Type === 'PERCENTAGE' && (
+                  <div className="space-y-1.5">
+                    <Label>Discount %</Label>
+                    <Input
+                      type="number"
+                      value={form.Offer_Discount_Percentage}
+                      onChange={(e) => setForm((f) => ({ ...f, Offer_Discount_Percentage: e.target.value }))}
+                    />
+                  </div>
+                )}
+                {form.Offer_Type === 'FLAT' && (
+                  <div className="space-y-1.5">
+                    <Label>Flat Discount Amount</Label>
+                    <Input
+                      type="number"
+                      value={form.Offer_Discount_Amount}
+                      onChange={(e) => setForm((f) => ({ ...f, Offer_Discount_Amount: e.target.value }))}
+                    />
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <Label>Valid From</Label>
+                  <Input
+                    type="date"
+                    value={form.Offer_Valid_From}
+                    onChange={(e) => setForm((f) => ({ ...f, Offer_Valid_From: e.target.value }))}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Valid Until</Label>
+                  <Input
+                    type="date"
+                    value={form.Offer_Valid_Until}
+                    onChange={(e) => setForm((f) => ({ ...f, Offer_Valid_Until: e.target.value }))}
+                  />
+                </div>
+              </>
+            )}
+
+            {/* Play Store Overview Content & Media */}
+            <div className="md:col-span-2 border-t pt-4 space-y-4">
+              <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <ImagePlus className="h-4 w-4 text-emerald-600" />
+                <span>Play Store Overview Content &amp; Media</span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Publisher Name</Label>
+                  <Input
+                    value={form.Publisher_Name}
+                    onChange={(e) => setForm((f) => ({ ...f, Publisher_Name: e.target.value }))}
+                    placeholder="Foyer CRM Core"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Short Tagline</Label>
+                  <Input
+                    value={form.Tagline}
+                    onChange={(e) => setForm((f) => ({ ...f, Tagline: e.target.value }))}
+                    placeholder="Short Play Store hero tagline..."
+                  />
+                </div>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label>About this Extension (Overview Content)</Label>
+                  <Textarea
+                    rows={3}
+                    value={form.Overview_Content}
+                    onChange={(e) => setForm((f) => ({ ...f, Overview_Content: e.target.value }))}
+                    placeholder="Detailed description displayed in About this extension..."
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>App Icon URL</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={form.Icon_Url}
+                      onChange={(e) => setForm((f) => ({ ...f, Icon_Url: e.target.value }))}
+                      placeholder="https://... or upload"
+                    />
+                    <label className="inline-flex items-center px-3 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-50 shrink-0">
+                      <Upload className="h-3.5 w-3.5 mr-1" /> Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingMedia(true);
+                          try {
+                            const url = await uploadExtensionMedia(file);
+                            setForm((f) => ({ ...f, Icon_Url: url }));
+                            toast.success('Icon uploaded');
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Upload failed');
+                          } finally {
+                            setUploadingMedia(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Hero Banner Image URL</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={form.Hero_Banner_Url}
+                      onChange={(e) => setForm((f) => ({ ...f, Hero_Banner_Url: e.target.value }))}
+                      placeholder="https://... or upload"
+                    />
+                    <label className="inline-flex items-center px-3 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-50 shrink-0">
+                      <Upload className="h-3.5 w-3.5 mr-1" /> Upload
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setUploadingMedia(true);
+                          try {
+                            const url = await uploadExtensionMedia(file);
+                            setForm((f) => ({ ...f, Hero_Banner_Url: url }));
+                            toast.success('Hero banner uploaded');
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Upload failed');
+                          } finally {
+                            setUploadingMedia(false);
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Feature Tags (comma separated)</Label>
+                  <Input
+                    value={form.Feature_Tags_Text}
+                    onChange={(e) => setForm((f) => ({ ...f, Feature_Tags_Text: e.target.value }))}
+                    placeholder="Broadcasts, Templates, Analytics"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>What&apos;s New Highlights (one per line)</Label>
+                  <Textarea
+                    rows={2}
+                    value={form.Whats_New_Text}
+                    onChange={(e) => setForm((f) => ({ ...f, Whats_New_Text: e.target.value }))}
+                    placeholder="Bulk messaging&#10;Real-time analytics"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label>Screenshots ({form.Screenshots.length})</Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          Screenshots: [...f.Screenshots, { title: '', caption: '', image_url: '' }],
+                        }))
+                      }
+                      className="h-7 text-xs"
+                    >
+                      <Plus className="h-3 w-3 mr-1" /> Add Screenshot
+                    </Button>
+                  </div>
+                  {form.Screenshots.map((sc, idx) => (
+                    <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center border rounded-lg p-2 bg-slate-50/70">
+                      <Input
+                        className="sm:col-span-3 h-8 text-xs"
+                        placeholder="Title"
+                        value={sc.title || ''}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s)),
+                          }))
+                        }
+                      />
+                      <Input
+                        className="sm:col-span-3 h-8 text-xs"
+                        placeholder="Caption"
+                        value={sc.caption || ''}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, caption: e.target.value } : s)),
+                          }))
+                        }
+                      />
+                      <Input
+                        className="sm:col-span-4 h-8 text-xs"
+                        placeholder="Image URL"
+                        value={sc.image_url || ''}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, image_url: e.target.value } : s)),
+                          }))
+                        }
+                      />
+                      <div className="sm:col-span-2 flex items-center justify-end gap-1">
+                        <label className="inline-flex items-center px-2 h-8 rounded-md border bg-white text-[11px] font-semibold cursor-pointer hover:bg-slate-50">
+                          <Upload className="h-3 w-3" />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              setUploadingMedia(true);
+                              try {
+                                const url = await uploadExtensionMedia(file);
+                                setForm((f) => ({
+                                  ...f,
+                                  Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, image_url: url } : s)),
+                                }));
+                                toast.success('Screenshot uploaded');
+                              } catch (err: any) {
+                                toast.error(err?.message || 'Upload failed');
+                              } finally {
+                                setUploadingMedia(false);
+                              }
+                            }}
+                          />
+                        </label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              Screenshots: f.Screenshots.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="h-8 w-8 p-0 text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Module Specifications, Data Safety & Support */}
+            <div className="md:col-span-2 border-t pt-4 space-y-3">
+              <div className="text-sm font-bold text-slate-900">
+                Module Specifications, Data Safety &amp; Support
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Version</Label>
+                  <Input
+                    value={form.Version}
+                    onChange={(e) => setForm((f) => ({ ...f, Version: e.target.value }))}
+                    placeholder="v1.0.0"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Verified Badge Text</Label>
+                  <Input
+                    value={form.Verified_Badge_Text}
+                    onChange={(e) => setForm((f) => ({ ...f, Verified_Badge_Text: e.target.value }))}
+                    placeholder="Verified for Education CRM"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Support Email</Label>
+                  <Input
+                    value={form.Support_Email}
+                    onChange={(e) => setForm((f) => ({ ...f, Support_Email: e.target.value }))}
+                    placeholder="support@foyertech.com"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Support / Docs URL</Label>
+                  <Input
+                    value={form.Support_Url}
+                    onChange={(e) => setForm((f) => ({ ...f, Support_Url: e.target.value }))}
+                    placeholder="https://docs.foyertech.com/..."
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Module Requirements (one per line)</Label>
+                  <Textarea
+                    rows={3}
+                    value={form.Module_Requirements_Text}
+                    onChange={(e) => setForm((f) => ({ ...f, Module_Requirements_Text: e.target.value }))}
+                    placeholder="Active Education CRM tenant&#10;Admin role approval enabled"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Data Safety Points (one per line)</Label>
+                  <Textarea
+                    rows={3}
+                    value={form.Data_Safety_Text}
+                    onChange={(e) => setForm((f) => ({ ...f, Data_Safety_Text: e.target.value }))}
+                    placeholder="No cross-tenant data sharing&#10;Encrypted in transit"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Live Pricing Preview */}
+            <div className="md:col-span-2 rounded-lg bg-slate-50 border p-3 text-xs space-y-1">
+              <div className="font-semibold text-slate-700 flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                Live Pricing Preview (excl. tax)
+              </div>
+              <div className="flex justify-between">
+                <span>Effective Monthly:</span>
+                <span className="font-bold">{formatCurrency(livePreview.effMonthly, form.Currency_Code)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Effective Annual ({12 - livePreview.freeMonths} billed + {livePreview.freeMonths} free months):</span>
+                <span className="font-bold">{formatCurrency(livePreview.effAnnual, form.Currency_Code)}</span>
+              </div>
+            </div>
+          </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsFormOpen(false)}>
+              Cancel
+            </Button>
+            <Button onClick={handleSave} disabled={saving || uploadingMedia}>
+              {saving ? 'Saving...' : uploadingMedia ? 'Uploading...' : 'Save Extension'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Play Store Overview Modal */}
+      <Dialog open={!!overviewItem} onOpenChange={(o) => !o && setOverviewItem(null)}>
+        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{overviewItem?.Component_Name} — Play Store Overview</DialogTitle>
+            <DialogDescription>
+              Live preview of the extension overview page, screenshots, pricing, and tenant reviews.
+            </DialogDescription>
+          </DialogHeader>
+          {overviewItem && (
+            <SuperAdminPlayStoreOverview
+              data={{
+                Extension_Id: overviewItem.Extension_Id,
+                Project_Code: overviewItem.Project_Code,
+                Component_Key: overviewItem.Component_Key,
+                Component_Name: overviewItem.Component_Name,
+                Category: overviewItem.Category,
+                Route_Path: overviewItem.Route_Path,
+                Description: overviewItem.Description,
+                Publisher_Name: overviewItem.Publisher_Name,
+                Icon_Url: overviewItem.Icon_Url,
+                Hero_Banner_Url: overviewItem.Hero_Banner_Url,
+                Tagline: overviewItem.Tagline,
+                Overview_Content: overviewItem.Overview_Content,
+                Feature_Tags: overviewItem.Feature_Tags,
+                Whats_New: overviewItem.Whats_New,
+                Screenshots: overviewItem.Screenshots,
+                Version: overviewItem.Version,
+                Verified_Badge_Text: overviewItem.Verified_Badge_Text,
+                Support_Email: overviewItem.Support_Email,
+                Support_Url: overviewItem.Support_Url,
+                Module_Requirements: overviewItem.Module_Requirements,
+                Data_Safety_Items: overviewItem.Data_Safety_Items,
+                Monthly_Price: Number(overviewItem.Pricing_Summary?.Effective_Monthly_Price ?? overviewItem.Monthly_Price ?? 0),
+                Annual_Price: Number(overviewItem.Pricing_Summary?.Effective_Annual_Price ?? overviewItem.Annual_Price ?? 0),
+                Annual_Free_Months: overviewItem.Annual_Free_Months,
+                Currency_Code: overviewItem.Currency_Code,
+                Tax_Percentage: Number(overviewItem.Tax_Percentage ?? 18),
+                Has_Offer: overviewItem.Has_Offer,
+                Offer_Title: overviewItem.Offer_Title,
+              }}
+            />
+          )}
+          <DialogFooter>
+            {overviewItem && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const target = overviewItem;
+                  setOverviewItem(null);
+                  openEdit(target);
+                }}
+              >
+                <Edit2 className="h-3.5 w-3.5 mr-1.5" /> Edit Overview &amp; Pricing
+              </Button>
+            )}
+            <Button onClick={() => setOverviewItem(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDeleteDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Extension Component"
+        description={`Are you sure you want to delete ${deleteTarget?.Component_Name}?`}
+      />
+    </div>
+  );
+}

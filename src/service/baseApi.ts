@@ -1,24 +1,7 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
-import { refreshAccessToken, handleExpiredSession } from "./tokenRefresh";
-
-// Safe tenant extraction: defaults to 'pegatto_superadmin' as per SuperAdmin specification
-export const getTenantName = (): string => {
-  if (typeof window === 'undefined') return 'pegatto_superadmin';
-  const hostname = window.location.hostname;
-  if (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname.startsWith('192.168.') ||
-    hostname.includes('localhost')
-  ) {
-    return 'pegatto_superadmin';
-  }
-  const parts = hostname.split('.');
-  if (parts.length > 2 && parts[0] !== 'www' && parts[0] !== 'superadmin') {
-    return parts[0];
-  }
-  return 'pegatto_superadmin';
-};
+import { refreshAccessToken } from "./tokenRefresh";
+import { getTenantName, normalizeApiUrl } from "./tenant";
+export { getTenantName, normalizeApiUrl } from "./tenant";
 
 /**
  * Base RTK Query API slice for the application.
@@ -29,25 +12,27 @@ export const baseApi = createApi({
   reducerPath: "baseApi",
   baseQuery: async (args, api, extraOptions) => {
     const tenantName = getTenantName() || 'pegatto_superadmin';
-    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+    const primaryHost = normalizeApiUrl();
 
     const executeQuery = (host: string) => {
       const baseUrl = `${host}/${tenantName}/`;
       return fetchBaseQuery({
         baseUrl,
         prepareHeaders: (headers) => {
-          const dbName = (typeof window !== 'undefined' && localStorage.getItem("DBName")) || "crmuseradmin1";
+          const dbName =
+            (typeof window !== "undefined" && localStorage.getItem("DBName")) ||
+            "crmuseradmin1";
           headers.set("db", dbName);
           headers.set("Db", dbName);
           headers.set("Accept", "application/json");
           if ((extraOptions as any)?.skipAuth) return headers;
-          if (typeof window !== 'undefined') {
+          if (typeof window !== "undefined") {
             const token =
               localStorage.getItem("token") ||
               localStorage.getItem("accesstoken") ||
               localStorage.getItem("access_token") ||
               "";
-            if (token && token !== 'null' && token !== 'undefined') {
+            if (token && token !== "null" && token !== "undefined") {
               headers.set("Authorization", `Bearer ${token}`);
             }
           }
@@ -59,14 +44,24 @@ export const baseApi = createApi({
     let result = await executeQuery(primaryHost);
 
     // Handle Token Expiration (401 Unauthorized)
-    if (result.error && result.error.status === 401 && !(extraOptions as any)?.skipAuth) {
-      console.warn('[baseApi] 401 Unauthorized detected. Attempting automatic token refresh...');
+    if (
+      result.error &&
+      result.error.status === 401 &&
+      !(extraOptions as any)?.skipAuth
+    ) {
+      console.warn(
+        "[baseApi] 401 Unauthorized detected. Attempting automatic token refresh...",
+      );
       const newToken = await refreshAccessToken();
       if (newToken) {
-        console.log('[baseApi] Token refreshed successfully. Retrying request with new access token...');
+        console.log(
+          "[baseApi] Token refreshed successfully. Retrying request with new access token...",
+        );
         result = await executeQuery(primaryHost);
       } else {
-        console.warn('[baseApi] Token refresh was not possible. Retaining local session without force-logout.');
+        console.warn(
+          "[baseApi] Token refresh was not possible. Retaining local session without force-logout.",
+        );
       }
     }
 
@@ -93,14 +88,34 @@ export const baseApi = createApi({
     "Tasks",
     "TicketGroups",
     "Tickets",
+    "ProductCategories",
     "ProductMasters",
+    "ProductEditions",
     "ProductMenus",
     "CompanyDetails",
     "Roles",
     "StorageMaster",
     "UserMaster",
     "AddonMaster",
+    "AddonProductCompatibility",
+    "AddonCategories",
+    "AddonPriceTemplates",
+    "AddonPricing",
+    "AddonDiscountCoupon",
+    "AddonTieredPricing",
+    "AddonPriceHistory",
     "SystemPreferences",
+    "Dashboard",
+    "TrialConfiguration",
+    "LicenseEntitlements",
+    "PurchaseActivations",
+    "PurchaseInvoices",
+    "PurchasePaymentTransactions",
+    "ActivationQueueRequests",
+    "ActivationRecords",
+    "SubscriptionCoupons",
+    "Notifications",
+    "Approvals",
     "TenantApplications",
     "TenantOnboardings",
     "TenantLifecycles",

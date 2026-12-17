@@ -1,1 +1,6 @@
-{}
+{
+  "/login/page": "app/login/page.js",
+  "/(authenticated)/purchase-activation/extension-purchases/page": "app/(authenticated)/purchase-activation/extension-purchases/page.js",
+  "/(authenticated)/purchase-activation/extensions/page": "app/(authenticated)/purchase-activation/extensions/page.js",
+  "/(authenticated)/dashboard/page": "app/(authenticated)/dashboard/page.js"
+}
