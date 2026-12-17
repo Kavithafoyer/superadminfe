@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Users,
@@ -25,6 +25,12 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  useCreateAccountMutation,
+  useGetAccountByIdQuery,
+  useGetAccountLookupsQuery,
+  useUpdateAccountMutation,
+} from '@/service/api/superAdminService';
 
 export interface CustomerFormData {
   customerId: string;
@@ -54,30 +60,30 @@ export interface CustomerFormData {
 
 const PRESET_COLORS = ['#1574fe', '#2563eb', '#0d9488', '#16a34a', '#d97706', '#9333ea', '#e11d48'];
 
-const INITIAL_CUSTOMER_FORM: CustomerFormData = {
-  customerId: 'CUST-8812',
-  name: 'Euro Textiles Pvt Ltd',
-  industry: 'Textiles & Manufacturing',
-  accountType: 'Enterprise',
-  contactPerson: 'Vikram Patel – Managing Director',
-  email: 'vikram@eurotextiles.com',
-  phone: '+91 98765 43210',
-  hqAddress: 'Industrial Corridor, Phase 2, Surat, Gujarat',
-  country: 'India',
-  accountOwner: 'Ananya Sharma (VP Accounts)',
-  slaTier: '24/7 Mission-Critical Gold',
-  slackConnect: true,
-  currency: 'INR (₹)',
-  paymentTerms: 'Net 30 Days',
-  creditLimit: '₹25,00,000',
-  taxId: '24AAACE1234F1Z5',
-  customerColor: '#1574fe',
-  customerTag: 'Tier 1 Strategic',
+const EMPTY_CUSTOMER_FORM: CustomerFormData = {
+  customerId: '',
+  name: '',
+  industry: '',
+  accountType: '',
+  contactPerson: '',
+  email: '',
+  phone: '',
+  hqAddress: '',
+  country: '',
+  accountOwner: '',
+  slaTier: '',
+  slackConnect: false,
+  currency: '',
+  paymentTerms: '',
+  creditLimit: '',
+  taxId: '',
+  customerColor: '#6222cc',
+  customerTag: '',
   status: 'Active',
-  msaRef: 'MSA-2025-ET-09',
-  ndaSigned: true,
+  msaRef: '',
+  ndaSigned: false,
   autoInvoice: true,
-  notes: 'Long-term 3-year signed enterprise agreement with annual ramp-up and multi-product rollout.',
+  notes: '',
 };
 
 export function CustomerCreateScreen({
@@ -88,52 +94,92 @@ export function CustomerCreateScreen({
   customerId?: string;
 }) {
   const router = useRouter();
-  const [formData, setFormData] = useState<CustomerFormData>(() => {
-    if (mode === 'edit') {
-      return {
-        ...INITIAL_CUSTOMER_FORM,
-        customerId: customerId?.toUpperCase() || 'CUST-8812',
-      };
-    }
-    return {
-      customerId: '',
-      name: '',
-      industry: 'Information Technology',
-      accountType: 'Enterprise',
-      contactPerson: '',
-      email: '',
-      phone: '',
-      hqAddress: '',
-      country: 'India',
-      accountOwner: 'Rohan Verma (Account Exec)',
-      slaTier: 'Priority Silver',
-      slackConnect: false,
-      currency: 'INR (₹)',
-      paymentTerms: 'Net 30 Days',
-      creditLimit: '₹10,00,000',
-      taxId: '',
-      customerColor: '#1574fe',
-      customerTag: 'Corporate Account',
-      status: 'Active',
-      msaRef: '',
-      ndaSigned: true,
-      autoInvoice: true,
-      notes: '',
-    };
+  const { data: lookups } = useGetAccountLookupsQuery();
+  const { data: existingAccount } = useGetAccountByIdQuery(customerId ?? '', {
+    skip: mode !== 'edit' || !customerId,
   });
+  const [createAccount, { isLoading: creating }] = useCreateAccountMutation();
+  const [updateAccount, { isLoading: updating }] = useUpdateAccountMutation();
 
-  const handleSave = (e: React.FormEvent) => {
+  const [formData, setFormData] = useState<CustomerFormData>(EMPTY_CUSTOMER_FORM);
+
+  useEffect(() => {
+    if (mode === 'edit' && existingAccount) {
+      const acc = existingAccount as any;
+      setFormData((prev) => ({
+        ...prev,
+        customerId: acc.Account_Id || customerId || '',
+        name: acc.Account_Name || '',
+        industry: acc.Industry || '',
+        accountType: acc.Account_Classification || '',
+        contactPerson: acc.Contact_Name || acc.Customer_Name || '',
+        email: acc.Email || '',
+        phone: acc.Phone || acc.Mobile_Number || '',
+        hqAddress: acc.Billing_Address || acc.Address || '',
+        country: acc.Country || '',
+        accountOwner: acc.Account_Owner || '',
+        slaTier: acc.SLA_Tier || '',
+        currency: acc.Currency || '',
+        paymentTerms: acc.Payment_Terms || '',
+        creditLimit: acc.Credit_Limit ? String(acc.Credit_Limit) : '',
+        taxId: acc.GST_Number || acc.Tax_Id || '',
+        customerTag: acc.Tag || '',
+        status: (acc.Status as CustomerFormData['status']) || 'Active',
+        notes: acc.Description || acc.Notes || '',
+      }));
+    }
+  }, [mode, existingAccount, customerId]);
+
+  useEffect(() => {
+    if (mode === 'create' && lookups) {
+      setFormData((prev) => ({
+        ...prev,
+        industry: prev.industry || lookups.industries[0] || '',
+        accountType: prev.accountType || lookups.account_classifications[0] || '',
+        country: prev.country || lookups.countries[0] || '',
+        currency: prev.currency || lookups.currencies[0] || '',
+        paymentTerms: prev.paymentTerms || lookups.payment_terms[0] || '',
+        slaTier: prev.slaTier || lookups.sla_tiers[0] || '',
+        status: (prev.status || lookups.statuses[0] || 'Active') as CustomerFormData['status'],
+      }));
+    }
+  }, [mode, lookups]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.customerId.trim()) {
-      toast.error('Please fill in Customer ID and Company Name.');
+    if (!formData.name.trim()) {
+      toast.error('Please fill in Company Name.');
       return;
     }
-    toast.success(
-      mode === 'create'
-        ? `Customer "${formData.name}" created successfully!`
-        : `Customer "${formData.name}" updated successfully!`
-    );
-    router.push('/customer/master');
+    const payload: Record<string, unknown> = {
+      Account_Name: formData.name.trim(),
+      Industry: formData.industry,
+      Account_Classification: formData.accountType,
+      Contact_Name: formData.contactPerson.trim(),
+      Email: formData.email.trim(),
+      Phone: formData.phone.trim(),
+      Billing_Address: formData.hqAddress.trim(),
+      Country: formData.country.trim(),
+      Account_Owner: formData.accountOwner.trim(),
+      SLA_Tier: formData.slaTier,
+      Currency: formData.currency,
+      Payment_Terms: formData.paymentTerms,
+      GST_Number: formData.taxId.trim(),
+      Status: formData.status,
+      Description: formData.notes.trim(),
+    };
+    try {
+      if (mode === 'edit' && customerId) {
+        await updateAccount({ id: Number(customerId) || customerId, ...payload } as any).unwrap();
+        toast.success(`Customer "${formData.name}" updated successfully!`);
+      } else {
+        await createAccount(payload as any).unwrap();
+        toast.success(`Customer "${formData.name}" created successfully!`);
+      }
+      router.push('/customer/master');
+    } catch (err: any) {
+      toast.error(err?.data?.Error || err?.data?.detail || 'Failed to save customer.');
+    }
   };
 
   return (
@@ -224,18 +270,18 @@ export function CustomerCreateScreen({
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700">Industry</label>
+              <label className="font-semibold text-slate-700">Industry / Domain</label>
               <select
                 value={formData.industry}
                 onChange={(e) => setFormData({ ...formData, industry: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
               >
-                <option>Textiles &amp; Manufacturing</option>
-                <option>Information Technology</option>
-                <option>Education &amp; Academics</option>
-                <option>Retail &amp; Supermarkets</option>
-                <option>Real Estate &amp; Infrastructure</option>
-                <option>Financial Services &amp; Banking</option>
+                <option value="">Select Industry</option>
+                {(lookups?.industries ?? []).map((ind) => (
+                  <option key={ind} value={ind}>
+                    {ind}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -246,10 +292,12 @@ export function CustomerCreateScreen({
                 onChange={(e) => setFormData({ ...formData, accountType: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
               >
-                <option>Enterprise</option>
-                <option>Mid-Market</option>
-                <option>Small &amp; Medium Business (SMB)</option>
-                <option>Government / Institutional</option>
+                <option value="">Select Classification</option>
+                {(lookups?.account_classifications ?? []).map((cls) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
@@ -314,11 +362,18 @@ export function CustomerCreateScreen({
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Country</label>
-              <Input
+              <select
                 value={formData.country}
                 onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                className="h-9 text-xs"
-              />
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+              >
+                <option value="">Select Country</option>
+                {(lookups?.countries ?? []).map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </div>
@@ -349,9 +404,12 @@ export function CustomerCreateScreen({
                 onChange={(e) => setFormData({ ...formData, slaTier: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
               >
-                <option>24/7 Mission-Critical Gold</option>
-                <option>Priority Silver</option>
-                <option>Standard Business Hours</option>
+                <option value="">Select SLA Tier</option>
+                {(lookups?.sla_tiers ?? []).map((tier) => (
+                  <option key={tier} value={tier}>
+                    {tier}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -387,10 +445,12 @@ export function CustomerCreateScreen({
                 onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
               >
-                <option>INR (₹)</option>
-                <option>USD ($)</option>
-                <option>EUR (€)</option>
-                <option>GBP (£)</option>
+                <option value="">Select Currency</option>
+                {(lookups?.currencies ?? []).map((cur) => (
+                  <option key={cur} value={cur}>
+                    {cur}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -401,10 +461,12 @@ export function CustomerCreateScreen({
                 onChange={(e) => setFormData({ ...formData, paymentTerms: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
               >
-                <option>Net 30 Days</option>
-                <option>Net 15 Days</option>
-                <option>Due on Receipt</option>
-                <option>Advance Quarterly</option>
+                <option value="">Select Payment Terms</option>
+                {(lookups?.payment_terms ?? []).map((pt) => (
+                  <option key={pt} value={pt}>
+                    {pt}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -478,9 +540,11 @@ export function CustomerCreateScreen({
                 onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
               >
-                <option value="Active">Active (Good Standing)</option>
-                <option value="Expiring">Expiring (Renewal Required)</option>
-                <option value="Prospect">Prospect (In Negotiation)</option>
+                {(lookups?.statuses ?? []).map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
               </select>
             </div>
           </div>

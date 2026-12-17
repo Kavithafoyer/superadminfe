@@ -1,83 +1,82 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
+  Activity,
+  Ban,
   BarChart3,
-  BookOpen,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
-  Eye,
-  EyeOff,
-  Info,
   KeyRound,
-  MoreVertical,
+  Loader2,
   Pencil,
   Plus,
-  RefreshCw,
+  Search,
+  Send,
+  ShieldCheck,
   Trash2,
   Webhook,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import {
-  HeaderTabItem,
-  IntegrationPageHeader,
-  StatusPill,
-} from './IntegrationShared';
-import {
-  API_SCOPE_MODULES,
-  ApiKeyItem,
-  ApiWebhookEndpointItem,
-  INITIAL_API_KEYS,
-  INITIAL_API_WEBHOOKS,
-} from './integrationData';
+  useApiKeyCreateMutation,
+  useApiKeyDeleteMutation,
+  useApiKeyFilterQuery,
+  useApiKeyListQuery,
+  useApiKeyRevokeMutation,
+  useApiKeySearchQuery,
+  useApiKeyUpdateMutation,
+  useApiKeyValidateMutation,
+  useApiKeyWithoutPaginationQuery,
+  useIntegrationOverviewDashboardQuery,
+  useWebhookCreateMutation,
+  useWebhookDeleteMutation,
+  useWebhookDeliveryListQuery,
+  useWebhookDispatchMutation,
+  useWebhookFilterQuery,
+  useWebhookListQuery,
+  useWebhookSearchQuery,
+  useWebhookUpdateMutation,
+  useWebhookWithoutPaginationQuery,
+  type APIKeyRecord,
+  type WebhookEndpointRecord,
+} from '@/service/api/integrationPhase3Api';
+import { useIntProviderWithoutPaginationQuery } from '@/service/api/integrationManagementApi';
+import { HeaderTabItem, IntegrationPageHeader, StatusPill } from './IntegrationShared';
 
-type ApiMainTab = 'api-keys' | 'webhooks' | 'usage-limits' | 'documentation';
+type ApiMainTab = 'api-keys' | 'webhooks' | 'deliveries' | 'usage-limits';
 
 const MAIN_TABS: HeaderTabItem<ApiMainTab>[] = [
   { id: 'api-keys', label: 'API Keys', icon: KeyRound },
   { id: 'webhooks', label: 'Webhooks', icon: Webhook },
+  { id: 'deliveries', label: 'Deliveries', icon: Activity },
   { id: 'usage-limits', label: 'Usage & Limits', icon: BarChart3 },
-  { id: 'documentation', label: 'Documentation', icon: BookOpen },
 ];
 
-const EXPIRATION_OPTIONS = [
-  '12 Months (01 Dec 2027)',
-  '6 Months (01 Jun 2027)',
-  '90 Days (07 Mar 2027)',
-  'Never',
-];
+const PERMISSION_MODULES = ['leads', 'students', 'invoices', 'payments', 'reports', 'webhooks'];
+const PAGE_SIZE = 10;
 
-function createEmptyScopes(): Record<string, string[]> {
-  return {
-    Leads: ['Read', 'Write'],
-    Students: ['Read', 'Write'],
-    'Fees & Payments': ['Read', 'Write'],
-    Attendance: ['Read'],
-    'Reports & Analytics': ['Read'],
-  };
+function extractError(err: unknown): string {
+  if (!err || typeof err !== 'object') return 'Request failed. Please try again.';
+  const data = (err as { data?: unknown }).data;
+  if (typeof data === 'string') return data;
+  if (data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    if (typeof obj.message === 'string') return obj.message;
+    if (typeof obj.Error === 'string') return obj.Error;
+    if (typeof obj.detail === 'string') return obj.detail;
+    const parts = Object.entries(obj).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+    if (parts.length) return parts.join(' | ');
+  }
+  return 'Request failed. Please try again.';
 }
 
 export function ApiKeysWebhooksScreen({
@@ -86,1009 +85,1074 @@ export function ApiKeysWebhooksScreen({
   defaultCreateOpen?: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<ApiMainTab>('api-keys');
-  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>(INITIAL_API_KEYS);
-  const [selectedKeyId, setSelectedKeyId] = useState<string>(INITIAL_API_KEYS[0].id);
-  const [keyDetailsExpanded, setKeyDetailsExpanded] = useState(true);
+  const [page, setPage] = useState(1);
 
-  const [webhooks, setWebhooks] = useState<ApiWebhookEndpointItem[]>(INITIAL_API_WEBHOOKS);
-  const [selectedWebhookId, setSelectedWebhookId] = useState<string>(
-    INITIAL_API_WEBHOOKS[0].id
+  // API Key filters & search
+  const [keySearch, setKeySearch] = useState('');
+  const [envFilter, setEnvFilter] = useState('');
+  const [keyPanelOpen, setKeyPanelOpen] = useState(defaultCreateOpen);
+  const [editingKey, setEditingKey] = useState<APIKeyRecord | null>(null);
+  const [deleteKeyTarget, setDeleteKeyTarget] = useState<APIKeyRecord | null>(null);
+  const [createdSecretOnce, setCreatedSecretOnce] = useState<string | null>(null);
+  const [copiedSecret, setCopiedSecret] = useState(false);
+
+  const [keyForm, setKeyForm] = useState({
+    Key_Name: '',
+    Provider_Id: '',
+    Environment: 'Production',
+    Access_Level: 'Read / Write',
+    Rate_Limit_Per_Hour: '10000',
+    Expires_At: '',
+    Permissions: ['leads', 'payments'] as string[],
+  });
+
+  // Key validation quick check
+  const [validateRawKey, setValidateRawKey] = useState('');
+  const [validateModule, setValidateModule] = useState('');
+
+  // Webhook filters & search
+  const [whSearch, setWhSearch] = useState('');
+  const [whStatusFilter, setWhStatusFilter] = useState('');
+  const [whPanelOpen, setWhPanelOpen] = useState(false);
+  const [editingWh, setEditingWh] = useState<WebhookEndpointRecord | null>(null);
+  const [deleteWhTarget, setDeleteWhTarget] = useState<WebhookEndpointRecord | null>(null);
+  const [whForm, setWhForm] = useState({
+    Webhook_Name: '',
+    Endpoint_URL: '',
+    Provider_Id: '',
+    Subscribed_Events: 'payment.created, payment.updated, invoice.paid',
+    Retry_Max_Attempts: '3',
+    Is_Active: true,
+  });
+
+  // Webhook dispatch
+  const [dispatchEvent, setDispatchEvent] = useState('payment.created');
+  const [dispatchWebhookId, setDispatchWebhookId] = useState('');
+  const [dispatchPayload, setDispatchPayload] = useState('{"amount": 1000, "currency": "INR"}');
+  const [deliveryWebhookFilter, setDeliveryWebhookFilter] = useState('');
+
+  const hasKeySearch = keySearch.trim().length > 0;
+  const hasKeyFilter = !hasKeySearch && Boolean(envFilter);
+
+  const keyListQuery = useApiKeyListQuery(
+    { page, page_size: PAGE_SIZE },
+    { skip: activeTab !== 'api-keys' || hasKeySearch || hasKeyFilter }
   );
-  const [webhookDetailsExpanded, setWebhookDetailsExpanded] = useState(true);
-  const [webhookSecretVisible, setWebhookSecretVisible] = useState(false);
-  const [copiedValue, setCopiedValue] = useState<string | null>(null);
+  const keySearchQuery = useApiKeySearchQuery(
+    { search: keySearch.trim(), page },
+    { skip: activeTab !== 'api-keys' || !hasKeySearch }
+  );
+  const keyFilterQuery = useApiKeyFilterQuery(
+    { page, Environment: envFilter },
+    { skip: activeTab !== 'api-keys' || !hasKeyFilter }
+  );
+  const activeKeyQuery = hasKeySearch ? keySearchQuery : hasKeyFilter ? keyFilterQuery : keyListQuery;
+  const apiKeys = activeKeyQuery.data?.results ?? [];
+  const totalKeys = activeKeyQuery.data?.count ?? 0;
 
-  const [createKeyOpen, setCreateKeyOpen] = useState(defaultCreateOpen);
-  const [keyName, setKeyName] = useState('');
-  const [keyDescription, setKeyDescription] = useState('');
-  const [environment, setEnvironment] =
-    useState<ApiKeyItem['environment']>('Production (Live)');
-  const [expiration, setExpiration] = useState(EXPIRATION_OPTIONS[0]);
-  const [rateLimit, setRateLimit] = useState('5000');
-  const [allowedIp, setAllowedIp] = useState('');
-  const [scopes, setScopes] = useState<Record<string, string[]>>(createEmptyScopes);
+  const hasWhSearch = whSearch.trim().length > 0;
+  const hasWhFilter = !hasWhSearch && Boolean(whStatusFilter);
 
-  const [webhookModalOpen, setWebhookModalOpen] = useState(false);
-  const [whName, setWhName] = useState('');
-  const [whUrl, setWhUrl] = useState('');
-  const [whEvents, setWhEvents] = useState('payment.created, payment.updated, payment.failed');
+  const whListQuery = useWebhookListQuery(
+    { page, page_size: PAGE_SIZE },
+    { skip: activeTab !== 'webhooks' || hasWhSearch || hasWhFilter }
+  );
+  const whSearchQuery = useWebhookSearchQuery(
+    { search: whSearch.trim(), page },
+    { skip: activeTab !== 'webhooks' || !hasWhSearch }
+  );
+  const whFilterQuery = useWebhookFilterQuery(
+    { page, Last_Delivery_Status: whStatusFilter },
+    { skip: activeTab !== 'webhooks' || !hasWhFilter }
+  );
+  const activeWhQuery = hasWhSearch ? whSearchQuery : hasWhFilter ? whFilterQuery : whListQuery;
+  const webhooks = activeWhQuery.data?.results ?? [];
+  const totalWebhooks = activeWhQuery.data?.count ?? 0;
 
-  const selectedKey =
-    apiKeys.find((k) => k.id === selectedKeyId) ?? apiKeys[0] ?? null;
-  const selectedWebhook =
-    webhooks.find((w) => w.id === selectedWebhookId) ?? webhooks[0] ?? null;
-
-  const allScopesSelected = useMemo(
-    () =>
-      API_SCOPE_MODULES.every(
-        (group) => (scopes[group.module]?.length ?? 0) === group.permissions.length
-      ),
-    [scopes]
+  const deliveriesQuery = useWebhookDeliveryListQuery(
+    {
+      page,
+      page_size: PAGE_SIZE,
+      ...(deliveryWebhookFilter ? { Webhook_Id: Number(deliveryWebhookFilter) } : {}),
+    },
+    { skip: activeTab !== 'deliveries' }
   );
 
-  const handleCopy = async (key: string, value: string, label: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedValue(key);
-      toast.success(`${label} copied to clipboard`);
-      setTimeout(() => setCopiedValue(null), 1500);
-    } catch {
-      toast.error('Unable to copy to clipboard');
-    }
-  };
+  const allKeysQuery = useApiKeyWithoutPaginationQuery(undefined, {
+    skip: activeTab !== 'usage-limits',
+  });
+  const allWebhooksQuery = useWebhookWithoutPaginationQuery(undefined, {
+    skip: activeTab !== 'deliveries',
+  });
+  const overviewQuery = useIntegrationOverviewDashboardQuery(undefined, {
+    skip: activeTab !== 'usage-limits',
+  });
+  const providersQuery = useIntProviderWithoutPaginationQuery();
 
-  const handleToggleSelectAllScopes = (checked: boolean) => {
-    if (checked) {
-      const all: Record<string, string[]> = {};
-      API_SCOPE_MODULES.forEach((g) => {
-        all[g.module] = [...g.permissions];
-      });
-      setScopes(all);
-    } else {
-      setScopes({});
-    }
-  };
+  const [createKey, createKeyState] = useApiKeyCreateMutation();
+  const [updateKey, updateKeyState] = useApiKeyUpdateMutation();
+  const [deleteKey] = useApiKeyDeleteMutation();
+  const [revokeKey, revokeState] = useApiKeyRevokeMutation();
+  const [validateKey, validateState] = useApiKeyValidateMutation();
 
-  const handleTogglePermission = (module: string, perm: string) => {
-    setScopes((prev) => {
-      const current = prev[module] ?? [];
-      const exists = current.includes(perm);
-      return {
-        ...prev,
-        [module]: exists ? current.filter((p) => p !== perm) : [...current, perm],
-      };
+  const [createWh, createWhState] = useWebhookCreateMutation();
+  const [updateWh, updateWhState] = useWebhookUpdateMutation();
+  const [deleteWh] = useWebhookDeleteMutation();
+  const [dispatchWh, dispatchState] = useWebhookDispatchMutation();
+
+  const providers = providersQuery.data ?? [];
+
+  const openCreateKey = () => {
+    setEditingKey(null);
+    setCreatedSecretOnce(null);
+    setKeyForm({
+      Key_Name: '',
+      Provider_Id: '',
+      Environment: 'Production',
+      Access_Level: 'Read / Write',
+      Rate_Limit_Per_Hour: '10000',
+      Expires_At: '',
+      Permissions: ['leads', 'payments'],
     });
+    setKeyPanelOpen(true);
   };
 
-  const handleRotateKey = (id: string) => {
-    const suffix = Math.random().toString(16).slice(2, 6);
-    setApiKeys((prev) =>
-      prev.map((k) => {
-        if (k.id !== id) return k;
-        const prefix = k.environment.startsWith('Production') ? 'pk_live' : 'pk_test';
-        return {
-          ...k,
-          maskedKey: `${prefix}_••••••••${suffix}`,
-          fullKey: `${prefix}_${Date.now()}${suffix}`,
-        };
-      })
-    );
-    toast.success('API key rotated successfully.');
+  const openEditKey = (row: APIKeyRecord) => {
+    setEditingKey(row);
+    setCreatedSecretOnce(null);
+    setKeyForm({
+      Key_Name: row.Key_Name || '',
+      Provider_Id: row.Provider_Id ? String(row.Provider_Id) : '',
+      Environment: row.Environment || 'Production',
+      Access_Level: row.Access_Level || 'Read / Write',
+      Rate_Limit_Per_Hour: String(row.Rate_Limit_Per_Hour || 10000),
+      Expires_At: row.Expires_At ? row.Expires_At.slice(0, 10) : '',
+      Permissions: Array.isArray(row.Permissions) ? row.Permissions : [],
+    });
+    setKeyPanelOpen(true);
   };
 
-  const handleDeleteKey = (id: string) => {
-    const target = apiKeys.find((k) => k.id === id);
-    setApiKeys((prev) => prev.filter((k) => k.id !== id));
-    toast.success(`API key "${target?.name ?? ''}" revoked.`);
-  };
-
-  const handleCreateApiKey = (e: React.FormEvent) => {
+  const handleSaveKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!keyName.trim()) {
-      toast.error('Key Name is required.');
+    if (!keyForm.Key_Name.trim()) {
+      toast.error('Key Name is required');
       return;
     }
-    const prefix = environment.startsWith('Production') ? 'pk_live' : 'pk_test';
-    const suffix = Math.random().toString(16).slice(2, 6);
-    const expiresMatch = expiration.match(/\(([^)]+)\)/);
-    const expiresOn = expiration === 'Never' ? '— (No Expiry)' : expiresMatch?.[1] ?? expiration;
-
-    const created: ApiKeyItem = {
-      id: `key-${Date.now()}`,
-      name: keyName.trim(),
-      maskedKey: `${prefix}_••••••••${suffix}`,
-      fullKey: `${prefix}_${Math.random().toString(36).slice(2, 14)}${suffix}`,
-      description: keyDescription.trim() || `API key for ${keyName.trim()}.`,
-      environment,
-      expiration,
-      expiresOn,
-      lastUsed: 'Just now',
-      rateLimitPerHour: Number(rateLimit) || 5000,
-      allowedIp: allowedIp.trim(),
-      scopes,
-      calls30Days: 0,
+    const payload: Partial<APIKeyRecord> = {
+      Key_Name: keyForm.Key_Name.trim(),
+      Provider_Id: keyForm.Provider_Id ? Number(keyForm.Provider_Id) : null,
+      Environment: keyForm.Environment,
+      Access_Level: keyForm.Access_Level,
+      Rate_Limit_Per_Hour: Number(keyForm.Rate_Limit_Per_Hour) || 10000,
+      Expires_At: keyForm.Expires_At ? `${keyForm.Expires_At}T23:59:59Z` : null,
+      Permissions: keyForm.Permissions,
     };
 
-    setApiKeys((prev) => [created, ...prev]);
-    setSelectedKeyId(created.id);
-    setCreateKeyOpen(false);
-    setKeyName('');
-    setKeyDescription('');
-    setAllowedIp('');
-    toast.success(`API key "${created.name}" created.`);
+    try {
+      if (editingKey) {
+        await updateKey({ id: editingKey.id, ...payload }).unwrap();
+        toast.success('API Key updated');
+        setKeyPanelOpen(false);
+      } else {
+        const res = await createKey(payload).unwrap();
+        toast.success('API Key created');
+        if (res.Full_Key_Once) {
+          setCreatedSecretOnce(res.Full_Key_Once);
+        } else {
+          setKeyPanelOpen(false);
+        }
+      }
+    } catch (err) {
+      toast.error(extractError(err));
+    }
   };
 
-  const handleAddWebhook = (e: React.FormEvent) => {
+  const handleRevokeKey = async (row: APIKeyRecord) => {
+    try {
+      await revokeKey({ id: row.id }).unwrap();
+      toast.success(`API Key "${row.Key_Name}" revoked`);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  const handleDeleteKey = async () => {
+    if (!deleteKeyTarget) return;
+    try {
+      await deleteKey(deleteKeyTarget.id).unwrap();
+      toast.success('API Key deleted');
+      setDeleteKeyTarget(null);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  const handleValidateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!whName.trim() || !whUrl.trim()) {
-      toast.error('Webhook Name and Endpoint URL are required.');
+    if (!validateRawKey.trim()) {
+      toast.error('Enter an API key to validate');
       return;
     }
-    const created: ApiWebhookEndpointItem = {
-      id: `awh-${Date.now()}`,
-      name: whName.trim(),
-      url: whUrl.trim(),
-      events: whEvents
-        .split(',')
+    try {
+      const res = await validateKey({
+        api_key: validateRawKey.trim(),
+        ...(validateModule.trim() ? { module: validateModule.trim() } : {}),
+      }).unwrap();
+      toast.success(`Valid key (${res.APIKey_Id}) — ${res.Remaining_In_Hour} requests remaining this hour`);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  const openCreateWh = () => {
+    setEditingWh(null);
+    setWhForm({
+      Webhook_Name: '',
+      Endpoint_URL: '',
+      Provider_Id: '',
+      Subscribed_Events: 'payment.created, payment.updated, invoice.paid',
+      Retry_Max_Attempts: '3',
+      Is_Active: true,
+    });
+    setWhPanelOpen(true);
+  };
+
+  const openEditWh = (row: WebhookEndpointRecord) => {
+    setEditingWh(row);
+    setWhForm({
+      Webhook_Name: row.Webhook_Name || '',
+      Endpoint_URL: row.Endpoint_URL || '',
+      Provider_Id: row.Provider_Id ? String(row.Provider_Id) : '',
+      Subscribed_Events: Array.isArray(row.Subscribed_Events) ? row.Subscribed_Events.join(', ') : '',
+      Retry_Max_Attempts: String(row.Retry_Max_Attempts || 3),
+      Is_Active: row.Is_Active ?? true,
+    });
+    setWhPanelOpen(true);
+  };
+
+  const handleSaveWh = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!whForm.Webhook_Name.trim() || !whForm.Endpoint_URL.trim()) {
+      toast.error('Webhook Name and Endpoint URL are required');
+      return;
+    }
+    const payload: Partial<WebhookEndpointRecord> = {
+      Webhook_Name: whForm.Webhook_Name.trim(),
+      Endpoint_URL: whForm.Endpoint_URL.trim(),
+      Provider_Id: whForm.Provider_Id ? Number(whForm.Provider_Id) : null,
+      Subscribed_Events: whForm.Subscribed_Events.split(',')
         .map((s) => s.trim())
         .filter(Boolean),
-      status: 'Active',
-      secret: `whsec_${Math.random().toString(36).slice(2, 14)}`,
-      lastTriggered: '07 Dec 2026 10:14 AM',
+      Retry_Max_Attempts: Number(whForm.Retry_Max_Attempts) || 3,
+      Is_Active: whForm.Is_Active,
     };
-    setWebhooks((prev) => [created, ...prev]);
-    setSelectedWebhookId(created.id);
-    setWebhookModalOpen(false);
-    setWhName('');
-    setWhUrl('');
-    toast.success(`Webhook "${created.name}" created.`);
+
+    try {
+      if (editingWh) {
+        await updateWh({ id: editingWh.id, ...payload }).unwrap();
+        toast.success('Webhook updated');
+      } else {
+        await createWh(payload).unwrap();
+        toast.success('Webhook endpoint created');
+      }
+      setWhPanelOpen(false);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
   };
 
-  const formatPermissionsBadge = (item: ApiKeyItem) => {
-    const allPerms = Object.values(item.scopes).flat();
-    return allPerms.includes('Write') || allPerms.includes('Delete')
-      ? 'Read / Write'
-      : 'Read';
+  const handleDeleteWh = async () => {
+    if (!deleteWhTarget) return;
+    try {
+      await deleteWh(deleteWhTarget.id).unwrap();
+      toast.success('Webhook deleted');
+      setDeleteWhTarget(null);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  const handleDispatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dispatchEvent.trim()) {
+      toast.error('Event Name is required');
+      return;
+    }
+    let parsedPayload: Record<string, unknown> = {};
+    try {
+      parsedPayload = dispatchPayload.trim() ? JSON.parse(dispatchPayload) : {};
+    } catch {
+      toast.error('Invalid JSON payload');
+      return;
+    }
+    try {
+      const res = await dispatchWh({
+        Event_Name: dispatchEvent.trim(),
+        Payload: parsedPayload,
+        ...(dispatchWebhookId ? { Webhook_Id: Number(dispatchWebhookId) } : {}),
+      }).unwrap();
+      toast.success(`Dispatched to ${res.dispatched_count} webhook(s)`);
+    } catch (err) {
+      toast.error(extractError(err));
+    }
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <IntegrationPageHeader
         icon={KeyRound}
         title="API Keys & Webhooks"
-        subtitle="Manage API credentials, access permissions and webhook endpoints for integrations."
+        subtitle="Issue scoped API keys, validate rate limits, manage webhook endpoints, and inspect deliveries."
         tabs={MAIN_TABS}
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(t) => {
+          setActiveTab(t);
+          setPage(1);
+        }}
       />
 
+      <div className="flex justify-end">
+        {activeTab === 'webhooks' ? (
+          <Button
+            size="sm"
+            className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
+            onClick={openCreateWh}
+          >
+            <Plus className="mr-1.5 h-4 w-4" /> Add Webhook
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
+            onClick={() => {
+              setActiveTab('api-keys');
+              openCreateKey();
+            }}
+          >
+            <Plus className="mr-1.5 h-4 w-4" /> Create API Key
+          </Button>
+        )}
+      </div>
+
+      {/* API KEYS TAB */}
       {activeTab === 'api-keys' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Left Column: API Keys + API Key Details */}
-          <div className="xl:col-span-6 space-y-4">
-            <Card className="border-slate-200/90 shadow-xs">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-                <div className="flex items-center gap-2">
-                  <KeyRound className="h-4 w-4 text-[#6222cc]" />
-                  <CardTitle className="text-base font-bold text-slate-900">
-                    API Keys ({apiKeys.length})
-                  </CardTitle>
+        <div className="space-y-4">
+          {createdSecretOnce && (
+            <Card className="border-[#6222cc]/40 bg-[#f3eafa]">
+              <CardContent className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="text-sm font-semibold text-[#6222cc]">
+                    Copy your new API key now — it will only be shown once
+                  </div>
+                  <div className="mt-1 font-mono text-xs break-all">{createdSecretOnce}</div>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setCreateKeyOpen(true)}
-                  className="h-8 border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs"
-                >
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  Create API Key
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(createdSecretOnce);
+                      setCopiedSecret(true);
+                      toast.success('API Key copied');
+                    }}
+                  >
+                    {copiedSecret ? <Check className="mr-1 h-4 w-4" /> : <Copy className="mr-1 h-4 w-4" />}
+                    Copy
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setCreatedSecretOnce(null);
+                      setKeyPanelOpen(false);
+                    }}
+                  >
+                    Done
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <Card className={keyPanelOpen ? 'lg:col-span-8' : 'lg:col-span-12'}>
+              <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <CardTitle className="text-base">API Keys ({totalKeys})</CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative w-52">
+                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      value={keySearch}
+                      onChange={(e) => {
+                        setKeySearch(e.target.value);
+                        setPage(1);
+                      }}
+                      placeholder="Search keys..."
+                      className="pl-8 h-9"
+                    />
+                  </div>
+                  <select
+                    value={envFilter}
+                    onChange={(e) => {
+                      setEnvFilter(e.target.value);
+                      setPage(1);
+                    }}
+                    className="h-9 rounded-md border bg-background px-2.5 text-sm"
+                  >
+                    <option value="">All Environments</option>
+                    <option value="Production">Production</option>
+                    <option value="Test">Test</option>
+                  </select>
+                </div>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                        <th className="py-2 px-2 w-7">#</th>
-                        <th className="py-2 px-2">Key Name</th>
-                        <th className="py-2 px-2">Key (Masked)</th>
-                        <th className="py-2 px-2">Permissions</th>
-                        <th className="py-2 px-2">Status</th>
-                        <th className="py-2 px-2">Created On</th>
-                        <th className="py-2 px-2 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {apiKeys.map((item, idx) => {
-                        const isSelected = selectedKey?.id === item.id;
-                        const permLabel = formatPermissionsBadge(item);
-                        const isActive = item.environment.startsWith('Production') || idx < 3;
-                        return (
-                          <tr
-                            key={item.id}
-                            onClick={() => setSelectedKeyId(item.id)}
-                            className={cn(
-                              'cursor-pointer transition-colors',
-                              isSelected ? 'bg-purple-50/60' : 'hover:bg-slate-50/80'
-                            )}
-                          >
-                            <td className="py-2.5 px-2 text-slate-500">{idx + 1}</td>
-                            <td className="py-2.5 px-2 font-semibold text-slate-900 whitespace-nowrap">
-                              {item.name}
+                {activeKeyQuery.isLoading ? (
+                  <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading API keys...
+                  </div>
+                ) : apiKeys.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-muted-foreground">
+                    No API keys found.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b text-left text-xs text-muted-foreground">
+                          <th className="py-2 pr-3">Name</th>
+                          <th className="py-2 pr-3">Masked Key</th>
+                          <th className="py-2 pr-3">Env</th>
+                          <th className="py-2 pr-3">Rate Limit</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {apiKeys.map((k) => (
+                          <tr key={k.id} className="border-b last:border-0">
+                            <td className="py-3 pr-3">
+                              <div className="font-medium">{k.Key_Name}</div>
+                              <div className="text-xs text-muted-foreground">{k.APIKey_Id}</div>
                             </td>
-                            <td className="py-2.5 px-2">
-                              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-700">
-                                <span>{item.maskedKey}</span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCopy(item.id, item.fullKey, 'API Key');
-                                  }}
-                                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                                  aria-label={`Copy ${item.name} key`}
-                                >
-                                  {copiedValue === item.id ? (
-                                    <Check className="h-3 w-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
-                                </button>
-                              </div>
+                            <td className="py-3 pr-3 font-mono text-xs">{k.Key_Masked || k.Key_Prefix}</td>
+                            <td className="py-3 pr-3">{k.Environment}</td>
+                            <td className="py-3 pr-3 text-xs">
+                              {k.Usage_Count_Current_Hour}/{k.Rate_Limit_Per_Hour} hr
                             </td>
-                            <td className="py-2.5 px-2">
-                              <span
-                                className={cn(
-                                  'inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium border whitespace-nowrap',
-                                  permLabel === 'Read / Write'
-                                    ? 'bg-purple-50 text-[#6222cc] border-purple-200'
-                                    : 'bg-sky-50 text-sky-700 border-sky-200'
-                                )}
-                              >
-                                {permLabel}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-2">
+                            <td className="py-3 pr-3">
                               <StatusPill
-                                active={isActive}
+                                active={Boolean(k.Is_Active)}
                                 activeLabel="Active"
-                                inactiveLabel="Inactive"
+                                inactiveLabel="Revoked"
                               />
                             </td>
-                            <td className="py-2.5 px-2 text-slate-500 whitespace-nowrap">
-                              {item.lastUsed.split(',')[0]}
-                            </td>
-                            <td
-                              className="py-2.5 px-2 text-right"
-                              onClick={(e) => e.stopPropagation()}
-                            >
+                            <td className="py-3 text-right">
                               <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedKeyId(item.id)}
-                                  className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
-                                  aria-label={`Edit ${item.name}`}
+                                <Button size="sm" variant="ghost" onClick={() => openEditKey(k)}>
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                {k.Is_Active && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    title="Revoke Key"
+                                    disabled={revokeState.isLoading}
+                                    onClick={() => void handleRevokeKey(k)}
+                                  >
+                                    <Ban className="h-4 w-4 text-amber-600" />
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-destructive"
+                                  onClick={() => setDeleteKeyTarget(k)}
                                 >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer">
-                                    <MoreVertical className="h-3.5 w-3.5" />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end">
-                                    <DropdownMenuItem onClick={() => handleRotateKey(item.id)}>
-                                      <RefreshCw className="h-3.5 w-3.5 mr-2" />
-                                      Rotate Key
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onClick={() => handleDeleteKey(item.id)}
-                                      className="text-rose-600"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5 mr-2" />
-                                      Revoke Key
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
                               </div>
                             </td>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* API Key Details Card */}
-                {selectedKey && (
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setKeyDetailsExpanded((v) => !v)}
-                      className="w-full bg-purple-50/70 px-3.5 py-2.5 border-b border-slate-200/70 flex items-center justify-between text-xs font-bold text-slate-900 cursor-pointer"
-                    >
-                      <span>API Key Details - {selectedKey.name}</span>
-                      {keyDetailsExpanded ? (
-                        <ChevronUp className="h-4 w-4 text-slate-500" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 text-slate-500" />
-                      )}
-                    </button>
-
-                    {keyDetailsExpanded && (
-                      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-white">
-                        <div className="space-y-3">
-                          <div>
-                            <div className="text-slate-500 font-medium">Key Name</div>
-                            <div className="font-semibold text-slate-900 mt-0.5">
-                              {selectedKey.name}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium mb-1">API Key</div>
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">
-                              <span className="truncate">{selectedKey.maskedKey}</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopy(
-                                    `detail-${selectedKey.id}`,
-                                    selectedKey.fullKey,
-                                    'API Key'
-                                  )
-                                }
-                                className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
-                                aria-label="Copy API Key"
-                              >
-                                {copiedValue === `detail-${selectedKey.id}` ? (
-                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                                ) : (
-                                  <Copy className="h-3.5 w-3.5" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium mb-1">Permissions</div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {Object.keys(selectedKey.scopes).map((mod) => (
-                                <span
-                                  key={mod}
-                                  className="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] font-medium text-[#6222cc]"
-                                >
-                                  {mod}
-                                </span>
-                              ))}
-                              <span className="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] font-medium text-[#6222cc]">
-                                {formatPermissionsBadge(selectedKey)}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div>
-                            <div className="text-slate-500 font-medium">Environment</div>
-                            <div className="mt-0.5">
-                              <span
-                                className={cn(
-                                  'inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold border',
-                                  selectedKey.environment.startsWith('Production')
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : 'bg-amber-50 text-amber-700 border-amber-200'
-                                )}
-                              >
-                                {selectedKey.environment.startsWith('Production')
-                                  ? 'Production'
-                                  : 'Sandbox'}
-                              </span>
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium">Rate Limit</div>
-                            <div className="font-semibold text-slate-900 mt-0.5">
-                              {selectedKey.rateLimitPerHour.toLocaleString()} requests / hour
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium">Expires On</div>
-                            <div className="font-semibold text-slate-900 mt-0.5">
-                              {selectedKey.expiresOn}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
-              </CardContent>
-            </Card>
-          </div>
 
-          {/* Right Column: Webhooks + Webhook Details */}
-          <div className="xl:col-span-6 space-y-4">
-            <Card className="border-slate-200/90 shadow-xs">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-                <div className="flex items-center gap-2">
-                  <Webhook className="h-4 w-4 text-[#6222cc]" />
-                  <CardTitle className="text-base font-bold text-slate-900">
-                    Webhooks ({webhooks.length})
-                  </CardTitle>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setWebhookModalOpen(true)}
-                  className="h-8 border-[#6222cc]/30 text-[#6222cc] hover:bg-purple-50 text-xs"
+                <form
+                  onSubmit={handleValidateKey}
+                  className="flex flex-wrap items-end gap-2 rounded-lg border bg-muted/30 p-3"
                 >
-                  <Plus className="h-3.5 w-3.5 mr-1" />
-                  Create Webhook
-                </Button>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                        <th className="py-2 px-2 w-7">#</th>
-                        <th className="py-2 px-2">Webhook Name</th>
-                        <th className="py-2 px-2">Endpoint URL</th>
-                        <th className="py-2 px-2">Events</th>
-                        <th className="py-2 px-2">Status</th>
-                        <th className="py-2 px-2 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {webhooks.map((wh, idx) => {
-                        const isSelected = selectedWebhook?.id === wh.id;
-                        return (
-                          <tr
-                            key={wh.id}
-                            onClick={() => setSelectedWebhookId(wh.id)}
-                            className={cn(
-                              'cursor-pointer transition-colors',
-                              isSelected ? 'bg-purple-50/60' : 'hover:bg-slate-50/80'
-                            )}
-                          >
-                            <td className="py-2.5 px-2 text-slate-500">{idx + 1}</td>
-                            <td className="py-2.5 px-2 font-semibold text-slate-900 whitespace-nowrap">
-                              {wh.name}
-                            </td>
-                            <td className="py-2.5 px-2">
-                              <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-700 max-w-[180px]">
-                                <span className="truncate">{wh.url}</span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCopy(wh.id, wh.url, 'Endpoint URL');
-                                  }}
-                                  className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
-                                  aria-label={`Copy ${wh.name} URL`}
-                                >
-                                  <Copy className="h-3 w-3" />
-                                </button>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-2">
-                              <span className="inline-flex rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] font-medium text-[#6222cc] whitespace-nowrap">
-                                {wh.events[0] ?? 'all.*'}
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-2">
-                              <StatusPill
-                                active={wh.status === 'Active'}
-                                activeLabel="Active"
-                                inactiveLabel="Inactive"
-                              />
-                            </td>
-                            <td
-                              className="py-2.5 px-2 text-right"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="inline-flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedWebhookId(wh.id)}
-                                  className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
-                                  aria-label={`Edit ${wh.name}`}
-                                >
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </button>
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger className="p-1 text-slate-500 hover:text-slate-800 cursor-pointer">
-                                    <MoreVertical className="h-3.5 w-3.5" />
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end">
-                                    <DropdownMenuItem
-                                      onClick={() =>
-                                        setWebhooks((prev) =>
-                                          prev.map((item) =>
-                                            item.id === wh.id
-                                              ? {
-                                                  ...item,
-                                                  status:
-                                                    item.status === 'Active'
-                                                      ? 'Paused'
-                                                      : 'Active',
-                                                }
-                                              : item
-                                          )
-                                        )
-                                      }
-                                    >
-                                      {wh.status === 'Active' ? 'Deactivate' : 'Activate'}
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Webhook Details Card */}
-                {selectedWebhook && (
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setWebhookDetailsExpanded((v) => !v)}
-                      className="w-full bg-purple-50/70 px-3.5 py-2.5 border-b border-slate-200/70 flex items-center justify-between text-xs font-bold text-slate-900 cursor-pointer"
-                    >
-                      <span>Webhook Details - {selectedWebhook.name}</span>
-                      {webhookDetailsExpanded ? (
-                        <ChevronUp className="h-4 w-4 text-slate-500" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 text-slate-500" />
-                      )}
-                    </button>
-
-                    {webhookDetailsExpanded && (
-                      <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-white">
-                        <div className="space-y-3">
-                          <div>
-                            <div className="text-slate-500 font-medium">Webhook Name</div>
-                            <div className="font-semibold text-slate-900 mt-0.5">
-                              {selectedWebhook.name}
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium mb-1">Endpoint URL</div>
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-800">
-                              <span className="truncate">{selectedWebhook.url}</span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCopy(
-                                    `wh-url-${selectedWebhook.id}`,
-                                    selectedWebhook.url,
-                                    'Endpoint URL'
-                                  )
-                                }
-                                className="text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
-                                aria-label="Copy Endpoint URL"
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium mb-1">
-                              Events (Triggers)
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              {selectedWebhook.events.map((ev) => (
-                                <span
-                                  key={ev}
-                                  className="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 text-[11px] font-medium text-[#6222cc]"
-                                >
-                                  {ev}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="space-y-3">
-                          <div>
-                            <div className="text-slate-500 font-medium">Status</div>
-                            <div className="mt-0.5">
-                              <StatusPill
-                                active={selectedWebhook.status === 'Active'}
-                                activeLabel="Active"
-                                inactiveLabel="Inactive"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium mb-1">
-                              Secret (Signing Key)
-                            </div>
-                            <div className="flex items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-[11px] text-slate-800">
-                              <span className="truncate">
-                                {webhookSecretVisible
-                                  ? selectedWebhook.secret
-                                  : '••••••••••••••••••••'}
-                              </span>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleCopy(
-                                      `wh-sec-${selectedWebhook.id}`,
-                                      selectedWebhook.secret,
-                                      'Signing Key'
-                                    )
-                                  }
-                                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                                  aria-label="Copy Signing Key"
-                                >
-                                  <Copy className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setWebhookSecretVisible((v) => !v)}
-                                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
-                                  aria-label="Toggle Signing Key visibility"
-                                >
-                                  {webhookSecretVisible ? (
-                                    <EyeOff className="h-3.5 w-3.5" />
-                                  ) : (
-                                    <Eye className="h-3.5 w-3.5" />
-                                  )}
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium">Last Delivery</div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="font-medium text-slate-800">
-                                {selectedWebhook.lastTriggered}
-                              </span>
-                              <StatusPill active activeLabel="Success" />
-                            </div>
-                          </div>
-                          <div>
-                            <div className="text-slate-500 font-medium">Delivery Retry</div>
-                            <div className="font-semibold text-slate-900 mt-0.5">
-                              Up to 3 attempts (5, 15, 30 min)
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                  <div className="flex-1 min-w-[200px]">
+                    <Label className="text-xs">Validate Raw API Key</Label>
+                    <Input
+                      value={validateRawKey}
+                      onChange={(e) => setValidateRawKey(e.target.value)}
+                      placeholder="pk_live_..."
+                      className="mt-1 h-8 text-xs"
+                    />
                   </div>
-                )}
+                  <div className="w-36">
+                    <Label className="text-xs">Module (optional)</Label>
+                    <Input
+                      value={validateModule}
+                      onChange={(e) => setValidateModule(e.target.value)}
+                      placeholder="leads"
+                      className="mt-1 h-8 text-xs"
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    disabled={validateState.isLoading}
+                  >
+                    <ShieldCheck className="mr-1.5 h-4 w-4 text-[#6222cc]" /> Validate
+                  </Button>
+                </form>
               </CardContent>
             </Card>
-          </div>
-        </div>
-      )}
 
-      {activeTab === 'webhooks' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-bold text-slate-900">
-              All Webhook Endpoints ({webhooks.length})
-            </CardTitle>
-            <Button
-              type="button"
-              onClick={() => setWebhookModalOpen(true)}
-              className="h-8 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs"
-            >
-              <Plus className="h-3.5 w-3.5 mr-1" />
-              Create Webhook
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                    <th className="py-2.5 px-3">Name</th>
-                    <th className="py-2.5 px-3">Endpoint URL</th>
-                    <th className="py-2.5 px-3">Events</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3">Last Delivery</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {webhooks.map((wh) => (
-                    <tr key={wh.id}>
-                      <td className="py-3 px-3 font-semibold text-slate-900">{wh.name}</td>
-                      <td className="py-3 px-3 font-mono text-[11px] text-slate-600">{wh.url}</td>
-                      <td className="py-3 px-3">{wh.events.join(', ')}</td>
-                      <td className="py-3 px-3">
-                        <StatusPill
-                          active={wh.status === 'Active'}
-                          activeLabel="Active"
-                          inactiveLabel="Inactive"
-                        />
-                      </td>
-                      <td className="py-3 px-3 text-slate-500">{wh.lastTriggered}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {activeTab === 'usage-limits' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900">
-              API Key Usage &amp; Rate Limits
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                    <th className="py-2.5 px-3">Key Name</th>
-                    <th className="py-2.5 px-3">Environment</th>
-                    <th className="py-2.5 px-3">30-Day Calls</th>
-                    <th className="py-2.5 px-3">Hourly Limit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {apiKeys.map((k) => (
-                    <tr key={k.id}>
-                      <td className="py-3 px-3 font-semibold text-slate-900">{k.name}</td>
-                      <td className="py-3 px-3">{k.environment}</td>
-                      <td className="py-3 px-3 font-semibold">
-                        {k.calls30Days.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3 px-3">{k.rateLimitPerHour.toLocaleString()} / hr</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {activeTab === 'documentation' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-base font-bold text-slate-900">
-              Authentication &amp; Webhook Verification Guide
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3 text-xs text-slate-600">
-            <p>
-              Pass your API key in the <code className="bg-slate-100 px-1.5 py-0.5 rounded">Authorization: Bearer &lt;API_KEY&gt;</code> header for all REST requests.
-            </p>
-            <p>
-              Verify incoming webhook payloads by comparing the <code className="bg-slate-100 px-1.5 py-0.5 rounded">X-Pegatto-Signature</code> HMAC-SHA256 header against your webhook signing secret.
-            </p>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Create API Key Modal */}
-      <Dialog open={createKeyOpen} onOpenChange={setCreateKeyOpen}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <KeyRound className="h-5 w-5 text-[#6222cc]" />
-              Create API Key
-            </DialogTitle>
-            <DialogDescription>
-              Generate a new API key for secure access to Pegatto APIs.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleCreateApiKey} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  Key Name <span className="text-rose-500">*</span>
-                </Label>
-                <Input
-                  value={keyName}
-                  onChange={(e) => setKeyName(e.target.value)}
-                  placeholder="Education Integration"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Description</Label>
-                <Textarea
-                  rows={2}
-                  value={keyDescription}
-                  onChange={(e) => setKeyDescription(e.target.value)}
-                  placeholder="API key for integrating Pegatto with external apps."
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  Environment <span className="text-rose-500">*</span>
-                </Label>
-                <div className="flex items-center gap-5 pt-1.5">
-                  {(['Production (Live)', 'Sandbox (Test)'] as const).map((env) => (
-                    <label
-                      key={env}
-                      className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer"
-                    >
-                      <input
-                        type="radio"
-                        name="apiEnvironment"
-                        checked={environment === env}
-                        onChange={() => setEnvironment(env)}
-                        className="h-4 w-4 accent-[#6222cc]"
+            {keyPanelOpen && (
+              <Card className="lg:col-span-4 border-[#6222cc]/25 bg-[#f3eafa] shadow-xs">
+                <CardHeader className="flex flex-row items-center justify-between pb-3">
+                  <CardTitle className="text-base font-bold text-slate-900">
+                    {editingKey ? 'Edit API Key' : 'Create API Key'}
+                  </CardTitle>
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setKeyPanelOpen(false)}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleSaveKey} className="space-y-3.5">
+                    <div>
+                      <Label className="text-xs font-semibold text-slate-700">Key Name *</Label>
+                      <Input
+                        value={keyForm.Key_Name}
+                        onChange={(e) => setKeyForm({ ...keyForm, Key_Name: e.target.value })}
+                        placeholder="e.g. Production CRM Sync"
+                        className="mt-1 h-9 bg-white text-sm"
                       />
-                      <span>{env}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  Expiration <span className="text-rose-500">*</span>
-                </Label>
-                <select
-                  value={expiration}
-                  onChange={(e) => setExpiration(e.target.value)}
-                  className="h-9 w-full rounded-md border border-input bg-white px-3 text-sm"
-                >
-                  {EXPIRATION_OPTIONS.map((opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
-              <div className="bg-purple-50/80 px-3.5 py-2 border-b border-slate-200/70">
-                <span className="text-xs font-bold text-slate-900">
-                  Scopes &amp; Permissions <span className="text-rose-500">*</span>
-                </span>
-              </div>
-              <div className="p-3.5 space-y-3">
-                <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                  <Checkbox
-                    checked={allScopesSelected}
-                    onCheckedChange={(c) => handleToggleSelectAllScopes(Boolean(c))}
-                  />
-                  <span>Select All</span>
-                </label>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                  {API_SCOPE_MODULES.map((group) => (
-                    <div
-                      key={group.module}
-                      className="rounded-lg border border-slate-200 p-2.5 space-y-2 bg-white"
-                    >
-                      <div className="text-[11px] font-bold text-slate-800 truncate">
-                        {group.module}
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Environment</Label>
+                        <select
+                          value={keyForm.Environment}
+                          onChange={(e) => setKeyForm({ ...keyForm, Environment: e.target.value })}
+                          className="mt-1 h-9 w-full rounded-md border border-input bg-white px-2.5 text-sm"
+                        >
+                          <option value="Production">Production</option>
+                          <option value="Test">Test</option>
+                        </select>
                       </div>
-                      <div className="space-y-1.5">
-                        {group.permissions.map((perm) => {
-                          const checked = (scopes[group.module] ?? []).includes(perm);
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Access Level</Label>
+                        <select
+                          value={keyForm.Access_Level}
+                          onChange={(e) => setKeyForm({ ...keyForm, Access_Level: e.target.value })}
+                          className="mt-1 h-9 w-full rounded-md border border-input bg-white px-2.5 text-sm"
+                        >
+                          <option value="Read / Write">Read / Write</option>
+                          <option value="Read">Read</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold text-slate-700">Linked Provider</Label>
+                      <select
+                        value={keyForm.Provider_Id}
+                        onChange={(e) => setKeyForm({ ...keyForm, Provider_Id: e.target.value })}
+                        className="mt-1 h-9 w-full rounded-md border border-input bg-white px-2.5 text-sm"
+                      >
+                        <option value="">None</option>
+                        {providers.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.Provider_Name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Rate Limit / Hr</Label>
+                        <Input
+                          type="number"
+                          value={keyForm.Rate_Limit_Per_Hour}
+                          onChange={(e) =>
+                            setKeyForm({ ...keyForm, Rate_Limit_Per_Hour: e.target.value })
+                          }
+                          className="mt-1 h-9 bg-white text-sm"
+                        />
+                      </div>
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Expires At</Label>
+                        <Input
+                          type="date"
+                          value={keyForm.Expires_At}
+                          onChange={(e) => setKeyForm({ ...keyForm, Expires_At: e.target.value })}
+                          className="mt-1 h-9 bg-white text-sm"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <Label className="text-xs font-semibold text-slate-700">Module Permissions</Label>
+                      <div className="mt-1.5 grid grid-cols-2 gap-2 rounded-lg border border-slate-200/80 bg-white p-2.5">
+                        {PERMISSION_MODULES.map((mod) => {
+                          const checked = keyForm.Permissions.includes(mod);
                           return (
-                            <label
-                              key={perm}
-                              className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer"
-                            >
+                            <label key={mod} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
                               <Checkbox
                                 checked={checked}
-                                onCheckedChange={() =>
-                                  handleTogglePermission(group.module, perm)
-                                }
+                                onCheckedChange={(val) => {
+                                  const next = val
+                                    ? [...keyForm.Permissions, mod]
+                                    : keyForm.Permissions.filter((m) => m !== mod);
+                                  setKeyForm({ ...keyForm, Permissions: next });
+                                }}
                               />
-                              <span>{perm}</span>
+                              <span className="capitalize">{mod}</span>
                             </label>
                           );
                         })}
                       </div>
                     </div>
-                  ))}
+                    <div className="flex justify-end gap-2 pt-2">
+                      <Button type="button" variant="outline" className="bg-white" onClick={() => setKeyPanelOpen(false)}>
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        disabled={createKeyState.isLoading || updateKeyState.isLoading}
+                        className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
+                      >
+                        {(createKeyState.isLoading || updateKeyState.isLoading) && (
+                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        )}
+                        {editingKey ? 'Update Key' : 'Generate Key'}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* WEBHOOKS TAB */}
+      {activeTab === 'webhooks' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <Card className={whPanelOpen ? 'lg:col-span-8' : 'lg:col-span-12'}>
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <CardTitle className="text-base">Webhook Endpoints ({totalWebhooks})</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative w-52">
+                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    value={whSearch}
+                    onChange={(e) => {
+                      setWhSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Search webhooks..."
+                    className="pl-8 h-9"
+                  />
                 </div>
+                <select
+                  value={whStatusFilter}
+                  onChange={(e) => {
+                    setWhStatusFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-9 rounded-md border bg-background px-2.5 text-sm"
+                >
+                  <option value="">All Delivery Status</option>
+                  <option value="Success">Success</option>
+                  <option value="Pending">Pending</option>
+                  <option value="Failed">Failed</option>
+                </select>
               </div>
-            </div>
+            </CardHeader>
+            <CardContent>
+              {activeWhQuery.isLoading ? (
+                <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading webhooks...
+                </div>
+              ) : webhooks.length === 0 ? (
+                <div className="py-10 text-center text-sm text-muted-foreground">
+                  No webhook endpoints found.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs text-muted-foreground">
+                        <th className="py-2 pr-3">Webhook</th>
+                        <th className="py-2 pr-3">Endpoint URL</th>
+                        <th className="py-2 pr-3">Events</th>
+                        <th className="py-2 pr-3">Last Delivery</th>
+                        <th className="py-2 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {webhooks.map((w) => (
+                        <tr key={w.id} className="border-b last:border-0">
+                          <td className="py-3 pr-3">
+                            <div className="font-medium">{w.Webhook_Name}</div>
+                            <div className="text-xs text-muted-foreground">{w.Webhook_Id}</div>
+                          </td>
+                          <td className="py-3 pr-3 font-mono text-xs max-w-[220px] truncate">
+                            {w.Endpoint_URL}
+                          </td>
+                          <td className="py-3 pr-3 text-xs text-muted-foreground">
+                            {Array.isArray(w.Subscribed_Events) ? w.Subscribed_Events.join(', ') : '—'}
+                          </td>
+                          <td className="py-3 pr-3">
+                            <StatusPill
+                              active={w.Last_Delivery_Status === 'Success'}
+                              activeLabel={w.Last_Delivery_Status || 'Success'}
+                              inactiveLabel={w.Last_Delivery_Status || 'Pending'}
+                            />
+                          </td>
+                          <td className="py-3 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Dispatch Test Event"
+                                onClick={() => {
+                                  setDispatchWebhookId(String(w.id));
+                                  setDispatchEvent(w.Subscribed_Events?.[0] || 'payment.created');
+                                  setActiveTab('deliveries');
+                                }}
+                              >
+                                <Send className="h-4 w-4 text-[#6222cc]" />
+                              </Button>
+                              <Button size="sm" variant="ghost" onClick={() => openEditWh(w)}>
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-destructive"
+                                onClick={() => setDeleteWhTarget(w)}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  Rate Limit (Requests per Hour) <span className="text-rose-500">*</span>
-                </Label>
-                <Input
-                  type="number"
-                  min={100}
-                  value={rateLimit}
-                  onChange={(e) => setRateLimit(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  Allowed IP Address (Optional)
-                </Label>
-                <Input
-                  value={allowedIp}
-                  onChange={(e) => setAllowedIp(e.target.value)}
-                  placeholder="e.g., 103.21.244.0/24, 192.168.1.1"
-                />
-              </div>
-            </div>
+          {whPanelOpen && (
+            <Card className="lg:col-span-4 border-[#6222cc]/20 bg-[#f3eafa]/60">
+              <CardHeader className="flex flex-row items-center justify-between">
+                <CardTitle className="text-base">
+                  {editingWh ? 'Edit Webhook' : 'Add Webhook'}
+                </CardTitle>
+                <Button size="icon" variant="ghost" onClick={() => setWhPanelOpen(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSaveWh} className="space-y-3">
+                  <div>
+                    <Label>Webhook Name *</Label>
+                    <Input
+                      value={whForm.Webhook_Name}
+                      onChange={(e) => setWhForm({ ...whForm, Webhook_Name: e.target.value })}
+                      placeholder="e.g. Billing Events Listener"
+                    />
+                  </div>
+                  <div>
+                    <Label>Endpoint URL *</Label>
+                    <Input
+                      type="url"
+                      value={whForm.Endpoint_URL}
+                      onChange={(e) => setWhForm({ ...whForm, Endpoint_URL: e.target.value })}
+                      placeholder="https://api.example.com/webhooks"
+                    />
+                  </div>
+                  <div>
+                    <Label>Linked Provider</Label>
+                    <select
+                      value={whForm.Provider_Id}
+                      onChange={(e) => setWhForm({ ...whForm, Provider_Id: e.target.value })}
+                      className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+                    >
+                      <option value="">None</option>
+                      {providers.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.Provider_Name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <Label>Subscribed Events (comma-separated)</Label>
+                    <Input
+                      value={whForm.Subscribed_Events}
+                      onChange={(e) => setWhForm({ ...whForm, Subscribed_Events: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <Label>Max Retry Attempts</Label>
+                    <Input
+                      type="number"
+                      value={whForm.Retry_Max_Attempts}
+                      onChange={(e) => setWhForm({ ...whForm, Retry_Max_Attempts: e.target.value })}
+                    />
+                  </div>
+                  {editingWh?.Signing_Secret && (
+                    <div>
+                      <Label>Signing Secret</Label>
+                      <Input readOnly value={editingWh.Signing_Secret} className="font-mono text-xs" />
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <Button type="button" variant="outline" onClick={() => setWhPanelOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={createWhState.isLoading || updateWhState.isLoading}
+                      className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
+                    >
+                      {(createWhState.isLoading || updateWhState.isLoading) && (
+                        <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                      )}
+                      {editingWh ? 'Update Webhook' : 'Save Webhook'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
-            <div className="flex items-center gap-2 rounded-lg bg-indigo-50/70 border border-indigo-100 px-3 py-2 text-xs text-slate-700">
-              <Info className="h-4 w-4 text-[#6222cc] shrink-0" />
-              <span>
-                The API key will be generated after you save. Keep it secure and do not
-                share it publicly.
-              </span>
-            </div>
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setCreateKeyOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
-                Create API Key
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Create Webhook Modal */}
-      <Dialog open={webhookModalOpen} onOpenChange={setWebhookModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Create Webhook</DialogTitle>
-            <DialogDescription>
-              Subscribe an external HTTPS endpoint to Pegatto events.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAddWebhook} className="space-y-3.5">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Webhook Name *</Label>
-              <Input
-                value={whName}
-                onChange={(e) => setWhName(e.target.value)}
-                placeholder="e.g. Payment Update"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Endpoint URL *</Label>
-              <Input
-                value={whUrl}
-                onChange={(e) => setWhUrl(e.target.value)}
-                placeholder="https://api.mycrm.com/webhooks/payment"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Events (comma-separated)</Label>
-              <Input value={whEvents} onChange={(e) => setWhEvents(e.target.value)} />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setWebhookModalOpen(false)}
+      {/* DELIVERIES TAB */}
+      {activeTab === 'deliveries' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <Card className="lg:col-span-8">
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <CardTitle className="text-base">
+                Webhook Deliveries ({deliveriesQuery.data?.count ?? 0})
+              </CardTitle>
+              <select
+                value={deliveryWebhookFilter}
+                onChange={(e) => {
+                  setDeliveryWebhookFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="h-9 rounded-md border bg-background px-2.5 text-sm"
               >
-                Cancel
-              </Button>
-              <Button type="submit" className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
-                Create Webhook
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+                <option value="">All Webhooks</option>
+                {(allWebhooksQuery.data ?? []).map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.Webhook_Name}
+                  </option>
+                ))}
+              </select>
+            </CardHeader>
+            <CardContent>
+              {deliveriesQuery.isLoading ? (
+                <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading deliveries...
+                </div>
+              ) : (deliveriesQuery.data?.results ?? []).length === 0 ? (
+                <div className="py-10 text-center text-sm text-muted-foreground">
+                  No webhook deliveries yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-xs text-muted-foreground">
+                        <th className="py-2 pr-3">Delivery ID</th>
+                        <th className="py-2 pr-3">Event</th>
+                        <th className="py-2 pr-3">HTTP</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(deliveriesQuery.data?.results ?? []).map((d) => (
+                        <tr key={d.id} className="border-b last:border-0">
+                          <td className="py-2.5 pr-3 font-mono text-xs">{d.Delivery_Id}</td>
+                          <td className="py-2.5 pr-3">{d.Event_Name}</td>
+                          <td className="py-2.5 pr-3">{d.HTTP_Status ?? '—'}</td>
+                          <td className="py-2.5 pr-3">
+                            <StatusPill
+                              active={d.Status === 'Success'}
+                              activeLabel={d.Status}
+                              inactiveLabel={d.Status}
+                            />
+                          </td>
+                          <td className="py-2.5 text-xs text-muted-foreground">
+                            {d.Created_Date ? new Date(d.Created_Date).toLocaleString() : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-4 border-[#6222cc]/20 bg-[#f3eafa]/60">
+            <CardHeader>
+              <CardTitle className="text-base">Dispatch Webhook Event</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleDispatch} className="space-y-3">
+                <div>
+                  <Label>Event Name *</Label>
+                  <Input
+                    value={dispatchEvent}
+                    onChange={(e) => setDispatchEvent(e.target.value)}
+                    placeholder="payment.created"
+                  />
+                </div>
+                <div>
+                  <Label>Target Webhook (optional)</Label>
+                  <select
+                    value={dispatchWebhookId}
+                    onChange={(e) => setDispatchWebhookId(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+                  >
+                    <option value="">All Subscribed Active Webhooks</option>
+                    {(allWebhooksQuery.data ?? []).map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.Webhook_Name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <Label>JSON Payload</Label>
+                  <Textarea
+                    rows={4}
+                    className="font-mono text-xs"
+                    value={dispatchPayload}
+                    onChange={(e) => setDispatchPayload(e.target.value)}
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  disabled={dispatchState.isLoading}
+                  className="w-full bg-[#6222cc] hover:bg-[#521bb0] text-white"
+                >
+                  {dispatchState.isLoading ? (
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="mr-1.5 h-4 w-4" />
+                  )}
+                  Dispatch Event
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* USAGE & LIMITS TAB */}
+      {activeTab === 'usage-limits' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <Card>
+              <CardContent className="pt-5">
+                <div className="text-xs text-muted-foreground">Active API Keys</div>
+                <div className="mt-1 text-2xl font-semibold">
+                  {overviewQuery.data?.api_keys_active ?? 0}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <div className="text-xs text-muted-foreground">Active Webhooks</div>
+                <div className="mt-1 text-2xl font-semibold">
+                  {overviewQuery.data?.webhooks_active ?? 0}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <div className="text-xs text-muted-foreground">Connected Connectors</div>
+                <div className="mt-1 text-2xl font-semibold">
+                  {overviewQuery.data?.connectors_connected ?? 0}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="pt-5">
+                <div className="text-xs text-muted-foreground">Total / Failed Logs</div>
+                <div className="mt-1 text-2xl font-semibold">
+                  {overviewQuery.data?.logs_total ?? 0} / {overviewQuery.data?.logs_failed ?? 0}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">API Key Usage & Rate Limit Breakdown</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b text-left text-xs text-muted-foreground">
+                      <th className="py-2 pr-3">Key Name</th>
+                      <th className="py-2 pr-3">Hourly Usage</th>
+                      <th className="py-2 pr-3">Total Requests</th>
+                      <th className="py-2 pr-3">Failed</th>
+                      <th className="py-2">Rate Limited</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(allKeysQuery.data ?? []).map((k) => (
+                      <tr key={k.id} className="border-b last:border-0">
+                        <td className="py-2.5 pr-3 font-medium">{k.Key_Name}</td>
+                        <td className="py-2.5 pr-3">
+                          {k.Usage_Count_Current_Hour} / {k.Rate_Limit_Per_Hour}
+                        </td>
+                        <td className="py-2.5 pr-3">{k.Total_Requests}</td>
+                        <td className="py-2.5 pr-3">{k.Failed_Requests}</td>
+                        <td className="py-2.5">{k.Rate_Limited_Requests}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteKeyTarget)}
+        onOpenChange={(open) => !open && setDeleteKeyTarget(null)}
+        onConfirm={handleDeleteKey}
+        title="Delete API Key"
+        description={`Are you sure you want to delete API key "${deleteKeyTarget?.Key_Name || ''}"?`}
+      />
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteWhTarget)}
+        onOpenChange={(open) => !open && setDeleteWhTarget(null)}
+        onConfirm={handleDeleteWh}
+        title="Delete Webhook Endpoint"
+        description={`Are you sure you want to delete webhook "${deleteWhTarget?.Webhook_Name || ''}"?`}
+      />
     </div>
   );
 }

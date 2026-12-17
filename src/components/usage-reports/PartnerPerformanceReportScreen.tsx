@@ -2,7 +2,8 @@
 
 import { Users } from 'lucide-react';
 import { ReportPage } from './ReportPage';
-import { Chart, Donut, Metrics, Table, pair } from './ReportWidgets';
+import { Chart, Donut, Metrics, Table, display, pair } from './ReportWidgets';
+import { ReportCard } from './ReportsShell';
 
 export function PartnerPerformanceReportScreen() {
   return (
@@ -13,7 +14,8 @@ export function PartnerPerformanceReportScreen() {
           ['total_partners', 'Total partners'], ['active_partners', 'Active partners'],
           ['certified_partners', 'Certified partners'], ['new_partners', 'New partners'], ['deals', 'Deals'],
           ['billed_customers', 'Billed customers'], ['partner_revenue', 'Partner-sourced revenue', 'inr'],
-          ['leads_generated', 'Leads generated'], ['qualified_leads', 'Qualified leads'], ['training_in_progress', 'Partners in training'],
+          ['commission_payout', 'Commission payout', 'inr'],
+          ['leads_generated', 'Leads generated'], ['qualified_leads', 'Qualified leads'],
         ]} />
         <div className={pair}>
           <Chart title="Partner Growth Trend" rows={data.trend} fields={[['total', 'Total partners'], ['new', 'New partners']]} />
@@ -30,6 +32,30 @@ export function PartnerPerformanceReportScreen() {
           <Donut title="Implementations by Status" rows={data.implementations} emptyMessage="No implementations match these filters." />
           <Donut title="Deals by Stage" rows={data.deals_by_stage} emptyMessage="No deals match these filters." />
         </div>
+        <ReportCard title="Partner Engagement">
+          <div className="space-y-3">
+            {[
+              { label: 'Active Partners', value: Number(data.kpis.active_partners ?? 0) },
+              { label: 'Training in Progress', value: Number(data.kpis.training_in_progress ?? 0) },
+              { label: 'Certified Partners', value: Number(data.kpis.certified_partners ?? 0) },
+              { label: 'Active Deals', value: Number(data.kpis.deals ?? 0) },
+            ].map(item => {
+              const total = Math.max(1, Number(data.kpis.total_partners ?? 0));
+              const pct = Math.min(100, (item.value / total) * 100);
+              return (
+                <div key={item.label} className="flex items-center gap-3 text-xs">
+                  <span className="w-40 shrink-0 text-slate-600">{item.label}</span>
+                  <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-violet-100">
+                    <div className="h-full rounded-full bg-violet-600" style={{ width: `${pct}%` }} />
+                  </div>
+                  <span className="w-20 shrink-0 text-right font-semibold text-slate-900 tabular-nums">
+                    {display(item.value)} ({pct.toFixed(1)}%)
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </ReportCard>
       </>}
     </ReportPage>
   );

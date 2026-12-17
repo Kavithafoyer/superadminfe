@@ -242,6 +242,41 @@ export const getMenuGroups = (): MenuSection[] => [
     title: 'Customer Management',
     items: [
       {
+        icon: CreditCard,
+        label: 'Purchase & Activation',
+        path: '/purchase-activation/purchases',
+        subItems: [
+          {
+            label: 'Purchases',
+            path: '/purchase-activation/purchases',
+          },
+          {
+            label: 'Invoices',
+            path: '/purchase-activation/invoices',
+          },
+          {
+            label: 'Payment Transactions',
+            path: '/purchase-activation/payment-transactions',
+          },
+          {
+            label: 'Activation Queue',
+            path: '/purchase-activation/activation-queue',
+          },
+          {
+            label: 'Activations',
+            path: '/purchase-activation/activations',
+          },
+          {
+            label: 'Extension Purchases',
+            path: '/purchase-activation/extension-purchases',
+          },
+          {
+            label: 'Extension Catalog',
+            path: '/purchase-activation/extensions',
+          },
+        ],
+      },
+      {
         icon: Users,
         label: 'Customer Management',
         path: '/customer/master',

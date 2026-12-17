@@ -45,6 +45,7 @@ import {
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { toast } from 'sonner';
 import {
+  useGetActiveCustomerAddonsQuery,
   useGetAddonSubscriptionListQuery,
   useCreateAddonSubscriptionMutation,
   useUpdateAddonSubscriptionMutation,
@@ -66,8 +67,9 @@ export default function AddonSubscriptionPage() {
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
   const routeEditId = (params?.id as string) || (pathname?.includes('/edit/') ? pathname.split('/edit/')[1]?.split('/')[0]?.split('?')[0] : undefined);
 
-  const { data: addonRequests = [], isLoading, refetch, isFetching } = useGetAddonSubscriptionListQuery();
-  const { data: subscriptions = [], refetch: refetchSubscriptions } = useGetSubscriptionsListQuery(undefined, { refetchOnMountOrArgChange: true });
+  const { data: catalog = [] } = useGetActiveCustomerAddonsQuery();
+  const { data: addonRequests = [], isLoading, refetch, isFetching } = useGetAddonSubscriptionListQuery(searchParams.get('account') || undefined);
+  const { data: subscriptions = [], refetch: refetchSubscriptions } = useGetSubscriptionsListQuery(searchParams.get('account') ? {customerId: searchParams.get('account')!} : undefined, { refetchOnMountOrArgChange: true });
   const [createAddon, { isLoading: isCreating }] = useCreateAddonSubscriptionMutation();
   const [updateAddon, { isLoading: isUpdating }] = useUpdateAddonSubscriptionMutation();
   const [deleteAddon, { isLoading: isDeleting }] = useDeleteAddonSubscriptionMutation();
@@ -120,7 +122,7 @@ export default function AddonSubscriptionPage() {
         setSelectedRecord(rec);
         setFormData({
           Addonsubscriptionname: rec.Addonsubscriptionname || '',
-          Subscription_Id: typeof rec.Subscription_Id === 'object' ? rec.Subscription_Id?.Subscription_Id || rec.Subscription_Id?.id : rec.Subscription_Id || '',
+          Subscription_Id: typeof rec.Subscription_Id === 'object' ? String(rec.Subscription_Id?.id || '') : rec.Subscription_Id || '',
           Customername: rec.Customername || rec.Customer_Name || '',
           Planname: rec.Planname || rec.Plan_Name || '',
           UnitPrice: String(rec.UnitPrice || rec.Price || ''),
@@ -139,14 +141,14 @@ export default function AddonSubscriptionPage() {
     setFormData(initialFormState);
     setFormErrors({});
     setInternalViewMode('create');
-    router.push('/customer/addon-subscription/create');
+    router.push('/customer/addon-subscription/create' + (searchParams.get('account') ? '?account=' + encodeURIComponent(searchParams.get('account')!) : ''));
   };
 
   const handleOpenEdit = (rec: any) => {
     setSelectedRecord(rec);
     setFormData({
       Addonsubscriptionname: rec.Addonsubscriptionname || '',
-      Subscription_Id: typeof rec.Subscription_Id === 'object' ? rec.Subscription_Id?.Subscription_Id || rec.Subscription_Id?.id : rec.Subscription_Id || '',
+      Subscription_Id: typeof rec.Subscription_Id === 'object' ? String(rec.Subscription_Id?.id || '') : rec.Subscription_Id || '',
       Customername: rec.Customername || rec.Customer_Name || '',
       Planname: rec.Planname || rec.Plan_Name || '',
       UnitPrice: String(rec.UnitPrice || rec.Price || ''),
@@ -222,8 +224,10 @@ export default function AddonSubscriptionPage() {
         TotalAmount: parseFloat(formData.TotalAmount || formData.UnitPrice) || 0,
         RequestDate: formData.RequestDate || new Date().toISOString().split('T')[0],
         Currency_code: formData.Currency_code,
-        payment_status: 'paid',
-        Status: 'Active',
+        addonMasterid: catalog.find(item => item.Name === formData.Addonsubscriptionname)?.id,
+        addonPerAmount: Number(formData.UnitPrice),
+        addonTotalAmount: Number(formData.TotalAmount || formData.UnitPrice),
+        ...(viewMode === 'create' ? { Requestedaddon: 1 } : {}),
       };
 
       if (viewMode === 'edit' && selectedRecord) {
@@ -264,7 +268,7 @@ export default function AddonSubscriptionPage() {
         cName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         pName.toLowerCase().includes(searchTerm.toLowerCase());
 
-      const status = (rec.payment_status || rec.Status || 'paid').toLowerCase();
+      const status = (rec.payment_status || rec.Status || (rec.Paymentsflg ? 'paid' : 'pending')).toLowerCase();
       const matchesStatus =
         statusFilter === 'all'
           ? true
@@ -378,14 +382,16 @@ export default function AddonSubscriptionPage() {
                     <Label htmlFor="Addonsubscriptionname" className="text-xs font-semibold uppercase tracking-wider">
                       ADDON FEATURE MODULE NAME <span className="text-rose-500">*</span>
                     </Label>
-                    <Input
-                      id="Addonsubscriptionname"
-                      placeholder="e.g. Advanced AI Analytics & BI Forecasting"
+                    <select id="Addonsubscriptionname" required className="w-full rounded-md border p-2"
                       value={formData.Addonsubscriptionname}
-                      onChange={(e) => setFormData({ ...formData, Addonsubscriptionname: e.target.value })}
-                      className={formErrors.Addonsubscriptionname ? 'border-rose-500' : ''}
-                      required
-                    />
+                      onChange={event => {
+                        const name = event.target.value;
+                        const price = String(catalog.find(item => item.Name === name)?.Price ?? '');
+                        setFormData({ ...formData, Addonsubscriptionname: name, UnitPrice: price, TotalAmount: price });
+                      }}>
+                      <option value="">Select an active add-on</option>
+                      {catalog.map(item => <option key={item.id} value={item.Name}>{item.Name}</option>)}
+                    </select>
                     {formErrors.Addonsubscriptionname && (
                       <p className="text-xs text-rose-500">{formErrors.Addonsubscriptionname}</p>
                     )}
@@ -737,7 +743,7 @@ export default function AddonSubscriptionPage() {
                   const cName = rec.Customername || rec.Customer_Name || 'Tenant';
                   const pName = rec.Planname || rec.Plan_Name || 'Standard';
                   const amount = rec.TotalAmount || rec.Amount || rec.UnitPrice || '0';
-                  const isPaid = (rec.payment_status || rec.Status || 'paid').toLowerCase().includes('paid');
+                  const isPaid = (rec.payment_status || rec.Status || (rec.Paymentsflg ? 'paid' : 'pending')).toLowerCase().includes('paid');
 
                   return (
                     <tr key={rec.id} className="hover:bg-muted/40 transition-colors">

@@ -10,7 +10,7 @@ export { getTenantName, normalizeApiUrl } from "./tenant";
  */
 export const baseApi = createApi({
   reducerPath: "baseApi",
-  baseQuery: async (args, api, extraOptions?: { skipAuth?: boolean }) => {
+  baseQuery: async (args, api, extraOptions?: { skipAuth?: boolean; skipHostFallback?: boolean }) => {
     const tenantName = getTenantName() || "pegatto_superadmin";
     const primaryHost = normalizeApiUrl();
 
@@ -162,6 +162,8 @@ export const baseApi = createApi({
     "PegattoCmsSchemas",
     "PegattoCmsPages",
     "PegattoCmsProductPages",
+    "InstanceRequests",
+    "InstanceCreations",
   ],
   endpoints: () => ({}),
 });

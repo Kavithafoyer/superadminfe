@@ -66,7 +66,7 @@ import {
 } from '@/service/api/superAdminService';
 
 const SUBSCRIPTION_PERIODS = ['Monthly', 'Quarterly', 'Half Yearly', 'Annual'];
-const STATUS_OPTIONS = ['active', 'trial', 'inactive', 'expired'];
+const STATUS_OPTIONS = ['active', 'trial', 'pending_payment', 'grace_period', 'suspended', 'expired', 'cancelled'];
 const AVAILABLE_TAGS = ['Direct Client', 'Partner Sourced', 'Enterprise Agreement', 'Annual Advance', 'Auto-renewing', 'Custom Quota'];
 
 export default function SubscriptionsPage() {
@@ -80,7 +80,7 @@ export default function SubscriptionsPage() {
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
   const routeEditId = (params?.id as string) || (pathname?.includes('/edit/') ? pathname.split('/edit/')[1]?.split('/')[0]?.split('?')[0] : undefined);
 
-  const { data: subscriptions = [], isLoading, refetch, isFetching } = useGetSubscriptionsListQuery();
+  const { data: subscriptions = [], isLoading, refetch, isFetching } = useGetSubscriptionsListQuery(searchParams.get('account') ? {customerId: searchParams.get('account')!} : undefined);
   const { data: accounts = [], refetch: refetchAccounts } = useGetAccountsListQuery(undefined, { refetchOnMountOrArgChange: true });
   const { data: plans = [], refetch: refetchPlans } = useGetPlansListQuery(undefined, { refetchOnMountOrArgChange: true });
 

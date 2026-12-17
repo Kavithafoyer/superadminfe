@@ -44,7 +44,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from 'recharts';
-import { INITIAL_CUSTOMERS, CustomerRecord } from '@/components/customer/customerData';
+import { CustomerRecord } from '@/components/customer/customerData';
 import {
   useGetAccountFullListQuery,
   useGetSubscriptionsListQuery,
@@ -134,47 +134,47 @@ const mapAccountToCustomer = (acc: any): CustomerRecord => {
   const rawArr = acc.Annual_Contract_ARR ?? acc.arr ?? 0;
   const numericArr = Number(String(rawArr).replace(/[^0-9.]/g, '')) || 0;
 
-  const productName = acc.Primary_Product || 'Pegatto CRM';
-  const planName = acc.Subscribed_Plan || 'Professional';
+  const productName = acc.Primary_Product || '';
+  const planName = acc.Subscribed_Plan || '';
 
   return {
     id: String(acc.id || acc.Account_Id || ''),
     name: acc.Organization_Name || acc.Contact_Name || acc.name || 'Unnamed Customer',
     customerId: acc.Account_Id || (acc.id ? `ACC-${acc.id}` : 'CUST-0001'),
-    industry: acc.Industry || 'Information Technology',
+    industry: acc.Industry || '—',
     industryIcon,
     product: productName,
     plan: planName,
-    startDate: acc.Created_Date || '01 Jan 2026',
-    nextRenewal: acc.Next_Renewal || '31 Dec 2026',
-    status: (acc.Account_Status || (acc.Active_Flag !== false ? 'Active' : 'Expiring')) as any,
+    startDate: acc.Created_Date || '',
+    nextRenewal: acc.Next_Renewal || '',
+    status: (acc.Account_Status || (acc.Active_Flag ? 'Active' : 'Inactive')) as any,
     arr: typeof rawArr === 'number' ? rawArr.toLocaleString('en-IN') : String(rawArr),
     arrValue: numericArr,
-    location: acc.Location || acc.City || 'India',
+    location: acc.Location || acc.City || '—',
     contactPerson: acc.Contact_Name || acc.contactPerson || 'Contact Person',
     phone: acc.Phone_Number || acc.phone || '',
     email: acc.Mail || acc.email || '',
-    customerSince: acc.Created_Date ? String(acc.Created_Date).slice(0, 7) : '2026',
-    users: Number(acc.Licensed_User_Seats || acc.users || 25),
-    activeUsers: Number(acc.activeUsers || acc.Licensed_User_Seats || 20),
+    customerSince: acc.Created_Date ? String(acc.Created_Date).slice(0, 7) : '—',
+    users: Number(acc.Licensed_User_Seats || acc.users || 0),
+    activeUsers: Number(acc.activeUsers || 0),
     students: Number(acc.students || 0),
     studentLogins: Number(acc.studentLogins || 0),
-    keyModules: Number(acc.keyModules || 6),
-    totalModules: Number(acc.totalModules || 10),
-    tenantsCount: Number(acc.tenantsCount || 1),
-    healthScore: Number(acc.healthScore || 92),
-    healthStatus: acc.healthStatus || 'Healthy',
-    subscribedProducts: [
+    keyModules: Number(acc.keyModules || 0),
+    totalModules: Number(acc.totalModules || 0),
+    tenantsCount: Number(acc.tenantsCount || 0),
+    healthScore: Number(acc.healthScore || 0),
+    healthStatus: acc.healthStatus || '—',
+    subscribedProducts: productName ? [
       {
         name: productName,
         edition: planName,
-        status: 'Active',
+        status: acc.Account_Status || (acc.Active_Flag ? 'Active' : 'Inactive'),
         icon: industryIcon === 'education' ? 'graduation-cap' : 'laptop',
       },
-    ],
+    ] : [],
     addonsList: Array.isArray(acc.addonsList) ? acc.addonsList : [],
-    accountOwner: acc.Account_Owner || 'Ananya Sharma (VP Accounts)',
-    slaTier: acc.SLA_Tier || '24/7 Mission-Critical Gold',
+    accountOwner: acc.Account_Owner || '—',
+    slaTier: acc.SLA_Tier || '—',
     notes: acc.Description || '',
   };
 };
@@ -211,22 +211,11 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             String(c.id).toLowerCase() === String(targetId).toLowerCase() ||
             String(c.customerId).toLowerCase() === String(targetId).toLowerCase()
         );
-        if (found) return found;
+        return found;
       }
       return liveCustomers[0];
     }
-    // Fallback to initial mock customer only if database has not returned yet
-    if (INITIAL_CUSTOMERS.length > 0) {
-      if (targetId) {
-        const found = INITIAL_CUSTOMERS.find(
-          (c) =>
-            c.id.toLowerCase() === String(targetId).toLowerCase() ||
-            c.customerId.toLowerCase() === String(targetId).toLowerCase()
-        );
-        if (found) return found;
-      }
-      return INITIAL_CUSTOMERS[0];
-    }
+
     return undefined;
   }, [liveCustomers, targetId]);
 
@@ -254,12 +243,10 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   const customerSubscriptions = useMemo(() => {
     if (!customer || !Array.isArray(allSubscriptions)) return [];
     return allSubscriptions.filter((sub: any) => {
-      const subCustId = String(sub.customer_id?.Account_Id || sub.customer_id?.id || sub.customer_id || sub.account_id || '');
-      const subCustName = String(sub.customer_name || sub.Customer_Name || '').toLowerCase();
-      return (
-        (customer.customerId && subCustId.includes(customer.customerId)) ||
-        (customer.name && subCustName.includes(customer.name.toLowerCase()))
-      );
+      const owner = sub.Customer_Id ?? sub.customer_id ?? sub.account_id;
+      const key = owner?.id ?? owner?.Account_Id ?? owner;
+      if (key != null && key !== '') return [customer.id, customer.customerId].includes(String(key));
+      return String(sub.customer_name || sub.Customer_Name || '').trim().toLowerCase() === customer.name.trim().toLowerCase();
     });
   }, [allSubscriptions, customer]);
 
@@ -313,7 +300,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     isLoading: isTicketsLoading,
     isFetching: isTicketsFetching,
     refetch: refetchTickets,
-  } = useGetTicketsListQuery(undefined, {
+  } = useGetTicketsListQuery(customer?.id, {
+    skip: !customer?.id,
     refetchOnMountOrArgChange: true,
   });
 
@@ -322,8 +310,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     return ticketsData.filter((t: any) => {
       const tCust = String(t.Account_Id?.Account_Id || t.Account_Id?.id || t.Account_Id || t.Customer_Name || '').toLowerCase();
       return (
-        (customer.customerId && tCust.includes(customer.customerId.toLowerCase())) ||
-        (customer.name && tCust.includes(customer.name.toLowerCase()))
+        tCust === customer.id || tCust === customer.customerId.toLowerCase() ||
+        tCust === customer.name.toLowerCase()
       );
     });
   }, [ticketsData, customer]);
@@ -394,7 +382,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     | 'billing'
     | 'documents'
     | 'activity'
-  >('overview');
+  >(searchParams.get('tab') === 'usage' ? 'usage' : searchParams.get('tab') === 'tickets' ? 'tickets' : 'overview');
 
   const [billingSubView, setBillingSubView] = useState<'schedule' | 'invoices'>('schedule');
   const [isExporting, setIsExporting] = useState(false);
@@ -407,7 +395,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     try {
       setIsExporting(true);
       toast.info(`Preparing live report for ${customer.name || customer.customerId}...`);
-      const success = await downloadAccountsExportCsv({ customerId: customer.customerId });
+      const success = await downloadAccountsExportCsv({ ids: [customer.id] });
       if (success) {
         toast.success(`Report downloaded successfully for ${customer.name || customer.customerId}`);
       } else {
@@ -456,11 +444,16 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
   const handleAction = (actionName: string) => {
     setShowActionsMenu(false);
-    if (actionName === 'Download Statement') {
+    if (actionName === 'Download Customer CSV') {
       handleDownloadReport();
       return;
     }
-    toast.info(`Triggered: ${actionName} for ${customer?.name || 'Customer'}`);
+    if (!customer) return;
+    if (actionName === 'Change Plan') {
+      router.push('/sales/subscriptions?account=' + encodeURIComponent(customer.id) + '&customer=' + encodeURIComponent(customer.name));
+    } else if (actionName === 'Edit Status') {
+      router.push('/customer/master/edit/' + encodeURIComponent(customer.id));
+    }
   };
 
   if (isLoading && !customer) {
@@ -525,7 +518,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   const modulesUsedPct = keyModulesMetric?.pct ?? 0;
 
   // Usage Trend monthly points from CustomerUsageHealthAnalytics API
-  const usageTrendData = useMemo(() => {
+  const usageTrendData = (() => {
     const raw = usageHealth?.usage_trend?.monthly_data ?? [];
     const spanExceedsYear = raw.length > 12;
     return raw.map((item, idx) => ({
@@ -536,7 +529,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           ? `${item.month} '${item.year_month.slice(2, 4)}`
           : item.month,
     }));
-  }, [usageHealth]);
+  })();
 
   const trendDirection = usageHealth?.usage_trend?.direction || 'flat';
   const trendGrowthLabel =
@@ -568,7 +561,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       : 'text-amber-600';
 
   // Live Subscribed Products & Add-ons derived from customerSubscriptions when present
-  const liveSubscribedProducts = useMemo(() => {
+  const liveSubscribedProducts = (() => {
     if (customerSubscriptions.length > 0) {
       return customerSubscriptions.map((sub: any) => ({
         name: getSubscriptionValue(
@@ -579,7 +572,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         edition: getSubscriptionValue(
           sub.Plan_Name || sub.Plan_Id,
           'Plan_Name',
-          customer.plan || 'Professional'
+          customer.plan || '—'
         ),
         status: String(sub.status || customer.status || 'Active'),
       }));
@@ -588,9 +581,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       return overviewAnalytics.subscribed_products;
     }
     return customer.subscribedProducts || [];
-  }, [customerSubscriptions, overviewAnalytics, customer]);
+  })();
 
-  const liveAddonsList = useMemo(() => {
+  const liveAddonsList = (() => {
     const names = new Set<string>();
     for (const sub of customerSubscriptions as any[]) {
       if (Array.isArray(sub?.AllocatedAddons)) {
@@ -611,7 +604,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     }
     if (names.size > 0) return Array.from(names);
     return customer.addonsList || [];
-  }, [customerSubscriptions, customerPurchases, overviewAnalytics, customer]);
+  })();
 
   // Live Subscription & Renewal summary derived from CustomerOverviewAnalytics + Subscriptions + Renewals + Purchases
   const primarySubscription = customerSubscriptions[0] as any;
@@ -622,12 +615,12 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       getSubscriptionValue(
         primarySubscription.Plan_Name || primarySubscription.Plan_Id,
         'Plan_Name',
-        customer.plan || 'Professional'
+        customer.plan || '—'
       )) ||
     primaryRenewal?.Plan_Name ||
     (customerPurchases[0] as any)?.plan_edition_display ||
     customer.plan ||
-    'Professional';
+    '—';
 
   const subscriptionsTotal = (customerSubscriptions as any[]).reduce(
     (sum, s) => sum + (Number(s?.NetAmount ?? s?.Total_Amount ?? s?.Amount ?? 0) || 0),
@@ -661,20 +654,20 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     (primaryRenewal?.RenewalDate ? String(primaryRenewal.RenewalDate).slice(0, 10) : null) ||
     (primarySubscription?.end_date ? String(primarySubscription.end_date).slice(0, 10) : null) ||
     customer.nextRenewal ||
-    'Confirmed';
+    'Not scheduled';
 
-  const daysUntilRenewalComputed = useMemo(() => {
+  const daysUntilRenewalComputed = (() => {
     if (
       overviewAnalytics?.kpis?.days_until_renewal !== undefined &&
       overviewAnalytics?.kpis?.days_until_renewal !== null
     ) {
       return overviewAnalytics.kpis.days_until_renewal;
     }
-    if (!nextRenewalDisplay || nextRenewalDisplay === 'Confirmed') return daysUntilRenewal;
+    if (!nextRenewalDisplay || nextRenewalDisplay === 'Not scheduled') return daysUntilRenewal;
     const d = new Date(nextRenewalDisplay);
     if (isNaN(d.getTime())) return daysUntilRenewal;
     return Math.ceil((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  }, [overviewAnalytics, nextRenewalDisplay, daysUntilRenewal]);
+  })();
 
   const licensedSeatsDisplay =
     overviewAnalytics?.kpis?.licensed_seats !== undefined
@@ -745,7 +738,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <select
                 value={customer.id}
                 onChange={(e) => {
-                  router.push(`/customer/overview?id=${e.target.value}`);
+                  router.push(`/customer/overview?id=${encodeURIComponent(e.target.value)}&tab=${activeTab}`);
                 }}
                 className="appearance-none bg-transparent pr-4 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
               >
@@ -858,20 +851,20 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleAction('Download Statement')}
+                  onClick={() => handleAction('Download Customer CSV')}
                   className="w-full text-left px-3.5 py-2 hover:bg-slate-50 hover:text-[#6222cc] flex items-center gap-2"
                 >
                   <FileText className="h-3.5 w-3.5 text-slate-400" />
-                  Download Statement
+                  Download Customer CSV
                 </button>
                 <div className="border-t border-slate-100 my-1" />
                 <button
                   type="button"
-                  onClick={() => handleAction('Contact Support')}
+                  onClick={() => handleAction('Edit Status')}
                   className="w-full text-left px-3.5 py-2 hover:bg-slate-50 text-red-600 flex items-center gap-2"
                 >
                   <AlertCircle className="h-3.5 w-3.5 text-red-500" />
-                  Suspend / Hold
+                  Edit Customer Status
                 </button>
               </div>
             )}
@@ -1157,7 +1150,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             </div>
             <div className="mt-2 text-xs font-semibold text-slate-500">Next Renewal</div>
             <div className="text-lg md:text-xl font-extrabold text-slate-900 mt-1">
-              {daysUntilRenewalComputed !== null ? `${daysUntilRenewalComputed}d left` : 'Confirmed'}
+              {daysUntilRenewalComputed !== null ? `${daysUntilRenewalComputed}d left` : 'Not scheduled'}
             </div>
             <div className="text-[11px] text-slate-500 font-medium mt-0.5">{nextRenewalDisplay}</div>
           </div>
@@ -1267,11 +1260,11 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-b-0">
                       <div className="flex items-center gap-2.5 font-semibold text-slate-900">
                         <Layers className="h-4 w-4 text-[#6222cc]" />
-                        <span>{customer.product || 'Standard Plan'}</span>
+                        <span>{overviewAnalytics?.kpis?.product || customer.product || '—'}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="px-2.5 py-0.5 rounded-md bg-[#e0e7ff] text-[#4338ca] text-[11px] font-semibold">
-                          {customer.plan || 'Professional'}
+                          {customer.plan || '—'}
                         </span>
                         <span className="px-2.5 py-0.5 rounded-md bg-[#dcfce7] text-[#15803d] text-[11px] font-semibold">
                           {customer.status || 'Active'}
@@ -1695,16 +1688,16 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => router.push('/customer/usage')}
+                  onClick={() => router.push('/customer/additional-license?account=' + encodeURIComponent(customer.id) + '&customer=' + encodeURIComponent(customer.name))}
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
                   <Users className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  <span className="truncate">Manage Users</span>
+                  <span className="truncate">Manage User Licenses</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => router.push('/customer/subscription-management')}
+                  onClick={() => handleAction('Change Plan')}
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
                   <Layers className="h-4 w-4 text-[#6222cc] shrink-0" />
@@ -1713,7 +1706,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
                 <button
                   type="button"
-                  onClick={() => router.push('/customer/addon-subscriptions')}
+                  onClick={() => router.push('/customer/addon-subscription?account=' + encodeURIComponent(customer.id) + '&customer=' + encodeURIComponent(customer.name))}
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
                   <ShoppingCart className="h-4 w-4 text-[#6222cc] shrink-0" />
@@ -1722,7 +1715,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
                 <button
                   type="button"
-                  onClick={() => toast.info('Support ticket creation modal opened')}
+                  onClick={() => router.push('/ticket-management/tickets/create?account=' + encodeURIComponent(customer.id))}
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
                   <Ticket className="h-4 w-4 text-[#6222cc] shrink-0" />
@@ -1745,7 +1738,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
                 <button
                   type="button"
-                  onClick={() => (window.location.href = `mailto:${customer.email}`)}
+                  disabled={!customer.email?.trim()}
+                title={customer.email?.trim() ? 'Open email app' : 'Add a customer email first'}
+                onClick={() => (window.location.href = 'mailto:' + encodeURIComponent(customer.email.trim()).replace('%40', '@'))}
                   className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
                 >
                   <Mail className="h-4 w-4 text-[#6222cc] shrink-0" />
@@ -1769,7 +1764,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             </h3>
             <button
               type="button"
-              onClick={() => router.push('/customer/subscription-management')}
+              onClick={() => handleAction('Change Plan')}
               className="text-xs font-semibold text-[#6222cc] hover:underline"
             >
               Manage in Subscription Portal &rarr;
@@ -2087,7 +2082,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                         const dateStr = item.RenewalDate || customer.nextRenewal;
                         const amt = item.RenewalAmount || item.PlanNetAmount || item.PlangrossAmount || customer.arr;
                         const st = String(item.Renewal_Status || item.status || customer.status).toUpperCase();
-                        const paySt = item.Payment_Status || (st === 'ACTIVE' ? 'Paid' : 'Pending');
+                        const paySt = item.Payment_Status || 'Unknown';
                         return (
                           <tr key={item.id || idx} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-2.5 px-3 text-slate-400">{idx + 1}</td>
@@ -2169,7 +2164,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                         const netAmt = inv.NetAmount || baseAmt;
                         const dateStr = inv.Invoice_Date || inv.InvoiceDate || inv.Created_Date ? String(inv.Invoice_Date || inv.InvoiceDate || inv.Created_Date).slice(0, 10) : '—';
                         const desc = inv.InvoiceFor || inv.Subscription_Name || customer.plan;
-                        const payStatus = inv.Payment_Status || (inv.Is_Archived ? 'PAID' : 'PENDING');
+                        const payStatus = inv.Payment_Status || 'Unknown';
                         return (
                           <tr key={inv.id || idx} className="hover:bg-slate-50/70 transition-colors">
                             <td className="py-2.5 px-3 font-semibold text-slate-900">{invId}</td>
@@ -2182,7 +2177,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                               <span
                                 className={cn(
                                   'px-2 py-0.5 rounded text-[11px] font-semibold',
-                                  payStatus.toLowerCase().includes('paid')
+                                  payStatus.toLowerCase() === 'paid'
                                     ? 'bg-emerald-100 text-emerald-800'
                                     : payStatus.toLowerCase().includes('overdue')
                                     ? 'bg-rose-100 text-rose-800'
@@ -2232,7 +2227,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               </button>
               <button
                 type="button"
-                onClick={() => router.push('/customer/documents-contracts')}
+                onClick={() => router.push('/customer/master?documents=' + encodeURIComponent(customer.customerId))}
                 className="text-xs font-semibold text-white bg-[#6222cc] hover:bg-[#5046e5] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
               >
                 Upload / Documents Portal &rarr;
