@@ -18,10 +18,8 @@ import {
   ChevronDown,
   Building2,
   Tag,
-  Power,
   Loader2,
   AlertCircle,
-  Sparkles,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -263,31 +261,6 @@ export function ProductCategoryScreen({
     }
   };
 
-  // Toggle Is_Active on server
-  const handleToggleActive = async (cat: ProductCategoryRecord, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const nextStatus = !cat.Is_Active;
-    try {
-      await updateCategory({
-        id: cat.id,
-        Organization_Id: cat.Organization_Id || 1,
-        Category_Name: cat.Category_Name || cat.Category_Code || '',
-        Description: cat.Description || '',
-        Is_Active: nextStatus,
-        Is_Deleted: false,
-        Updated_By: 1,
-      }).unwrap();
-      toast.success(
-        `Category "${cat.Category_Name || cat.Category_Code}" set to ${
-          nextStatus ? 'Active' : 'Inactive'
-        }`
-      );
-      refetch();
-    } catch (err: any) {
-      toast.error(err?.data?.Error || 'Failed to update status');
-    }
-  };
-
   // Confirm Delete from server
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -508,7 +481,7 @@ export function ProductCategoryScreen({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-50/80 text-slate-700 border-b border-slate-200 font-semibold text-[11px]">
-                    <th className="py-3 px-3 w-8 text-center">
+                    <th className="py-3 px-2 w-8 text-center">
                       <button
                         type="button"
                         onClick={handleSelectAll}
@@ -523,11 +496,11 @@ export function ProductCategoryScreen({
                         )}
                       </button>
                     </th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Category ID</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Category Name</th>
-                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Status</th>
-                    <th className="py-3 px-3 font-semibold text-slate-800">Organization Name</th>
-                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Actions</th>
+                    <th className="py-3 px-2.5 font-semibold text-slate-800 whitespace-nowrap">Category ID</th>
+                    <th className="py-3 px-2.5 font-semibold text-slate-800">Category Name</th>
+                    <th className="py-3 px-2 text-center font-semibold text-slate-800 whitespace-nowrap">Status</th>
+                    <th className="py-3 px-2.5 font-semibold text-slate-800 whitespace-nowrap">Organization Name</th>
+                    <th className="py-3 px-2 text-center font-semibold text-slate-800 whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -576,7 +549,7 @@ export function ProductCategoryScreen({
                         >
                           {/* 1. Selection Checkbox */}
                           <td
-                            className="py-3 px-3 text-center"
+                            className="py-3 px-2 text-center"
                             onClick={(e) => handleToggleRowSelect(c.id, e)}
                           >
                             <button
@@ -592,23 +565,33 @@ export function ProductCategoryScreen({
                           </td>
 
                           {/* 2. Category ID */}
-                          <td className="py-3 px-3 font-mono text-slate-700 text-xs font-semibold whitespace-nowrap">
+                          <td className="py-3 px-2.5 font-mono text-slate-700 text-xs font-semibold whitespace-nowrap">
                             {c.Category_Id || c.Category_Code || '-'}
                           </td>
 
                           {/* 3. Category Name */}
-                          <td className="py-3 px-3 whitespace-nowrap">
-                            <div className="flex items-center gap-2.5">
+                          <td className="py-3 px-2.5 min-w-0">
+                            <div className="flex items-center gap-2">
                               <ProductBadgeIcon
                                 type={c.Category_Name || c.Category_Code}
                                 size="md"
                               />
                               <div className="min-w-0">
-                                <span className="font-semibold text-slate-900 block truncate">
+                                <span
+                                  className={cn(
+                                    'font-semibold text-slate-900 block truncate',
+                                    isDrawerOpen ? 'max-w-[140px]' : 'max-w-[260px]'
+                                  )}
+                                >
                                   {c.Category_Name || c.Category_Code}
                                 </span>
                                 {c.Description && (
-                                  <span className="text-[11px] text-slate-500 truncate max-w-[220px] block">
+                                  <span
+                                    className={cn(
+                                      'text-[11px] text-slate-500 truncate block',
+                                      isDrawerOpen ? 'max-w-[140px]' : 'max-w-[260px]'
+                                    )}
+                                  >
                                     {c.Description}
                                   </span>
                                 )}
@@ -617,7 +600,7 @@ export function ProductCategoryScreen({
                           </td>
 
                           {/* 4. Status */}
-                          <td className="py-3 px-3 text-center whitespace-nowrap">
+                          <td className="py-3 px-2 text-center whitespace-nowrap">
                             <span
                               className={cn(
                                 'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
@@ -631,42 +614,39 @@ export function ProductCategoryScreen({
                           </td>
 
                           {/* 5. Organization Name */}
-                          <td className="py-3 px-3 text-slate-700 text-xs whitespace-nowrap">
+                          <td className="py-3 px-2.5 text-slate-700 text-xs whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
                               <Building2 className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                              <span className="truncate max-w-[160px]">
+                              <span
+                                className={cn(
+                                  'truncate',
+                                  isDrawerOpen ? 'max-w-[95px]' : 'max-w-[160px]'
+                                )}
+                              >
                                 {c.organization_name || 'Foyer tech'}
                               </span>
                             </div>
                           </td>
 
-                          {/* 6. Actions */}
+                          {/* 6. Actions (Edit and Delete only) */}
                           <td
-                            className="py-3 px-3 text-center whitespace-nowrap"
+                            className="py-3 px-2 text-center whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="flex items-center justify-center gap-1.5">
+                            <div className="flex items-center justify-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => handleSelectCategory(c)}
                                 title="Edit Category"
-                                className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-purple-50 transition-colors cursor-pointer"
+                                className="p-1.5 rounded text-slate-500 hover:text-[#6222cc] hover:bg-purple-50 transition-colors cursor-pointer"
                               >
                                 <Edit2 className="h-3.5 w-3.5" />
                               </button>
                               <button
                                 type="button"
-                                onClick={(e) => handleToggleActive(c, e)}
-                                title={c.Is_Active ? 'Deactivate Category' : 'Activate Category'}
-                                className="p-1 rounded text-slate-400 hover:text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer"
-                              >
-                                <Power className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
                                 onClick={() => setDeleteTarget(c)}
                                 title="Delete Category"
-                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                className="p-1.5 rounded text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -767,13 +747,6 @@ export function ProductCategoryScreen({
 
             {/* FORM: ONLY Category ID, Product Category, Status, Description */}
             <form onSubmit={handleSaveCategory} className="space-y-3.5 text-xs">
-              {drawerMode === 'add_category' && (
-                <div className="p-2.5 bg-purple-50 border border-purple-100 rounded-lg text-xs text-[#6222cc] font-semibold flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4" />
-                  <span>Creating New Product Category Record</span>
-                </div>
-              )}
-
               {/* Row 1: Product Category & Category ID (2-column grid matching Product Master) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
