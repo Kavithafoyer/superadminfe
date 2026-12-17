@@ -57,16 +57,6 @@ const BackgroundCloud = ({ className }: { className?: string }) => (
   </svg>
 );
 
-const DASHBOARD_ROUTES: Record<string, string> = {
-  'SuperAdmin': '/dashboard',
-  'Admin': '/dashboard',
-  'CEO': '/dashboard',
-  'Delivery Manager': '/dashboard',
-  'Project Manager': '/dashboard',
-  'Project Lead': '/dashboard',
-  'Developer': '/dashboard',
-};
-
 export default function LoginPage() {
   const [username, setUsername] = useState('admin');
   const [email, setEmail] = useState('admin@example.com');
@@ -92,15 +82,7 @@ export default function LoginPage() {
 
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const user = useStore((state) => state.user);
   const { updateUserProfile } = useStore();
-
-  useEffect(() => {
-    if (isAuthenticated && user?.role) {
-      router.push(DASHBOARD_ROUTES[user.role] || '/');
-    }
-  }, [isAuthenticated, user?.role, router]);
 
   // Load remembered credentials on mount
   useEffect(() => {
@@ -415,9 +397,9 @@ export default function LoginPage() {
 
           {/* Logo */}
           <div className="flex items-center gap-2 select-none shrink-0">
-            <img src="/logo_blue.png" alt="PEGATTO SuperAdmin Logo" style={{ height: '70px', width: 'auto', objectFit: 'contain' }} />
+            <img src="/pegatto_logo.png" alt="PEGATTO SuperAdmin Logo" style={{ height: '70px', width: 'auto', objectFit: 'contain' }} />
             <span className="text-xl xl:text-2xl font-extrabold text-[#0f172a] tracking-tight">
-              PEGATTO <span className="text-blue-500">SuperAdmin</span>
+              PEGATTO <span className="text-purple-600">SuperAdmin</span>
             </span>
           </div>
 
@@ -589,9 +571,9 @@ export default function LoginPage() {
 
           {/* Mobile logo — only shown below lg */}
           <div className="flex lg:hidden items-center gap-2 mb-6 select-none">
-            <img src="/logo_blue.png" alt="PEGATTO SuperAdmin Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
+            <img src="/pegatto_logo.png" alt="PEGATTO SuperAdmin Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
             <span className="text-xl font-extrabold text-[#0f172a] dark:text-slate-100 tracking-tight">
-              PEGATTO <span className="text-blue-600">SuperAdmin</span>
+              PEGATTO <span className="text-purple-600">SuperAdmin</span>
             </span>
           </div>
 

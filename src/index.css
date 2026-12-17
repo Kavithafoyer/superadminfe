@@ -54,7 +54,7 @@
   --card-foreground: #0f172a;
   --popover: #ffffff;
   --popover-foreground: #0f172a;
-  --primary: #2563eb;
+  --primary: #6222cc;
   --primary-foreground: #ffffff;
   --secondary: #f1f5f9;
   --secondary-foreground: #1e293b;
@@ -66,7 +66,7 @@
   --destructive-foreground: #fafafa;
   --border: #e2e8f0;
   --input: #e2e8f0;
-  --ring: #2563eb;
+  --ring: #6222cc;
   --radius: 0.75rem;
 }
 
@@ -77,7 +77,7 @@
   --card-foreground: #f8fafc;
   --popover: #1e293b;
   --popover-foreground: #f8fafc;
-  --primary: #3b82f6;
+  --primary: #6222cc;
   --primary-foreground: #ffffff;
   --secondary: #334155;
   --secondary-foreground: #f8fafc;
@@ -89,12 +89,21 @@
   --destructive-foreground: #fafafa;
   --border: #334155;
   --input: #334155;
-  --ring: #3b82f6;
+  --ring: #6222cc;
 }
 
 @layer base {
-  * {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
     @apply border-border;
+  }
+
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
   }
 
   body {
@@ -210,4 +219,161 @@
     transform: scale(1.2);
     opacity: 1;
   }
-}
+}
+
+/* Sidebar scrollbar styles */
+.sidebar-scroll {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* Global Page Size & 100% Scale Normalization */
+:root {
+  --layout-header-height: 64px;
+  --layout-sidebar-width: 260px;
+  --layout-content-padding: 24px;
+  --layout-card-radius: 12px;
+}
+
+html {
+  font-size: 100%;
+  zoom: 1;
+}
+
+@media (min-width: 1024px) {
+  html {
+    font-size: 87.5%;
+  }
+}
+
+.app-page-shell {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  zoom: 100%;
+}
+
+.app-page-shell > * {
+  width: 100%;
+  max-width: 100% !important;
+  min-width: 0;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+}
+
+.app-page-shell h1 {
+  font-size: 1.5rem !important;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.app-page-shell h2 {
+  font-size: 1.125rem !important;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.app-page-shell h3 {
+  font-size: 0.9375rem !important;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.app-page-shell table {
+  border-collapse: collapse;
+}
+
+.app-page-shell table th {
+  font-size: 0.75rem !important;
+  font-weight: 600;
+}
+
+.app-page-shell table td {
+  font-size: 0.8125rem !important;
+}
+
+.app-page-shell input:not([type="checkbox"]):not([type="radio"]),
+.app-page-shell select,
+.app-page-shell textarea {
+  font-size: 0.8125rem !important;
+}
+
+.app-page-shell label {
+  font-size: 0.75rem;
+}
+
+.app-page-shell [data-slot="card"],
+.app-page-shell .rounded-2xl {
+  border-radius: 12px;
+}
+
+/* Responsive Media Queries: Mobile (320-767), Tablet (768-1023), Laptop (1024-1439), Desktop (1440+) */
+.app-page-shell [data-slot="table-container"],
+.app-page-shell .overflow-x-auto {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.app-page-shell svg {
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .app-page-shell {
+    padding: 1rem !important;
+  }
+
+  .app-page-shell h1 {
+    font-size: 1.25rem !important;
+  }
+
+  .app-page-shell [data-slot="card"],
+  .app-page-shell .rounded-2xl {
+    border-radius: 10px;
+  }
+
+  [role="dialog"] {
+    max-width: calc(100vw - 1.5rem) !important;
+    max-height: calc(100dvh - 2rem) !important;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .app-page-shell {
+    padding: 1.25rem !important;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .app-page-shell {
+    padding: 1.5rem !important;
+  }
+}
+
+@media (min-width: 1440px) {
+  .app-page-shell {
+    padding: 1.5rem !important;
+  }
+}

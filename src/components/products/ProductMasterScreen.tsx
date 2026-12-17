@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search,
@@ -27,11 +27,13 @@ import {
   CheckSquare,
   Square,
   ChevronDown,
-  Sprout,
-  Award,
   Building2,
   Tag,
   GraduationCap,
+  ShieldCheck,
+  DollarSign,
+  Info,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -58,75 +60,252 @@ import {
   EDUCATION_CAPABILITIES,
   INITIAL_PRODUCTS,
 } from './productData';
+import { skipToken } from '@reduxjs/toolkit/query';
+import { useDebounce } from '@/hooks/use-debounce';
+import { normalizeApiUrl } from '@/service/tenant';
+import {
+  useGetProductCategoryListQuery,
+  useGetProductMasterPaginatedQuery,
+  useGetProductMasterLookupsQuery,
+  useGetStatusLookupQuery,
+  useFilterProductMasterQuery,
+  useCreateProductMasterMutation,
+  useUpdateProductMasterMutation,
+  useDeleteProductMasterMutation,
+  downloadProductMasterExportCsv,
+} from '@/service/api/superAdminService';
 
-const LOCAL_STORAGE_KEY = 'PEGATTO_PRODUCT_MASTER_RECORDS_V3';
+const LEGACY_PLACEHOLDER_ASSETS = new Set([
+  'new-product-logo.svg',
+  'new-product-icon.svg',
+  'pegatto-default.svg',
+  'default-logo.svg',
+  'default-icon.svg',
+  'pegatto-education.svg',
+  'edu-icon.svg',
+]);
+
+function normalizeAssetPath(raw?: string | null): string {
+  const val = (raw || '').trim();
+  if (!val || LEGACY_PLACEHOLDER_ASSETS.has(val.toLowerCase())) return '';
+  return val;
+}
+
+function resolveProductMediaUrl(raw?: string | null): string {
+  const val = normalizeAssetPath(raw);
+  if (!val) return '';
+  if (/^(https?:\/\/|data:|blob:)/i.test(val)) return val;
+  if (val.startsWith('/')) return `${normalizeApiUrl()}${val}`;
+  return '';
+}
+
+function getAssetDisplayName(raw?: string | null, file?: File | null): string {
+  if (file?.name) return file.name;
+  const val = normalizeAssetPath(raw);
+  if (!val) return '';
+  const tail = val.split('?')[0].split('/').pop() || val;
+  return tail.replace(/^[a-f0-9]{32}_/i, '');
+}
+
+function inferIconType(category?: string, code?: string): InitialProductConfig['icon_type'] {
+  const val = `${category || ''} ${code || ''}`.toLowerCase();
+  if (val.includes('it') || val.includes('maint')) return 'it';
+  if (val.includes('hr') || val.includes('people')) return 'people';
+  if (val.includes('ret')) return 'retail';
+  if (val.includes('real')) return 'real_estate';
+  if (val.includes('crm')) return 'crm';
+  if (val.includes('core') || val.includes('plat') || val.includes('cloud')) return 'core';
+  return 'education';
+}
+
+function mapProductMasterDto(dto: any): InitialProductConfig {
+  const code = dto.Product_Code || dto.Product_Id || '';
+  const name = dto.Product_Name || code || 'Untitled Product';
+  const category = dto.Category || 'General';
+  const status: InitialProductConfig['status'] =
+    dto.Status && ['Active', 'Inactive', 'Draft', 'Under Review', 'Archived'].includes(dto.Status)
+      ? dto.Status
+      : dto.Is_Active === false
+        ? 'Inactive'
+        : 'Active';
+
+  return {
+    id: String(dto.id),
+    product_name: name,
+    product_code: code,
+    category,
+    status,
+    short_description: dto.Description || '',
+    description: dto.Detailed_Description || dto.Description || '',
+    current_version: dto.Current_version || 'v1.0.0',
+    release_date: dto.Release_Date || '',
+    lifecycle_stage: dto.Lifecycle_stage || 'General Availability',
+    logo_file: normalizeAssetPath(dto.Product_Logo),
+    logo_dimensions: dto.Product_Logo ? '(Custom)' : '',
+    icon_file: normalizeAssetPath(dto.Product_Icon),
+    icon_dimensions: dto.Product_Icon ? '(Custom)' : '',
+    icon_type: inferIconType(category, code),
+    editions_count: Number(dto.editions_count ?? 1),
+    editions: Array.isArray(dto.editions) && dto.editions.length > 0 ? dto.editions : ['Standard'],
+    editions_details: Array.isArray(dto.editions_details) ? dto.editions_details : [],
+  };
+}
+
+function toIsoReleaseDate(value?: string): string | null {
+  if (!value || !value.trim()) return null;
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+  const dd = String(parsed.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 interface ProductMasterScreenProps {
+  initialMode?: 'edit_product' | 'add_product';
+  initialProductId?: string;
   initialTab?: 'details' | 'editions' | 'features' | 'plans';
 }
 
-export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
+function newProductDraft(): Partial<InitialProductConfig> {
+  return {
+    id: `prd-${Date.now().toString(36)}`,
+    product_name: '',
+    product_code: '',
+    category: 'Education',
+    status: 'Draft',
+    short_description: '',
+    description: '',
+    current_version: 'v1.0.0',
+    release_date: '22 Nov 2026',
+    lifecycle_stage: 'General Availability',
+    logo_file: 'new-product-logo.svg',
+    logo_dimensions: '(120 × 120)',
+    icon_file: 'new-product-icon.svg',
+    icon_dimensions: '(32 × 32)',
+    icon_type: 'education',
+    editions_count: 1,
+    editions: ['Standard'],
+    editions_details: [
+      {
+        id: `ed-${Date.now()}`,
+        name: 'Standard',
+        code: 'STD',
+        description: 'Standard product edition',
+        status: 'Active',
+        displayOrder: 1,
+        capabilities: {},
+      },
+    ],
+  };
+}
+
+export function ProductMasterScreen({
+  initialMode = 'edit_product',
+  initialProductId,
+  initialTab = 'details',
+}: ProductMasterScreenProps) {
   const router = useRouter();
-  // Master products state
-  const [products, setProducts] = useState<InitialProductConfig[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed;
-          }
-        }
-      } catch (err) {
-        console.warn('Could not read cached products, using initial:', err);
-      }
-    }
-    return INITIAL_PRODUCTS;
-  });
 
-  // Selected product
-  const [selectedProductId, setSelectedProductId] = useState<string>(() => {
-    return products[0]?.id || 'prd-edu';
-  });
-
-  const selectedProduct = useMemo(() => {
-    return products.find((p) => p.id === selectedProductId) || products[0];
-  }, [products, selectedProductId]);
-
-  // View state: 'list' (Image 1) or 'editions' (Image 2) or 'plans' (Image 3)
-  const [viewState, setViewState] = useState<'list' | 'editions' | 'plans'>(
-    initialTab === 'editions' ? 'editions' : initialTab === 'plans' ? 'plans' : 'list'
-  );
-
-  const [pricingCurrency, setPricingCurrency] = useState('INR (₹)');
-  const [pricingBillingCycle, setPricingBillingCycle] = useState('Monthly');
-
-  // Active tab in details panel / edition header
-  const [activeTab, setActiveTab] = useState<'details' | 'editions' | 'features' | 'plans'>(
-    initialTab || 'details'
-  );
-
-  // Is right side drawer open?
-  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(true);
-
-  // Drawer mode: 'edit_product' | 'add_product' | 'edit_edition' | 'add_edition'
-  const [drawerMode, setDrawerMode] = useState<
-    'edit_product' | 'add_product' | 'edit_edition' | 'add_edition'
-  >('edit_product');
-
-  // Selected edition id for Image 2
-  const [selectedEditionId, setSelectedEditionId] = useState<string>('ed-edu-std');
-
-  // Search & Filter state
+  // Search, Filter & Pagination state
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedSearch = useDebounce(searchQuery.trim(), 300);
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [itemsPerPage, setItemsPerPage] = useState(10);
+
+  const hasServerFilter =
+    Boolean(debouncedSearch) || statusFilter !== 'All' || categoryFilter !== 'All';
+
+  // Live API queries
+  const {
+    data: paginatedResponse,
+    isLoading: isListLoading,
+    isFetching: isListFetching,
+    refetch: refetchList,
+  } = useGetProductMasterPaginatedQuery(
+    !hasServerFilter ? { page: currentPage, page_size: itemsPerPage } : skipToken
+  );
+
+  const {
+    data: filteredApiList,
+    isLoading: isFilterLoading,
+    isFetching: isFilterFetching,
+    refetch: refetchFiltered,
+  } = useFilterProductMasterQuery(
+    hasServerFilter
+      ? {
+        search: debouncedSearch || undefined,
+        Status: statusFilter !== 'All' ? statusFilter : undefined,
+        Category: categoryFilter !== 'All' ? categoryFilter : undefined,
+      }
+      : skipToken
+  );
+
+  const { data: lookupProducts = [] } = useGetProductMasterLookupsQuery();
+  const { data: statusOptions = [
+    { label: 'Active', value: 'Active' },
+    { label: 'Inactive', value: 'Inactive' },
+  ] } = useGetStatusLookupQuery();
+  const [createProductApi, { isLoading: isCreating }] = useCreateProductMasterMutation();
+  const [updateProductApi, { isLoading: isUpdating }] = useUpdateProductMasterMutation();
+  const [deleteProductApi, { isLoading: isDeleting }] = useDeleteProductMasterMutation();
+  const [isExporting, setIsExporting] = useState(false);
+
+  const products = useMemo<InitialProductConfig[]>(() => {
+    const rawList = hasServerFilter
+      ? filteredApiList ?? []
+      : paginatedResponse?.results ?? [];
+    return rawList.map(mapProductMasterDto);
+  }, [hasServerFilter, filteredApiList, paginatedResponse]);
+
+  const totalProductsCount = hasServerFilter
+    ? products.length
+    : paginatedResponse?.count ?? products.length;
+  const totalPages = Math.max(1, Math.ceil(totalProductsCount / itemsPerPage));
+
+  // Selected product
+  const [selectedProductId, setSelectedProductId] = useState<string>(initialProductId || '');
+
+  const selectedProduct = useMemo(() => {
+    return products.find((p) => p.id === selectedProductId) || products[0] || INITIAL_PRODUCTS[0];
+  }, [products, selectedProductId]);
+
+  function openProductSection(path: string) {
+    if (!selectedProduct) return;
+    router.push(path + '?product=' + encodeURIComponent(selectedProduct.product_code || selectedProduct.id));
+  }
+
+  // Is right side drawer open? (Default open as per Screenshot 1)
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(true);
+
+  // Drawer mode: 'edit_product' | 'add_product'
+  const [drawerMode, setDrawerMode] = useState<'edit_product' | 'add_product'>(initialMode);
+
+  // Active pill tab in right details panel: 'details' | 'editions' | 'features' | 'plans'
+  const [activeTab, setActiveTab] = useState<'details' | 'editions' | 'features' | 'plans'>(initialTab);
+
+  // Selected edition ID for editions subview
+  const [selectedEditionId, setSelectedEditionId] = useState<string>('ed-edu-std');
+
+  // Dynamic live categories from ProductCategoryListwithPagination
+  const { data: categoryApiResponse } = useGetProductCategoryListQuery();
+  const liveCategoryNames = useMemo(() => {
+    const raw = Array.isArray(categoryApiResponse)
+      ? categoryApiResponse
+      : categoryApiResponse?.results ?? [];
+    return raw
+      .map((c: any) => c.Category_Name || c.Category_Code)
+      .filter(Boolean);
+  }, [categoryApiResponse]);
 
   // Product Form state for right side
-  const [productForm, setProductForm] = useState<Partial<InitialProductConfig>>({});
+  const [productForm, setProductForm] = useState<Partial<InitialProductConfig>>(() => initialMode === 'add_product' ? newProductDraft() : { ...selectedProduct });
 
-  // Edition Form state for right side
+  // Edition Form state
   const [editionForm, setEditionForm] = useState<Partial<EditionRecord>>({});
 
   // Capabilities state
@@ -136,15 +315,126 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
   const [isImportExportOpen, setIsImportExportOpen] = useState(false);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{
-    type: 'product' | 'edition';
     id: string;
     name: string;
     code: string;
   } | null>(null);
 
-  // Sync form when selected product changes
+  // Chosen Product Logo / Icon file states (user-uploaded instead of predefined)
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const iconInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedLogoFile, setSelectedLogoFile] = useState<File | null>(null);
+  const [selectedIconFile, setSelectedIconFile] = useState<File | null>(null);
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState('');
+  const [iconPreviewUrl, setIconPreviewUrl] = useState('');
+
+  const resetSelectedMedia = () => {
+    setSelectedLogoFile(null);
+    setSelectedIconFile(null);
+    setLogoPreviewUrl((prev) => {
+      if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setIconPreviewUrl((prev) => {
+      if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
+    if (logoInputRef.current) logoInputRef.current.value = '';
+    if (iconInputRef.current) iconInputRef.current.value = '';
+  };
+
   useEffect(() => {
-    if (selectedProduct) {
+    return () => {
+      if (logoPreviewUrl.startsWith('blob:')) URL.revokeObjectURL(logoPreviewUrl);
+      if (iconPreviewUrl.startsWith('blob:')) URL.revokeObjectURL(iconPreviewUrl);
+    };
+  }, [logoPreviewUrl, iconPreviewUrl]);
+
+  const handleChooseMediaFile = (
+    kind: 'logo' | 'icon',
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please select a valid image file (PNG, JPG, SVG, WebP).');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error('Image size must be under 2 MB.');
+      return;
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    const applyFileState = (dims: string) => {
+      if (kind === 'logo') {
+        setLogoPreviewUrl((prev) => {
+          if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          return objectUrl;
+        });
+        setSelectedLogoFile(file);
+        setProductForm((prev) => ({
+          ...prev,
+          logo_file: file.name,
+          logo_dimensions: dims,
+        }));
+      } else {
+        setIconPreviewUrl((prev) => {
+          if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+          return objectUrl;
+        });
+        setSelectedIconFile(file);
+        setProductForm((prev) => ({
+          ...prev,
+          icon_file: file.name,
+          icon_dimensions: dims,
+        }));
+      }
+    };
+
+    const img = new window.Image();
+    img.onload = () => {
+      const dims = img.naturalWidth && img.naturalHeight
+        ? `(${img.naturalWidth} × ${img.naturalHeight})`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      applyFileState(dims);
+    };
+    img.onerror = () => {
+      applyFileState(`${Math.max(1, Math.round(file.size / 1024))} KB`);
+    };
+    img.src = objectUrl;
+  };
+
+  const handleClearMediaAsset = (kind: 'logo' | 'icon') => {
+    if (kind === 'logo') {
+      setSelectedLogoFile(null);
+      setLogoPreviewUrl((prev) => {
+        if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return '';
+      });
+      if (logoInputRef.current) logoInputRef.current.value = '';
+      setProductForm((prev) => ({ ...prev, logo_file: '', logo_dimensions: '' }));
+    } else {
+      setSelectedIconFile(null);
+      setIconPreviewUrl((prev) => {
+        if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return '';
+      });
+      if (iconInputRef.current) iconInputRef.current.value = '';
+      setProductForm((prev) => ({ ...prev, icon_file: '', icon_dimensions: '' }));
+    }
+  };
+
+  useEffect(() => {
+    if (products.length > 0 && (!selectedProductId || !products.some((p) => p.id === selectedProductId))) {
+      setSelectedProductId(products[0].id);
+    }
+  }, [products, selectedProductId]);
+
+  // Sync form when selected product changes (unless in add_product mode)
+  useEffect(() => {
+    if (selectedProduct && drawerMode === 'edit_product') {
       setProductForm({ ...selectedProduct });
       if (selectedProduct.editions_details && selectedProduct.editions_details.length > 0) {
         const found =
@@ -154,220 +444,259 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
         setEditionForm({ ...found });
       }
     }
-  }, [selectedProduct]);
+  }, [selectedProduct, drawerMode]);
 
-  // Sync edition form when selected edition changes
-  useEffect(() => {
-    if (selectedProduct?.editions_details) {
-      const ed = selectedProduct.editions_details.find((e) => e.id === selectedEditionId);
-      if (ed) {
-        setEditionForm({ ...ed });
-      }
+  // Handle select product from table
+  const handleSelectProduct = (p: InitialProductConfig) => {
+    resetSelectedMedia();
+    setSelectedProductId(p.id);
+    setDrawerMode('edit_product');
+    setProductForm({ ...p });
+    setIsDrawerOpen(true);
+    if (p.editions_details && p.editions_details.length > 0) {
+      setSelectedEditionId(p.editions_details[0].id);
+      setEditionForm({ ...p.editions_details[0] });
     }
-  }, [selectedEditionId, selectedProduct]);
+  };
 
-  // Persist products to localStorage
-  const persistProducts = useCallback((newProducts: InitialProductConfig[]) => {
-    setProducts(newProducts);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(newProducts));
-      } catch (err) {
-        console.error('Failed to persist products:', err);
-      }
-    }
-  }, []);
-
-  // Filtered products list
-  const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      const matchesSearch =
-        searchQuery.trim() === '' ||
-        p.product_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.product_code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.category.toLowerCase().includes(searchQuery.toLowerCase());
-
-      const matchesStatus =
-        statusFilter === 'All' || p.status.toLowerCase() === statusFilter.toLowerCase();
-
-      const matchesCategory =
-        categoryFilter === 'All' || p.category.toLowerCase() === categoryFilter.toLowerCase();
-
-      return matchesSearch && matchesStatus && matchesCategory;
+  // Open "Add Product" mode in right drawer
+  const handleStartAddProduct = () => {
+    resetSelectedMedia();
+    setDrawerMode('add_product');
+    setActiveTab('details');
+    setProductForm({
+      id: `prd-${Date.now().toString(36)}`,
+      product_name: '',
+      product_code: '',
+      category: liveCategoryNames[0] || 'Education',
+      status: 'Draft',
+      short_description: '',
+      description: '',
+      current_version: 'v1.0.0',
+      release_date: '',
+      lifecycle_stage: 'General Availability',
+      logo_file: '',
+      logo_dimensions: '',
+      icon_file: '',
+      icon_dimensions: '',
+      icon_type: 'education',
+      editions_count: 1,
+      editions: ['Standard'],
+      editions_details: [
+        {
+          id: `ed-${Date.now()}`,
+          name: 'Standard',
+          code: 'STD',
+          description: 'Standard product edition',
+          status: 'Active',
+          displayOrder: 1,
+          capabilities: {},
+        },
+      ],
     });
-  }, [products, searchQuery, statusFilter, categoryFilter]);
+    setIsDrawerOpen(true);
+  };
 
-  // Categories list for filter dropdown
+  // Filtered Products List (paginated client-side when server filter returns all matches)
+  const filteredProducts = useMemo(() => {
+    if (!hasServerFilter) return products;
+    const start = (currentPage - 1) * itemsPerPage;
+    return products.slice(start, start + itemsPerPage);
+  }, [hasServerFilter, products, currentPage, itemsPerPage]);
+
+  // Unique categories for filter dropdown (from live lookups + categories + loaded products)
   const uniqueCategories = useMemo(() => {
     const set = new Set<string>();
-    products.forEach((p) => set.add(p.category));
+    liveCategoryNames.forEach((cat: string) => set.add(cat));
+    lookupProducts.forEach((p) => {
+      if (p.Category) set.add(p.Category);
+    });
+    products.forEach((p) => {
+      if (p.category) set.add(p.category);
+    });
     return ['All', ...Array.from(set)];
-  }, [products]);
+  }, [liveCategoryNames, lookupProducts, products]);
 
-  // Handle resetting filters
+  // Reset Filters
   const handleResetFilters = () => {
     setSearchQuery('');
     setStatusFilter('All');
     setCategoryFilter('All');
-    toast.info('Filters have been reset');
+    setCurrentPage(1);
+    toast.info('Filters reset to default.');
   };
 
-  // Handle clicking a product row
-  const handleSelectProduct = (product: InitialProductConfig) => {
-    setSelectedProductId(product.id);
-    setDrawerMode('edit_product');
-    setIsDrawerOpen(true);
-  };
-
-  // Handle switching to Editions view (Image 2)
-  const handleOpenEditionsView = (product?: InitialProductConfig) => {
-    if (product) {
-      setSelectedProductId(product.id);
-    }
-    setViewState('editions');
-    setActiveTab('editions');
-    setDrawerMode('edit_edition');
-    setIsDrawerOpen(true);
-    if (product?.editions_details && product.editions_details.length > 0) {
-      setSelectedEditionId(product.editions_details[0].id);
-    }
-  };
-
-  // Handle going back to Products List (Image 1)
-  const handleBackToProductList = () => {
-    setViewState('list');
-    setActiveTab('details');
-    setDrawerMode('edit_product');
-  };
-
-  // Handle Update Product
-  const handleSaveProduct = (e?: React.FormEvent) => {
+  // Save / Update Product via ProductMasterCRUD/
+  const handleSaveProduct = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!productForm.product_name || !productForm.product_code) {
       toast.error('Please enter product name and code');
       return;
     }
 
-    if (drawerMode === 'add_product') {
-      const newProduct: InitialProductConfig = {
-        id: `prd-${Date.now().toString(36)}`,
-        product_name: productForm.product_name || 'New Product',
-        product_code: productForm.product_code || `PEG-${Date.now().toString().slice(-4)}`,
-        category: productForm.category || 'Education',
-        status: productForm.status || 'Active',
-        short_description: productForm.short_description || '',
-        description: productForm.description || '',
-        current_version: productForm.current_version || 'v1.0.0',
-        release_date: productForm.release_date || '19 Nov 2026',
-        lifecycle_stage: productForm.lifecycle_stage || 'General Availability',
-        logo_file: productForm.logo_file || 'product-logo.svg',
-        logo_dimensions: productForm.logo_dimensions || '(120 x 120)',
-        icon_file: productForm.icon_file || 'product-icon.svg',
-        icon_dimensions: productForm.icon_dimensions || '(32 x 32)',
-        icon_type: 'education',
-        editions_count: 1,
-        editions: ['Standard'],
-        editions_details: [
-          {
-            id: `ed-${Date.now()}-std`,
-            name: 'Standard',
-            code: `${productForm.product_code}-STD`,
-            description: 'Standard operational suite',
-            status: 'Active',
-            displayOrder: 1,
-            capabilities: {
-              'Lead & Admission Management': true,
-              'Fees & Payments': true,
-              'Analytics & Reports': true,
-            },
-          },
-        ],
-      };
+    const rawCategories = Array.isArray(categoryApiResponse)
+      ? categoryApiResponse
+      : categoryApiResponse?.results ?? [];
+    const matchedCat = rawCategories.find(
+      (c: any) =>
+        (c.Category_Name || c.Category_Code) === (productForm.category || 'Education')
+    );
 
-      const updated = [newProduct, ...products];
-      persistProducts(updated);
-      setSelectedProductId(newProduct.id);
+    const baseFields: Record<string, any> = {
+      Product_Name: productForm.product_name.trim(),
+      Product_Code: productForm.product_code.trim().toUpperCase(),
+      Category: productForm.category || 'Education',
+      ...(matchedCat?.id ? { Category_id: matchedCat.id } : {}),
+      Status: productForm.status || 'Active',
+      Is_Active: true,
+      Description: productForm.short_description || '',
+      Detailed_Description: productForm.description || '',
+      Current_version: productForm.current_version || 'v1.0.0',
+      Release_Date: toIsoReleaseDate(productForm.release_date),
+      Lifecycle_stage: productForm.lifecycle_stage || 'General Availability',
+      Product_Logo: productForm.logo_file || '',
+      Product_Icon: productForm.icon_file || '',
+    };
+
+    const buildRequestBody = (isUpdate: boolean): Record<string, any> | FormData => {
+      if (!selectedLogoFile && !selectedIconFile) {
+        return isUpdate
+          ? { id: Number(selectedProductId) || selectedProductId, ...baseFields }
+          : baseFields;
+      }
+      const fd = new FormData();
+      if (isUpdate) {
+        fd.append('id', String(Number(selectedProductId) || selectedProductId));
+      }
+      Object.entries(baseFields).forEach(([key, value]) => {
+        if (key === 'Product_Logo' && selectedLogoFile) {
+          fd.append('Product_Logo', selectedLogoFile);
+        } else if (key === 'Product_Icon' && selectedIconFile) {
+          fd.append('Product_Icon', selectedIconFile);
+        } else if (key === 'Release_Date') {
+          fd.append(key, value ?? '');
+        } else if (value !== undefined && value !== null) {
+          fd.append(key, String(value));
+        }
+      });
+      return fd;
+    };
+
+    try {
+      if (drawerMode === 'add_product') {
+        const created = await createProductApi(buildRequestBody(false)).unwrap();
+        resetSelectedMedia();
+        if (created?.id) setSelectedProductId(String(created.id));
+        setDrawerMode('edit_product');
+        setCurrentPage(1);
+        toast.success(`Product "${baseFields.Product_Name}" created successfully!`);
+      } else {
+        const updated = await updateProductApi(buildRequestBody(true)).unwrap();
+        resetSelectedMedia();
+        if (updated?.id) setProductForm(mapProductMasterDto(updated));
+        toast.success(`Product "${baseFields.Product_Name}" updated successfully!`);
+      }
+      if (hasServerFilter) refetchFiltered();
+      else refetchList();
+    } catch (err: any) {
+      const msg =
+        err?.data?.Error ||
+        err?.data?.detail ||
+        err?.data?.Product_Code?.[0] ||
+        'Failed to save product to server.';
+      toast.error(msg);
+    }
+  };
+
+  // Duplicate Product via ProductMasterCRUD/
+  const handleDuplicateProduct = async (p: InitialProductConfig, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const copyCode = `${p.product_code}-COPY-${Date.now().toString().slice(-3)}`.toUpperCase();
+    try {
+      const created = await createProductApi({
+        Product_Name: `${p.product_name} (Copy)`,
+        Product_Code: copyCode,
+        Category: p.category,
+        Status: 'Draft',
+        Is_Active: true,
+        Description: p.short_description || '',
+        Detailed_Description: p.description || '',
+        Current_version: p.current_version || 'v1.0.0',
+        Release_Date: toIsoReleaseDate(p.release_date),
+        Lifecycle_stage: p.lifecycle_stage || 'General Availability',
+      }).unwrap();
+      if (created?.id) {
+        setSelectedProductId(String(created.id));
+        setProductForm(mapProductMasterDto(created));
+      }
       setDrawerMode('edit_product');
-      toast.success(`Product "${newProduct.product_name}" created successfully!`);
-    } else {
-      const updated = products.map((p) => {
-        if (p.id === selectedProductId) {
-          return {
-            ...p,
-            ...productForm,
-          } as InitialProductConfig;
-        }
-        return p;
-      });
-      persistProducts(updated);
-      toast.success(`Product "${productForm.product_name}" updated successfully!`);
+      setIsDrawerOpen(true);
+      toast.success(`Cloned "${p.product_name}"`);
+      if (hasServerFilter) refetchFiltered();
+      else refetchList();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to duplicate product');
     }
   };
 
-  // Handle Update Edition
-  const handleSaveEdition = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!editionForm.name || !editionForm.code) {
-      toast.error('Please enter edition name and code');
-      return;
-    }
-
-    if (drawerMode === 'add_edition') {
-      const newEdition: EditionRecord = {
-        id: `ed-${Date.now().toString(36)}`,
-        name: editionForm.name || 'New Edition',
-        code: editionForm.code || `${selectedProduct.product_code}-NEW`,
-        description: editionForm.description || '',
-        status: editionForm.status || 'Active',
-        displayOrder: (selectedProduct.editions_details?.length || 0) + 1,
-        capabilities: editionForm.capabilities || {},
-      };
-
-      const updatedDetails = [...(selectedProduct.editions_details || []), newEdition];
-      const updatedProducts = products.map((p) => {
-        if (p.id === selectedProductId) {
-          return {
-            ...p,
-            editions_count: updatedDetails.length,
-            editions: updatedDetails.map((e) => e.name),
-            editions_details: updatedDetails,
-          };
-        }
-        return p;
-      });
-
-      persistProducts(updatedProducts);
-      setSelectedEditionId(newEdition.id);
-      setDrawerMode('edit_edition');
-      toast.success(`Edition "${newEdition.name}" created successfully!`);
-    } else {
-      const updatedDetails = (selectedProduct.editions_details || []).map((ed) => {
-        if (ed.id === selectedEditionId) {
-          return {
-            ...ed,
-            ...editionForm,
-          } as EditionRecord;
-        }
-        return ed;
-      });
-
-      const updatedProducts = products.map((p) => {
-        if (p.id === selectedProductId) {
-          return {
-            ...p,
-            editions: updatedDetails.map((e) => e.name),
-            editions_details: updatedDetails,
-          };
-        }
-        return p;
-      });
-
-      persistProducts(updatedProducts);
-      toast.success(`Edition "${editionForm.name}" updated successfully!`);
+  // Confirm Delete via ProductMasterCRUD/
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteProductApi(deleteTarget.id).unwrap();
+      toast.success(`Product "${deleteTarget.name}" deleted.`);
+      if (selectedProductId === deleteTarget.id) {
+        setSelectedProductId('');
+      }
+      setDeleteTarget(null);
+      if (hasServerFilter) refetchFiltered();
+      else refetchList();
+    } catch (err: any) {
+      toast.error(err?.data?.Error || 'Failed to delete product.');
     }
   };
 
-  // Toggle capability in comparison matrix
+  // Export Data to CSV via ProductMasterExport/ (with client fallback)
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const ok = await downloadProductMasterExportCsv({
+        search: debouncedSearch || undefined,
+        Status: statusFilter !== 'All' ? statusFilter : undefined,
+        Category: categoryFilter !== 'All' ? categoryFilter : undefined,
+      });
+      if (ok) {
+        toast.success('Product catalog exported as CSV');
+        setIsImportExportOpen(false);
+        return;
+      }
+
+      const headers = ['Product Name', 'Product Code', 'Category', 'Editions Count', 'Status', 'Current Version', 'Release Date'];
+      const rows = products.map((p) => [
+        `"${p.product_name}"`,
+        `"${p.product_code}"`,
+        `"${p.category}"`,
+        p.editions_count,
+        `"${p.status}"`,
+        `"${p.current_version}"`,
+        `"${p.release_date}"`,
+      ]);
+      const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `pegatto_product_master_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success('Product catalog exported as CSV');
+      setIsImportExportOpen(false);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  // Toggle capability in editions subview
   const handleToggleCapability = (editionCode: string, capabilityName: string) => {
     if (!selectedProduct?.editions_details) return;
 
@@ -389,156 +718,45 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
       return ed;
     });
 
-    const updatedProducts = products.map((p) => {
-      if (p.id === selectedProductId) {
-        return {
-          ...p,
-          editions_details: updatedDetails,
-        };
-      }
-      return p;
-    });
-
-    persistProducts(updatedProducts);
-
-    // Update active editionForm if it matches
-    const activeEd = updatedDetails.find((e) => e.id === selectedEditionId);
-    if (activeEd) {
-      setEditionForm({ ...activeEd });
+    setProductForm((prev) => ({
+      ...prev,
+      editions_details: updatedDetails,
+    }));
+    const updatedEd = updatedDetails.find((ed) => ed.id === selectedEditionId);
+    if (updatedEd) {
+      setEditionForm({ ...updatedEd });
     }
-
     toast.success(`Updated capability for ${editionCode}`);
   };
 
-  // Duplicate Product
-  const handleDuplicateProduct = (p: InitialProductConfig, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const cloned: InitialProductConfig = {
-      ...p,
-      id: `prd-${Date.now().toString(36)}`,
-      product_name: `${p.product_name} (Copy)`,
-      product_code: `${p.product_code}-COPY`,
-      status: 'Draft',
-    };
-    persistProducts([cloned, ...products]);
-    toast.success(`Cloned "${p.product_name}"`);
-  };
-
-  // Duplicate Edition
-  const handleDuplicateEdition = (ed: EditionRecord, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!selectedProduct) return;
-
-    const cloned: EditionRecord = {
-      ...ed,
-      id: `ed-${Date.now().toString(36)}`,
-      name: `${ed.name} (Copy)`,
-      code: `${ed.code}-COPY`,
-      status: 'Draft',
-      displayOrder: (selectedProduct.editions_details?.length || 0) + 1,
-    };
-
-    const updatedDetails = [...(selectedProduct.editions_details || []), cloned];
-    const updatedProducts = products.map((prod) => {
-      if (prod.id === selectedProductId) {
-        return {
-          ...prod,
-          editions_count: updatedDetails.length,
-          editions: updatedDetails.map((e) => e.name),
-          editions_details: updatedDetails,
-        };
-      }
-      return prod;
-    });
-
-    persistProducts(updatedProducts);
-    toast.success(`Cloned edition "${ed.name}"`);
-  };
-
-  // Delete Action Trigger
-  const handleConfirmDelete = () => {
-    if (!deleteTarget) return;
-
-    if (deleteTarget.type === 'product') {
-      const remaining = products.filter((p) => p.id !== deleteTarget.id);
-      persistProducts(remaining);
-      if (selectedProductId === deleteTarget.id && remaining.length > 0) {
-        setSelectedProductId(remaining[0].id);
-      }
-      toast.success(`Product "${deleteTarget.name}" deleted.`);
-    } else {
-      if (selectedProduct) {
-        const remainingDetails = (selectedProduct.editions_details || []).filter(
-          (e) => e.id !== deleteTarget.id
-        );
-        const updatedProducts = products.map((p) => {
-          if (p.id === selectedProductId) {
-            return {
-              ...p,
-              editions_count: remainingDetails.length,
-              editions: remainingDetails.map((e) => e.name),
-              editions_details: remainingDetails,
-            };
-          }
-          return p;
-        });
-        persistProducts(updatedProducts);
-        if (selectedEditionId === deleteTarget.id && remainingDetails.length > 0) {
-          setSelectedEditionId(remainingDetails[0].id);
-        }
-        toast.success(`Edition "${deleteTarget.name}" deleted.`);
-      }
-    }
-    setDeleteTarget(null);
-  };
-
-  // Export Data to JSON
-  const handleExportJson = () => {
-    const dataStr = JSON.stringify(products, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `pegatto_product_master_${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('Product catalog exported as JSON');
-    setIsImportExportOpen(false);
-  };
-
-  // Export Data to CSV
-  const handleExportCsv = () => {
-    const headers = ['Product Name', 'Product Code', 'Category', 'Editions Count', 'Status', 'Current Version', 'Release Date'];
-    const rows = products.map((p) => [
-      `"${p.product_name}"`,
-      `"${p.product_code}"`,
-      `"${p.category}"`,
-      p.editions_count,
-      `"${p.status}"`,
-      `"${p.current_version}"`,
-      `"${p.release_date}"`,
-    ]);
-    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `pegatto_product_master_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('Product catalog exported as CSV');
-    setIsImportExportOpen(false);
-  };
-
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto">
-      {/* 1. TOP HEADER - EXACT MATCH WITH SCREENSHOTS */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
+    <div className="w-full space-y-5 pb-12 font-sans text-slate-800 antialiased">
+      {/* ==============================================================
+          1. TOP HEADER - EXACT MATCH WITH media_1795366877487_39e86412.jpg
+         ============================================================== */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div className="flex items-center gap-3.5">
-          <div className="p-2.5 bg-indigo-50 border border-indigo-100 rounded-xl shadow-xs">
-            <IsometricBoxIcon className="h-8 w-8 text-indigo-600" />
+          <div className="p-2.5 bg-purple-50 border border-purple-100/80 rounded-xl shadow-xs">
+            <IsometricBoxIcon className="h-8 w-8 text-[#6222cc]" />
           </div>
           <div>
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-500 mb-0.5">
+              <span
+                className="hover:text-slate-800 cursor-pointer"
+                onClick={() => router.push('/products/category')}
+              >
+                Product Management
+              </span>
+              <span className="text-slate-400">&gt;</span>
+              <span
+                className="hover:text-slate-800 cursor-pointer text-[#6222cc] font-medium"
+                onClick={() => router.push('/products/category')}
+              >
+                Product Category
+              </span>
+              <span className="text-slate-400">&gt;</span>
+              <span className="text-slate-800 font-semibold">Product Master</span>
+            </div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Product Master
             </h1>
@@ -549,1092 +767,345 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
         </div>
 
         {/* Action Buttons Top Right */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 self-start sm:self-auto">
           <Button
-            onClick={() => {
-              setDrawerMode('add_product');
-              setProductForm({
-                product_name: '',
-                product_code: '',
-                category: 'Education',
-                status: 'Active',
-                short_description: '',
-                description: '',
-                current_version: 'v1.0.0',
-                release_date: '19 Nov 2026',
-                lifecycle_stage: 'General Availability',
-                logo_file: 'new-logo.svg',
-                logo_dimensions: '(120 x 120)',
-                icon_file: 'new-icon.svg',
-                icon_dimensions: '(32 x 32)',
-              });
-              setIsDrawerOpen(true);
-            }}
-            className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-sm px-4 py-2 rounded-lg flex items-center gap-2 shadow-sm transition-all"
+            type="button"
+            onClick={handleStartAddProduct}
+            className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-medium text-xs sm:text-sm h-9 px-4 rounded-lg flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
           >
             <Plus className="h-4 w-4" />
             <span>Add Product</span>
           </Button>
 
           <Button
+            type="button"
             variant="outline"
             onClick={() => setIsImportExportOpen(true)}
-            className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-sm px-3.5 py-2 rounded-lg flex items-center gap-1.5 shadow-xs"
+            className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-xs sm:text-sm h-9 px-3.5 rounded-lg flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
-            <Upload className="h-4 w-4 text-slate-600" />
+            <Upload className="h-3.5 w-3.5 text-slate-600" />
             <span>Import / Export</span>
           </Button>
 
           <Button
+            type="button"
             variant="outline"
             onClick={() => setIsHelpOpen(true)}
-            className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-sm px-3 py-2 rounded-lg flex items-center gap-1.5 shadow-xs"
+            className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-xs sm:text-sm h-9 px-3 rounded-lg flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
-            <HelpCircle className="h-4 w-4 text-slate-600" />
+            <HelpCircle className="h-3.5 w-3.5 text-slate-600" />
             <span>Help</span>
           </Button>
         </div>
       </div>
 
-      {/* 2. MAIN SPLIT CONTENT AREA */}
+      {/* ==============================================================
+          2. MAIN 2-COLUMN SPLIT LAYOUT:
+             LEFT: PRODUCTS TABLE LIST (~58% width)
+             RIGHT: CREATE / EDIT DETAILS DRAWER (~42% width)
+             MATCHING media_1795366877487_39e86412.jpg EXACTLY
+         ============================================================== */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* ==============================================================
-            LEFT COLUMN (Takes 7 cols when drawer open, 12 when drawer closed)
-           ============================================================== */}
+        {/* ============================================================
+            LEFT COLUMN: TABLE CONTAINER
+           ============================================================ */}
         <div
           className={cn(
-            'space-y-4 transition-all duration-300',
-            isDrawerOpen && viewState !== 'plans' ? 'lg:col-span-7' : 'lg:col-span-12'
+            'space-y-3 transition-all duration-300',
+            isDrawerOpen ? 'lg:col-span-7' : 'lg:col-span-12'
           )}
         >
-          {/* ==========================================
-              VIEW A: PRODUCT LIST VIEW (Screenshot 1)
-             ========================================== */}
-          {viewState === 'list' && (
-            <div className="space-y-4">
-              {/* Filter Row matching Screenshot 1 */}
-              <div className="flex flex-wrap items-end gap-3.5 bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-xs">
-                {/* Search Input */}
-                <div className="flex-1 min-w-[240px]">
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                    <Input
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search by product name, code or category..."
-                      className="pl-9 pr-3 py-1.5 text-xs sm:text-sm h-9 bg-white border-slate-200 rounded-lg placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-indigo-500"
-                    />
-                  </div>
-                </div>
+          {/* Filter Bar matching Screenshot */}
+          <div className="flex flex-wrap items-center gap-3 bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs">
+            {/* Search Input */}
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search by product name, code or category..."
+                className="pl-8.5 pr-3 h-8.5 text-xs bg-white border-slate-200/90 rounded-lg placeholder:text-slate-400 focus-visible:ring-1 focus-visible:ring-[#6222cc]"
+              />
+            </div>
 
-                {/* Status Filter */}
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                    Status
-                  </label>
-                  <select
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                    className="h-9 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-700 outline-hidden focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                  >
-                    <option value="All">All</option>
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                    <option value="Draft">Draft</option>
-                  </select>
-                </div>
-
-                {/* Category Filter */}
-                <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
-                    Category
-                  </label>
-                  <select
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                    className="h-9 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-700 outline-hidden focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                  >
-                    {uniqueCategories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Reset Link */}
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="text-indigo-600 hover:text-indigo-800 text-xs sm:text-sm font-semibold pb-2 px-1 transition-colors cursor-pointer self-end"
+            {/* Status Dropdown */}
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-[11px] font-semibold text-slate-500">Status</span>
+              <div className="relative">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="h-8.5 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-2.5 pr-6 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                 >
-                  Reset
-                </button>
+                  <option value="All">All</option>
+                  {statusOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+                <ChevronDown className="h-3 w-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
+            </div>
 
-              {/* Product Master Table */}
-              <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/60 text-slate-600 font-semibold text-[11px] uppercase tracking-wider">
-                        <th className="py-3 px-3 text-center w-10">#</th>
-                        <th className="py-3 px-4">Product Name</th>
-                        <th className="py-3 px-3">Product Code</th>
-                        <th className="py-3 px-3">Category</th>
-                        <th className="py-3 px-3 text-center">Editions</th>
-                        <th className="py-3 px-3">Status</th>
-                        <th className="py-3 px-4 text-center">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredProducts.map((p, index) => {
-                        const isSelected = selectedProductId === p.id && isDrawerOpen;
-                        return (
-                          <tr
-                            key={p.id}
-                            onClick={() => handleSelectProduct(p)}
+            {/* Category Dropdown */}
+            <div className="flex items-center gap-1.5 text-xs">
+              <span className="text-[11px] font-semibold text-slate-500">Category</span>
+              <div className="relative">
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => {
+                    setCategoryFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="h-8.5 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-2.5 pr-6 text-xs font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                >
+                  {uniqueCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="h-3 w-3 text-slate-400 absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Reset Button */}
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="text-[#6222cc] hover:text-[#521cb0] text-xs font-semibold px-2 py-1 transition-colors cursor-pointer"
+            >
+              Reset
+            </button>
+          </div>
+
+          {/* Product Master Table matching Screenshot */}
+          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50/80 text-slate-700 border-b border-slate-200 font-semibold text-[11px]">
+                    <th className="py-3 px-3 text-center w-8">#</th>
+                    <th className="py-3 px-3 font-semibold text-slate-800">Product Name</th>
+                    <th className="py-3 px-3 font-semibold text-slate-800">Product Code</th>
+                    <th className="py-3 px-3 font-semibold text-slate-800">Category</th>
+                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Editions</th>
+                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Status</th>
+                    <th className="py-3 px-3 text-center font-semibold text-slate-800">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredProducts.map((p, index) => {
+                    const isSelected = selectedProduct?.id === p.id && isDrawerOpen;
+
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => handleSelectProduct(p)}
+                        className={cn(
+                          'cursor-pointer transition-colors',
+                          isSelected
+                            ? 'bg-[#f8f5ff] border-l-2 border-l-[#6222cc]'
+                            : 'hover:bg-slate-50/70'
+                        )}
+                      >
+                        <td className="py-3 px-3 text-center text-slate-500 font-semibold text-xs">
+                          {(currentPage - 1) * itemsPerPage + index + 1}
+                        </td>
+
+                        <td className="py-3 px-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2.5">
+                            {resolveProductMediaUrl(p.logo_file || p.icon_file) ? (
+                              <img
+                                src={resolveProductMediaUrl(p.logo_file || p.icon_file)}
+                                alt={p.product_name}
+                                className="h-8 w-8 rounded-lg object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                              />
+                            ) : (
+                              <ProductBadgeIcon type={p.icon_type || p.category} size="md" />
+                            )}
+                            <span className="font-semibold text-slate-900">{p.product_name}</span>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-3 font-mono text-slate-700 text-xs font-semibold whitespace-nowrap">
+                          {p.product_code}
+                        </td>
+
+                        <td className="py-3 px-3 text-slate-700 text-xs whitespace-nowrap">
+                          {p.category}
+                        </td>
+
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
+                          <span className="inline-flex items-center justify-center font-bold text-slate-800 text-xs">
+                            {p.editions_count}
+                          </span>
+                        </td>
+
+                        <td className="py-3 px-3 text-center whitespace-nowrap">
+                          <span
                             className={cn(
-                              'cursor-pointer transition-colors',
-                              isSelected
-                                ? 'bg-indigo-50/60 font-medium'
-                                : 'hover:bg-slate-50/70'
+                              'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
+                              p.status === 'Active'
+                                ? 'bg-[#dcfce7] text-[#15803d]'
+                                : p.status === 'Draft'
+                                  ? 'bg-[#e0e7ff] text-[#4338ca]'
+                                  : 'bg-slate-100 text-slate-700'
                             )}
                           >
-                            <td className="py-3 px-3 text-center text-slate-500 text-xs font-semibold">
-                              {index + 1}
-                            </td>
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-3">
-                                <ProductBadgeIcon type={p.icon_type || p.category} size="md" />
-                                <div>
-                                  <span className="font-semibold text-slate-900 block">
-                                    {p.product_name}
-                                  </span>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 font-mono text-slate-700 text-xs font-medium">
-                              {p.product_code}
-                            </td>
-                            <td className="py-3 px-3 text-slate-600 text-xs">
-                              {p.category}
-                            </td>
-                            <td className="py-3 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenEditionsView(p);
-                                }}
-                                className="inline-flex items-center justify-center px-2 py-0.5 text-xs font-semibold rounded-md bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 transition-colors"
-                                title="Click to view & manage editions"
-                              >
-                                {p.editions_count}
-                              </button>
-                            </td>
-                            <td className="py-3 px-3">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
-                                {p.status}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectProduct(p)}
-                                  title="Edit Product"
-                                  className="p-1 rounded-md text-blue-600 hover:bg-blue-50 transition-colors"
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDuplicateProduct(p, e)}
-                                  title="Duplicate Product"
-                                  className="p-1 rounded-md text-blue-600 hover:bg-blue-50 transition-colors"
-                                >
-                                  <Copy className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      type: 'product',
-                                      id: p.id,
-                                      name: p.product_name,
-                                      code: p.product_code,
-                                    })
-                                  }
-                                  title="Delete Product"
-                                  className="p-1 rounded-md text-red-500 hover:bg-red-50 transition-colors"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                      {filteredProducts.length === 0 && (
-                        <tr>
-                          <td colSpan={7} className="text-center py-10 text-slate-500 text-sm">
-                            No products found matching your filter criteria.
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                            {p.status}
+                          </span>
+                        </td>
 
-                {/* Table Pagination Footer */}
-                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 bg-white text-xs text-slate-600">
-                  <div>
-                    Showing 1 - {filteredProducts.length} of {filteredProducts.length} products
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled
-                      className="p-1.5 rounded-md border border-slate-200 text-slate-400 cursor-not-allowed opacity-50"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      className="w-7 h-7 flex items-center justify-center rounded-md bg-[#4F46E5] text-white font-semibold shadow-xs"
-                    >
-                      1
-                    </button>
-                    <button
-                      type="button"
-                      disabled
-                      className="p-1.5 rounded-md border border-slate-200 text-slate-400 cursor-not-allowed opacity-50"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span>Items per page</span>
-                    <select
-                      defaultValue="10"
-                      className="h-7 px-2 border border-slate-200 rounded-md bg-white text-slate-700 outline-hidden"
-                    >
-                      <option value="10">10</option>
-                      <option value="20">20</option>
-                      <option value="50">50</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ==========================================
-              VIEW B: EDITIONS VIEW (Screenshot 2)
-             ========================================== */}
-          {viewState === 'editions' && (
-            <div className="space-y-4">
-              {/* Top Back Link */}
-              <div>
-                <button
-                  type="button"
-                  onClick={handleBackToProductList}
-                  className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-indigo-600 hover:text-indigo-800 transition-colors"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  <span>Back to Product List</span>
-                </button>
-              </div>
-
-              {/* Product Header in Edition view */}
-              <div className="flex items-start justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
-                <div className="flex items-start gap-3">
-                  <ProductBadgeIcon
-                    type={selectedProduct.icon_type || selectedProduct.category}
-                    size="lg"
-                  />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold text-slate-900">
-                        {selectedProduct.product_name}
-                      </h2>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
-                        {selectedProduct.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                      {selectedProduct.short_description || selectedProduct.description}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Navigation Tabs on Left Pane */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('details');
-                    setDrawerMode('edit_product');
-                  }}
-                  className={cn(
-                    'px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all',
-                    activeTab === 'details'
-                      ? 'bg-[#4F46E5] text-white shadow-xs'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-                  )}
-                >
-                  Product Details
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('editions');
-                    setDrawerMode('edit_edition');
-                  }}
-                  className={cn(
-                    'px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all',
-                    activeTab === 'editions'
-                      ? 'bg-[#4F46E5] text-white shadow-xs'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-                  )}
-                >
-                  Editions ({selectedProduct.editions_count || selectedProduct.editions_details?.length || 3})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => router.push('/products/features-modules')}
-                  className={cn(
-                    'px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all',
-                    activeTab === 'features'
-                      ? 'bg-[#4F46E5] text-white shadow-xs'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-                  )}
-                >
-                  Features & Modules
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('plans');
-                    setViewState('plans');
-                  }}
-                  className={cn(
-                    'px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all',
-                    activeTab === 'plans'
-                      ? 'bg-[#4F46E5] text-white shadow-xs'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
-                  )}
-                >
-                  Plans & Pricing
-                </button>
-              </div>
-
-              {/* Edition Master Section Header */}
-              <div className="flex items-center justify-between gap-4 pt-1">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-5 w-5 text-indigo-600" />
-                  <h3 className="text-base font-bold text-slate-900">Edition Master</h3>
-                </div>
-
-                <Button
-                  onClick={() => {
-                    setDrawerMode('add_edition');
-                    setEditionForm({
-                      name: '',
-                      code: '',
-                      description: '',
-                      status: 'Active',
-                      capabilities: {},
-                    });
-                    setIsDrawerOpen(true);
-                  }}
-                  className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-xs sm:text-sm px-3.5 py-1.5 rounded-lg flex items-center gap-1.5 shadow-xs transition-all"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Add Edition</span>
-                </Button>
-              </div>
-
-              {/* Editions Table */}
-              <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-100 bg-slate-50/60 text-slate-600 font-semibold text-[11px] uppercase tracking-wider">
-                        <th className="py-3 px-3 text-center w-10">#</th>
-                        <th className="py-3 px-4">Edition Name</th>
-                        <th className="py-3 px-3">Edition Code</th>
-                        <th className="py-3 px-4">Description</th>
-                        <th className="py-3 px-3">Status</th>
-                        <th className="py-3 px-4 text-center">Actions</th>
+                        <td
+                          className="py-3 px-3 text-center whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectProduct(p)}
+                              title="Edit Product"
+                              className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-purple-50 transition-colors cursor-pointer"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDuplicateProduct(p, e)}
+                              title="Duplicate Product"
+                              className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  id: p.id,
+                                  name: p.product_name,
+                                  code: p.product_code,
+                                })
+                              }
+                              title="Delete Product"
+                              className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {(selectedProduct.editions_details || []).map((ed, index) => {
-                        const isSelected = selectedEditionId === ed.id && isDrawerOpen;
-                        return (
-                          <tr
-                            key={ed.id}
-                            onClick={() => {
-                              setSelectedEditionId(ed.id);
-                              setDrawerMode('edit_edition');
-                              setIsDrawerOpen(true);
-                            }}
-                            className={cn(
-                              'cursor-pointer transition-colors',
-                              isSelected
-                                ? 'bg-indigo-50/60 font-medium'
-                                : 'hover:bg-slate-50/70'
-                            )}
-                          >
-                            <td className="py-3.5 px-3 text-center text-slate-500 text-xs font-semibold">
-                              {index + 1}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <div className="flex items-center gap-2.5">
-                                <div className="p-1 rounded-md bg-indigo-50 text-indigo-600">
-                                  <Layers className="h-4 w-4" />
-                                </div>
-                                <span className="font-semibold text-slate-900">{ed.name}</span>
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-3 font-mono text-slate-700 text-xs font-medium">
-                              {ed.code}
-                            </td>
-                            <td className="py-3.5 px-4 text-slate-600 text-xs max-w-xs truncate">
-                              {ed.description}
-                            </td>
-                            <td className="py-3.5 px-3">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
-                                {ed.status}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-4 text-center">
-                              <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedEditionId(ed.id);
-                                    setDrawerMode('edit_edition');
-                                    setIsDrawerOpen(true);
-                                  }}
-                                  title="Edit Edition"
-                                  className="p-1 rounded-md text-blue-600 hover:bg-blue-50 transition-colors"
-                                >
-                                  <Edit2 className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDuplicateEdition(ed, e)}
-                                  title="Duplicate Edition"
-                                  className="p-1 rounded-md text-blue-600 hover:bg-blue-50 transition-colors"
-                                >
-                                  <Copy className="h-3.5 w-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      type: 'edition',
-                                      id: ed.id,
-                                      name: ed.name,
-                                      code: ed.code,
-                                    })
-                                  }
-                                  title="Delete Edition"
-                                  className="p-1 rounded-md text-red-500 hover:bg-red-50 transition-colors"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Editions Pagination Footer */}
-                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 bg-white text-xs text-slate-600">
-                  <div>
-                    Showing 1 - {selectedProduct.editions_details?.length || 0} of{' '}
-                    {selectedProduct.editions_details?.length || 0} editions
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled
-                      className="p-1.5 rounded-md border border-slate-200 text-slate-400 cursor-not-allowed opacity-50"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      className="w-7 h-7 flex items-center justify-center rounded-md bg-[#4F46E5] text-white font-semibold shadow-xs"
-                    >
-                      1
-                    </button>
-                    <button
-                      type="button"
-                      disabled
-                      className="p-1.5 rounded-md border border-slate-200 text-slate-400 cursor-not-allowed opacity-50"
-                    >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span>Items per page</span>
-                    <select
-                      defaultValue="10"
-                      className="h-7 px-2 border border-slate-200 rounded-md bg-white text-slate-700 outline-hidden"
-                    >
-                      <option value="10">10</option>
-                      <option value="20">20</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
 
-          {/* ==========================================
-              VIEW C: PLANS & PRICING (Image 3)
-             ========================================== */}
-          {viewState === 'plans' && (
-            <div className="space-y-4">
-              {/* Top Back Link */}
+            {/* Pagination Footer matching Screenshot */}
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-100 text-xs text-slate-500 bg-white">
               <div>
-                <button
-                  type="button"
-                  onClick={handleBackToProductList}
-                  className="inline-flex items-center gap-1 text-xs sm:text-sm font-semibold text-indigo-600 hover:text-indigo-800 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  <span>Back to Product List</span>
-                </button>
+                {isListLoading || isFilterLoading || isListFetching || isFilterFetching ? (
+                  'Loading products...'
+                ) : totalProductsCount === 0 ? (
+                  'Showing 0 products'
+                ) : (
+                  `Showing ${(currentPage - 1) * itemsPerPage + 1} - ${Math.min(
+                    currentPage * itemsPerPage,
+                    totalProductsCount
+                  )} of ${totalProductsCount} products`
+                )}
               </div>
 
-              {/* Product Header in Plans & Pricing view matching Image 3 */}
-              <div className="flex items-start justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
-                <div className="flex items-start gap-3">
-                  <ProductBadgeIcon
-                    type={selectedProduct.icon_type || selectedProduct.category}
-                    size="lg"
-                  />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold text-slate-900">
-                        {selectedProduct.product_name}
-                      </h2>
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
-                        {selectedProduct.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1 max-w-xl">
-                      {selectedProduct.short_description || selectedProduct.description}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Sub Navigation Tabs */}
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('details');
-                    setViewState('list');
-                    setDrawerMode('edit_product');
-                  }}
-                  className="px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer"
-                >
-                  Product Details
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('editions');
-                    setViewState('editions');
-                    setDrawerMode('edit_edition');
-                  }}
-                  className="px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer"
-                >
-                  Editions ({selectedProduct.editions_count || selectedProduct.editions_details?.length || 3})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => router.push('/products/features-modules')}
-                  className="px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 cursor-pointer"
-                >
-                  Features & Modules
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('plans');
-                    setViewState('plans');
-                  }}
-                  className="px-4 py-2 text-xs sm:text-sm font-medium rounded-lg transition-all bg-[#4F46E5] text-white shadow-xs cursor-pointer"
-                >
-                  Plans & Pricing
-                </button>
-              </div>
-
-              {/* Plans & Pricing Main White Container Card */}
-              <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-5 space-y-6">
-                {/* Header Row */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-indigo-50 text-indigo-600 rounded-lg">
-                      <Tag className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900">Plans & Pricing</h3>
-                      <p className="text-xs text-slate-500">
-                        Define subscription plans, pricing, billing cycle and add-on options for this product.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-xs">
-                      <span className="text-slate-400 font-medium">Currency</span>
-                      <select
-                        value={pricingCurrency}
-                        onChange={(e) => setPricingCurrency(e.target.value)}
-                        className="bg-transparent border-none outline-hidden font-semibold text-slate-800 cursor-pointer"
-                      >
-                        <option value="INR (₹)">INR (₹)</option>
-                        <option value="USD ($)">USD ($)</option>
-                        <option value="EUR (€)">EUR (€)</option>
-                      </select>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-xs">
-                      <span className="text-slate-400 font-medium">Billing Cycle</span>
-                      <select
-                        value={pricingBillingCycle}
-                        onChange={(e) => setPricingBillingCycle(e.target.value)}
-                        className="bg-transparent border-none outline-hidden font-semibold text-slate-800 cursor-pointer"
-                      >
-                        <option value="Monthly">Monthly</option>
-                        <option value="Yearly">Yearly</option>
-                        <option value="Quarterly">Quarterly</option>
-                      </select>
-                    </div>
-
-                    <Button
-                      size="sm"
-                      onClick={() => toast.success('Add Plan modal')}
-                      className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-xs h-8.5 px-3.5 gap-1.5 rounded-lg shadow-xs cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add Plan</span>
-                    </Button>
-                  </div>
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:text-slate-300 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    &lt;
+                  </button>
+                  <button
+                    type="button"
+                    className="h-6 w-6 rounded bg-[#6222cc] text-white font-semibold text-xs flex items-center justify-center shadow-xs"
+                  >
+                    {currentPage}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="p-1 rounded hover:bg-slate-100 text-slate-600 disabled:text-slate-300 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    &gt;
+                  </button>
                 </div>
 
-                {/* 4 Plan Cards matching Image 3 */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* Card 1: Free Core */}
-                  <div className="border border-slate-200 rounded-2xl p-5 bg-white flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all shadow-xs">
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div className="p-2.5 bg-teal-50 border border-teal-100 rounded-xl text-teal-600">
-                          <Sprout className="h-5 w-5" />
-                        </div>
-                      </div>
-                      <div>
-                        <h4 className="text-base font-bold text-slate-900">Free Core</h4>
-                        <p className="text-xs text-slate-500">Get started with essential features</p>
-                      </div>
-                      <div className="pt-1">
-                        <span className="text-2xl font-extrabold text-slate-900">₹ 0</span>
-                        <span className="text-xs text-slate-500"> / month</span>
-                      </div>
-                      <div>
-                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-700">
-                          Free Forever
-                        </span>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-700">
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Lead & Enquiry Management</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Student Management (Basic)</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Attendance (Basic)</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Assessments (Basic)</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Limited Reports & Dashboard</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => toast.info('Edit Free Core plan')}
-                      className="w-full text-xs font-semibold h-8.5 bg-white border-slate-200 hover:bg-slate-50 text-slate-700 gap-1.5 rounded-lg cursor-pointer"
-                    >
-                      <Edit2 className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Edit Plan</span>
-                    </Button>
-                  </div>
-
-                  {/* Card 2: Basic */}
-                  <div className="border border-slate-200 rounded-2xl p-5 bg-white flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all shadow-xs">
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div className="p-2.5 bg-emerald-50 border border-emerald-100 rounded-xl text-emerald-600">
-                          <GraduationCap className="h-5 w-5" />
-                        </div>
-                      </div>
-                      <div>
-                        <h4 className="text-base font-bold text-slate-900">Basic</h4>
-                        <p className="text-xs text-slate-500">For small schools (up to 500 students)</p>
-                      </div>
-                      <div className="pt-1">
-                        <span className="text-2xl font-extrabold text-slate-900">₹ 999</span>
-                        <span className="text-xs text-slate-500"> / month</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                        <span>or ₹ 9,990 / year</span>
-                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                          Save 17%
-                        </span>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-700">
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>All Free Core features</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Admission & Enrolment</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Fees Management (Standard)</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Timetable & Homework</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Reports & Analytics (Standard)</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => toast.info('Edit Basic plan')}
-                      className="w-full text-xs font-semibold h-8.5 bg-white border-slate-200 hover:bg-slate-50 text-slate-700 gap-1.5 rounded-lg cursor-pointer"
-                    >
-                      <Edit2 className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Edit Plan</span>
-                    </Button>
-                  </div>
-
-                  {/* Card 3: Professional (Most Popular) */}
-                  <div className="relative border-2 border-indigo-600 rounded-2xl p-5 bg-white flex flex-col justify-between space-y-4 shadow-sm">
-                    <div className="absolute -top-3 right-4">
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-600 text-white shadow-xs">
-                        Most Popular
-                      </span>
-                    </div>
-
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div className="p-2.5 bg-indigo-50 border border-indigo-100 rounded-xl text-indigo-600">
-                          <Award className="h-5 w-5" />
-                        </div>
-                      </div>
-                      <div>
-                        <h4 className="text-base font-bold text-slate-900">Professional</h4>
-                        <p className="text-xs text-slate-500">For growing schools (up to 2,000 students)</p>
-                      </div>
-                      <div className="pt-1">
-                        <span className="text-2xl font-extrabold text-slate-900">₹ 2,499</span>
-                        <span className="text-xs text-slate-500"> / month</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                        <span>or ₹ 24,990 / year</span>
-                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                          Save 17%
-                        </span>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-700">
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>All Basic features</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Assessments & Report Card</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Parent & Student Portals (Web + App)</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Advanced Analytics & Insights</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>WhatsApp / Email Communication</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Button
-                      type="button"
-                      onClick={() => toast.info('Edit Professional plan')}
-                      className="w-full text-xs font-semibold h-8.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white gap-1.5 rounded-lg shadow-xs cursor-pointer"
-                    >
-                      <Edit2 className="h-3.5 w-3.5 text-white" />
-                      <span>Edit Plan</span>
-                    </Button>
-                  </div>
-
-                  {/* Card 4: Enterprise */}
-                  <div className="border border-slate-200 rounded-2xl p-5 bg-white flex flex-col justify-between space-y-4 hover:border-slate-300 transition-all shadow-xs">
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div className="p-2.5 bg-amber-50 border border-amber-100 rounded-xl text-amber-600">
-                          <Building2 className="h-5 w-5" />
-                        </div>
-                      </div>
-                      <div>
-                        <h4 className="text-base font-bold text-slate-900">Enterprise</h4>
-                        <p className="text-xs text-slate-500">For multi-campus & large institutions</p>
-                      </div>
-                      <div className="pt-1">
-                        <span className="text-2xl font-extrabold text-slate-900">₹ 4,999</span>
-                        <span className="text-xs text-slate-500"> / month</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                        <span>or ₹ 49,990 / year</span>
-                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                          Save 17%
-                        </span>
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-100 space-y-2 text-xs text-slate-700">
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>All Professional features</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Multi-Campus / Multi-School</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Advanced Role & Access Control</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>API & Third-party Integrations</span>
-                        </div>
-                        <div className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
-                          <span>Dedicated Support & Onboarding</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => toast.info('Edit Enterprise plan')}
-                      className="w-full text-xs font-semibold h-8.5 bg-white border-slate-200 hover:bg-slate-50 text-slate-700 gap-1.5 rounded-lg cursor-pointer"
-                    >
-                      <Edit2 className="h-3.5 w-3.5 text-slate-500" />
-                      <span>Edit Plan</span>
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Plan Management Table Section */}
-                <div className="pt-4 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-indigo-600" />
-                    <h4 className="text-sm font-bold text-slate-900">Plan Management</h4>
-                  </div>
-
-                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="bg-slate-50/80 text-slate-700 font-semibold border-b border-slate-200 text-[11px]">
-                          <th className="py-2.5 px-3 w-8 text-center">#</th>
-                          <th className="py-2.5 px-3">Plan Name</th>
-                          <th className="py-2.5 px-3">Plan Code</th>
-                          <th className="py-2.5 px-3">Price (Monthly)</th>
-                          <th className="py-2.5 px-3">Price (Yearly)</th>
-                          <th className="py-2.5 px-3">Student Limit</th>
-                          <th className="py-2.5 px-3">Target Segment</th>
-                          <th className="py-2.5 px-3 text-center">Status</th>
-                          <th className="py-2.5 px-3 text-center w-24">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {[
-                          {
-                            id: 'p-1',
-                            name: 'Free Core',
-                            code: 'EDU-FREE',
-                            icon: Sprout,
-                            iconColor: 'text-teal-600',
-                            monthly: '₹ 0',
-                            yearly: '₹ 0',
-                            limit: 'Up to 100',
-                            target: 'All (Trial / Entry)',
-                            status: 'Active',
-                          },
-                          {
-                            id: 'p-2',
-                            name: 'Basic',
-                            code: 'EDU-BASIC',
-                            icon: GraduationCap,
-                            iconColor: 'text-emerald-600',
-                            monthly: '₹ 999',
-                            yearly: '₹ 9,990',
-                            limit: 'Up to 500',
-                            target: 'Small Schools',
-                            status: 'Active',
-                          },
-                          {
-                            id: 'p-3',
-                            name: 'Professional',
-                            code: 'EDU-PRO',
-                            icon: Award,
-                            iconColor: 'text-indigo-600',
-                            monthly: '₹ 2,499',
-                            yearly: '₹ 24,990',
-                            limit: 'Up to 2,000',
-                            target: 'Growing Schools',
-                            status: 'Active',
-                          },
-                          {
-                            id: 'p-4',
-                            name: 'Enterprise',
-                            code: 'EDU-ENT',
-                            icon: Building2,
-                            iconColor: 'text-amber-600',
-                            monthly: '₹ 4,999',
-                            yearly: '₹ 49,990',
-                            limit: 'Unlimited',
-                            target: 'Multi-Campus / Large',
-                            status: 'Active',
-                          },
-                        ].map((row, idx) => {
-                          const RowIcon = row.icon;
-                          return (
-                            <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
-                              <td className="py-2.5 px-3 text-center text-slate-500 font-semibold text-[11px]">
-                                {idx + 1}
-                              </td>
-                              <td className="py-2.5 px-3 font-semibold text-slate-900">
-                                <div className="flex items-center gap-2">
-                                  <RowIcon className={cn('h-4 w-4 shrink-0', row.iconColor)} />
-                                  <span>{row.name}</span>
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-slate-600 text-[11px]">
-                                {row.code}
-                              </td>
-                              <td className="py-2.5 px-3 font-semibold text-slate-800">
-                                {row.monthly}
-                              </td>
-                              <td className="py-2.5 px-3 font-semibold text-slate-800">
-                                {row.yearly}
-                              </td>
-                              <td className="py-2.5 px-3 text-slate-700">
-                                {row.limit}
-                              </td>
-                              <td className="py-2.5 px-3 text-slate-600">
-                                {row.target}
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-700">
-                                  {row.status}
-                                </span>
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <div className="flex items-center justify-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => toast.info(`Editing ${row.name}`)}
-                                    className="p-1 rounded-md text-slate-500 hover:text-indigo-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                                  >
-                                    <Edit2 className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => toast.info(`Duplicating ${row.name}`)}
-                                    className="p-1 rounded-md text-slate-500 hover:text-indigo-600 hover:bg-slate-100 transition-colors cursor-pointer"
-                                  >
-                                    <Copy className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => toast.error(`Cannot delete active commercial plan ${row.name}`)}
-                                    className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                <div className="flex items-center gap-1.5">
+                  <span>Items per page</span>
+                  <select
+                    value={itemsPerPage}
+                    onChange={(e) => {
+                      setItemsPerPage(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 font-medium cursor-pointer"
+                  >
+                    <option value={10}>10</option>
+                    <option value={25}>25</option>
+                  </select>
                 </div>
               </div>
             </div>
-          )}
+          </div>
         </div>
 
-        {/* ==============================================================
-            RIGHT COLUMN: DETAILS / DRAWER PANEL (5 cols)
-           ============================================================== */}
-        {isDrawerOpen && viewState !== 'plans' && (
-          <div className="lg:col-span-5 bg-white rounded-xl border border-slate-200/90 shadow-sm p-5 space-y-4">
-            {/* Header of Right Panel matching screenshots */}
+        {/* ============================================================
+            RIGHT COLUMN: CREATE / EDIT DRAWER PANEL (~42% width)
+            EXACT MATCH WITH media_1795366877487_39e86412.jpg
+           ============================================================ */}
+        {isDrawerOpen && !selectedProduct && drawerMode !== 'add_product' && (
+          <p className="lg:col-span-5 rounded-xl border p-4 text-sm text-muted-foreground">This product is not available in the Product Master list. Choose a product from the list.</p>
+        )}
+        {isDrawerOpen && (selectedProduct || drawerMode === 'add_product') && (
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
+            {/* Header: Product Icon + Name + Badge + Close Button */}
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
-                <ProductBadgeIcon
-                  type={selectedProduct.icon_type || selectedProduct.category}
-                  size="md"
-                />
+                {(drawerMode === 'add_product' ? logoPreviewUrl : logoPreviewUrl || resolveProductMediaUrl(selectedProduct.logo_file || selectedProduct.icon_file)) ? (
+                  <img
+                    src={
+                      drawerMode === 'add_product'
+                        ? logoPreviewUrl
+                        : logoPreviewUrl || resolveProductMediaUrl(selectedProduct.logo_file || selectedProduct.icon_file)
+                    }
+                    alt={drawerMode === 'add_product' ? 'New Product' : selectedProduct.product_name}
+                    className="h-9 w-9 rounded-xl object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                  />
+                ) : (
+                  <ProductBadgeIcon
+                    type={drawerMode === 'add_product' ? 'core' : selectedProduct.icon_type || selectedProduct.category}
+                    size="md"
+                  />
+                )}
                 <h3 className="text-base font-bold text-slate-900">
-                  {selectedProduct.product_name}
+                  {drawerMode === 'add_product' ? 'New Product' : selectedProduct.product_name}
                 </h3>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
-                  {selectedProduct.status}
+                <span
+                  className={cn(
+                    'px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
+                    (drawerMode === 'add_product' ? 'Draft' : selectedProduct.status) === 'Active'
+                      ? 'bg-[#dcfce7] text-[#15803d]'
+                      : 'bg-[#e0e7ff] text-[#4338ca]'
+                  )}
+                >
+                  {drawerMode === 'add_product' ? 'Draft' : selectedProduct.status}
                 </span>
               </div>
 
@@ -1649,18 +1120,15 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
               </button>
             </div>
 
-            {/* Navigation Tabs in Right Panel */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {/* Pill Tabs matching Screenshot */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('details');
-                  setDrawerMode('edit_product');
-                }}
+                onClick={() => setActiveTab('details')}
                 className={cn(
-                  'px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all',
+                  'px-3.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap',
                   activeTab === 'details'
-                    ? 'bg-[#4F46E5] text-white shadow-xs'
+                    ? 'bg-[#6222cc] text-white shadow-xs font-semibold'
                     : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                 )}
               >
@@ -1668,27 +1136,25 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('editions');
-                  setViewState('editions');
-                  setDrawerMode('edit_edition');
-                }}
+                disabled={drawerMode === 'add_product'}
+                onClick={() => openProductSection('/products/editions')}
                 className={cn(
-                  'px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all',
+                  'px-3.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap',
                   activeTab === 'editions'
-                    ? 'bg-[#4F46E5] text-white shadow-xs'
+                    ? 'bg-[#6222cc] text-white shadow-xs font-semibold'
                     : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                 )}
               >
-                Editions ({selectedProduct.editions_count || selectedProduct.editions_details?.length || 3})
+                Editions
               </button>
               <button
                 type="button"
-                onClick={() => router.push('/products/features-modules')}
+                disabled={drawerMode === 'add_product'}
+                onClick={() => openProductSection('/products/features-modules')}
                 className={cn(
-                  'px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all',
+                  'px-3.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap',
                   activeTab === 'features'
-                    ? 'bg-[#4F46E5] text-white shadow-xs'
+                    ? 'bg-[#6222cc] text-white shadow-xs font-semibold'
                     : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                 )}
               >
@@ -1696,14 +1162,12 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveTab('plans');
-                  setViewState('plans');
-                }}
+                disabled={drawerMode === 'add_product'}
+                onClick={() => openProductSection('/products/plans-pricing')}
                 className={cn(
-                  'px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all',
+                  'px-3.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer whitespace-nowrap',
                   activeTab === 'plans'
-                    ? 'bg-[#4F46E5] text-white shadow-xs'
+                    ? 'bg-[#6222cc] text-white shadow-xs font-semibold'
                     : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
                 )}
               >
@@ -1712,20 +1176,21 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
             </div>
 
             {/* ==============================================================
-                TAB 1: PRODUCT DETAILS FORM (Screenshot 1)
+                TAB 1: PRODUCT DETAILS FORM (Screenshot exact fields)
                ============================================================== */}
             {activeTab === 'details' && (
-              <form onSubmit={handleSaveProduct} className="space-y-3.5">
+              <form onSubmit={handleSaveProduct} className="space-y-3.5 text-xs">
                 {drawerMode === 'add_product' && (
-                  <div className="p-2.5 bg-indigo-50/70 border border-indigo-100 rounded-lg text-xs text-indigo-700 font-semibold">
-                    Creating New Product Master
+                  <div className="p-2.5 bg-purple-50 border border-purple-100 rounded-lg text-xs text-[#6222cc] font-semibold flex items-center gap-1.5">
+                    <Sparkles className="h-4 w-4" />
+                    <span>Creating New Product Master Record</span>
                   </div>
                 )}
 
                 {/* Row 1: Product Name & Code */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Product Name <span className="text-red-500">*</span>
                     </label>
                     <Input
@@ -1734,13 +1199,13 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
                         setProductForm({ ...productForm, product_name: e.target.value })
                       }
                       placeholder="e.g. Pegatto Education"
-                      className="h-8.5 text-xs sm:text-sm bg-white border-slate-200 rounded-lg"
+                      className="h-8.5 text-xs bg-white border-slate-200 rounded-lg font-medium"
                       required
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Product Code <span className="text-red-500">*</span>
                     </label>
                     <Input
@@ -1749,7 +1214,7 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
                         setProductForm({ ...productForm, product_code: e.target.value.toUpperCase() })
                       }
                       placeholder="e.g. PEG-EDU"
-                      className="h-8.5 font-mono text-xs sm:text-sm bg-white border-slate-200 rounded-lg uppercase"
+                      className="h-8.5 font-mono text-xs bg-white border-slate-200 rounded-lg uppercase font-semibold"
                       required
                     />
                   </div>
@@ -1758,29 +1223,56 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
                 {/* Row 2: Category & Status */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Category <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      value={productForm.category || 'Education'}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, category: e.target.value })
-                      }
-                      className="w-full h-8.5 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-700 outline-hidden focus:ring-1 focus:ring-indigo-500"
-                    >
-                      <option value="Education">Education</option>
-                      <option value="IT / Services">IT / Services</option>
-                      <option value="HRMS">HRMS</option>
-                      <option value="Retail">Retail</option>
-                      <option value="Real Estate">Real Estate</option>
-                      <option value="CRM (Generic)">CRM (Generic)</option>
-                      <option value="Platform">Platform</option>
-                      <option value="ERP">ERP</option>
-                    </select>
+                    <div className="flex items-center justify-between">
+                      <label className="font-semibold text-slate-700">
+                        Category <span className="text-red-500">*</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => router.push('/products/category')}
+                        className="text-[10px] text-[#6222cc] hover:underline font-medium cursor-pointer"
+                      >
+                        Manage Categories
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <select
+                        value={productForm.category || 'Education'}
+                        onChange={(e) =>
+                          setProductForm({ ...productForm, category: e.target.value })
+                        }
+                        className="w-full h-8.5 appearance-none px-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                      >
+                        {(() => {
+                          const baseOptions =
+                            liveCategoryNames.length > 0
+                              ? liveCategoryNames
+                              : [
+                                'Education',
+                                'IT / Services',
+                                'HRMS',
+                                'Retail',
+                                'Real Estate',
+                                'CRM (Generic)',
+                                'Platform',
+                              ];
+                          const allOptions =
+                            productForm.category && !baseOptions.includes(productForm.category)
+                              ? [productForm.category, ...baseOptions]
+                              : baseOptions;
+                          return allOptions.map((name: string) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ));
+                        })()}
+                      </select>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Status
                     </label>
                     <div className="relative">
@@ -1792,55 +1284,54 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
                             status: e.target.value as any,
                           })
                         }
-                        className="w-full h-8.5 pl-7 pr-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg text-slate-700 outline-hidden focus:ring-1 focus:ring-indigo-500"
+                        className="w-full h-8.5 appearance-none pl-7 pr-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                       >
-                        <option value="Active">Active</option>
-                        <option value="Inactive">Inactive</option>
-                        <option value="Draft">Draft</option>
-                        <option value="Under Review">Under Review</option>
+                        {statusOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
                       </select>
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-emerald-500" />
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
                   </div>
                 </div>
 
-                {/* Row 3: Short Description */}
+                {/* Row 3: Short Description (Input) */}
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="font-semibold text-slate-700">
                     Short Description <span className="text-red-500">*</span>
                   </label>
-                  <Textarea
-                    rows={2}
+                  <Input
                     value={productForm.short_description || ''}
                     onChange={(e) =>
                       setProductForm({ ...productForm, short_description: e.target.value })
                     }
-                    placeholder="Short summary of product purpose"
-                    className="text-xs sm:text-sm bg-white border-slate-200 rounded-lg resize-none"
+                    placeholder="Short summary of product purpose..."
+                    className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
                     required
                   />
                 </div>
 
-                {/* Row 4: Detailed Description */}
+                {/* Row 4: Detailed Description (Textarea) */}
                 <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700">
+                  <label className="font-semibold text-slate-700">
                     Detailed Description
                   </label>
                   <Textarea
-                    rows={3}
+                    rows={2}
                     value={productForm.description || ''}
                     onChange={(e) =>
                       setProductForm({ ...productForm, description: e.target.value })
                     }
-                    placeholder="Comprehensive scope and enterprise features"
-                    className="text-xs sm:text-sm bg-white border-slate-200 rounded-lg resize-none"
+                    placeholder="Comprehensive description of product features and workflows..."
+                    className="text-xs bg-white border-slate-200 rounded-lg resize-none"
                   />
                 </div>
 
                 {/* Row 5: Current Version, Release Date, Lifecycle Stage */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Current Version
                     </label>
                     <Input
@@ -1848,128 +1339,205 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
                       onChange={(e) =>
                         setProductForm({ ...productForm, current_version: e.target.value })
                       }
-                      className="h-8.5 font-mono text-xs bg-white border-slate-200 rounded-lg"
+                      className="h-8.5 font-mono text-xs bg-white border-slate-200 rounded-lg font-semibold"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Release Date
                     </label>
-                    <div className="relative">
-                      <Calendar className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-                      <Input
-                        value={productForm.release_date || '10 Nov 2026'}
-                        onChange={(e) =>
-                          setProductForm({ ...productForm, release_date: e.target.value })
-                        }
-                        className="h-8.5 pl-8 pr-2 text-xs bg-white border-slate-200 rounded-lg"
-                      />
-                    </div>
+                    <Input
+                      type="date"
+                      value={toIsoReleaseDate(productForm.release_date) || ''}
+                      onChange={(e) =>
+                        setProductForm({ ...productForm, release_date: e.target.value })
+                      }
+                      className="h-8.5 px-2.5 text-xs bg-white border-slate-200 rounded-lg cursor-pointer"
+                    />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Lifecycle Stage
                     </label>
-                    <select
-                      value={productForm.lifecycle_stage || 'General Availability'}
-                      onChange={(e) =>
-                        setProductForm({ ...productForm, lifecycle_stage: e.target.value })
-                      }
-                      className="w-full h-8.5 px-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 outline-hidden"
-                    >
-                      <option value="General Availability">General Availability</option>
-                      <option value="Early Access">Early Access</option>
-                      <option value="Beta">Beta</option>
-                      <option value="End of Life">End of Life</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        value={productForm.lifecycle_stage || 'General Availability'}
+                        onChange={(e) =>
+                          setProductForm({ ...productForm, lifecycle_stage: e.target.value })
+                        }
+                        className="w-full h-8.5 appearance-none px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                      >
+                        <option value="General Availability">General Availability</option>
+                        <option value="Early Access">Early Access</option>
+                        <option value="Beta">Beta</option>
+                        <option value="Deprecated">Deprecated</option>
+                      </select>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
                   </div>
                 </div>
 
                 {/* Row 6: Product Logo & Product Icon (Menu) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {/* Product Logo Box */}
+                  {/* Product Logo Chooser Box */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Product Logo
                     </label>
-                    <div className="p-2 border border-slate-200 rounded-lg bg-slate-50/50 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ProductBadgeIcon
-                          type={productForm.icon_type || productForm.category}
-                          size="sm"
-                        />
-                        <div className="truncate">
-                          <p className="text-xs font-semibold text-slate-800 truncate">
-                            {productForm.logo_file || 'pegatto-education.svg'}
-                          </p>
-                          <p className="text-[10px] text-slate-500">
-                            {productForm.logo_dimensions || '(120 x 120)'}
-                          </p>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml,image/webp,image/x-icon"
+                      onChange={(e) => handleChooseMediaFile('logo', e)}
+                      className="hidden"
+                    />
+                    {(() => {
+                      const activeLogoSrc = logoPreviewUrl || resolveProductMediaUrl(productForm.logo_file);
+                      const logoLabel = getAssetDisplayName(productForm.logo_file, selectedLogoFile);
+                      return (
+                        <div className="p-2 border border-slate-200 rounded-xl bg-slate-50/50 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {activeLogoSrc ? (
+                              <img
+                                src={activeLogoSrc}
+                                alt="Product Logo Preview"
+                                className="h-8 w-8 rounded-lg object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                              />
+                            ) : (
+                              <div className="h-8 w-8 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center shrink-0">
+                                <ImageIcon className="h-4 w-4 text-slate-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-800 truncate">
+                                {logoLabel || 'No logo chosen'}
+                              </p>
+                              <p className="text-[10px] text-slate-500 truncate">
+                                {productForm.logo_dimensions || 'PNG, JPG, SVG, WebP'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => logoInputRef.current?.click()}
+                              className="px-2 py-1 text-[11px] font-semibold text-[#6222cc] bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Choose logo image"
+                            >
+                              <Upload className="h-3 w-3" />
+                              <span>{activeLogoSrc || logoLabel ? 'Change' : 'Choose'}</span>
+                            </button>
+                            {(activeLogoSrc || logoLabel) && (
+                              <button
+                                type="button"
+                                onClick={() => handleClearMediaAsset('logo')}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-md transition-colors cursor-pointer"
+                                title="Remove logo"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProductForm({ ...productForm, logo_file: 'default-logo.svg' })
-                        }
-                        className="text-red-500 hover:text-red-700 p-1 rounded-md transition-colors"
-                        title="Delete logo"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                      );
+                    })()}
                   </div>
 
-                  {/* Product Icon (Menu) Box */}
+                  {/* Product Icon (Menu) Chooser Box */}
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-slate-700">
+                    <label className="font-semibold text-slate-700">
                       Product Icon (Menu)
                     </label>
-                    <div className="p-2 border border-slate-200 rounded-lg bg-slate-50/50 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ProductBadgeIcon
-                          type={productForm.icon_type || productForm.category}
-                          size="sm"
-                        />
-                        <div className="truncate">
-                          <p className="text-xs font-semibold text-slate-800 truncate">
-                            {productForm.icon_file || 'edu-icon.svg'}
-                          </p>
-                          <p className="text-[10px] text-slate-500">
-                            {productForm.icon_dimensions || '(32 x 32)'}
-                          </p>
+                    <input
+                      ref={iconInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/svg+xml,image/webp,image/x-icon"
+                      onChange={(e) => handleChooseMediaFile('icon', e)}
+                      className="hidden"
+                    />
+                    {(() => {
+                      const activeIconSrc = iconPreviewUrl || resolveProductMediaUrl(productForm.icon_file);
+                      const iconLabel = getAssetDisplayName(productForm.icon_file, selectedIconFile);
+                      return (
+                        <div className="p-2 border border-slate-200 rounded-xl bg-slate-50/50 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {activeIconSrc ? (
+                              <img
+                                src={activeIconSrc}
+                                alt="Product Icon Preview"
+                                className="h-8 w-8 rounded-lg object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                              />
+                            ) : (
+                              <div className="h-8 w-8 rounded-lg border border-dashed border-slate-300 bg-white flex items-center justify-center shrink-0">
+                                <ImageIcon className="h-4 w-4 text-slate-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-800 truncate">
+                                {iconLabel || 'No icon chosen'}
+                              </p>
+                              <p className="text-[10px] text-slate-500 truncate">
+                                {productForm.icon_dimensions || 'PNG, JPG, SVG, WebP'}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => iconInputRef.current?.click()}
+                              className="px-2 py-1 text-[11px] font-semibold text-[#6222cc] bg-purple-50 hover:bg-purple-100 border border-purple-200 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
+                              title="Choose menu icon"
+                            >
+                              <Upload className="h-3 w-3" />
+                              <span>{activeIconSrc || iconLabel ? 'Change' : 'Choose'}</span>
+                            </button>
+                            {(activeIconSrc || iconLabel) && (
+                              <button
+                                type="button"
+                                onClick={() => handleClearMediaAsset('icon')}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-md transition-colors cursor-pointer"
+                                title="Remove menu icon"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setProductForm({ ...productForm, icon_file: 'default-icon.svg' })
-                        }
-                        className="text-red-500 hover:text-red-700 p-1 rounded-md transition-colors"
-                        title="Delete menu icon"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
-                {/* Form Action Buttons matching Screenshot 1 */}
+                {/* Form Action Buttons matching Screenshot */}
                 <div className="flex items-center gap-2.5 pt-3">
                   <Button
                     type="submit"
-                    className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all"
+                    disabled={isCreating || isUpdating}
+                    className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                   >
                     <Check className="h-4 w-4" />
-                    <span>{drawerMode === 'add_product' ? 'Create Product' : 'Update Product'}</span>
+                    <span>
+                      {isCreating || isUpdating
+                        ? 'Saving...'
+                        : drawerMode === 'add_product'
+                          ? 'Create Product'
+                          : 'Update Product'}
+                    </span>
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setIsDrawerOpen(false)}
-                    className="bg-slate-100 hover:bg-slate-200 border-none text-slate-700 font-medium text-xs sm:text-sm px-4 py-2 rounded-lg"
+                    onClick={() => {
+                      if (drawerMode === 'add_product') {
+                        setDrawerMode('edit_product');
+                        if (selectedProduct) setProductForm({ ...selectedProduct });
+                      } else {
+                        setIsDrawerOpen(false);
+                      }
+                    }}
+                    className="bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium text-xs sm:text-sm px-4 py-2 rounded-lg cursor-pointer"
                   >
                     Cancel
                   </Button>
@@ -1978,244 +1546,104 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
             )}
 
             {/* ==============================================================
-                TAB 2: EDITIONS DETAILS FORM + CAPABILITY MATRIX (Screenshot 2)
+                TAB 2: EDITIONS SUBVIEW (Inline in Right Drawer)
                ============================================================== */}
             {activeTab === 'editions' && (
-              <form onSubmit={handleSaveEdition} className="space-y-3.5">
-                {/* Title */}
-                <div className="pb-1">
-                  <h4 className="text-sm font-bold text-slate-900">
-                    {drawerMode === 'add_edition'
-                      ? 'Add New Edition'
-                      : `Edition Details – ${editionForm.name || 'Standard'}`}
-                  </h4>
-                </div>
-
-                {/* Row 1: Edition Name & Edition Code */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Edition Name <span className="text-red-500">*</span>
-                    </label>
-                    <Input
-                      value={editionForm.name || ''}
-                      onChange={(e) => setEditionForm({ ...editionForm, name: e.target.value })}
-                      placeholder="e.g. Standard"
-                      className="h-8.5 text-xs sm:text-sm bg-white border-slate-200 rounded-lg"
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Edition Code <span className="text-red-500">*</span>
-                    </label>
-                    <Input
-                      value={editionForm.code || ''}
-                      onChange={(e) =>
-                        setEditionForm({ ...editionForm, code: e.target.value.toUpperCase() })
-                      }
-                      placeholder="e.g. EDU-STD"
-                      className="h-8.5 font-mono text-xs sm:text-sm bg-white border-slate-200 rounded-lg uppercase"
-                      required
-                    />
-                  </div>
-                </div>
-
-                {/* Row 2: Description & Status */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2 space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Description <span className="text-red-500">*</span>
-                    </label>
-                    <Textarea
-                      rows={2}
-                      value={editionForm.description || ''}
-                      onChange={(e) =>
-                        setEditionForm({ ...editionForm, description: e.target.value })
-                      }
-                      placeholder="Edition functional scope and inclusions"
-                      className="text-xs sm:text-sm bg-white border-slate-200 rounded-lg resize-none"
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-slate-700">
-                      Status
-                    </label>
-                    <div className="relative">
-                      <select
-                        value={editionForm.status || 'Active'}
-                        onChange={(e) =>
-                          setEditionForm({
-                            ...editionForm,
-                            status: e.target.value as any,
-                          })
-                        }
-                        className="w-full h-8.5 pl-6 pr-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 outline-hidden"
-                      >
-                        <option value="Active">Active</option>
-                        <option value="Inactive">Inactive</option>
-                        <option value="Draft">Draft</option>
-                      </select>
-                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-emerald-500" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Subheading: Key Capabilities (Features Included) */}
-                <div className="pt-2">
-                  <h5 className="text-xs font-bold text-slate-900 mb-2">
-                    Key Capabilities (Features Included)
-                  </h5>
-
-                  {/* Capabilities Comparison Matrix Table - EXACT MATCH TO SCREENSHOT 2 */}
-                  <div className="border border-slate-200 rounded-lg overflow-hidden bg-white">
-                    <table className="w-full text-left text-xs">
-                      <thead>
-                        <tr className="bg-slate-100/80 text-slate-700 font-semibold border-b border-slate-200">
-                          <th className="py-2.5 px-3">Feature / Module</th>
-                          <th className="py-2.5 px-3 text-center w-24">Core (Free)</th>
-                          <th className="py-2.5 px-3 text-center w-24">Standard</th>
-                          <th className="py-2.5 px-3 text-center w-24">Enterprise</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {capabilities.map((cap) => {
-                          const coreEd = selectedProduct.editions_details?.find((e) =>
-                            e.code.includes('CORE') || e.name.includes('Core')
-                          );
-                          const stdEd = selectedProduct.editions_details?.find((e) =>
-                            e.code.includes('STD') || e.name.includes('Standard')
-                          );
-                          const entEd = selectedProduct.editions_details?.find((e) =>
-                            e.code.includes('ENT') || e.name.includes('Enterprise')
-                          );
-
-                          const hasCore = Boolean(coreEd?.capabilities?.[cap.name]);
-                          const hasStd = Boolean(stdEd?.capabilities?.[cap.name]);
-                          const hasEnt = Boolean(entEd?.capabilities?.[cap.name]);
-
-                          return (
-                            <tr key={cap.id} className="hover:bg-slate-50/60 transition-colors">
-                              <td className="py-2.5 px-3">
-                                <div className="flex items-center gap-2">
-                                  <CapabilityIcon type={cap.iconType} className="w-4 h-4 text-blue-600" />
-                                  <span className="font-medium text-slate-800">{cap.name}</span>
-                                </div>
-                              </td>
-
-                              {/* Core */}
-                              <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleCapability('CORE', cap.name)}
-                                  className="inline-flex items-center justify-center p-0.5 rounded-full hover:bg-slate-100 transition-colors"
-                                  title="Toggle capability for Core"
-                                >
-                                  {hasCore ? (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 fill-emerald-100" />
-                                  ) : (
-                                    <span className="text-slate-400 font-bold">—</span>
-                                  )}
-                                </button>
-                              </td>
-
-                              {/* Standard */}
-                              <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleCapability('STD', cap.name)}
-                                  className="inline-flex items-center justify-center p-0.5 rounded-full hover:bg-slate-100 transition-colors"
-                                  title="Toggle capability for Standard"
-                                >
-                                  {hasStd ? (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 fill-emerald-100" />
-                                  ) : (
-                                    <span className="text-slate-400 font-bold">—</span>
-                                  )}
-                                </button>
-                              </td>
-
-                              {/* Enterprise */}
-                              <td className="py-2.5 px-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleCapability('ENT', cap.name)}
-                                  className="inline-flex items-center justify-center p-0.5 rounded-full hover:bg-slate-100 transition-colors"
-                                  title="Toggle capability for Enterprise"
-                                >
-                                  {hasEnt ? (
-                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 fill-emerald-100" />
-                                  ) : (
-                                    <span className="text-slate-400 font-bold">—</span>
-                                  )}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Bottom Actions matching Screenshot 2 */}
-                <div className="flex items-center gap-2.5 pt-3">
-                  <Button
-                    type="submit"
-                    className="bg-[#4F46E5] hover:bg-[#4338CA] text-white font-medium text-xs sm:text-sm px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-sm transition-all"
-                  >
-                    <Check className="h-4 w-4" />
-                    <span>{drawerMode === 'add_edition' ? 'Create Edition' : 'Update Edition'}</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsDrawerOpen(false)}
-                    className="bg-slate-100 hover:bg-slate-200 border-none text-slate-700 font-medium text-xs sm:text-sm px-4 py-2 rounded-lg"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            )}
-
-            {/* ==============================================================
-                TAB 3: FEATURES & MODULES (Rich Interactive Experience)
-               ============================================================== */}
-            {activeTab === 'features' && (
-              <div className="space-y-3.5">
+              <div className="space-y-3.5 text-xs">
                 <div className="flex items-center justify-between pb-1">
                   <div>
-                    <h4 className="text-sm font-bold text-slate-900">Features & Modules</h4>
-                    <p className="text-xs text-slate-500">
-                      Configure individual SaaS modules active in {selectedProduct.product_name}
+                    <h4 className="font-bold text-slate-900">
+                      Product Editions ({selectedProduct.editions_details?.length || 3})
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Editions and capabilities configured for {selectedProduct.product_name}
                     </p>
                   </div>
                 </div>
 
-                <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
+                  {(selectedProduct.editions_details || []).map((ed) => (
+                    <div
+                      key={ed.id}
+                      className="p-3 border border-slate-200 rounded-xl bg-white space-y-2 hover:border-purple-200 transition-colors"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900 text-xs">{ed.name}</span>
+                          <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                            {ed.code}
+                          </span>
+                        </div>
+                        <span className="bg-[#dcfce7] text-[#15803d] px-2 py-0.5 rounded-full text-[10px] font-semibold">
+                          {ed.status}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">{ed.description}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-2">
+                  <h5 className="font-bold text-slate-800 text-[11px] mb-2 uppercase tracking-wider">
+                    Feature Capability Entitlements
+                  </h5>
+                  <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200 text-[11px]">
+                          <th className="py-2 px-2.5">Feature</th>
+                          <th className="py-2 px-2 text-center">Core</th>
+                          <th className="py-2 px-2 text-center">Standard</th>
+                          <th className="py-2 px-2 text-center">Enterprise</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 text-[11px]">
+                        {capabilities.slice(0, 5).map((cap) => (
+                          <tr key={cap.id} className="hover:bg-slate-50/60">
+                            <td className="py-1.5 px-2.5 font-medium text-slate-800">{cap.name}</td>
+                            <td className="py-1.5 px-2 text-center">
+                              <Check className="h-3.5 w-3.5 text-emerald-600 mx-auto" />
+                            </td>
+                            <td className="py-1.5 px-2 text-center">
+                              <Check className="h-3.5 w-3.5 text-emerald-600 mx-auto" />
+                            </td>
+                            <td className="py-1.5 px-2 text-center">
+                              <Check className="h-3.5 w-3.5 text-emerald-600 mx-auto" />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ==============================================================
+                TAB 3: FEATURES & MODULES (Inline in Right Drawer)
+               ============================================================== */}
+            {activeTab === 'features' && (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <h4 className="font-bold text-slate-900">Features &amp; Modules</h4>
+                  <p className="text-[11px] text-slate-500">
+                    Functional capabilities available in {selectedProduct.product_name}
+                  </p>
+                </div>
+
+                <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
                   {capabilities.map((cap) => (
                     <div
                       key={cap.id}
-                      className="p-3 border border-slate-200 rounded-lg bg-slate-50/40 hover:bg-indigo-50/20 transition-colors flex items-start justify-between gap-3"
+                      className="p-2.5 border border-slate-200 rounded-xl bg-white hover:border-purple-200 transition-colors flex items-start gap-2.5"
                     >
-                      <div className="flex items-start gap-2.5">
-                        <CapabilityIcon type={cap.iconType} className="w-4 h-4 text-blue-600 mt-0.5" />
-                        <div>
-                          <p className="text-xs font-semibold text-slate-900">{cap.name}</p>
-                          <p className="text-[11px] text-slate-500">{cap.description}</p>
-                          <div className="flex items-center gap-2 mt-1.5">
-                            <span className="text-[10px] font-medium bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">
-                              Category: {cap.category}
-                            </span>
-                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
-                              Production Ready
-                            </span>
-                          </div>
-                        </div>
+                      <CapabilityIcon type={cap.iconType} className="w-4 h-4 text-[#6222cc] mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-semibold text-slate-900 text-xs">{cap.name}</p>
+                        <p className="text-[11px] text-slate-500">{cap.description}</p>
+                        <span className="inline-block mt-1 text-[10px] bg-purple-50 text-[#6222cc] px-2 py-0.5 rounded font-medium">
+                          {cap.category}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -2224,70 +1652,53 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
             )}
 
             {/* ==============================================================
-                TAB 4: PLANS & PRICING (Rich Interactive Experience)
+                TAB 4: PLANS & PRICING (Inline in Right Drawer)
                ============================================================== */}
             {activeTab === 'plans' && (
-              <div className="space-y-3.5">
-                <div className="flex items-center justify-between pb-1">
+              <div className="space-y-3 text-xs">
+                <div className="flex items-center justify-between">
                   <div>
-                    <h4 className="text-sm font-bold text-slate-900">Commercial Plans & Pricing</h4>
-                    <p className="text-xs text-slate-500">
-                      Tier pricing, license quotas, and multi-tenant billing
+                    <h4 className="font-bold text-slate-900">Subscription Plans</h4>
+                    <p className="text-[11px] text-slate-500">
+                      Tier pricing configured for {selectedProduct.product_name}
                     </p>
                   </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => router.push('/products/free-paid-plans')}
+                    className="h-7 text-xs bg-purple-50 hover:bg-purple-100 text-[#6222cc] border border-purple-200 font-semibold"
+                  >
+                    Manage Plans &rarr;
+                  </Button>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs text-slate-800">Core (Free Edition)</span>
-                      <span className="text-xs font-bold text-slate-900">$0 / month</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Essential features for basic single-institution education operations.
-                    </p>
-                    <div className="text-[10px] text-slate-600 space-y-0.5">
-                      <p>✓ Up to 500 active student records</p>
-                      <p>✓ Digital Admissions & Fee payments</p>
-                      <p>✓ Basic executive reports</p>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 border-2 border-indigo-500 rounded-xl bg-indigo-50/20 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900">Standard Tier</span>
-                        <span className="text-[10px] bg-indigo-600 text-white px-2 py-0.5 rounded-full font-semibold">
-                          Recommended
+                <div className="space-y-2.5">
+                  {[
+                    { name: 'Free Core', code: 'EDU-FREE', price: '₹0 / month', target: 'Trial / Entry', status: 'Active' },
+                    { name: 'Basic', code: 'EDU-BASIC', price: '₹999 / month', target: 'Small Schools', status: 'Active' },
+                    { name: 'Professional', code: 'EDU-PRO', price: '₹2,499 / month', target: 'Growing Schools', status: 'Active' },
+                    { name: 'Enterprise', code: 'EDU-ENT', price: '₹4,999 / month', target: 'Multi-Campus / Large', status: 'Active' },
+                  ].map((plan, i) => (
+                    <div
+                      key={i}
+                      className="p-3 border border-slate-200 rounded-xl bg-white flex items-center justify-between"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-900">{plan.name}</span>
+                          <span className="font-mono text-[10px] text-slate-400 font-semibold">{plan.code}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{plan.target}</p>
+                      </div>
+                      <div className="text-right">
+                        <span className="font-extrabold text-slate-900 block">{plan.price}</span>
+                        <span className="bg-[#dcfce7] text-[#15803d] px-2 py-0.5 rounded-full text-[10px] font-semibold">
+                          {plan.status}
                         </span>
                       </div>
-                      <span className="text-xs font-bold text-indigo-700">$99 / month</span>
                     </div>
-                    <p className="text-[11px] text-slate-600">
-                      Complete admission, academics, and school management with portal access.
-                    </p>
-                    <div className="text-[10px] text-slate-700 space-y-0.5">
-                      <p>✓ Unlimited active students</p>
-                      <p>✓ Automated report cards & GPA</p>
-                      <p>✓ Parent & Student mobile portals</p>
-                      <p>✓ Full financial ledger & receipts</p>
-                    </div>
-                  </div>
-
-                  <div className="p-3.5 border border-slate-200 rounded-xl bg-white space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-xs text-slate-800">Enterprise Group</span>
-                      <span className="text-xs font-bold text-slate-900">$299 / month</span>
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Advanced capabilities for multi-campus chains and international groups.
-                    </p>
-                    <div className="text-[10px] text-slate-600 space-y-0.5">
-                      <p>✓ Multi-Campus governance & single tenant isolation</p>
-                      <p>✓ Custom API webhooks & audit logs</p>
-                      <p>✓ 24/7 dedicated SLA engineering</p>
-                    </div>
-                  </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -2295,47 +1706,34 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
         )}
       </div>
 
-      {/* ==============================================================
-          IMPORT / EXPORT DIALOG
-         ============================================================== */}
+      {/* IMPORT / EXPORT DIALOG */}
       <Dialog open={isImportExportOpen} onOpenChange={setIsImportExportOpen}>
-        <DialogContent className="sm:max-w-md bg-white">
+        <DialogContent className="max-w-md rounded-2xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Upload className="h-5 w-5 text-indigo-600" />
-              <span>Import / Export Catalog</span>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Import &amp; Export Product Master
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Export the complete Product Master and Edition records or import from standard JSON/CSV schema.
+              Download or upload complete product specifications, editions, and capability definitions.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-3">
-            <div
-              onClick={handleExportJson}
-              className="p-3.5 border border-slate-200 rounded-xl hover:border-indigo-400 hover:bg-indigo-50/30 cursor-pointer transition-all flex items-center justify-between"
-            >
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Export as JSON</p>
-                <p className="text-xs text-slate-500">Complete catalog including edition capability matrices</p>
-              </div>
-              <Download className="h-4 w-4 text-indigo-600" />
-            </div>
-
-            <div
+          <div className="space-y-3 py-2 text-xs">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isExporting}
               onClick={handleExportCsv}
-              className="p-3.5 border border-slate-200 rounded-xl hover:border-indigo-400 hover:bg-indigo-50/30 cursor-pointer transition-all flex items-center justify-between"
+              className="w-full justify-start h-10 border-slate-200 gap-2 hover:bg-slate-50"
             >
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Export as CSV</p>
-                <p className="text-xs text-slate-500">Tabular product overview for spreadsheets & BI tools</p>
-              </div>
-              <Download className="h-4 w-4 text-indigo-600" />
-            </div>
+              <Download className="h-4 w-4 text-[#6222cc]" />
+              <span>{isExporting ? 'Exporting CSV...' : 'Export Product Catalog (CSV)'}</span>
+            </Button>
           </div>
 
           <DialogFooter>
             <Button
+              type="button"
               variant="outline"
               onClick={() => setIsImportExportOpen(false)}
               className="text-xs"
@@ -2346,49 +1744,35 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
         </DialogContent>
       </Dialog>
 
-      {/* ==============================================================
-          HELP DIALOG
-         ============================================================== */}
+      {/* HELP DIALOG */}
       <Dialog open={isHelpOpen} onOpenChange={setIsHelpOpen}>
-        <DialogContent className="sm:max-w-lg bg-white">
+        <DialogContent className="max-w-md rounded-2xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <HelpCircle className="h-5 w-5 text-indigo-600" />
-              <span>Product Master Guide</span>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Product Master Guide
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">
-              Reference specifications for products, editions, versions, and capability matrices.
+              Overview of product hierarchy and edition capabilities in Pegatto.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3 py-2 text-xs text-slate-700 max-h-[400px] overflow-y-auto">
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="font-bold text-slate-900 mb-1">1. Product Master Entity</p>
-              <p>
-                The Product Master represents the top-level commercial software asset (e.g., Pegatto Education, Pegatto IT). Each product maintains its branding, release lifecycle, and edition configurations.
-              </p>
-            </div>
-
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="font-bold text-slate-900 mb-1">2. Editions Hierarchy</p>
-              <p>
-                A product contains one or more Editions (such as Core, Standard, Enterprise). Each edition binds a distinct set of capability modules, feature flags, and tenant limits.
-              </p>
-            </div>
-
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-              <p className="font-bold text-slate-900 mb-1">3. Key Capability Matrix</p>
-              <p>
-                Clicking checkmarks in the Edition Details matrix directly activates or deactivates module access for that tier across all provisioned tenant instances.
-              </p>
-            </div>
+          <div className="space-y-2 text-xs text-slate-600 py-2">
+            <p>
+              &bull; <strong>Product</strong> is the top-level SaaS offering (e.g. Pegatto Education, Pegatto CRM).
+            </p>
+            <p>
+              &bull; <strong>Editions</strong> define feature packages (Core, Standard, Enterprise).
+            </p>
+            <p>
+              &bull; <strong>Plans</strong> govern pricing, user seats, and billing cycles.
+            </p>
           </div>
 
           <DialogFooter>
             <Button
-              variant="default"
+              type="button"
               onClick={() => setIsHelpOpen(false)}
-              className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs"
+              className="bg-[#6222cc] text-white text-xs"
             >
               Got it
             </Button>
@@ -2396,31 +1780,21 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
         </DialogContent>
       </Dialog>
 
-      {/* ==============================================================
-          CONFIRM DELETE DIALOG
-         ============================================================== */}
-      <Dialog
-        open={Boolean(deleteTarget)}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-md bg-white">
+      {/* CONFIRM DELETE DIALOG */}
+      <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent className="max-w-md rounded-2xl p-6">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-red-600 flex items-center gap-2">
-              <Trash2 className="h-5 w-5" />
-              <span>Delete {deleteTarget?.type === 'product' ? 'Product' : 'Edition'}</span>
+            <DialogTitle className="text-base font-bold text-slate-900">
+              Delete Product
             </DialogTitle>
-            <DialogDescription className="text-xs text-slate-600 mt-2">
-              Are you sure you want to permanently delete{' '}
-              <strong className="text-slate-900">{deleteTarget?.name}</strong> (
-              <span className="font-mono">{deleteTarget?.code}</span>)? This action cannot be
-              undone.
+            <DialogDescription className="text-xs text-slate-500">
+              Are you sure you want to delete &quot;{deleteTarget?.name}&quot; ({deleteTarget?.code})? This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
 
-          <DialogFooter className="gap-2 sm:gap-0 mt-3">
+          <DialogFooter className="gap-2 sm:gap-0 pt-2">
             <Button
+              type="button"
               variant="outline"
               onClick={() => setDeleteTarget(null)}
               className="text-xs"
@@ -2428,11 +1802,12 @@ export function ProductMasterScreen({ initialTab }: ProductMasterScreenProps) {
               Cancel
             </Button>
             <Button
-              variant="destructive"
+              type="button"
+              disabled={isDeleting}
               onClick={handleConfirmDelete}
-              className="bg-red-600 hover:bg-red-700 text-white text-xs"
+              className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
             >
-              Confirm Delete
+              {isDeleting ? 'Deleting...' : 'Delete Product'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -3,7 +3,7 @@
 import React from 'react';
 import { CustomerMasterScreen } from '@/components/customer/CustomerMasterScreen';
 
-export default function CustomerMasterPage() {
+export default function CustomerMasterMainPage() {
   return (
     <div className="w-full">
       <CustomerMasterScreen />

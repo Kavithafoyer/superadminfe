@@ -1,4 +1,4 @@
-import { getTenantName } from './baseApi';
+import { getTenantName, normalizeApiUrl } from './tenant';
 
 let isRefreshing = false;
 let refreshPromise: Promise<string | null> | null = null;
@@ -31,7 +31,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 
   refreshPromise = (async () => {
     const tenant = getTenantName() || 'pegatto_superadmin';
-    const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+    const primaryHost = normalizeApiUrl();
 
     const sendRefreshReq = async (host: string) => {
       const url = `${host}/${tenant}/token/refresh/`;
@@ -48,7 +48,7 @@ export async function refreshAccessToken(): Promise<string | null> {
     };
 
     try {
-      const res: Response = await sendRefreshReq(primaryHost);
+      const res = await sendRefreshReq(primaryHost);
 
       if (res && res.ok) {
         const data = await res.json();
@@ -61,6 +61,15 @@ export async function refreshAccessToken(): Promise<string | null> {
         if (newAccessToken) {
           localStorage.setItem('accesstoken', newAccessToken);
           localStorage.setItem('token', newAccessToken);
+          const newRefreshToken =
+            data.refresh ||
+            data.refreshToken ||
+            data.refresh_token;
+          if (newRefreshToken) {
+            localStorage.setItem('refreshtoken', newRefreshToken);
+            localStorage.setItem('refreshToken', newRefreshToken);
+            localStorage.setItem('refresh_token', newRefreshToken);
+          }
           console.log('[tokenRefresh] Access token refreshed successfully.');
           return newAccessToken;
         }

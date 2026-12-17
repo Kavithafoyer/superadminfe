@@ -805,7 +805,7 @@ export default function SubscriptionsPage() {
   // DEFAULT TABLE LIST VIEW
   // ----------------------------------------------------------------------
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 pb-12">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b pb-4">
         <div>
@@ -1116,7 +1116,7 @@ export default function SubscriptionsPage() {
               <div className="flex items-start justify-between border-b pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <img src="/logo_blue.png" alt="Pegatto" className="h-8 w-auto object-contain" />
+                    <img src="/pegatto_logo.png" alt="Pegatto" className="h-8 w-auto object-contain" />
                     <span className="font-bold text-lg text-slate-900 dark:text-slate-100">PEGATTO</span>
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">SuperAdmin Platform Services Ltd.</p>

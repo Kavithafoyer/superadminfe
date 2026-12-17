@@ -1,15 +1,25 @@
-import path from "path";
 import type { NextConfig } from "next";
 
+function normalizeUrl(rawUrl?: string): string {
+  const url = (rawUrl || process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/$/, '');
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) {
+    if (/^(localhost|127\.0\.0\.1|192\.168\.|10\.|0\.0\.0\.0)/i.test(url)) {
+      return `http://${url}`;
+    }
+    return `https://${url}`;
+  }
+  return url;
+}
+
 const nextConfig: any = {
-  transpilePackages: ['@foyer/crm-core'],
-  outputFileTracingRoot: path.resolve(__dirname, '../../'),
   output: "standalone",
   typescript: {
     ignoreBuildErrors: true,
   },
   async rewrites() {
-    const targetBackend = process.env.NEXT_PUBLIC_API_URL || 'https://backend.crmfarm.in';
+    const targetBackend = normalizeUrl(process.env.NEXT_PUBLIC_API_URL);
+    if (!targetBackend) return [];
     return [
       {
         source: '/api/proxy/:path*',

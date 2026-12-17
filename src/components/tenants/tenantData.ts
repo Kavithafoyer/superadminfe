@@ -1,15 +1,21 @@
 export interface PendingTenant {
   id: string;
+  dbId?: number;
   name: string;
   product: string;
   productIcon: 'education' | 'it' | 'retail' | 'real-estate' | 'people';
+  productId?: number | null;
   plan: string;
+  planId?: number | null;
   requestedOn: string;
   status: 'Pending' | 'Approved' | 'Rejected';
   contactPerson: string;
   email: string;
   mobile: string;
   expectedUsers: number;
+  urlName?: string;
+  instanceName?: string;
+  reviewNotes?: string;
 }
 
 export interface TenantRecord {

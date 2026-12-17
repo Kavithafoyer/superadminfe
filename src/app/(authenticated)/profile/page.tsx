@@ -86,7 +86,7 @@ export default function UserProfilePage() {
   if (!user) return null;
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-6 text-left p-4 md:p-6 pb-12">
+    <div className="w-full space-y-6 text-left pb-12">
       {/* Back to Dashboard bar */}
       <div className="flex items-center justify-between">
         <Button

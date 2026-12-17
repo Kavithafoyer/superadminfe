@@ -1,0 +1,558 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  Megaphone,
+  Target,
+  Play,
+  CheckCircle2,
+  Users,
+  Filter,
+  Plus,
+  Search,
+  Eye,
+  Pencil,
+  Trash2,
+  Download,
+  MessageCircle,
+  Mail,
+  Linkedin,
+  Instagram,
+  Facebook,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { ActionTooltip } from './ActionTooltip';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
+import { Input } from '@/components/ui/input';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+
+import { useGetLeadProductDropdownQuery, useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
+import {
+  CAMPAIGN_PAGE_SIZE, useCampaignPageQuery, useAllCampaignsQuery, useSearchCampaignsQuery,
+  useFilterCampaignsQuery, useCampaignKPIQuery, useLazyCampaignDetailQuery,
+  useCreateCampaignMutation, useUpdateCampaignMutation, useDeleteCampaignMutation,
+  useExportCampaignsMutation, type Campaign, type CampaignPayload,
+} from '@/service/api/campaignApi';
+
+const STATUSES = ['Draft', 'Scheduled', 'Running', 'Completed'];
+
+const emptyForm = {
+  name: '', product: '', productId: null as number | null, objective: 'Lead Generation', audience: '',
+  channels: [] as string[], startDate: '', endDate: '', budget: '', targetLeads: '',
+  status: 'Draft', description: '',
+};
+
+function campaignChannels(value: unknown): string[] {
+  return Array.isArray(value)
+    ? [...new Set(value.flatMap((channel) => typeof channel === 'string' && channel.trim() ? [channel.trim().toLowerCase()] : []))]
+    : [];
+}
+
+function productName(campaign: Campaign) {
+  return campaign.Product || (typeof campaign.Product_Id === 'object' ? campaign.Product_Id?.Product_Name : '') || '';
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  if (typeof error === 'object' && error && 'data' in error && error.data && typeof error.data === 'object') {
+    return Object.entries(error.data).map(([field, value]) => field === 'Error' || field === 'detail'
+      ? String(value) : `${field}: ${String(value)}`).join(', ') || fallback;
+  }
+  return fallback;
+}
+
+const CHANNEL_ICON: Record<string, { icon: React.ElementType; tone: string }> = {
+  whatsapp: { icon: MessageCircle, tone: 'bg-emerald-100 text-emerald-700' },
+  email: { icon: Mail, tone: 'bg-purple-100 text-purple-700' },
+  instagram: { icon: Instagram, tone: 'bg-pink-100 text-pink-700' },
+  facebook: { icon: Facebook, tone: 'bg-blue-100 text-blue-700' },
+  linkedin: { icon: Linkedin, tone: 'bg-sky-100 text-sky-700' },
+};
+
+export function CampaignManagementScreen() {
+  const [recordToDelete, setRecordToDelete] = useState<Campaign>();
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [productFilter, setProductFilter] = useState('');
+  const [channelFilter, setChannelFilter] = useState('');
+  const [status, setStatus] = useState('');
+  const [mode, setMode] = useState<'create' | 'edit' | 'view' | null>(null);
+  const [selected, setSelected] = useState<Campaign | null>(null);
+  const [form, setForm] = useState(emptyForm);
+
+  const lookups = useGetLeadsLookupsQuery().data;
+  const growthLookups = lookups?.growth;
+  const statuses = growthLookups?.campaign_statuses ?? STATUSES;
+  const objectives = growthLookups?.campaign_objectives ?? ['Lead Generation'];
+  const channels = campaignChannels(growthLookups?.campaign_channels ?? Object.keys(CHANNEL_ICON));
+  const products = useGetLeadProductDropdownQuery().data ?? [];
+  const all = useAllCampaignsQuery();
+  const product = products.find((item) => item.label === productFilter);
+  const productId = product ? Number(product.id) : undefined;
+  const term = search.trim();
+  const filters = {
+    Status: status || undefined,
+    Product_Id: productId,
+    Product: productId ? undefined : productFilter || undefined,
+    Channel: channelFilter || undefined,
+    search: term || undefined,
+  };
+  const hasFilters = Boolean(status || productFilter || channelFilter);
+  const list = useCampaignPageQuery(page, { skip: Boolean(term) || hasFilters });
+  const searchQuery = useSearchCampaignsQuery({ search: term, page }, { skip: !term || hasFilters });
+  const filterQuery = useFilterCampaignsQuery({ ...filters, page }, { skip: !hasFilters });
+  const kpiQuery = useCampaignKPIQuery(filters);
+  const [loadDetail, detailState] = useLazyCampaignDetailQuery();
+  const [create, createState] = useCreateCampaignMutation();
+  const [update, updateState] = useUpdateCampaignMutation();
+  const [remove, removeState] = useDeleteCampaignMutation();
+  const [exportCsv, exportState] = useExportCampaignsMutation();
+
+  const activeQuery = hasFilters ? filterQuery : term ? searchQuery : list;
+  const count = activeQuery.currentData?.count ?? 0;
+  const offset = (page - 1) * CAMPAIGN_PAGE_SIZE;
+  const filtered = activeQuery.currentData?.results ?? [];
+  const productOptions = Array.from(new Set([
+    ...products.map((item) => item.label), ...(all.data ?? []).map(productName),
+  ].filter(Boolean))).sort();
+  const kpi = kpiQuery.currentData;
+  const createOpen = mode !== null;
+  const saving = createState.isLoading || updateState.isLoading;
+
+  function changeStatus(value: string) {
+    setStatus(value);
+    setPage(1);
+  }
+
+  function toggleChannel(channel: string) {
+    setForm((previous) => ({
+      ...previous,
+      channels: previous.channels.includes(channel)
+        ? previous.channels.filter((item) => item !== channel)
+        : [...previous.channels, channel],
+    }));
+  }
+
+  async function openCampaign(id: number, nextMode: 'view' | 'edit') {
+    try {
+      const record = await loadDetail(id).unwrap();
+      setSelected(record);
+      setForm({
+        name: record.Campaign_Name, product: productName(record),
+        productId: typeof record.Product_Id === 'object' ? record.Product_Id?.id ?? null : record.Product_Id,
+        objective: record.Objective, audience: record.Target_Audience, channels: campaignChannels(record.Channels),
+        startDate: record.Start_Date, endDate: record.End_Date, budget: record.Budget ?? '',
+        targetLeads: record.Target_Leads === null ? '' : String(record.Target_Leads),
+        status: record.Status, description: record.Campaign_Notes ?? '',
+      });
+      setMode(nextMode);
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not load campaign'));
+    }
+  }
+
+  async function handleSave(event: React.FormEvent) {
+    event.preventDefault();
+    if (!form.name.trim() || !form.audience.trim()) return toast.error('Enter a campaign name and target audience');
+    if (!form.channels.length) return toast.error('Select at least one marketing channel');
+    if (form.endDate < form.startDate) return toast.error('End date must be on or after start date');
+
+    const payload: CampaignPayload = {
+      Campaign_Name: form.name.trim(), Product_Id: form.productId, Product: form.product,
+      Objective: form.objective, Target_Audience: form.audience.trim(), Channels: form.channels,
+      Start_Date: form.startDate, End_Date: form.endDate, Budget: form.budget || null,
+      Target_Leads: form.targetLeads === '' ? null : Number(form.targetLeads),
+      Status: form.status, Campaign_Notes: form.description || null,
+    };
+    try {
+      if (mode === 'edit' && selected) await update({ ...payload, id: selected.id }).unwrap();
+      else await create(payload).unwrap();
+      setMode(null);
+      setPage(1);
+      toast.success(mode === 'edit' ? 'Campaign updated' : 'Campaign created');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not save campaign'));
+    }
+  }
+
+  async function handleDelete(record: Campaign) {
+    try {
+      await remove(record.id).unwrap();
+      if (selected?.id === record.id) setMode(null);
+      if (filtered.length === 1) setPage(Math.max(1, page - 1));
+      toast.success('Campaign deleted');
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not delete campaign'));
+    }
+  }
+
+  async function handleExport() {
+    try {
+      const csv = await exportCsv(filters).unwrap();
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'campaigns_export.csv';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      toast.error(errorMessage(error, 'Could not export campaigns'));
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <div className="h-10 w-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
+            <Megaphone className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-lg md:text-xl font-bold text-slate-900">Campaign Management</h1>
+            <p className="text-xs text-slate-500">Plan, create, execute and track multi-channel marketing campaigns to generate and nurture leads.</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" onClick={() => { setForm({ ...emptyForm, objective: lookups?.defaults?.campaign_objectives ?? objectives[0] ?? emptyForm.objective, status: lookups?.defaults?.campaign_statuses ?? emptyForm.status, channels: campaignChannels([lookups?.defaults?.campaign_channels]) }); setSelected(null); setMode('create'); }} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
+            <Plus className="h-3.5 w-3.5" /> Create Campaign
+          </Button>
+        </div>
+      </div>
+
+      {/* 5 KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {[
+          { label: 'Total Campaigns', value: kpi?.total_campaigns, icon: Target, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
+          { label: 'Running', value: kpi?.running_campaigns, icon: Play, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
+          { label: 'Completed', value: kpi?.completed_campaigns, icon: CheckCircle2, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
+          { label: 'Scheduled', value: kpi?.scheduled_campaigns, icon: Users, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
+          { label: 'Target Leads', value: kpi?.total_target_leads, icon: Filter, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
+        ].map((k) => (
+          <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
+            <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
+              <k.icon className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-[22px] font-bold text-slate-900 leading-none">{k.value?.toLocaleString() ?? '—'}</div>
+              <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {kpiQuery.isError && <p role="alert" className="text-xs text-red-700">Could not load campaign KPIs.</p>}
+
+      {/* Campaigns Table Card + Optional Right Side Panel */}
+      <div className={cn(createOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', createOpen && 'lg:col-span-7')}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+          <div className="flex items-center gap-4 text-xs font-semibold">
+            {['', ...statuses].map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => changeStatus(value)}
+                className={cn(
+                  'pb-2 -mb-2.5 border-b-2 transition-colors cursor-pointer',
+                  status === value ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800'
+                )}
+              >
+                {value || 'All Campaigns'}
+              </button>
+            ))}
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={handleExport}
+            disabled={exportState.isLoading}
+            className="h-8 text-xs gap-1.5">
+            <Download className="h-3.5 w-3.5" /> {exportState.isLoading ? 'Exporting…' : 'Export CSV'}
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search campaigns…" className="pl-8 h-9 text-xs bg-slate-50/70" />
+          </div>
+          <select value={productFilter} onChange={(e) => { setProductFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Product: All</option>
+            {productOptions.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+          <select value={channelFilter} onChange={(e) => { setChannelFilter(e.target.value); setPage(1); }} className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700">
+            <option value="">Channel: All</option>
+            <option value="whatsapp">WhatsApp</option>
+            {[...new Set([...channels, ...campaignChannels((all.data ?? []).flatMap((record) => campaignChannels(record.Channels))), channelFilter].filter(Boolean))].map((channel) => (
+              <option key={channel} value={channel} className="capitalize">{channel}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
+                <th className="py-2.5 px-2">#</th>
+                <th className="py-2.5 px-2">Campaign Name</th>
+                <th className="py-2.5 px-2">Product</th>
+                <th className="py-2.5 px-2">Channels</th>
+                <th className="py-2.5 px-2">Audience</th>
+                <th className="py-2.5 px-2">Start Date</th>
+                <th className="py-2.5 px-2">End Date</th>
+                <th className="py-2.5 px-2 text-right">Target Leads</th>
+                <th className="py-2.5 px-2">Status</th>
+                <th className="py-2.5 px-2 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(activeQuery.isError || activeQuery.isFetching || !filtered.length) && (
+                <tr><td colSpan={10} className="p-4 text-center text-slate-500" role="status">
+                  {activeQuery.isError ? 'Could not load campaigns.' : activeQuery.isFetching ? 'Loading campaigns…' : 'No campaigns found.'}
+                </td></tr>
+              )}
+              {!activeQuery.isError && filtered.map((c, idx) => (
+                <tr key={c.id} className="hover:bg-slate-50/70">
+                  <td className="py-3 px-2 text-slate-500">{offset + idx + 1}</td>
+                  <td className="py-3 px-2 font-semibold text-slate-900">{c.Campaign_Name}</td>
+                  <td className="py-3 px-2">
+                    <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap', 'bg-indigo-100 text-indigo-700')}>{productName(c) || '—'}</span>
+                  </td>
+                  <td className="py-3 px-2">
+                    <div className="flex items-center gap-1">
+                      {campaignChannels(c.Channels).map((ch) => {
+                        const cfg = CHANNEL_ICON[ch];
+                        if (!cfg) return <span key={ch}>{ch}</span>;
+                        const Icon = cfg.icon;
+                        return (
+                          <span key={ch} title={ch} className={cn('h-6 w-6 rounded-full flex items-center justify-center', cfg.tone)}>
+                            <Icon className="h-3 w-3" />
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </td>
+                  <td className="py-3 px-2 text-slate-700">{c.Target_Audience}</td>
+                  <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{c.Start_Date}</td>
+                  <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{c.End_Date}</td>
+                  <td className="py-3 px-2 text-right font-semibold text-slate-800">{c.Target_Leads ?? '—'}</td>
+                  <td className="py-3 px-2">
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
+                        c.Status === 'Running' && 'bg-emerald-50 text-emerald-700',
+                        c.Status === 'Completed' && 'bg-emerald-50 text-emerald-700',
+                        c.Status === 'Scheduled' && 'bg-indigo-50 text-indigo-700'
+                      )}
+                    >
+                      {c.Status}
+                    </span>
+                  </td>
+                  <td className="py-3 px-2 text-right">
+                    <div className="inline-flex items-center gap-1">
+                      <ActionTooltip label="View Campaign">
+                        <button type="button" aria-label="View campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'view')} className="p-1 text-slate-500 hover:text-[#6222cc]"><Eye className="h-3.5 w-3.5" /></button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Edit Campaign">
+                        <button type="button" aria-label="Edit campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'edit')} className="p-1 text-slate-500 hover:text-[#6222cc]"><Pencil className="h-3.5 w-3.5" /></button>
+                      </ActionTooltip>
+                      <ActionTooltip label="Delete Campaign">
+                        <button type="button" aria-label="Delete campaign" disabled={removeState.isLoading || saving || detailState.isFetching} onClick={() => setRecordToDelete(c)} className="p-1 text-slate-500 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </ActionTooltip>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+          <span>{filtered.length ? offset + 1 : 0}–{filtered.length ? offset + filtered.length : 0} of {count} campaigns</span>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={page === 1 || activeQuery.isFetching} onClick={() => setPage(page - 1)}>Previous</Button>
+            <Button variant="outline" size="sm" disabled={offset + CAMPAIGN_PAGE_SIZE >= count || activeQuery.isFetching} onClick={() => setPage(page + 1)}>Next</Button>
+          </div>
+        </div>
+      </div>
+
+      {createOpen && (
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">{mode === 'view' ? 'Campaign Details' : mode === 'edit' ? 'Edit Campaign' : 'Create Campaign'}</h2>
+              <p className="text-xs text-slate-500">Configure audience, channels, schedule and budget</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
+                {form.status}
+              </span>
+              <button
+                type="button"
+                onClick={() => setMode(null)}
+                aria-label="Close campaign panel"
+                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <form onSubmit={handleSave} className="p-4 space-y-3 text-xs">
+            <fieldset disabled={saving || mode === 'view'} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Campaign Name *</label>
+                <Input
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder="e.g. School Admission Drive 2027"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Product</label>
+                <select
+                  value={form.productId === null ? form.product : String(form.productId)}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    const match = products.find((item) => String(item.id) === value);
+                    setForm({ ...form, product: match?.label ?? value, productId: match ? Number(match.id) : null });
+                  }}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  <option value="">Select a product</option>
+                  {products.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+                  {form.productId !== null && !products.some((item) => Number(item.id) === form.productId) && (
+                    <option value={form.productId}>{form.product || form.productId}</option>
+                  )}
+                  {form.productId === null && form.product && <option value={form.product}>{form.product}</option>}
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Objective</label>
+                <Input list="campaign-objectives" required value={form.objective} onChange={(event) => setForm({ ...form, objective: event.target.value })} className="h-9 text-xs" />
+                <datalist id="campaign-objectives">{objectives.map((objective) => <option key={objective} value={objective} />)}</datalist>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Target Audience *</label>
+                <Input
+                  required
+                  value={form.audience}
+                  onChange={(e) => setForm({ ...form, audience: e.target.value })}
+                  placeholder="e.g. Schools & Parents, IT Decision Makers"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Start Date *</label>
+                <Input
+                  required
+                  type="date"
+                  value={form.startDate}
+                  onChange={(e) => setForm({ ...form, startDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">End Date *</label>
+                <Input
+                  required
+                  type="date"
+                  value={form.endDate}
+                  onChange={(e) => setForm({ ...form, endDate: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Budget (₹)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.budget}
+                  onChange={(e) => setForm({ ...form, budget: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Target Leads</label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.targetLeads}
+                  onChange={(e) => setForm({ ...form, targetLeads: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1.5">Channels *</label>
+                <div className="flex flex-wrap gap-2">
+                  {Array.from(new Set([...channels, ...form.channels])).map((ch) => {
+                    const active = form.channels.includes(ch);
+                    const cfg = CHANNEL_ICON[ch];
+                    const Icon = cfg?.icon;
+                    return (
+                      <button
+                        key={ch}
+                        type="button"
+                        onClick={() => toggleChannel(ch)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold capitalize cursor-pointer transition-all',
+                          active
+                            ? 'border-[#6222cc] bg-purple-50 text-[#6222cc]'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        )}
+                      >
+                        {Icon && <Icon className="h-3.5 w-3.5" />}
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
+                >
+                  {statuses.map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </div>
+            </fieldset>
+
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Campaign Notes / Message</label>
+              <textarea
+                disabled={saving || mode === 'view'}
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Key offer, landing page URL, CTA details..."
+                className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <Button type="button" variant="outline" size="sm" onClick={() => setMode(null)} className="border-purple-200 text-[#6222cc]">
+                {mode === 'view' ? 'Close' : 'Cancel'}
+              </Button>
+              {mode !== 'view' && <Button type="submit" disabled={saving} size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
+                {saving ? 'Saving…' : mode === 'edit' ? 'Save Changes' : 'Create Campaign'}
+              </Button>}
+            </div>
+          </form>
+        </div>
+      )}
+      </div>
+      <ConfirmDeleteDialog
+        isOpen={Boolean(recordToDelete)}
+        onClose={() => setRecordToDelete(undefined)}
+        onConfirm={() => { if (recordToDelete) void handleDelete(recordToDelete); }}
+        loading={removeState.isLoading}
+        title="Delete Campaign"
+        description={recordToDelete ? `Are you sure you want to delete campaign "${recordToDelete.Campaign_Name}"? This action cannot be undone.` : undefined}
+      />
+    </div>
+  );
+}

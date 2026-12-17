@@ -29,7 +29,7 @@ export default function TablesHubPage() {
   const { data: subscriptions = [] } = useGetSubscriptionsListQuery();
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 pb-12">
       {/* Header */}
       <div className="border-b pb-4">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2.5">

@@ -98,11 +98,11 @@ export function TenantStatusLifecycleScreen() {
       case 'education':
         return <GraduationCap className="h-4 w-4 text-purple-600" />;
       case 'it':
-        return <Laptop className="h-4 w-4 text-blue-600" />;
+        return <Laptop className="h-4 w-4 text-[#6222cc]" />;
       case 'retail':
         return <ShoppingCart className="h-4 w-4 text-rose-600" />;
       case 'real-estate':
-        return <Building2 className="h-4 w-4 text-indigo-600" />;
+        return <Building2 className="h-4 w-4 text-[#6222cc]" />;
       default:
         return <Users className="h-4 w-4 text-purple-600" />;
     }
@@ -111,7 +111,7 @@ export function TenantStatusLifecycleScreen() {
   const handleAction = (actionName: string) => {
     const selected = tenants.find((t) => t.id === selectedTenantId) || tenants[0];
     if (actionName === 'Suspend Tenant') {
-      router.push('/tenant-management/suspension');
+      router.push('/tenant-management/usage');
       return;
     }
     if (!selected) {
@@ -126,8 +126,8 @@ export function TenantStatusLifecycleScreen() {
       {/* Header Bar matching Image 2 */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-indigo-50 border border-indigo-100 rounded-xl shadow-xs">
-            <Building2 className="h-7 w-7 text-indigo-600" />
+          <div className="p-2.5 bg-blue-50 border border-blue-100 rounded-xl shadow-xs">
+            <Building2 className="h-7 w-7 text-[#6222cc]" />
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -150,7 +150,7 @@ export function TenantStatusLifecycleScreen() {
           <div className="flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs shadow-xs">
             <span className="text-slate-400 font-medium">Product</span>
             <div className="flex items-center gap-1.5 font-semibold text-slate-800">
-              <GraduationCap className="h-4 w-4 text-indigo-600" />
+              <GraduationCap className="h-4 w-4 text-[#6222cc]" />
               <select
                 value={productFilter}
                 onChange={(e) => setProductFilter(e.target.value)}
@@ -194,7 +194,7 @@ export function TenantStatusLifecycleScreen() {
           <Button
             type="button"
             onClick={() => router.push('/tenant-management/registration')}
-            className="bg-[#4F46E5] hover:bg-[#4338CA] text-white text-xs font-semibold h-8 px-3 flex items-center gap-1.5 shadow-xs"
+            className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold h-8 px-3 flex items-center gap-1.5 shadow-xs"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Register Tenant</span>
@@ -235,7 +235,7 @@ export function TenantStatusLifecycleScreen() {
 
         {/* Trial */}
         <div className="bg-white border border-slate-200/90 rounded-xl p-3 flex items-center gap-3 shadow-xs">
-          <div className="h-10 w-10 rounded-full bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-full bg-blue-50 border border-blue-200 text-[#6222cc] flex items-center justify-center shrink-0">
             <Hourglass className="h-5 w-5" />
           </div>
           <div>
@@ -248,7 +248,7 @@ export function TenantStatusLifecycleScreen() {
 
         {/* Onboarding */}
         <div className="bg-white border border-slate-200/90 rounded-xl p-3 flex items-center gap-3 shadow-xs">
-          <div className="h-10 w-10 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
+          <div className="h-10 w-10 rounded-full bg-blue-50 border border-blue-200 text-[#6222cc] flex items-center justify-center shrink-0">
             <Settings className="h-5 w-5" />
           </div>
           <div>
@@ -279,7 +279,9 @@ export function TenantStatusLifecycleScreen() {
           </div>
           <div>
             <span className="text-[11px] font-semibold text-slate-500">Terminated</span>
-            <div className="text-xl font-bold tracking-tight text-slate-900">2</div>
+            <div className="text-xl font-bold tracking-tight text-slate-900">
+              {tenants.filter((t) => t.status === 'Terminated').length}
+            </div>
           </div>
         </div>
       </div>
@@ -303,7 +305,7 @@ export function TenantStatusLifecycleScreen() {
               className={cn(
                 'px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap shadow-xs',
                 isActive
-                  ? 'bg-[#4F46E5] text-white'
+                  ? 'bg-[#6222cc] text-white'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200'
               )}
             >
@@ -317,7 +319,7 @@ export function TenantStatusLifecycleScreen() {
       {/* Canvas: Tenant Lifecycle (End-to-End) matching Image 2 */}
       <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-3">
         <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-          <RotateCcw className="h-4 w-4 text-indigo-600" />
+          <RotateCcw className="h-4 w-4 text-[#6222cc]" />
           <h3 className="text-sm font-bold text-slate-900">Tenant Lifecycle (End-to-End)</h3>
         </div>
 
@@ -331,7 +333,7 @@ export function TenantStatusLifecycleScreen() {
                 icon: FileText,
                 bg: 'bg-white',
                 border: 'border-slate-200',
-                iconColor: 'text-indigo-600',
+                iconColor: 'text-[#6222cc]',
               },
               {
                 step: '2. Approval',
@@ -339,7 +341,7 @@ export function TenantStatusLifecycleScreen() {
                 icon: CheckCircle2,
                 bg: 'bg-white',
                 border: 'border-slate-200',
-                iconColor: 'text-blue-600',
+                iconColor: 'text-[#6222cc]',
               },
               {
                 step: '3. Provisioning',
@@ -355,7 +357,7 @@ export function TenantStatusLifecycleScreen() {
                 icon: Users,
                 bg: 'bg-white',
                 border: 'border-slate-200',
-                iconColor: 'text-indigo-600',
+                iconColor: 'text-[#6222cc]',
               },
               {
                 step: '5. Active',
@@ -389,10 +391,10 @@ export function TenantStatusLifecycleScreen() {
 
             {/* Branching Lines & States matching Image 2 */}
             <div className="flex items-center gap-2 shrink-0 pl-2">
-              <div className="w-5 border-t border-dashed border-indigo-300" />
+              <div className="w-5 border-t border-dashed border-blue-300" />
               <div className="flex flex-col gap-2">
                 <div className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50/80 flex items-center gap-2 text-xs font-semibold text-blue-900">
-                  <Hourglass className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                  <Hourglass className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
                   <span>Trial (Time-bound)</span>
                 </div>
                 <div className="px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50/80 flex items-center gap-2 text-xs font-semibold text-amber-900">
@@ -416,7 +418,7 @@ export function TenantStatusLifecycleScreen() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Building2 className="h-4 w-4 text-indigo-600" />
-              <h3 className="text-sm font-bold text-slate-900">Tenants (286)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Tenants ({filteredTenants.length})</h3>
             </div>
 
             <div className="flex items-center gap-2 max-w-sm">
@@ -435,7 +437,7 @@ export function TenantStatusLifecycleScreen() {
                 size="sm"
                 className="h-8 px-2.5 text-xs text-slate-700 border-slate-200 hover:bg-slate-50 flex items-center gap-1"
               >
-                <Filter className="h-3.5 w-3.5 text-indigo-600" />
+                <Filter className="h-3.5 w-3.5 text-[#6222cc]" />
                 <span>Filters</span>
               </Button>
             </div>
@@ -468,127 +470,127 @@ export function TenantStatusLifecycleScreen() {
                   </tr>
                 ) : (
                   filteredTenants.map((tenant, idx) => {
-                  const isSelected = tenant.id === selectedTenantId;
-                  return (
-                    <tr
-                      key={tenant.id}
-                      onClick={() => setSelectedTenantId(tenant.id)}
-                      className={cn(
-                        'hover:bg-slate-50/70 transition-colors cursor-pointer',
-                        isSelected && 'bg-indigo-50/40'
-                      )}
-                    >
-                      <td className="py-3 px-3">
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => setSelectedTenantId(tenant.id)}
-                          className="rounded border-slate-300 accent-indigo-600"
-                        />
-                      </td>
-                      <td className="py-3 px-2 font-semibold text-slate-500">{idx + 1}</td>
-                      <td className="py-3 px-3 font-bold text-slate-900">{tenant.name}</td>
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-1.5 font-medium text-slate-800">
-                          {renderProductIcon(tenant.productIcon)}
-                          <span>{tenant.product}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-600">{tenant.plan}</td>
-                      <td className="py-3 px-3 text-center">
-                        <span
-                          className={cn(
-                            'px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
-                            tenant.status === 'Active'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : tenant.status === 'Onboarding'
-                              ? 'bg-purple-50 text-purple-700 border-purple-200'
-                              : tenant.status === 'Trial'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : tenant.status === 'Suspended'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : 'bg-rose-50 text-rose-700 border-rose-200'
-                          )}
-                        >
-                          {tenant.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-600">{tenant.since}</td>
-                      <td className="py-3 px-3 text-slate-600">{tenant.nextRenewal}</td>
+                    const isSelected = tenant.id === selectedTenantId;
+                    return (
+                      <tr
+                        key={tenant.id}
+                        onClick={() => setSelectedTenantId(tenant.id)}
+                        className={cn(
+                          'hover:bg-slate-50/70 transition-colors cursor-pointer',
+                          isSelected && 'bg-blue-50/40'
+                        )}
+                      >
+                        <td className="py-3 px-3">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => setSelectedTenantId(tenant.id)}
+                            className="rounded border-slate-300 accent-indigo-600"
+                          />
+                        </td>
+                        <td className="py-3 px-2 font-semibold text-slate-500">{idx + 1}</td>
+                        <td className="py-3 px-3 font-bold text-slate-900">{tenant.name}</td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-1.5 font-medium text-slate-800">
+                            {renderProductIcon(tenant.productIcon)}
+                            <span>{tenant.product}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">{tenant.plan}</td>
+                        <td className="py-3 px-3 text-center">
+                          <span
+                            className={cn(
+                              'px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+                              tenant.status === 'Active'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : tenant.status === 'Onboarding'
+                                  ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                  : tenant.status === 'Trial'
+                                    ? 'bg-blue-50 text-[#6222cc] border-blue-200'
+                                    : tenant.status === 'Suspended'
+                                      ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                            )}
+                          >
+                            {tenant.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">{tenant.since}</td>
+                        <td className="py-3 px-3 text-slate-600">{tenant.nextRenewal}</td>
 
-                      {/* 4-Stage Lifecycle Indicator Chain */}
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          {[1, 2, 3, 4].map((dot) => {
-                            const isFilled = dot <= tenant.lifecycleStage;
-                            let dotColor = 'bg-slate-200 border-slate-300';
-                            if (isFilled) {
-                              if (tenant.status === 'Active') dotColor = 'bg-emerald-500 border-emerald-600';
-                              else if (tenant.status === 'Suspended') dotColor = 'bg-amber-500 border-amber-600';
-                              else if (tenant.status === 'Terminated') dotColor = 'bg-rose-500 border-rose-600';
-                              else dotColor = 'bg-indigo-600 border-indigo-700';
-                            }
-                            return (
-                              <React.Fragment key={dot}>
-                                <div
-                                  className={cn('w-2.5 h-2.5 rounded-full border', dotColor)}
-                                />
-                                {dot < 4 && (
+                        {/* 4-Stage Lifecycle Indicator Chain */}
+                        <td className="py-3 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            {[1, 2, 3, 4].map((dot) => {
+                              const isFilled = dot <= tenant.lifecycleStage;
+                              let dotColor = 'bg-slate-200 border-slate-300';
+                              if (isFilled) {
+                                if (tenant.status === 'Active') dotColor = 'bg-emerald-500 border-emerald-600';
+                                else if (tenant.status === 'Suspended') dotColor = 'bg-amber-500 border-amber-600';
+                                else if (tenant.status === 'Terminated') dotColor = 'bg-rose-500 border-rose-600';
+                                else dotColor = 'bg-[#6222cc] border-indigo-700';
+                              }
+                              return (
+                                <React.Fragment key={dot}>
                                   <div
-                                    className={cn(
-                                      'w-2 h-0.5',
-                                      dot < tenant.lifecycleStage
-                                        ? tenant.status === 'Active'
-                                          ? 'bg-emerald-500'
-                                          : 'bg-indigo-500'
-                                        : 'bg-slate-200'
-                                    )}
+                                    className={cn('w-2.5 h-2.5 rounded-full border', dotColor)}
                                   />
-                                )}
-                              </React.Fragment>
-                            );
-                          })}
-                        </div>
-                      </td>
+                                  {dot < 4 && (
+                                    <div
+                                      className={cn(
+                                        'w-2 h-0.5',
+                                        dot < tenant.lifecycleStage
+                                          ? tenant.status === 'Active'
+                                            ? 'bg-emerald-500'
+                                            : 'bg-blue-500'
+                                          : 'bg-slate-200'
+                                      )}
+                                    />
+                                  )}
+                                </React.Fragment>
+                              );
+                            })}
+                          </div>
+                        </td>
 
-                      <td className="py-3 px-3 text-center">
-                        <div className="flex items-center justify-center gap-1.5 text-indigo-600">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.info(`Viewing ${tenant.name}`);
-                            }}
-                            className="p-1 hover:bg-indigo-50 rounded"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.info(`Editing ${tenant.name}`);
-                            }}
-                            className="p-1 hover:bg-indigo-50 rounded"
-                          >
-                            <Edit2 className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toast.info(`More options for ${tenant.name}`);
-                            }}
-                            className="p-1 hover:bg-slate-100 rounded text-slate-400"
-                          >
-                            <MoreVertical className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
+                        <td className="py-3 px-3 text-center">
+                          <div className="flex items-center justify-center gap-1.5 text-[#6222cc]">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toast.info(`Viewing ${tenant.name}`);
+                              }}
+                              className="p-1 hover:bg-blue-50 rounded"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toast.info(`Editing ${tenant.name}`);
+                              }}
+                              className="p-1 hover:bg-blue-50 rounded"
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toast.info(`More options for ${tenant.name}`);
+                              }}
+                              className="p-1 hover:bg-slate-100 rounded text-slate-400"
+                            >
+                              <MoreVertical className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -597,7 +599,7 @@ export function TenantStatusLifecycleScreen() {
         {/* Lifecycle Actions (3 Cols) matching Image 2 */}
         <div className="lg:col-span-3 bg-white border border-slate-200/90 rounded-xl p-4 shadow-xs space-y-3">
           <div className="flex items-center gap-2 pb-1 border-b border-slate-100">
-            <Settings className="h-4 w-4 text-indigo-600" />
+            <Settings className="h-4 w-4 text-[#6222cc]" />
             <h3 className="text-sm font-bold text-slate-900">Lifecycle Actions</h3>
           </div>
 
@@ -606,9 +608,9 @@ export function TenantStatusLifecycleScreen() {
               type="button"
               variant="outline"
               onClick={() => handleAction('Change Status')}
-              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:text-indigo-600 hover:border-indigo-200 transition-colors"
+              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-blue-50/50 hover:text-[#6222cc] hover:border-blue-200 transition-colors"
             >
-              <RotateCcw className="h-4 w-4 text-indigo-600 shrink-0" />
+              <RotateCcw className="h-4 w-4 text-[#6222cc] shrink-0" />
               <span>Change Status</span>
             </Button>
 
@@ -616,9 +618,9 @@ export function TenantStatusLifecycleScreen() {
               type="button"
               variant="outline"
               onClick={() => handleAction('Extend Trial')}
-              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:text-indigo-600 hover:border-indigo-200 transition-colors"
+              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-blue-50/50 hover:text-[#6222cc] hover:border-blue-200 transition-colors"
             >
-              <Calendar className="h-4 w-4 text-indigo-600 shrink-0" />
+              <Calendar className="h-4 w-4 text-[#6222cc] shrink-0" />
               <span>Extend Trial</span>
             </Button>
 
@@ -626,9 +628,9 @@ export function TenantStatusLifecycleScreen() {
               type="button"
               variant="outline"
               onClick={() => handleAction('Upgrade / Downgrade Plan')}
-              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:text-indigo-600 hover:border-indigo-200 transition-colors"
+              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-blue-50/50 hover:text-[#6222cc] hover:border-blue-200 transition-colors"
             >
-              <Layers className="h-4 w-4 text-indigo-600 shrink-0" />
+              <Layers className="h-4 w-4 text-[#6222cc] shrink-0" />
               <span>Upgrade / Downgrade Plan</span>
             </Button>
 
@@ -636,7 +638,7 @@ export function TenantStatusLifecycleScreen() {
               type="button"
               variant="outline"
               onClick={() => handleAction('Suspend Tenant')}
-              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:text-indigo-600 hover:border-indigo-200 transition-colors"
+              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-blue-50/50 hover:text-[#6222cc] hover:border-blue-200 transition-colors"
             >
               <Pause className="h-4 w-4 text-amber-600 shrink-0" />
               <span>Suspend Tenant</span>
@@ -656,9 +658,9 @@ export function TenantStatusLifecycleScreen() {
               type="button"
               variant="outline"
               onClick={() => handleAction('View Lifecycle History')}
-              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-indigo-50/50 hover:text-indigo-600 hover:border-indigo-200 transition-colors"
+              className="w-full h-10 flex items-center justify-start gap-2.5 text-xs font-semibold text-slate-700 border-slate-200 hover:bg-blue-50/50 hover:text-[#6222cc] hover:border-blue-200 transition-colors"
             >
-              <Clock className="h-4 w-4 text-indigo-600 shrink-0" />
+              <Clock className="h-4 w-4 text-[#6222cc] shrink-0" />
               <span>View Lifecycle History</span>
             </Button>
           </div>

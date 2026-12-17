@@ -10,8 +10,8 @@ export { getTenantName, normalizeApiUrl } from "./tenant";
  */
 export const baseApi = createApi({
   reducerPath: "baseApi",
-  baseQuery: async (args, api, extraOptions) => {
-    const tenantName = getTenantName() || 'pegatto_superadmin';
+  baseQuery: async (args, api, extraOptions?: { skipAuth?: boolean; skipHostFallback?: boolean }) => {
+    const tenantName = getTenantName() || "pegatto_superadmin";
     const primaryHost = normalizeApiUrl();
 
     const executeQuery = (host: string) => {
@@ -25,7 +25,7 @@ export const baseApi = createApi({
           headers.set("db", dbName);
           headers.set("Db", dbName);
           headers.set("Accept", "application/json");
-          if ((extraOptions as any)?.skipAuth) return headers;
+          if (extraOptions?.skipAuth) return headers;
           if (typeof window !== "undefined") {
             const token =
               localStorage.getItem("token") ||
@@ -38,7 +38,7 @@ export const baseApi = createApi({
           }
           return headers;
         },
-      })(args, api, extraOptions);
+      })(args, api, extraOptions ?? {});
     };
 
     let result = await executeQuery(primaryHost);
@@ -47,7 +47,7 @@ export const baseApi = createApi({
     if (
       result.error &&
       result.error.status === 401 &&
-      !(extraOptions as any)?.skipAuth
+      !extraOptions?.skipAuth
     ) {
       console.warn(
         "[baseApi] 401 Unauthorized detected. Attempting automatic token refresh...",
@@ -78,8 +78,6 @@ export const baseApi = createApi({
     "Accounts",
     "Invoices",
     "Payments",
-    "InstanceRequests",
-    "InstanceCreations",
     "AdditionalLicenses",
     "AddonSubscriptions",
     "AdditionalStorages",
@@ -115,6 +113,20 @@ export const baseApi = createApi({
     "ActivationRecords",
     "SubscriptionCoupons",
     "Notifications",
+    "NotificationEvents",
+    "NotificationWorkflows",
+    "NotificationConditions",
+    "NotificationRecipients",
+    "NotificationTemplates",
+    "SLAPolicies",
+    "SLAEscalationLevels",
+    "TaskDefaults",
+    "AutoTaskRules",
+    "AssignmentRules",
+    "ApprovalRules",
+    "ApprovalLevels",
+    "WorkflowTemplates",
+    "WorkflowStages",
     "Approvals",
     "TenantApplications",
     "TenantOnboardings",
@@ -125,6 +137,33 @@ export const baseApi = createApi({
     "TenantRetention",
     "TenantPolicies",
     "TenantSummary",
+    "FoyertechCmsSchemas",
+    "FoyertechCmsPages",
+    "FoyertechCmsServices",
+    "FoyertechCmsIndustries",
+    "FoyertechCmsMedia",
+    "FoyertechCmsEmailConfigs",
+    "Leads",
+    "DemoRequests",
+    "FoyertechCmsEmailSettings",
+    "PegattoCmsMedia",
+    "PegattoCmsAuthors",
+    "PegattoCmsCategories",
+    "PegattoCmsTags",
+    "PegattoCmsPosts",
+    "PegattoCmsLandingPages",
+    "PegattoCmsProductDemos",
+    "PegattoCmsComments",
+    "PegattoCmsNewsletter",
+    "PegattoCmsAssessmentTemplates",
+    "PegattoCmsAssessmentSubmissions",
+    "PegattoCmsEmailConfigs",
+    "PegattoCmsEmailSettings",
+    "PegattoCmsSchemas",
+    "PegattoCmsPages",
+    "PegattoCmsProductPages",
+    "InstanceRequests",
+    "InstanceCreations",
   ],
   endpoints: () => ({}),
 });

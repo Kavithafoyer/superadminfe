@@ -1,40 +1,23 @@
-import { refreshAccessToken, handleExpiredSession } from './tokenRefresh';
+import { refreshAccessToken } from './tokenRefresh';
 
-export function getTenantName(): string {
-  if (typeof window === 'undefined') {
-    return 'pegatto_superadmin';
-  }
-  const hostname = window.location.hostname;
-  if (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname.startsWith('192.168.') ||
-    hostname.includes('localhost')
-  ) {
-    return 'pegatto_superadmin';
-  }
-  const parts = hostname.split('.');
-  if (parts.length > 2 && parts[0] !== 'www' && parts[0] !== 'superadmin') {
-    return parts[0];
-  }
-  return 'pegatto_superadmin';
-}
+import { getTenantName, normalizeApiUrl } from './tenant';
+export { getTenantName, normalizeApiUrl } from './tenant';
 
-// Base API URL
-export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001';
+// Base API URL (lazy-safe at module load; actual requests strictly require NEXT_PUBLIC_API_URL)
+export const BASE_URL = normalizeApiUrl(undefined, true);
 export const SHOW_ALL_MENUS = true;
 
 /**
  * Generic Fetcher function designed for REST queries following:
  * [main backend url] / [tenant] / [backend path] / [endpoint]
- * e.g. http://127.0.0.1:8001/pegatto_superadmin/superadmin/SubscriptionInsightsAPI/
+ * e.g. /crmfarmsa/superadmin/SubscriptionInsightsAPI/
  */
 export async function fetchFromApi<T = any>(endpoint: string, options?: RequestInit): Promise<T> {
   const token =
     typeof window !== 'undefined'
       ? localStorage.getItem('token') || localStorage.getItem('accesstoken') || localStorage.getItem('access_token')
       : null;
-  const tenant = getTenantName() || 'pegatto_superadmin';
+  const tenant = getTenantName();
 
   const headers = new Headers(options?.headers);
   if (options?.body && !headers.has('Content-Type') && !(typeof FormData !== 'undefined' && options.body instanceof FormData)) {
@@ -56,7 +39,7 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
   headers.set('Accept', 'application/json');
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;
-  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+  const primaryHost = normalizeApiUrl();
 
   const makeRequest = async (host: string) => {
     const url = `${host}/${tenant}/${cleanEndpoint}`;
@@ -67,7 +50,12 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
     });
   };
 
-  let res: Response = await makeRequest(primaryHost);
+  let res: Response;
+  try {
+    res = await makeRequest(primaryHost);
+  } catch (err: any) {
+    throw err;
+  }
 
   if (!res.ok) {
     if (res.status === 401 && !cleanEndpoint.includes('token/refresh') && typeof window !== 'undefined') {
@@ -98,7 +86,7 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
     } catch {
       try {
         errorDetail = await res.clone().text();
-      } catch {}
+      } catch { }
     }
 
     throw new Error(`API error (${res.status}): ${errorDetail || res.statusText}`);
@@ -127,8 +115,8 @@ export interface LoginResponse {
  * Calls: [main backend url] / [tenant] / useradmin/login/
  */
 export async function loginSuperAdminApi(username: string, password: string): Promise<LoginResponse> {
-  const tenant = getTenantName() || 'pegatto_superadmin';
-  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+  const tenant = getTenantName();
+  const primaryHost = normalizeApiUrl();
 
   const payload = JSON.stringify({ username, password });
   const headers = {
@@ -146,7 +134,7 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
     });
   };
 
-  let res: Response = await tryLogin(primaryHost);
+  const res = await tryLogin(primaryHost);
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -162,8 +150,8 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
  * Calls: [main backend url] / [tenant] / useradmin/UserCRUD_GET/?username=[username]
  */
 export async function getUserDetailsApi(username: string, token: string): Promise<any> {
-  const tenant = getTenantName() || 'pegatto_superadmin';
-  const primaryHost = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
+  const tenant = getTenantName();
+  const primaryHost = normalizeApiUrl();
 
   const headers = {
     'Content-Type': 'application/json',
