@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { fetchTaxDropdownAccounts } from '@/service/api/taxMastersApi';
 
 import { useSettingsTenant } from './SettingsTenant';
-import { useSettingsTenant } from './SettingsTenant';
 
 interface SettingsMasterHeaderProps {
   breadcrumbs: string[];
