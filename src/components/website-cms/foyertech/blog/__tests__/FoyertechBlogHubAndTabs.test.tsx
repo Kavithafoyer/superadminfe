@@ -321,6 +321,18 @@ describe('blogHelpers', () => {
         'Fallback error',
       ),
     ).toBe('Category is referenced by 4 posts.');
+
+    expect(
+      getFoyertechBlogApiErrorMessage(
+        {
+          status: 404,
+          data: '<!DOCTYPE html><html lang="en"><head><title>Page not found at /pegatto_superadmin/foyertech-cms/admin/blog/posts/</title></head><body><h1>404</h1></body></html>',
+        },
+        'Failed to load blog articles.',
+      ),
+    ).toBe(
+      'Failed to load blog articles. (HTTP 404: Page not found at /pegatto_superadmin/foyertech-cms/admin/blog/posts/)',
+    );
   });
 
   it('emits 3-state revalidation toasts and additional IndexNow warning when indexnow.error is set', () => {

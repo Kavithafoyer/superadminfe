@@ -164,12 +164,28 @@ export function extractBlogFieldErrors(error: unknown): Record<string, string> {
   return result;
 }
 
+function summarizeHtmlErrorBody(html: string, status: unknown, fallback: string): string {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch?.[1]?.replace(/\s+/g, ' ').trim();
+  const statusLabel =
+    typeof status === 'number' || (typeof status === 'string' && status.trim())
+      ? `HTTP ${String(status).trim()}`
+      : '';
+  const detail = [statusLabel, title].filter(Boolean).join(': ');
+  return detail ? `${fallback} (${detail})` : fallback;
+}
+
 /** Extract a human-readable error message from RTK Query / DRF error payloads. */
 export function getFoyertechBlogApiErrorMessage(error: unknown, fallback: string): string {
   if (!error || typeof error !== 'object') return fallback;
+  const status = 'status' in error ? (error as { status?: unknown }).status : undefined;
   if ('data' in error && error.data !== undefined && error.data !== null) {
     if (typeof error.data === 'string' && error.data.trim()) {
-      return error.data.trim();
+      const trimmed = error.data.trim();
+      if (/^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) {
+        return summarizeHtmlErrorBody(trimmed, status, fallback);
+      }
+      return trimmed;
     }
     if (typeof error.data === 'object' && !Array.isArray(error.data)) {
       const data = error.data as Record<string, unknown>;
