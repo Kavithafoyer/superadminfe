@@ -4553,6 +4553,59 @@ export const superAdminApi = baseApi.injectEndpoints({
       },
       providesTags: ["ProductMasters"],
     }),
+    getProductStatusLookup: builder.query<
+      Array<{ label: string; value: string }>,
+      void
+    >({
+      query: () => "useradmin/Userlookuplist/",
+      transformResponse: (res: any) => {
+        const raw = res?.data ?? res?.results ?? res;
+        if (Array.isArray(raw)) {
+          const match = raw.find(
+            (item: any) =>
+              typeof item?.Lookupname === "string" &&
+              /categories\s*status/i.test(item.Lookupname),
+          );
+          if (match && Array.isArray(match.Values) && match.Values.length > 0) {
+            const mapped = match.Values.map((v: any) =>
+              typeof v === "object" && v !== null
+                ? {
+                    label: String(v.label ?? v.value ?? v.name ?? ""),
+                    value: String(v.value ?? v.label ?? v.name ?? ""),
+                  }
+                : { label: String(v), value: String(v) },
+            ).filter((x: { label: string; value: string }) => x.value);
+            if (mapped.length > 0) return mapped;
+          }
+        }
+        return [
+          { label: "Active", value: "Active" },
+          { label: "Inactive", value: "Inactive" },
+        ];
+      },
+    }),
+    getProductLifecycleStageLookup: builder.query<string[], void>({
+      query: () => "useradmin/Userlookuplist/",
+      transformResponse: (res: any) => {
+        const raw = res?.data ?? res?.results ?? res;
+        if (Array.isArray(raw)) {
+          const match = raw.find(
+            (item: any) =>
+              typeof item?.Lookupname === "string" &&
+              /lifecycle\s*stage/i.test(item.Lookupname),
+          );
+          if (match && Array.isArray(match.Values) && match.Values.length > 0) {
+            const mapped = match.Values.map((v: any) =>
+              typeof v === "object"
+                ? String(v.value ?? v.label ?? v.name ?? "")
+                : String(v),
+            ).filter(Boolean);
+            if (mapped.length > 0) return mapped;
+          }
+        }
+        return ["General Availability", "Early Access", "Beta", "Deprecated"];
+      },
+    }),
     getProductMasterById: builder.query<any, string | number>({
       query: (id) => `superadmin/ProductMasterCRUD/?id=${id}`,
       transformResponse: (res: any) => res?.data || res,
@@ -6181,6 +6234,8 @@ export const {
   useGetProductMasterPaginatedQuery,
   useGetProductMasterLookupsQuery,
   useGetStatusLookupQuery,
+  useGetProductStatusLookupQuery,
+  useGetProductLifecycleStageLookupQuery,
   useGetProductEditionLookupsQuery,
   useGetPlanLookupsQuery,
   useFilterProductMasterQuery,

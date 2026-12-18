@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useGetEditionProductCategoriesQuery, useGetEditionProductQuery, useGetEditionProductsQuery, useGetProductEditionsQuery, type EditionProduct, type EditionProductCategory } from '@/service/api/productEditionApi';
-import { useCreateProductMasterMutation, useGetStatusLookupQuery } from '@/service/api/superAdminService';
+import { useCreateProductMasterMutation, useGetProductLifecycleStageLookupQuery, useGetProductStatusLookupQuery } from '@/service/api/superAdminService';
 import { Field, apiError } from '../addons/PricingWorkspace';
 import { INITIAL_PRODUCTS } from './productData';
 import { IsometricBoxIcon } from './ProductIcons';
@@ -138,7 +138,9 @@ export function ProductWorkspace({ heading = defaultHeading, productScopedParams
   const loading = catalog.isLoading || catalog.isFetching || detail.isFetching;
   const [dialog, setDialog] = useState<'create' | 'help' | null>(null);
   const [createProductApi, creatingProduct] = useCreateProductMasterMutation();
-  const { data: statusLookupData } = useGetStatusLookupQuery();
+  const { data: statusLookupData } = useGetProductStatusLookupQuery();
+  const { data: lifecycleStages = ['General Availability', 'Early Access', 'Beta', 'Deprecated'] } =
+    useGetProductLifecycleStageLookupQuery();
   const [error, setError] = useState('');
   const [newProductForm, setNewProductForm] = useState({
     product_name: '',
@@ -317,12 +319,7 @@ export function ProductWorkspace({ heading = defaultHeading, productScopedParams
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="font-semibold text-slate-700">Category <span className="text-red-500">*</span></label>
-                <button type="button" onClick={() => router.push('/products/category')} className="text-[10px] text-[#6222cc] hover:underline font-medium cursor-pointer">
-                  Manage Categories
-                </button>
-              </div>
+              <label className="font-semibold text-slate-700">Category <span className="text-red-500">*</span></label>
               <div className="relative">
                 <select
                   value={newProductForm.category}
@@ -395,14 +392,20 @@ export function ProductWorkspace({ heading = defaultHeading, productScopedParams
               <label className="font-semibold text-slate-700">Lifecycle Stage</label>
               <div className="relative">
                 <select
-                  value={newProductForm.lifecycle_stage}
+                  value={newProductForm.lifecycle_stage || lifecycleStages[0] || 'General Availability'}
                   onChange={(e) => setNewProductForm({ ...newProductForm, lifecycle_stage: e.target.value })}
-                  className="w-full h-8.5 appearance-none px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
+                  className="w-full h-8.5 appearance-none px-2.5 text-xs bg-white border-slate-200 border rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                 >
-                  <option value="General Availability">General Availability</option>
-                  <option value="Early Access">Early Access</option>
-                  <option value="Beta">Beta</option>
-                  <option value="Deprecated">Deprecated</option>
+                  {Array.from(
+                    new Set([
+                      ...lifecycleStages,
+                      ...(newProductForm.lifecycle_stage ? [newProductForm.lifecycle_stage] : []),
+                    ]),
+                  ).map((stage) => (
+                    <option key={stage} value={stage}>
+                      {stage}
+                    </option>
+                  ))}
                 </select>
                 <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>

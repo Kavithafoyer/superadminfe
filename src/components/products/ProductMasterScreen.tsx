@@ -67,7 +67,8 @@ import {
   useGetProductCategoryListQuery,
   useGetProductMasterPaginatedQuery,
   useGetProductMasterLookupsQuery,
-  useGetStatusLookupQuery,
+  useGetProductStatusLookupQuery,
+  useGetProductLifecycleStageLookupQuery,
   useFilterProductMasterQuery,
   useCreateProductMasterMutation,
   useUpdateProductMasterMutation,
@@ -122,12 +123,13 @@ function mapProductMasterDto(dto: any): InitialProductConfig {
   const code = dto.Product_Code || dto.Product_Id || '';
   const name = dto.Product_Name || code || 'Untitled Product';
   const category = dto.Category || 'General';
-  const status: InitialProductConfig['status'] =
-    dto.Status && ['Active', 'Inactive', 'Draft', 'Under Review', 'Archived'].includes(dto.Status)
-      ? dto.Status
+  const status = (
+    dto.Status
+      ? String(dto.Status)
       : dto.Is_Active === false
         ? 'Inactive'
-        : 'Active';
+        : 'Active'
+  ) as InitialProductConfig['status'];
 
   return {
     id: String(dto.id),
@@ -175,7 +177,7 @@ function newProductDraft(): Partial<InitialProductConfig> {
     product_name: '',
     product_code: '',
     category: 'Education',
-    status: 'Draft',
+    status: 'Active',
     short_description: '',
     description: '',
     current_version: 'v1.0.0',
@@ -249,7 +251,9 @@ export function ProductMasterScreen({
   const { data: statusOptions = [
     { label: 'Active', value: 'Active' },
     { label: 'Inactive', value: 'Inactive' },
-  ] } = useGetStatusLookupQuery();
+  ] } = useGetProductStatusLookupQuery();
+  const { data: lifecycleStages = ['General Availability', 'Early Access', 'Beta', 'Deprecated'] } =
+    useGetProductLifecycleStageLookupQuery();
   const [createProductApi, { isLoading: isCreating }] = useCreateProductMasterMutation();
   const [updateProductApi, { isLoading: isUpdating }] = useUpdateProductMasterMutation();
   const [deleteProductApi, { isLoading: isDeleting }] = useDeleteProductMasterMutation();
@@ -469,7 +473,7 @@ export function ProductMasterScreen({
       product_name: '',
       product_code: '',
       category: liveCategoryNames[0] || 'Education',
-      status: 'Draft',
+      status: statusOptions[0]?.value || 'Active',
       short_description: '',
       description: '',
       current_version: 'v1.0.0',
@@ -547,8 +551,8 @@ export function ProductMasterScreen({
       Product_Code: productForm.product_code.trim().toUpperCase(),
       Category: productForm.category || 'Education',
       ...(matchedCat?.id ? { Category_id: matchedCat.id } : {}),
-      Status: productForm.status || 'Active',
-      Is_Active: true,
+      Status: productForm.status || statusOptions[0]?.value || 'Active',
+      Is_Active: (productForm.status || statusOptions[0]?.value || 'Active') !== 'Inactive',
       Description: productForm.short_description || '',
       Detailed_Description: productForm.description || '',
       Current_version: productForm.current_version || 'v1.0.0',
@@ -1223,18 +1227,9 @@ export function ProductMasterScreen({
                 {/* Row 2: Category & Status */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="font-semibold text-slate-700">
-                        Category <span className="text-red-500">*</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => router.push('/products/category')}
-                        className="text-[10px] text-[#6222cc] hover:underline font-medium cursor-pointer"
-                      >
-                        Manage Categories
-                      </button>
-                    </div>
+                    <label className="font-semibold text-slate-700">
+                      Category <span className="text-red-500">*</span>
+                    </label>
                     <div className="relative">
                       <select
                         value={productForm.category || 'Education'}
@@ -1277,7 +1272,7 @@ export function ProductMasterScreen({
                     </label>
                     <div className="relative">
                       <select
-                        value={productForm.status || 'Active'}
+                        value={productForm.status || statusOptions[0]?.value || 'Active'}
                         onChange={(e) =>
                           setProductForm({
                             ...productForm,
@@ -1286,7 +1281,10 @@ export function ProductMasterScreen({
                         }
                         className="w-full h-8.5 appearance-none pl-7 pr-3 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                       >
-                        {statusOptions.map((opt) => (
+                        {(productForm.status && !statusOptions.some((o) => o.value === productForm.status)
+                          ? [...statusOptions, { label: productForm.status, value: productForm.status }]
+                          : statusOptions
+                        ).map((opt) => (
                           <option key={opt.value} value={opt.value}>{opt.label}</option>
                         ))}
                       </select>
@@ -1363,16 +1361,22 @@ export function ProductMasterScreen({
                     </label>
                     <div className="relative">
                       <select
-                        value={productForm.lifecycle_stage || 'General Availability'}
+                        value={productForm.lifecycle_stage || lifecycleStages[0] || 'General Availability'}
                         onChange={(e) =>
                           setProductForm({ ...productForm, lifecycle_stage: e.target.value })
                         }
                         className="w-full h-8.5 appearance-none px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
                       >
-                        <option value="General Availability">General Availability</option>
-                        <option value="Early Access">Early Access</option>
-                        <option value="Beta">Beta</option>
-                        <option value="Deprecated">Deprecated</option>
+                        {Array.from(
+                          new Set([
+                            ...lifecycleStages,
+                            ...(productForm.lifecycle_stage ? [productForm.lifecycle_stage] : []),
+                          ]),
+                        ).map((stage) => (
+                          <option key={stage} value={stage}>
+                            {stage}
+                          </option>
+                        ))}
                       </select>
                       <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>

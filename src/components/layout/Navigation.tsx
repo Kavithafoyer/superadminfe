@@ -166,27 +166,26 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Product Editions',
             path: '/products/editions',
           },
-          // Hidden from top-level Product Management (moved under Platform Configuration)
-          // {
-          //   label: 'Module Master',
-          //   path: '/products/modules',
-          // },
+          {
+            label: 'Module Master',
+            path: '/products/modules',
+          },
           // {
           //   label: 'Feature Master',
           //   path: '/products/features',
           // },
-          // {
-          //   label: 'Plans & Pricing',
-          //   path: '/products/plans-pricing',
-          // },
+          {
+            label: 'Plans & Pricing',
+            path: '/products/plans-pricing',
+          },
           {
             label: 'Free Core Configuration',
             path: '/products/configuration',
           },
-          // {
-          //   label: 'Trial Configuration',
-          //   path: '/products/trial-configuration',
-          // },
+          {
+            label: 'Trial Configuration',
+            path: '/products/trial-configuration',
+          },
           // {
           //   label: 'Product Releases',
           //   path: '/products/releases',
@@ -195,18 +194,18 @@ export const getMenuGroups = (): MenuSection[] => [
           //   label: 'Feature Mapping',
           //   path: '/products/feature-mapping',
           // },
-          // {
-          //   label: 'Product Pricing',
-          //   path: '/products/pricing',
-          // },
-          // {
-          //   label: 'Free & Paid Plans',
-          //   path: '/products/free-paid-plans',
-          // },
-          // {
-          //   label: 'License & Entitlements',
-          //   path: '/products/license-entitlements',
-          // },
+          {
+            label: 'Product Pricing',
+            path: '/products/pricing',
+          },
+          {
+            label: 'Free & Paid Plans',
+            path: '/products/free-paid-plans',
+          },
+          {
+            label: 'License & Entitlements',
+            path: '/products/license-entitlements',
+          },
         ],
       },
     ],
