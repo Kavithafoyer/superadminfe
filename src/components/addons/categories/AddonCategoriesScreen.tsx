@@ -50,6 +50,7 @@ import {
 } from '@/service/api/addonCategoryApi';
 import { useGetMarketplaceAddonsQuery } from '@/service/api/marketplaceAddonApi';
 import type { CategoryRecord } from '../types';
+
 import { CategoryIcon, categoryIcons } from './categoryIcons';
 import { CategoryOverviewDialog } from './CategoryOverviewDialog';
 
