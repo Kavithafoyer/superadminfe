@@ -275,6 +275,7 @@ export function FoyertechTagsTab() {
                         type="button"
                         variant="outline"
                         size="xs"
+                        aria-label={`Edit ${tag.name}`}
                         onClick={() => openEditDrawer(tag)}
                         className="border-border text-foreground"
                       >
@@ -285,6 +286,7 @@ export function FoyertechTagsTab() {
                         type="button"
                         variant="outline"
                         size="xs"
+                        aria-label={`Delete ${tag.name}`}
                         onClick={() => setTagToDelete(tag)}
                         className="border-border text-destructive hover:bg-destructive/10 hover:text-destructive"
                       >

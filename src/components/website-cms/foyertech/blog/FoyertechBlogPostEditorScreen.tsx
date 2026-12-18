@@ -153,6 +153,68 @@ const SETTINGS_ERROR_FIELDS = new Set([
   'cta',
 ]);
 
+const FAQ_ITEM_ERROR_PATTERN = /^faq_items\.(\d+)\.(.+)$/;
+
+function remapFaqErrorsAfterMove(
+  prev: Record<string, string>,
+  fromIndex: number,
+  toIndex: number,
+): Record<string, string> {
+  let changed = false;
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(prev)) {
+    const match = FAQ_ITEM_ERROR_PATTERN.exec(key);
+    if (!match) {
+      next[key] = value;
+      continue;
+    }
+    const idx = Number(match[1]);
+    const field = match[2];
+    if (idx === fromIndex) {
+      next[`faq_items.${toIndex}.${field}`] = value;
+      changed = true;
+    } else if (idx === toIndex) {
+      next[`faq_items.${fromIndex}.${field}`] = value;
+      changed = true;
+    } else {
+      next[key] = value;
+    }
+  }
+  return changed ? next : prev;
+}
+
+function remapFaqErrorsAfterRemove(
+  prev: Record<string, string>,
+  removedIndex: number,
+): Record<string, string> {
+  let changed = false;
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(prev)) {
+    if (key === 'faq_items') {
+      changed = true;
+      continue;
+    }
+    const match = FAQ_ITEM_ERROR_PATTERN.exec(key);
+    if (!match) {
+      next[key] = value;
+      continue;
+    }
+    const idx = Number(match[1]);
+    const field = match[2];
+    if (idx === removedIndex) {
+      changed = true;
+      continue;
+    }
+    if (idx > removedIndex) {
+      next[`faq_items.${idx - 1}.${field}`] = value;
+      changed = true;
+    } else {
+      next[key] = value;
+    }
+  }
+  return changed ? next : prev;
+}
+
 function resolveErrorTab(key: string): EditorTabValue | null {
   if (CONTENT_ERROR_FIELDS.has(key) || key.startsWith('faq_items.')) {
     return 'content';
@@ -284,6 +346,7 @@ export function FoyertechBlogPostEditorScreen({
   const categorySelectId = useId();
   const authorSelectId = useId();
   const ctaFieldIdPrefix = useId();
+  const faqFieldIdPrefix = useId();
 
   const postQuery = useGetFoyertechBlogPostQuery(postId ?? 0, {
     skip: !hasValidEditId,
@@ -297,6 +360,7 @@ export function FoyertechBlogPostEditorScreen({
 
   const isSaving = isCreating || isUpdating;
   const loadedPost = hasValidEditId ? postQuery.data : undefined;
+  const hydratedPostIdRef = useRef<number | null>(loadedPost?.id ?? null);
   const hydratedKeyRef = useRef<string | null>(buildPostHydrationKey(loadedPost));
 
   const [activeTab, setActiveTab] = useState<EditorTabValue>('content');
@@ -304,6 +368,8 @@ export function FoyertechBlogPostEditorScreen({
     Boolean(loadedPost?.slug),
   );
   const [isDirty, setIsDirty] = useState(false);
+  const isDirtyRef = useRef(isDirty);
+  isDirtyRef.current = isDirty;
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -433,7 +499,13 @@ export function FoyertechBlogPostEditorScreen({
   useEffect(() => {
     if (!loadedPost) return;
     const nextKey = buildPostHydrationKey(loadedPost);
-    if (nextKey === hydratedKeyRef.current) return;
+    const isInitialForPost = hydratedPostIdRef.current !== loadedPost.id;
+    if (!isInitialForPost) {
+      if (nextKey === hydratedKeyRef.current || isDirtyRef.current) {
+        return;
+      }
+    }
+    hydratedPostIdRef.current = loadedPost.id;
     hydratedKeyRef.current = nextKey;
     applyPostSnapshot(loadedPost);
   }, [loadedPost]);
@@ -544,13 +616,14 @@ export function FoyertechBlogPostEditorScreen({
       next.splice(target, 0, moved);
       return next;
     });
+    setFieldErrors((prev) => remapFaqErrorsAfterMove(prev, index, target));
     setIsDirty(true);
   }
 
   function handleRemoveFaq(index: number) {
     setFaqItems((prev) => prev.filter((_, idx) => idx !== index));
+    setFieldErrors((prev) => remapFaqErrorsAfterRemove(prev, index));
     setIsDirty(true);
-    clearFieldError('faq_items');
   }
 
   function buildPayload(targetStatus: FoyertechBlogPostStatus): FoyertechBlogPostPayload {
@@ -595,17 +668,22 @@ export function FoyertechBlogPostEditorScreen({
       if (hasValidEditId && postId !== undefined) {
         const wasPublished = loadedPost?.status === 'published';
         const res = await updatePost({ id: postId, body: payload }).unwrap();
+        hydratedPostIdRef.current = res.id;
         hydratedKeyRef.current = buildPostHydrationKey(res);
         applyPostSnapshot(res);
+        setStatus(res.status ?? targetStatus);
         const message =
           targetStatus === 'published'
             ? wasPublished
               ? 'Article updated.'
               : 'Article published.'
-            : 'Draft saved.';
+            : wasPublished
+              ? 'Article unpublished and saved as draft.'
+              : 'Draft saved.';
         showBlogRevalidationToast(res, message);
       } else {
         const res = await createPost(payload).unwrap();
+        setStatus(res.status ?? targetStatus);
         setIsDirty(false);
         const message =
           targetStatus === 'published' ? 'Article published.' : 'Draft saved.';
@@ -722,22 +800,28 @@ export function FoyertechBlogPostEditorScreen({
     );
   }
 
+  const persistedStatus: FoyertechBlogPostStatus = loadedPost?.status ?? 'draft';
+  const isCurrentlyPublished = persistedStatus === 'published';
+  const persistedSlug = loadedPost?.slug.trim() ?? '';
+  const canViewOnSite = Boolean(loadedPost && isCurrentlyPublished && persistedSlug.length > 0);
+  const liveSiteUrl = `${FOYERTECH_SITE_URL}/blog/${persistedSlug}`;
+
   const trimmedSlug = slug.trim();
-  const canViewOnSite = status === 'published' && trimmedSlug.length > 0;
-  const liveSiteUrl = `${FOYERTECH_SITE_URL}/blog/${trimmedSlug || 'post-slug'}`;
+  const previewSiteUrl = `${FOYERTECH_SITE_URL}/blog/${trimmedSlug || 'post-slug'}`;
   const serpTitle = metaTitle.trim() || title.trim() || 'Untitled Article';
-  const serpUrl = canonicalUrl.trim() || liveSiteUrl;
+  const serpUrl = canonicalUrl.trim() || previewSiteUrl;
   const serpDescription =
     metaDescription.trim() ||
     excerpt.trim() ||
     'Add a meta description or excerpt to preview how this article appears in search results.';
-  const showSaveChanges = isEditMode && status === 'published';
+  const showSaveChanges = isEditMode && isCurrentlyPublished;
+  const hasPendingStatusChange = status !== persistedStatus;
 
   return (
     <section className="space-y-6">
       <CmsPageHeader
         title={isEditMode ? title || 'Edit Article' : 'New Article'}
-        badge={status === 'published' ? 'Published' : 'Draft'}
+        badge={isCurrentlyPublished ? 'Published' : 'Draft'}
         breadcrumbs={[
           { label: 'Website CMS' },
           { label: 'Foyertech Website', href: backHref },
@@ -822,11 +906,25 @@ export function FoyertechBlogPostEditorScreen({
         }
       />
 
-      {isDirty ? (
-        <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400">
-          <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400">
-            Unsaved changes
-          </Badge>
+      {isDirty || hasPendingStatusChange ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-amber-600 dark:text-amber-400">
+          {isDirty ? (
+            <Badge
+              variant="outline"
+              className="border-amber-500/40 text-amber-600 dark:text-amber-400"
+            >
+              Unsaved changes
+            </Badge>
+          ) : null}
+          {hasPendingStatusChange ? (
+            <span className="text-muted-foreground">
+              Pending status:{' '}
+              <strong className="font-medium text-foreground">
+                {status === 'published' ? 'Published' : 'Draft'}
+              </strong>{' '}
+              (not saved yet)
+            </span>
+          ) : null}
         </div>
       ) : null}
 
@@ -1025,79 +1123,89 @@ export function FoyertechBlogPostEditorScreen({
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {faqItems.map((item, index) => (
-                    <div
-                      key={index}
-                      className="space-y-3 rounded-lg border border-border bg-muted/20 p-4"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-muted-foreground">
-                          FAQ #{index + 1}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            disabled={index === 0}
-                            aria-label={`Move FAQ ${index + 1} up`}
-                            onClick={() => handleMoveFaq(index, -1)}
-                          >
-                            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            disabled={index === faqItems.length - 1}
-                            aria-label={`Move FAQ ${index + 1} down`}
-                            onClick={() => handleMoveFaq(index, 1)}
-                          >
-                            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Remove FAQ ${index + 1}`}
-                            onClick={() => handleRemoveFaq(index)}
-                            className="text-destructive hover:text-destructive"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
+                  {faqItems.map((item, index) => {
+                    const questionId = `${faqFieldIdPrefix}-question-${index}`;
+                    const answerId = `${faqFieldIdPrefix}-answer-${index}`;
+                    return (
+                      <div
+                        key={index}
+                        className="space-y-3 rounded-lg border border-border bg-muted/20 p-4"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            FAQ #{index + 1}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={index === 0}
+                              aria-label={`Move FAQ ${index + 1} up`}
+                              onClick={() => handleMoveFaq(index, -1)}
+                            >
+                              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              disabled={index === faqItems.length - 1}
+                              aria-label={`Move FAQ ${index + 1} down`}
+                              onClick={() => handleMoveFaq(index, 1)}
+                            >
+                              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`Remove FAQ ${index + 1}`}
+                              onClick={() => handleRemoveFaq(index)}
+                              className="text-destructive hover:text-destructive"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label htmlFor={questionId} className="text-xs text-foreground">
+                            Question
+                          </Label>
+                          <Input
+                            id={questionId}
+                            value={item.question}
+                            onChange={(event) =>
+                              handleUpdateFaq(index, 'question', event.target.value)
+                            }
+                            placeholder="Enter question"
+                            aria-invalid={Boolean(fieldErrors[`faq_items.${index}.question`])}
+                            className="mb-0 border-border bg-background text-foreground"
+                          />
+                          <FieldError message={fieldErrors[`faq_items.${index}.question`]} />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <Label htmlFor={answerId} className="text-xs text-foreground">
+                            Answer
+                          </Label>
+                          <Textarea
+                            id={answerId}
+                            rows={2}
+                            value={item.answer}
+                            onChange={(event) =>
+                              handleUpdateFaq(index, 'answer', event.target.value)
+                            }
+                            placeholder="Enter answer"
+                            aria-invalid={Boolean(fieldErrors[`faq_items.${index}.answer`])}
+                            className="border-border bg-background text-foreground"
+                          />
+                          <FieldError message={fieldErrors[`faq_items.${index}.answer`]} />
                         </div>
                       </div>
-
-                      <div className="space-y-1.5">
-                        <Label className="text-xs text-foreground">Question</Label>
-                        <Input
-                          value={item.question}
-                          onChange={(event) =>
-                            handleUpdateFaq(index, 'question', event.target.value)
-                          }
-                          placeholder="Enter question"
-                          aria-invalid={Boolean(fieldErrors[`faq_items.${index}.question`])}
-                          className="mb-0 border-border bg-background text-foreground"
-                        />
-                        <FieldError message={fieldErrors[`faq_items.${index}.question`]} />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <Label className="text-xs text-foreground">Answer</Label>
-                        <Textarea
-                          rows={2}
-                          value={item.answer}
-                          onChange={(event) =>
-                            handleUpdateFaq(index, 'answer', event.target.value)
-                          }
-                          placeholder="Enter answer"
-                          aria-invalid={Boolean(fieldErrors[`faq_items.${index}.answer`])}
-                          className="border-border bg-background text-foreground"
-                        />
-                        <FieldError message={fieldErrors[`faq_items.${index}.answer`]} />
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </CardContent>

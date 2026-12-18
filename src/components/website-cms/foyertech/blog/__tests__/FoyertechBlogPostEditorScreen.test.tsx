@@ -768,4 +768,257 @@ describe('FoyertechBlogPostEditorScreen', () => {
     });
     expect(toast.success).toHaveBeenCalledWith('Article updated. Cache revalidated.');
   });
+
+  it('derives View on Site and header status from persisted server state, unpublishes via Save Draft, and preserves isDirty edits across background refetch', async () => {
+    const draftPost: FoyertechBlogPost = {
+      ...SAMPLE_POST,
+      id: 42,
+      status: 'draft',
+      slug: 'persisted-published-slug',
+      updated_at: '2026-12-12T08:00:00Z',
+    };
+
+    updatePostMock
+      .mockReturnValueOnce({
+        unwrap: () =>
+          Promise.resolve({
+            ...draftPost,
+            revalidation: { triggered: true, tags: ['blog'], error: null },
+          }),
+      })
+      .mockReturnValueOnce({
+        unwrap: () =>
+          Promise.resolve({
+            ...draftPost,
+            title: 'Draft Followup',
+            updated_at: '2026-12-12T09:00:00Z',
+            revalidation: { triggered: true, tags: ['blog'], error: null },
+          }),
+      });
+
+    vi.mocked(useGetFoyertechBlogPostQuery).mockReturnValue({
+      data: SAMPLE_POST,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: refetchPostMock,
+    } as never);
+
+    const { rerender } = render(
+      <FoyertechBlogPostEditorScreen mode="edit" postId={42} />,
+    );
+
+    // Edit slug locally and switch Status Select to Draft without saving -> View on Site MUST still point to persisted slug
+    fireEvent.change(screen.getByLabelText(/^slug/i), {
+      target: { value: 'unsaved-broken-slug' },
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /settings/i }));
+    const statusTrigger = screen.getByLabelText(/^status$/i);
+    fireEvent.click(statusTrigger);
+    const draftOption = await screen.findByRole('option', { name: 'Draft' });
+    fireEvent.pointerDown(draftOption);
+    fireEvent.click(draftOption);
+
+    expect(screen.getByText(/pending status:/i)).toBeTruthy();
+
+    const viewLink = screen.getByRole('link', { name: /view on site/i });
+    expect(viewLink.getAttribute('href')).toBe(
+      'https://foyertech.com/blog/enterprise-ai-workflow-guide',
+    );
+    expect(screen.getByRole('button', { name: /save changes/i })).toBeTruthy();
+
+    // Background RTK Query refetch with newer updated_at must NOT overwrite unsaved edits while isDirty is true
+    fireEvent.click(screen.getByRole('tab', { name: /^content$/i }));
+    fireEvent.change(screen.getByLabelText(/^title/i), {
+      target: { value: 'Locally Edited Title' },
+    });
+
+    vi.mocked(useGetFoyertechBlogPostQuery).mockReturnValue({
+      data: {
+        ...SAMPLE_POST,
+        title: 'Stale Server Title From Refetch',
+        updated_at: '2026-12-11T15:00:00Z',
+      },
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: refetchPostMock,
+    } as never);
+    rerender(<FoyertechBlogPostEditorScreen mode="edit" postId={42} />);
+
+    expect((screen.getByLabelText(/^title/i) as HTMLInputElement).value).toBe(
+      'Locally Edited Title',
+    );
+
+    // Unpublish via Save Draft button -> emits unpublish toast and syncs persisted state when query updates
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
+    });
+
+    expect(updatePostMock).toHaveBeenCalledWith({
+      id: 42,
+      body: expect.objectContaining({ status: 'draft' }),
+    });
+    expect(toast.success).toHaveBeenCalledWith(
+      'Article unpublished and saved as draft. Cache revalidated.',
+    );
+
+    vi.mocked(useGetFoyertechBlogPostQuery).mockReturnValue({
+      data: draftPost,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+      refetch: refetchPostMock,
+    } as never);
+    rerender(<FoyertechBlogPostEditorScreen mode="edit" postId={42} />);
+
+    expect(screen.queryByRole('link', { name: /view on site/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /^publish$/i })).toBeTruthy();
+
+    // Save Draft on an already-draft post emits "Draft saved."
+    fireEvent.change(screen.getByLabelText(/^title/i), {
+      target: { value: 'Draft Followup' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
+    });
+
+    expect(toast.success).toHaveBeenCalledWith('Draft saved. Cache revalidated.');
+  });
+
+  it('supports Category/Author selects, MediaPickerField featured_image selection, and FAQ label/error remapping', async () => {
+    const secondCategory: FoyertechBlogCategory = {
+      ...SAMPLE_CATEGORIES[0],
+      id: 2,
+      name: 'Cloud Architecture',
+      slug: 'cloud-architecture',
+    };
+    const secondAuthor: FoyertechBlogAuthor = {
+      ...SAMPLE_AUTHORS[0],
+      id: 8,
+      name: 'Marcus Vance',
+      slug: 'marcus-vance',
+      email: 'marcus@foyertech.com',
+    };
+
+    vi.mocked(useGetFoyertechBlogCategoriesQuery).mockReturnValue({
+      data: [SAMPLE_CATEGORIES[0], secondCategory],
+      isLoading: false,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    } as never);
+    vi.mocked(useGetFoyertechBlogAuthorsQuery).mockReturnValue({
+      data: [SAMPLE_AUTHORS[0], secondAuthor],
+      isLoading: false,
+      isError: false,
+      error: undefined,
+      refetch: vi.fn(),
+    } as never);
+
+    createPostMock
+      .mockReturnValueOnce({
+        unwrap: () =>
+          Promise.reject({
+            status: 400,
+            data: {
+              faq_items: [
+                { question: ['First FAQ question error.'] },
+                { question: ['Second FAQ question error.'] },
+              ],
+            },
+          }),
+      })
+      .mockReturnValueOnce({
+        unwrap: () =>
+          Promise.resolve({
+            ...SAMPLE_POST,
+            id: 88,
+            status: 'draft',
+            revalidation: { triggered: true, tags: ['blog'], error: null },
+          }),
+      });
+
+    render(<FoyertechBlogPostEditorScreen mode="create" />);
+
+    fireEvent.change(screen.getByLabelText(/^title/i), {
+      target: { value: 'Settings & FAQ Verification' },
+    });
+
+    // Add 2 FAQs and verify unique htmlFor/id association on Question & Answer
+    const addFaqBtn = screen.getByRole('button', { name: /add faq/i });
+    fireEvent.click(addFaqBtn);
+    fireEvent.click(addFaqBtn);
+
+    const questionLabels = screen.getAllByLabelText('Question') as HTMLInputElement[];
+    const answerLabels = screen.getAllByLabelText('Answer') as HTMLTextAreaElement[];
+    expect(questionLabels).toHaveLength(2);
+    expect(answerLabels).toHaveLength(2);
+    expect(questionLabels[0].id).not.toBe(questionLabels[1].id);
+    expect(answerLabels[0].id).not.toBe(answerLabels[1].id);
+
+    // Trigger FAQ 400 validation errors, then reorder and remove to verify error remapping
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
+    });
+    expect(screen.getByText('First FAQ question error.')).toBeTruthy();
+    expect(screen.getByText('Second FAQ question error.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /move faq 1 down/i }));
+    fireEvent.click(screen.getByRole('button', { name: /remove faq 1/i }));
+    expect(screen.queryByText('Second FAQ question error.')).toBeNull();
+    expect(screen.getByText('First FAQ question error.')).toBeTruthy();
+
+    // Clear remaining FAQ error via input change
+    fireEvent.change(screen.getByLabelText('Question'), {
+      target: { value: 'Valid question?' },
+    });
+    expect(screen.queryByText('First FAQ question error.')).toBeNull();
+
+    // Switch to Settings & Linking tab: select Category, Author, and Featured Image via MediaPickerField
+    fireEvent.click(screen.getByRole('tab', { name: /settings/i }));
+
+    fireEvent.click(screen.getByLabelText(/^category$/i));
+    const categoryOption = await screen.findByRole('option', { name: 'Cloud Architecture' });
+    fireEvent.pointerDown(categoryOption);
+    fireEvent.click(categoryOption);
+
+    fireEvent.click(screen.getByLabelText(/^author$/i));
+    const authorOption = await screen.findByRole('option', { name: 'Marcus Vance' });
+    fireEvent.pointerDown(authorOption);
+    fireEvent.click(authorOption);
+
+    const chooseUploadButtons = screen.getAllByRole('button', { name: /choose \/ upload/i });
+    await act(async () => {
+      fireEvent.click(chooseUploadButtons[0]);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /select architecture-diagram\.webp/i }));
+    });
+    expect(screen.getByText('architecture-diagram.webp')).toBeTruthy();
+
+    // In create mode, even after selecting Published in Status dropdown, View on Site does not appear
+    fireEvent.click(screen.getByLabelText(/^status$/i));
+    const publishedOption = await screen.findByRole('option', { name: 'Published' });
+    fireEvent.pointerDown(publishedOption);
+    fireEvent.click(publishedOption);
+    expect(screen.queryByRole('link', { name: /view on site/i })).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /save draft/i }));
+    });
+
+    expect(createPostMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        category: 2,
+        author: 8,
+        featured_image: 55,
+        status: 'draft',
+      }),
+    );
+  });
 });

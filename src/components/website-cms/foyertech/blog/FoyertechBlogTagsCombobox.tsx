@@ -279,7 +279,7 @@ export function FoyertechBlogTagsCombobox({
                     ) : (
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
-                    {`+ Create "${trimmedQuery}"`}
+                    {`Create "${trimmedQuery}"`}
                   </Button>
                 </div>
               ) : null}

@@ -8,7 +8,7 @@ export default async function FoyertechEditBlogPostPage({
 }) {
   const { id } = await params;
   const numericId = /^\d+$/.test(id) ? Number(id) : NaN;
-  if (!Number.isInteger(numericId) || numericId <= 0) {
+  if (!Number.isSafeInteger(numericId) || numericId <= 0) {
     notFound();
   }
 

@@ -628,8 +628,7 @@ describe('Foyertech Blog Hub, Lists, Taxonomy, Authors, and Tags Combobox', () =
     expect(toast.success).toHaveBeenCalledWith('Created category "Case Studies". Cache revalidated.');
 
     // Delete 409 Conflict
-    const deleteButtons = screen.getAllByRole('button', { name: /^delete$/i });
-    fireEvent.click(deleteButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete AI Engineering' }));
     const confirmDelete = await screen.findByRole('button', { name: /^delete$/i });
     await act(async () => {
       fireEvent.click(confirmDelete);
@@ -665,7 +664,7 @@ describe('Foyertech Blog Hub, Lists, Taxonomy, Authors, and Tags Combobox', () =
     expect(screen.getByText('elena-rostova')).toBeTruthy();
 
     // Edit author -> MediaPickerField hydrated
-    fireEvent.click(screen.getAllByRole('button', { name: /^edit$/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Elena Rostova' }));
     expect(await screen.findByText('elena-avatar.webp')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/email/i), {
@@ -681,7 +680,7 @@ describe('Foyertech Blog Hub, Lists, Taxonomy, Authors, and Tags Combobox', () =
     fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
 
     // Delete 409 Conflict
-    fireEvent.click(screen.getAllByRole('button', { name: /^delete$/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Elena Rostova' }));
     const confirmDelete = await screen.findByRole('button', { name: /^delete$/i });
     await act(async () => {
       fireEvent.click(confirmDelete);
@@ -718,6 +717,8 @@ describe('Foyertech Blog Hub, Lists, Taxonomy, Authors, and Tags Combobox', () =
 
     expect(screen.getByText('AI Automation')).toBeTruthy();
     expect(screen.queryByText(/^#/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Edit AI Automation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete AI Automation' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText(/search tags/i), {
       target: { value: 'automation' },
@@ -787,7 +788,7 @@ describe('Foyertech Blog Hub, Lists, Taxonomy, Authors, and Tags Combobox', () =
     fireEvent.click(screen.getByRole('button', { name: /add tags/i }));
     const searchInput = await screen.findByLabelText(/search tags/i);
 
-    // Search new plain label "DevOps Pipelines" -> wait: let's test "AI Automation" when not matched
+    // Search new plain label "AI Automation" when not matched
     vi.mocked(useGetFoyertechBlogTagsQuery).mockReturnValue({
       data: [SAMPLE_TAGS[1]],
       isLoading: false,
@@ -798,7 +799,8 @@ describe('Foyertech Blog Hub, Lists, Taxonomy, Authors, and Tags Combobox', () =
     } as never);
 
     fireEvent.change(searchInput, { target: { value: '  AI Automation  ' } });
-    const createBtn = await screen.findByRole('button', { name: /create "ai automation"/i });
+    const createBtn = await screen.findByRole('button', { name: 'Create "AI Automation"' });
+    expect(createBtn.textContent).toBe('Create "AI Automation"');
 
     await act(async () => {
       fireEvent.click(createBtn);

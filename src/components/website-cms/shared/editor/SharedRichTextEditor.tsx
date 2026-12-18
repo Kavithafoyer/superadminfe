@@ -257,6 +257,22 @@ export function SharedRichTextEditor({
 
   useEffect(() => {
     if (!editor) return;
+    const attributes: Record<string, string> = {
+      'aria-label': label || 'Rich text content',
+    };
+    if (error) {
+      attributes['aria-invalid'] = 'true';
+      attributes['aria-describedby'] = errorId;
+    }
+    editor.setOptions({
+      editorProps: {
+        attributes,
+      },
+    });
+  }, [editor, label, error, errorId]);
+
+  useEffect(() => {
+    if (!editor) return;
     const incoming = value || '';
     if (incoming === lastEmittedHtmlRef.current) return;
     const currentNormalized = normalizeEditorHtml(editor.getHTML());
@@ -372,6 +388,7 @@ export function SharedRichTextEditor({
         alt: media.alt || media.filename,
       })
       .run();
+    setImageModalOpen(false);
   }
 
   return (

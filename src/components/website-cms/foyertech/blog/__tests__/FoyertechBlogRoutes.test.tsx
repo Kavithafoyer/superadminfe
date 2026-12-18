@@ -77,7 +77,7 @@ describe('Foyertech Blog App Router pages', () => {
     expect(editor.getAttribute('data-post-id')).toBe('12');
   });
 
-  it.each(['abc', '0', '-5', '12abc'])(
+  it.each(['abc', '0', '-5', '12abc', '99999999999999999999'])(
     'invokes notFound() for invalid post id "%s"',
     async (invalidId) => {
       await expect(

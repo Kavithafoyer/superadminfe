@@ -245,6 +245,96 @@ describe('SharedRichTextEditor', () => {
     );
   });
 
+  it('syncs aria-invalid and aria-describedby dynamically when error prop toggles and closes media modal onSelect', async () => {
+    const onChange = vi.fn();
+    const renderMediaPicker = ({
+      open,
+      onSelect,
+    }: {
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+      onSelect: (media: RichTextMediaSelection) => void;
+    }) =>
+      open ? (
+        <div data-testid="auto-close-picker">
+          <button
+            type="button"
+            onClick={() =>
+              onSelect({
+                url: 'https://cdn.example.com/auto-close.webp',
+                alt: 'Auto close',
+                filename: 'auto-close.webp',
+              })
+            }
+          >
+            Pick Image Without Calling onOpenChange
+          </button>
+        </div>
+      ) : null;
+
+    const { rerender } = render(
+      <SharedRichTextEditor
+        label="Article Body"
+        value="<p>Content</p>"
+        onChange={onChange}
+        renderMediaPicker={renderMediaPicker}
+      />,
+    );
+
+    await waitFor(() => {
+      const proseMirror = document.querySelector('.shared-prose .ProseMirror');
+      expect(proseMirror).toBeTruthy();
+      expect(proseMirror?.getAttribute('aria-invalid')).toBeNull();
+    });
+
+    rerender(
+      <SharedRichTextEditor
+        label="Article Body"
+        value="<p>Content</p>"
+        onChange={onChange}
+        error="Content is required."
+        renderMediaPicker={renderMediaPicker}
+      />,
+    );
+
+    await waitFor(() => {
+      const proseMirror = document.querySelector('.shared-prose .ProseMirror');
+      expect(proseMirror?.getAttribute('aria-invalid')).toBe('true');
+      expect(proseMirror?.getAttribute('aria-describedby')).toBeTruthy();
+    });
+
+    rerender(
+      <SharedRichTextEditor
+        label="Article Body"
+        value="<p>Content</p>"
+        onChange={onChange}
+        renderMediaPicker={renderMediaPicker}
+      />,
+    );
+
+    await waitFor(() => {
+      const proseMirror = document.querySelector('.shared-prose .ProseMirror');
+      expect(proseMirror?.getAttribute('aria-invalid')).toBeNull();
+      expect(proseMirror?.getAttribute('aria-describedby')).toBeNull();
+    });
+
+    // Open media picker and confirm onSelect closes modal automatically
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Insert Image' }));
+    });
+    expect(screen.getByTestId('auto-close-picker')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Pick Image Without Calling onOpenChange' }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('auto-close-picker')).toBeNull();
+    });
+  });
+
   it('disables Insert Image button safely without throwing when renderMediaPicker is omitted', async () => {
     render(<SharedRichTextEditor value="<p>No media picker</p>" onChange={vi.fn()} />);
 

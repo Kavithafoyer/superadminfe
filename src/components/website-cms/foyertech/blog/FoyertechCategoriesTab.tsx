@@ -311,6 +311,7 @@ export function FoyertechCategoriesTab() {
                         type="button"
                         variant="outline"
                         size="xs"
+                        aria-label={`Edit ${category.name}`}
                         onClick={() => openEditDrawer(category)}
                         className="border-border text-foreground"
                       >
@@ -321,6 +322,7 @@ export function FoyertechCategoriesTab() {
                         type="button"
                         variant="outline"
                         size="xs"
+                        aria-label={`Delete ${category.name}`}
                         onClick={() => setCategoryToDelete(category)}
                         className="border-border text-destructive hover:bg-destructive/10 hover:text-destructive"
                       >

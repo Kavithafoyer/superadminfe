@@ -409,6 +409,7 @@ export function FoyertechAuthorsTab() {
                           type="button"
                           variant="outline"
                           size="xs"
+                          aria-label={`Edit ${author.name}`}
                           onClick={() => openEditDrawer(author)}
                           className="border-border text-foreground"
                         >
@@ -419,6 +420,7 @@ export function FoyertechAuthorsTab() {
                           type="button"
                           variant="outline"
                           size="xs"
+                          aria-label={`Delete ${author.name}`}
                           onClick={() => setAuthorToDelete(author)}
                           className="border-border text-destructive hover:bg-destructive/10 hover:text-destructive"
                         >

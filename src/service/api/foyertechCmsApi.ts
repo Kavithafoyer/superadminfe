@@ -771,12 +771,11 @@ export const foyertechCmsApi = baseApi
       FoyertechBlogPostListResponse,
       FoyertechBlogPostListParams | void
     >({
-      query: (params) => {
-        const qs = buildFoyertechBlogPostsQueryParams(params ?? undefined);
-        return qs
-          ? `${CMS_ADMIN_BASE}/blog/posts/?${qs}`
-          : `${CMS_ADMIN_BASE}/blog/posts/`;
-      },
+      query: (params) =>
+        withQueryParams(
+          `${CMS_ADMIN_BASE}/blog/posts/`,
+          params ? { ...params } : undefined,
+        ),
       providesTags: (result) =>
         blogListTags("FoyertechBlogPosts", result?.results),
     }),
