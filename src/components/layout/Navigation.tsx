@@ -926,6 +926,7 @@ export const getMenuGroups = (): MenuSection[] => [
         path: '/website-cms/foyertech/pages',
         subItems: [
           { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
+          { label: 'Blog & Articles', path: '/website-cms/foyertech/blog' },
           { label: 'Media Library', path: '/website-cms/foyertech/media' },
           { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
           { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
