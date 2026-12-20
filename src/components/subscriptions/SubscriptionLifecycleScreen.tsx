@@ -111,7 +111,7 @@ export function SubscriptionLifecycleScreen() {
 
   // Right details tab (Overview & Usage commented out per request)
   const [detailsTab, setDetailsTab] = useState<'overview' | 'lifecycle' | 'usage' | 'invoices' | 'history'>('lifecycle');
-  const [showCreatePlanSide, setShowCreatePlanSide] = useState(false);
+  const [showCreatePlanSide, setShowCreatePlanSide] = useState(true);
 
   // Lifecycle Action Modal State
   const [actionModal, setActionModal] = useState<null | 'change_plan' | 'suspend' | 'reactivate' | 'cancel'>(null);
@@ -859,11 +859,14 @@ export function SubscriptionLifecycleScreen() {
                     </tr>
                   ) : (
                   filteredSubscriptions.map((sub) => {
-                    const isSelected = selectedSubId === sub.id;
+                    const isSelected = !showCreatePlanSide && selectedSubId === sub.id;
                     return (
                       <tr
                         key={sub.id}
-                        onClick={() => setSelectedSubId(sub.id)}
+                        onClick={() => {
+                          setSelectedSubId(sub.id);
+                          setShowCreatePlanSide(false);
+                        }}
                         className={cn(
                           'transition-colors cursor-pointer',
                           isSelected
@@ -875,7 +878,10 @@ export function SubscriptionLifecycleScreen() {
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            onChange={() => setSelectedSubId(sub.id)}
+                            onChange={() => {
+                              setSelectedSubId(sub.id);
+                              setShowCreatePlanSide(false);
+                            }}
                             className="rounded border-slate-300 accent-[#6222cc] text-[#6222cc] h-3.5 w-3.5"
                           />
                         </td>
@@ -941,6 +947,7 @@ export function SubscriptionLifecycleScreen() {
                               onClick={() => {
                                 setSelectedSubId(sub.id);
                                 setDetailsTab('lifecycle');
+                                setShowCreatePlanSide(false);
                                 setOpenActionRowId(null);
                               }}
                               className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-slate-100 cursor-pointer"
@@ -966,6 +973,7 @@ export function SubscriptionLifecycleScreen() {
                                 onClick={() => {
                                   setSelectedSubId(sub.id);
                                   setDetailsTab('lifecycle');
+                                  setShowCreatePlanSide(false);
                                   setOpenActionRowId(null);
                                 }}
                                 className="w-full px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
@@ -977,6 +985,7 @@ export function SubscriptionLifecycleScreen() {
                                 onClick={() => {
                                   setSelectedSubId(sub.id);
                                   setSelectedNewPlanId('');
+                                  setShowCreatePlanSide(false);
                                   setActionModal('change_plan');
                                   setOpenActionRowId(null);
                                 }}
@@ -989,6 +998,7 @@ export function SubscriptionLifecycleScreen() {
                                 onClick={() => {
                                   setSelectedSubId(sub.id);
                                   setDetailsTab('history');
+                                  setShowCreatePlanSide(false);
                                   setOpenActionRowId(null);
                                 }}
                                 className="w-full px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
@@ -1001,6 +1011,7 @@ export function SubscriptionLifecycleScreen() {
                                   onClick={() => {
                                     setSelectedSubId(sub.id);
                                     setActionReason('');
+                                    setShowCreatePlanSide(false);
                                     setActionModal('suspend');
                                     setOpenActionRowId(null);
                                   }}
@@ -1015,6 +1026,7 @@ export function SubscriptionLifecycleScreen() {
                                   onClick={() => {
                                     setSelectedSubId(sub.id);
                                     setActionReason('');
+                                    setShowCreatePlanSide(false);
                                     setActionModal('cancel');
                                     setOpenActionRowId(null);
                                   }}

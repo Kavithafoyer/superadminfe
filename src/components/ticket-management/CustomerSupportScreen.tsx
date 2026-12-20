@@ -38,7 +38,9 @@ import {
   Loader2,
   RefreshCw,
   Paperclip,
+  History,
 } from 'lucide-react';
+import { TicketAssignmentHistoryModal } from './TicketAssignmentHistoryModal';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -207,6 +209,8 @@ export function CustomerSupportScreen({
   const [selectedTicketSummary, setSelectedTicketSummary] =
     useState<TicketManagementRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TicketManagementRecord | null>(null);
+  const [historyModalTicket, setHistoryModalTicket] =
+    useState<TicketManagementRecord | null>(null);
   const [formState, setFormState] = useState<CustomerTicketFormState>(() =>
     createEmptyFormState(null, defaultTypeName)
   );
@@ -1282,7 +1286,12 @@ export function CustomerSupportScreen({
                           </span>
                         </td>
                         <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                          {assigneeName}
+                          <div>{assigneeName}</div>
+                          {(ticket.Team || ticket.Ticket_Level) && (
+                            <div className="text-[11px] text-slate-500">
+                              {[ticket.Team, ticket.Ticket_Level].filter(Boolean).join(' • ')}
+                            </div>
+                          )}
                         </td>
                         <td className="px-2.5 py-3 whitespace-nowrap">
                           <span
@@ -1296,9 +1305,12 @@ export function CustomerSupportScreen({
                         </td>
                         <td className="px-2.5 py-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
                           <div>{ticket.SLA || '—'}</div>
-                          {ticket.Due_Date && (
+                          {(ticket.SLA_Due_Date || ticket.Due_Date) && (
                             <div className="text-[11px] text-slate-500">
-                              Due: {ticket.Due_Date}
+                              Due:{' '}
+                              {ticket.SLA_Due_Date
+                                ? formatDateCell(ticket.SLA_Due_Date).date
+                                : ticket.Due_Date}
                             </div>
                           )}
                         </td>
@@ -1339,7 +1351,7 @@ export function CustomerSupportScreen({
                                   setOpenMenuId(null);
                                   setMenuPos(null);
                                 } else {
-                                  const menuHeight = 195;
+                                  const menuHeight = 250;
                                   const openUp = rect.bottom + menuHeight > window.innerHeight;
                                   setOpenMenuId(ticket.id);
                                   setMenuPos({
@@ -1391,10 +1403,29 @@ export function CustomerSupportScreen({
                               </button>
                               <button
                                 type="button"
+                                onClick={() => handleQuickStatusChange(ticket, 'Closed')}
+                                className="block w-full text-left px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
+                              >
+                                Mark Closed
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleQuickStatusChange(ticket, 'Reopen')}
                                 className="block w-full text-left px-3 py-1.5 hover:bg-orange-50 dark:hover:bg-slate-800 text-orange-700 cursor-pointer"
                               >
                                 Reopen Ticket
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setMenuPos(null);
+                                  setHistoryModalTicket(ticket);
+                                }}
+                                className="w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-[#6222cc] flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <History className="h-3.5 w-3.5" />
+                                <span>Assignment History</span>
                               </button>
                               <button
                                 type="button"
@@ -1494,6 +1525,7 @@ export function CustomerSupportScreen({
               onSave={handleSaveTicket}
               onClose={closePanel}
               onSwitchToEdit={openEditPanel}
+              onOpenHistory={(t) => setHistoryModalTicket(t)}
               getPriorityBadgeClass={getPriorityBadgeClass}
               getStatusBadgeClass={getStatusBadgeClass}
             />
@@ -1509,6 +1541,12 @@ export function CustomerSupportScreen({
         isDeleting={isDeleting}
         title="Delete Ticket"
         description={`Are you sure you want to delete ticket "${deleteTarget?.TicketManagement_Id || `#${deleteTarget?.id}`}"${deleteTarget?.Subject ? ` (${deleteTarget.Subject})` : ''}?`}
+      />
+
+      <TicketAssignmentHistoryModal
+        ticket={historyModalTicket}
+        open={Boolean(historyModalTicket)}
+        onClose={() => setHistoryModalTicket(null)}
       />
     </div>
   );

@@ -915,6 +915,17 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Ticket Assignment & Escalation',
         path: '/ticket-management/assignment-escalation',
       },
+      {
+        icon: Settings,
+        label: 'Settings',
+        path: '/ticket-management/settings/team-configuration',
+        subItems: [
+          {
+            label: 'Team Configuration',
+            path: '/ticket-management/settings/team-configuration',
+          },
+        ],
+      },
     ],
   },
   {
