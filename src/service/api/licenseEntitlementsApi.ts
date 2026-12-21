@@ -568,6 +568,26 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
       invalidatesTags: ['LicenseEntitlements'],
     }),
 
+    // 10. Plan & Edition Lookup (POST /superadmin/ProductPlanEditionListWithoutPagination/)
+    getProductPlanEditions: builder.query<
+      any[],
+      { Product_Id: number | string; Plan_Id?: number | string }
+    >({
+      query: ({ Product_Id, Plan_Id }) => ({
+        url: 'superadmin/ProductPlanEditionListWithoutPagination/',
+        method: 'POST',
+        body: {
+          Product_Id: Number(Product_Id),
+          ...(Plan_Id ? { Plan_Id: Number(Plan_Id) } : {}),
+        },
+      }),
+      transformResponse: (res: any): any[] => {
+        const raw = res?.results || res?.data || res?.plans || res?.editions || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ['Plans', 'ProductEditions'],
+    }),
+
     // ------------------------------------------------------------------------
     // PART 2: LICENSE ENTITLEMENT ENDPOINTS
     // ------------------------------------------------------------------------
@@ -904,6 +924,7 @@ export const {
   useDeleteLicenseEntitlementMutation,
 
   // Lookups, Actions, Compliance, Assignments, Renewals
+  useGetProductPlanEditionsQuery,
   useGetLicenseLookupsQuery,
   useLicenseActionMutation,
   useGetLicenseUsageComplianceQuery,

@@ -56,6 +56,7 @@ import {
   useUpdateLicenseEntitlementMutation,
   useDeleteLicenseEntitlementMutation,
   useGetLicenseLookupsQuery,
+  useGetProductPlanEditionsQuery,
   useLicenseActionMutation,
   useGetLicenseUsageComplianceQuery,
   useGetLicenseAssignmentsPaginatedQuery,
@@ -77,8 +78,6 @@ import {
 import {
   useGetProductDropdownQuery,
   useGetAccountFullListQuery,
-  useGetProductEditionLookupsQuery,
-  useGetPlanLookupsQuery,
 } from '@/service/api/superAdminService';
 
 // Re-export types for backward compatibility
@@ -262,28 +261,61 @@ export function LicenseEntitlementsScreen() {
   // Dropdowns from backend
   const { data: productDropdownList = [] } = useGetProductDropdownQuery();
   const { data: accountList = [] } = useGetAccountFullListQuery();
-  const { data: createEditionLookups = [] } = useGetProductEditionLookupsQuery(
+  const { data: createPlanRaw = [] } = useGetProductPlanEditionsQuery(
     newLicenseForm.Product_Id ? { Product_Id: newLicenseForm.Product_Id } : skipToken
   );
-  const { data: createPlanLookups = [] } = useGetPlanLookupsQuery(
-    newLicenseForm.Product_Id
-      ? {
-          Product_Id: newLicenseForm.Product_Id,
-          ...(newLicenseForm.ProductEdition_id ? { Edition_Id: newLicenseForm.ProductEdition_id } : {}),
-        }
+  const { data: createEditionRaw = [] } = useGetProductPlanEditionsQuery(
+    newLicenseForm.Product_Id && newLicenseForm.Plan_Id
+      ? { Product_Id: newLicenseForm.Product_Id, Plan_Id: newLicenseForm.Plan_Id }
       : skipToken
   );
-  const { data: editEditionLookups = [] } = useGetProductEditionLookupsQuery(
+  const { data: editPlanRaw = [] } = useGetProductPlanEditionsQuery(
     editingLicense?.Product_Id ? { Product_Id: editingLicense.Product_Id } : skipToken
   );
-  const { data: editPlanLookups = [] } = useGetPlanLookupsQuery(
-    editingLicense?.Product_Id
-      ? {
-          Product_Id: editingLicense.Product_Id,
-          ...(editingLicense.ProductEdition_id ? { Edition_Id: editingLicense.ProductEdition_id } : {}),
-        }
+  const { data: editEditionRaw = [] } = useGetProductPlanEditionsQuery(
+    editingLicense?.Product_Id && editingLicense?.Plan_Id
+      ? { Product_Id: editingLicense.Product_Id, Plan_Id: editingLicense.Plan_Id }
       : skipToken
   );
+
+  const normalizePlanOptions = useCallback((rows: any[]) => {
+    const seen = new Set<string>();
+    const options: Array<{ id: number; label: string }> = [];
+    for (const item of rows) {
+      const id = Number(item?.Plan_Id ?? item?.plan_id ?? item?.id);
+      if (!Number.isFinite(id) || id <= 0) continue;
+      const key = String(id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({
+        id,
+        label: item?.Plan_Name || item?.plan_name || item?.Plan_Code || item?.name || `Plan #${id}`,
+      });
+    }
+    return options;
+  }, []);
+
+  const normalizeEditionOptions = useCallback((rows: any[]) => {
+    const seen = new Set<string>();
+    const options: Array<{ id: number; label: string }> = [];
+    for (const item of rows) {
+      const id = Number(item?.ProductEdition_id ?? item?.Edition_Id ?? item?.edition_id ?? item?.id);
+      if (!Number.isFinite(id) || id <= 0) continue;
+      const key = String(id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({
+        id,
+        label: item?.Edition_Name || item?.edition_name || item?.Edition_Code || item?.name || `Edition #${id}`,
+      });
+    }
+    return options;
+  }, []);
+
+  const createPlanLookups = useMemo(() => normalizePlanOptions(createPlanRaw), [createPlanRaw, normalizePlanOptions]);
+  const createEditionLookups = useMemo(() => normalizeEditionOptions(createEditionRaw), [createEditionRaw, normalizeEditionOptions]);
+  const editPlanLookups = useMemo(() => normalizePlanOptions(editPlanRaw), [editPlanRaw, normalizePlanOptions]);
+  const editEditionLookups = useMemo(() => normalizeEditionOptions(editEditionRaw), [editEditionRaw, normalizeEditionOptions]);
 
   // Set default ids once dropdowns load
   useEffect(() => {
@@ -1845,28 +1877,8 @@ export function LicenseEntitlementsScreen() {
                           </div>
                         </div>
 
-                        {/* Row 1.5: Edition & Plan */}
+                        {/* Row 1.5: Plan & Edition */}
                         <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="font-semibold text-slate-700 block mb-1">Edition</label>
-                            <select
-                              value={newLicenseForm.ProductEdition_id ?? ''}
-                              onChange={(e) => setNewLicenseForm({
-                                ...newLicenseForm,
-                                ProductEdition_id: e.target.value ? Number(e.target.value) : '',
-                                Plan_Id: '',
-                              })}
-                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
-                            >
-                              <option value="">Select Edition</option>
-                              {createEditionLookups.map((ed) => (
-                                <option key={ed.id} value={ed.id}>
-                                  {ed.Edition_Name || ed.Edition_Code || `Edition #${ed.id}`}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">Plan</label>
                             <select
@@ -1874,13 +1886,34 @@ export function LicenseEntitlementsScreen() {
                               onChange={(e) => setNewLicenseForm({
                                 ...newLicenseForm,
                                 Plan_Id: e.target.value ? Number(e.target.value) : '',
+                                ProductEdition_id: '',
                               })}
                               className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                             >
                               <option value="">Select Plan</option>
                               {createPlanLookups.map((plan) => (
                                 <option key={plan.id} value={plan.id}>
-                                  {plan.Plan_Name || plan.Plan_Code || `Plan #${plan.id}`}
+                                  {plan.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="font-semibold text-slate-700 block mb-1">Edition</label>
+                            <select
+                              value={newLicenseForm.ProductEdition_id ?? ''}
+                              disabled={!newLicenseForm.Plan_Id}
+                              onChange={(e) => setNewLicenseForm({
+                                ...newLicenseForm,
+                                ProductEdition_id: e.target.value ? Number(e.target.value) : '',
+                              })}
+                              className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none disabled:opacity-60"
+                            >
+                              <option value="">{newLicenseForm.Plan_Id ? 'Select Edition' : 'Select Plan first'}</option>
+                              {createEditionLookups.map((ed) => (
+                                <option key={ed.id} value={ed.id}>
+                                  {ed.label}
                                 </option>
                               ))}
                             </select>
@@ -2860,28 +2893,8 @@ export function LicenseEntitlementsScreen() {
                               </div>
                             </div>
 
-                            {/* Row 1.5: Edition & Plan */}
+                            {/* Row 1.5: Plan & Edition */}
                             <div className="grid grid-cols-2 gap-3">
-                              <div>
-                                <label className="font-semibold text-slate-700 block mb-1">Edition</label>
-                                <select
-                                  value={editingLicense.ProductEdition_id ?? ''}
-                                  onChange={(e) => setEditingLicense({
-                                    ...editingLicense,
-                                    ProductEdition_id: e.target.value ? Number(e.target.value) : '',
-                                    Plan_Id: '',
-                                  })}
-                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
-                                >
-                                  <option value="">Select Edition</option>
-                                  {editEditionLookups.map((ed) => (
-                                    <option key={ed.id} value={ed.id}>
-                                      {ed.Edition_Name || ed.Edition_Code || `Edition #${ed.id}`}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">Plan</label>
                                 <select
@@ -2889,13 +2902,34 @@ export function LicenseEntitlementsScreen() {
                                   onChange={(e) => setEditingLicense({
                                     ...editingLicense,
                                     Plan_Id: e.target.value ? Number(e.target.value) : '',
+                                    ProductEdition_id: '',
                                   })}
                                   className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                                 >
                                   <option value="">Select Plan</option>
                                   {editPlanLookups.map((plan) => (
                                     <option key={plan.id} value={plan.id}>
-                                      {plan.Plan_Name || plan.Plan_Code || `Plan #${plan.id}`}
+                                      {plan.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="font-semibold text-slate-700 block mb-1">Edition</label>
+                                <select
+                                  value={editingLicense.ProductEdition_id ?? ''}
+                                  disabled={!editingLicense.Plan_Id}
+                                  onChange={(e) => setEditingLicense({
+                                    ...editingLicense,
+                                    ProductEdition_id: e.target.value ? Number(e.target.value) : '',
+                                  })}
+                                  className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none disabled:opacity-60"
+                                >
+                                  <option value="">{editingLicense.Plan_Id ? 'Select Edition' : 'Select Plan first'}</option>
+                                  {editEditionLookups.map((ed) => (
+                                    <option key={ed.id} value={ed.id}>
+                                      {ed.label}
                                     </option>
                                   ))}
                                 </select>
