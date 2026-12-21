@@ -2330,6 +2330,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         payment_terms: string[];
         countries: string[];
         currencies: string[];
+        document_categories: string[];
       },
       void
     >({
@@ -2343,6 +2344,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         payment_terms: Array.isArray(res?.payment_terms) ? res.payment_terms : [],
         countries: Array.isArray(res?.countries) ? res.countries : [],
         currencies: Array.isArray(res?.currencies) ? res.currencies : [],
+        document_categories: Array.isArray(res?.document_categories) ? res.document_categories : [],
       }),
       providesTags: ["Accounts"],
     }),

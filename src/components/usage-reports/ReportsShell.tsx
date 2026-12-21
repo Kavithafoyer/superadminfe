@@ -76,7 +76,7 @@ export function KpiTile({
   return (
     <div
       className={cn(
-        'flex items-center gap-3 rounded-2xl border bg-gradient-to-br shadow-[0_2px_10px_rgba(15,23,42,0.03)]',
+        'flex h-full min-w-0 items-center gap-3 rounded-2xl border bg-gradient-to-br shadow-[0_2px_10px_rgba(15,23,42,0.03)]',
         compact ? 'px-3.5 py-2.5' : 'px-4 py-3.5',
         cls.card
       )}

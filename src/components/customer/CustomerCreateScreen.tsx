@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Users,
@@ -31,6 +31,8 @@ import {
   useGetAccountLookupsQuery,
   useUpdateAccountMutation,
 } from '@/service/api/superAdminService';
+import { useGetSLAPoliciesWithoutPaginationQuery } from '@/service/api/slaEscalationsApi';
+import { useGetLeadOwnersDropdownQuery } from '@/service/api/leadsApi';
 
 export interface CustomerFormData {
   customerId: string;
@@ -58,7 +60,7 @@ export interface CustomerFormData {
   notes: string;
 }
 
-const PRESET_COLORS = ['#1574fe', '#2563eb', '#0d9488', '#16a34a', '#d97706', '#9333ea', '#e11d48'];
+const PRESET_COLORS = ['#5046e5', '#2563eb', '#0d9488', '#16a34a', '#d97706', '#9333ea', '#e11d48'];
 
 const EMPTY_CUSTOMER_FORM: CustomerFormData = {
   customerId: '',
@@ -95,6 +97,29 @@ export function CustomerCreateScreen({
 }) {
   const router = useRouter();
   const { data: lookups } = useGetAccountLookupsQuery();
+  const { data: slaPolicies = [] } = useGetSLAPoliciesWithoutPaginationQuery();
+  const { data: accountOwners = [] } = useGetLeadOwnersDropdownQuery();
+
+  const currentAccountOwner = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const uid = localStorage.getItem('UserId') || localStorage.getItem('userId');
+    if (uid) {
+      const matched = accountOwners.find((o) => String(o.id) === String(uid));
+      if (matched?.label) return matched.label;
+    }
+    try {
+      const raw = localStorage.getItem('userData');
+      if (raw) {
+        const u = JSON.parse(raw);
+        const full = [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
+        if (full) return full;
+        if (u?.name || u?.username || u?.email) return String(u.name || u.username || u.email);
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+    return localStorage.getItem('username') || localStorage.getItem('UserName') || '';
+  }, [accountOwners]);
   const { data: existingAccount } = useGetAccountByIdQuery(customerId ?? '', {
     skip: mode !== 'edit' || !customerId,
   });
@@ -139,7 +164,8 @@ export function CustomerCreateScreen({
         country: prev.country || lookups.countries[0] || '',
         currency: prev.currency || lookups.currencies[0] || '',
         paymentTerms: prev.paymentTerms || lookups.payment_terms[0] || '',
-        slaTier: prev.slaTier || lookups.sla_tiers[0] || '',
+        slaTier: prev.slaTier || slaPolicies[0]?.Policy_Name || '',
+        accountOwner: prev.accountOwner || currentAccountOwner,
         status: (prev.status || lookups.statuses[0] || 'Active') as CustomerFormData['status'],
       }));
     }
@@ -160,8 +186,10 @@ export function CustomerCreateScreen({
       Phone: formData.phone.trim(),
       Billing_Address: formData.hqAddress.trim(),
       Country: formData.country.trim(),
-      Account_Owner: formData.accountOwner.trim(),
+      Account_Owner: formData.accountOwner.trim() || currentAccountOwner,
       SLA_Tier: formData.slaTier,
+      SLA_Policy_Id:
+        slaPolicies.find((p) => p.Policy_Name === formData.slaTier)?.id ?? null,
       Currency: formData.currency,
       Payment_Terms: formData.paymentTerms,
       GST_Number: formData.taxId.trim(),
@@ -224,7 +252,7 @@ export function CustomerCreateScreen({
           <Button
             type="button"
             onClick={handleSave}
-            className="h-9 px-5 bg-[#1574fe] hover:bg-[#0d62e0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5"
+            className="h-9 px-5 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5"
           >
             <Save className="h-4 w-4" />
             {mode === 'create' ? 'Save Customer' : 'Save Changes'}
@@ -236,7 +264,7 @@ export function CustomerCreateScreen({
         {/* CARD 1: CUSTOMER ACCOUNT PROFILE */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#1574fe]">
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-[#5046e5]">
               <Building2 className="h-4 w-4" />
             </span>
             <span>1. Customer Account Profile</span>
@@ -274,7 +302,7 @@ export function CustomerCreateScreen({
               <select
                 value={formData.industry}
                 onChange={(e) => setFormData({ ...formData, industry: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
                 <option value="">Select Industry</option>
                 {(lookups?.industries ?? []).map((ind) => (
@@ -290,7 +318,7 @@ export function CustomerCreateScreen({
               <select
                 value={formData.accountType}
                 onChange={(e) => setFormData({ ...formData, accountType: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
                 <option value="">Select Classification</option>
                 {(lookups?.account_classifications ?? []).map((cls) => (
@@ -306,7 +334,7 @@ export function CustomerCreateScreen({
         {/* CARD 2: PRIMARY CONTACT & HEADQUARTERS */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#1574fe]">
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-[#5046e5]">
               <Users className="h-4 w-4" />
             </span>
             <span>2. Primary Contact &amp; Headquarters</span>
@@ -365,7 +393,7 @@ export function CustomerCreateScreen({
               <select
                 value={formData.country}
                 onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
                 <option value="">Select Country</option>
                 {(lookups?.countries ?? []).map((c) => (
@@ -381,19 +409,24 @@ export function CustomerCreateScreen({
         {/* CARD 3: ACCOUNT MANAGEMENT & SLA */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#1574fe]">
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-[#5046e5]">
               <ShieldCheck className="h-4 w-4" />
             </span>
             <span>3. Account Management &amp; Support SLA</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Assigned Account Owner</label>
               <Input
-                value={formData.accountOwner}
-                onChange={(e) => setFormData({ ...formData, accountOwner: e.target.value })}
-                className="h-9 text-xs"
+                value={
+                  mode === 'create'
+                    ? currentAccountOwner
+                    : formData.accountOwner || currentAccountOwner
+                }
+                readOnly
+                disabled
+                className="h-9 text-xs bg-slate-50 text-slate-700 cursor-not-allowed"
               />
             </div>
 
@@ -402,28 +435,19 @@ export function CustomerCreateScreen({
               <select
                 value={formData.slaTier}
                 onChange={(e) => setFormData({ ...formData, slaTier: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
-                <option value="">Select SLA Tier</option>
-                {(lookups?.sla_tiers ?? []).map((tier) => (
-                  <option key={tier} value={tier}>
-                    {tier}
+                <option value="">Select SLA Policy</option>
+                {formData.slaTier &&
+                  !slaPolicies.some((p) => p.Policy_Name === formData.slaTier) && (
+                    <option value={formData.slaTier}>{formData.slaTier}</option>
+                  )}
+                {slaPolicies.map((policy) => (
+                  <option key={policy.id} value={policy.Policy_Name}>
+                    {policy.Policy_Name} ({policy.Priority} · {policy.Response_Time} {policy.Response_Unit} / {policy.Resolution_Time} {policy.Resolution_Unit})
                   </option>
                 ))}
               </select>
-            </div>
-
-            <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-between">
-              <div>
-                <span className="font-semibold text-slate-800 block">Dedicated Slack Connect</span>
-                <span className="text-[11px] text-slate-400">Direct VIP channel</span>
-              </div>
-              <input
-                type="checkbox"
-                checked={formData.slackConnect}
-                onChange={(e) => setFormData({ ...formData, slackConnect: e.target.checked })}
-                className="rounded border-slate-300 text-[#1574fe] focus:ring-[#1574fe] h-4 w-4"
-              />
             </div>
           </div>
         </div>
@@ -431,7 +455,7 @@ export function CustomerCreateScreen({
         {/* CARD 4: COMMERCIAL & PAYMENT TERMS */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#1574fe]">
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-[#5046e5]">
               <DollarSign className="h-4 w-4" />
             </span>
             <span>4. Commercial &amp; Payment Terms</span>
@@ -443,7 +467,7 @@ export function CustomerCreateScreen({
               <select
                 value={formData.currency}
                 onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
                 <option value="">Select Currency</option>
                 {(lookups?.currencies ?? []).map((cur) => (
@@ -459,7 +483,7 @@ export function CustomerCreateScreen({
               <select
                 value={formData.paymentTerms}
                 onChange={(e) => setFormData({ ...formData, paymentTerms: e.target.value })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
                 <option value="">Select Payment Terms</option>
                 {(lookups?.payment_terms ?? []).map((pt) => (
@@ -494,7 +518,7 @@ export function CustomerCreateScreen({
         {/* CARD 5: CUSTOMER COLOR & TAG */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#1574fe]">
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-[#5046e5]">
               <Palette className="h-4 w-4" />
             </span>
             <span>5. Customer Color &amp; Tag</span>
@@ -538,7 +562,7 @@ export function CustomerCreateScreen({
               <select
                 value={formData.status}
                 onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1574fe]"
+                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
               >
                 {(lookups?.statuses ?? []).map((st) => (
                   <option key={st} value={st}>
@@ -553,7 +577,7 @@ export function CustomerCreateScreen({
         {/* CARD 6: CONTRACTS & GOVERNANCE */}
         <div className="bg-white rounded-xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center gap-2.5 font-bold text-slate-900 text-sm border-b border-slate-100 pb-3">
-            <span className="p-1.5 rounded-lg bg-blue-50 text-[#1574fe]">
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-[#5046e5]">
               <Sliders className="h-4 w-4" />
             </span>
             <span>6. Contracts &amp; Governance Agreements</span>
@@ -579,7 +603,7 @@ export function CustomerCreateScreen({
                 type="checkbox"
                 checked={formData.ndaSigned}
                 onChange={(e) => setFormData({ ...formData, ndaSigned: e.target.checked })}
-                className="rounded border-slate-300 text-[#1574fe] focus:ring-[#1574fe] h-4 w-4"
+                className="rounded border-slate-300 text-[#5046e5] focus:ring-[#5046e5] h-4 w-4"
               />
             </div>
 
@@ -592,7 +616,7 @@ export function CustomerCreateScreen({
                 type="checkbox"
                 checked={formData.autoInvoice}
                 onChange={(e) => setFormData({ ...formData, autoInvoice: e.target.checked })}
-                className="rounded border-slate-300 text-[#1574fe] focus:ring-[#1574fe] h-4 w-4"
+                className="rounded border-slate-300 text-[#5046e5] focus:ring-[#5046e5] h-4 w-4"
               />
             </div>
 
@@ -621,7 +645,7 @@ export function CustomerCreateScreen({
           </Button>
           <Button
             type="submit"
-            className="h-9 px-5 bg-[#1574fe] hover:bg-[#0d62e0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5"
+            className="h-9 px-5 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5"
           >
             <Save className="h-4 w-4" />
             {mode === 'create' ? 'Save Customer' : 'Save Changes'}

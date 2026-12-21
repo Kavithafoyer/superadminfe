@@ -3,6 +3,7 @@ import { baseApi } from '../baseApi';
 export const REFERRAL_PAGE_SIZE = 10;
 
 export interface ReferralPayload {
+  Referrer_Id: number | null;
   Referrer_Type: string;
   Referrer_Name: string | null;
   Referred_Company: string | null;
@@ -31,6 +32,7 @@ interface ReferralPage {
 }
 
 interface ReferralScope {
+  search?: string;
   payout_status?: 'paid' | 'unpaid';
   Product_Id?: number;
   Product?: string;
@@ -41,7 +43,6 @@ interface ReferralScope {
 
 interface ReferralFilters extends ReferralScope {
   Status?: string;
-  search?: string;
 }
 
 interface ReferralSummary {
@@ -72,8 +73,20 @@ const summaryTag = { type: 'Referrals', id: 'SUMMARY' } as const;
 const detailTag = (id: number) => ({ type: 'Referrals', id } as const);
 const refreshTags = [listTag, summaryTag];
 
+const optionLists = {
+  Partner: 'partner/PartnerWithoutPagination/',
+  Customer: 'superadmin/CustomerAccountListWithoutPagination/',
+  Employee: 'useradmin/UsersList/',
+  Product: 'superadmin/ProductMasterListWithoutPagination/',
+} as const;
+
+export type ReferralListSource = keyof typeof optionLists;
+
 const api = baseApi.enhanceEndpoints({ addTagTypes: ['Referrals'] }).injectEndpoints({
   endpoints: (builder) => ({
+    referralOptions: builder.query<{ id: number; label: string }[], ReferralListSource>({
+      query: (source) => ({ url: optionLists[source], params: { purpose: 'referral' } }),
+    }),
     referralPage: builder.query<ReferralPage, number>({
       query: (page) => ({ url: 'superadmin/ReferralTrackingListwithPagination/', params: { page, page_size: REFERRAL_PAGE_SIZE } }),
       providesTags: [listTag],
@@ -125,6 +138,7 @@ const api = baseApi.enhanceEndpoints({ addTagTypes: ['Referrals'] }).injectEndpo
 });
 
 export const {
+  useReferralOptionsQuery,
   useReferralPageQuery, useAllReferralsQuery, useSearchReferralsQuery, useFilterReferralsQuery,
   useReferralKPIQuery, useReferralDashboardQuery, useReferralDetailQuery, useCreateReferralMutation,
   useUpdateReferralMutation, useDeleteReferralMutation, useExportReferralsMutation,

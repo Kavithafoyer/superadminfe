@@ -37,6 +37,11 @@ export function CustomerGrowthRetentionScreen() {
           ['total_customers', 'Total customers'], ['new_customers', 'New customers'], ['active_customers', 'Active customers'],
           ['churned_customers', 'Churned customers'], ['retention_rate', 'Retention rate', 'pct'],
         ]} />
+        <Metrics data={data} fields={[
+          ['churn_rate', 'Churn rate', 'pct'], ['net_customer_growth', 'Net customer growth'],
+          ['estimated_lifetime_revenue', 'Estimated lifetime revenue', 'inr'],
+          ['arpu', 'Average revenue per customer', 'inr'], ['avg_tenure_days', 'Average tenure', 'days'],
+        ]} />
         <div className={pair}>
           <Chart title="Customer Growth" rows={data.trend} fields={[
             ['total_customers', 'Total'], ['new_customers', 'New'], ['active_customers', 'Active'],
@@ -50,11 +55,6 @@ export function CustomerGrowthRetentionScreen() {
           month: c.month, size: c.size, ...c.retention,
         }))} columns={[['month', 'Cohort'], ['size', 'Customers'],
           ...(data.trend ?? []).map(t => [t.month, t.month, 'pct'] as [string, string, 'pct'])]} />
-        <Metrics data={data} fields={[
-          ['churn_rate', 'Churn rate', 'pct'], ['net_customer_growth', 'Net customer growth'],
-          ['estimated_lifetime_revenue', 'Estimated lifetime revenue', 'inr'],
-          ['arpu', 'Average revenue per customer', 'inr'], ['avg_tenure_days', 'Average tenure', 'days'],
-        ]} />
         <div className={pair}>
           <CustomerSegments title="Customers by Product" rows={data.by_product} active={Number(data.kpis.active_customers)} />
           <CustomerSegments title="Customer Segments by Plan" rows={data.by_plan} active={Number(data.kpis.active_customers)} />

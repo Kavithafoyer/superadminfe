@@ -39,8 +39,8 @@ const overviewIcons: Record<string, typeof Activity> = {
   mrr: TrendingUp, arr: CalendarDays, total_partners: Handshake, active_partners: Handshake,
 };
 
-export function Metrics({ data, fields, overview, secondary, fiveColumns }: {
-  data: Dashboard; fields: Field[]; overview?: boolean; secondary?: Record<string, Field>; fiveColumns?: boolean;
+export function Metrics({ data, fields, overview, secondary, fiveColumns, sixColumns }: {
+  data: Dashboard; fields: Field[]; overview?: boolean; secondary?: Record<string, Field>; fiveColumns?: boolean; sixColumns?: boolean;
 }) {
   const cards = fields.map(([key, label, unit]) => {
     const value = metricValue(data.kpis[key], key, unit);
@@ -72,12 +72,13 @@ export function Metrics({ data, fields, overview, secondary, fiveColumns }: {
       </div>;
     })}
   </div>;
-  return <div className={fiveColumns ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5'
+  return <div className={sixColumns ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6'
+    : fiveColumns ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5'
     : 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3'}>
     {cards.map(({ key, label, unit, value }, i) => {
       const Icon = unit === 'inr' ? IndianRupee : unit === 'pct' ? Percent :
         /customers|tenants|partners/.test(key) ? Users : Activity;
-      return <KpiTile key={key} label={label} value={display(value, unit)}
+      return <KpiTile key={key} label={label} value={display(value, unit)} compact={sixColumns}
         tone={tones[i % tones.length]} icon={<Icon size={19} />} />;
     })}
   </div>;

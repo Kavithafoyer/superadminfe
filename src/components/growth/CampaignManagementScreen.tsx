@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import {
+  ChevronDown,
   Megaphone,
   Target,
   Play,
@@ -21,7 +22,11 @@ import {
   Facebook,
   X,
 } from 'lucide-react';
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
+import { SalesEmailPanel, SalesLeadsPanel, getCampaignEmailHint } from './SalesCampaignTools';
+import { CampaignTemplatesPanel } from './CampaignTemplatesPanel';
+import { ChannelTemplateSelectors } from './ChannelTemplateSelectors';
 import { ActionTooltip } from './ActionTooltip';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
@@ -39,9 +44,9 @@ import {
 const STATUSES = ['Draft', 'Scheduled', 'Running', 'Completed'];
 
 const emptyForm = {
-  name: '', product: '', productId: null as number | null, objective: 'Lead Generation', audience: '',
-  channels: [] as string[], startDate: '', endDate: '', budget: '', targetLeads: '',
-  status: 'Draft', description: '',
+  name: '', product: '', productId: null as number | null, objective: '', audience: '',
+  channels: [] as string[], templateMappings: {} as Record<string, number>, startDate: '', endDate: '', budget: '', targetLeads: '',
+  status: '', description: '',
 };
 
 function campaignChannels(value: unknown): string[] {
@@ -62,6 +67,14 @@ function errorMessage(error: unknown, fallback: string) {
   return fallback;
 }
 
+const CHANNEL_LABELS: Record<string, string> = {
+  whatsapp: 'WhatsApp', email: 'Email', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn',
+};
+
+function channelLabel(channel: string) {
+  return CHANNEL_LABELS[channel] ?? channel.charAt(0).toUpperCase() + channel.slice(1);
+}
+
 const CHANNEL_ICON: Record<string, { icon: React.ElementType; tone: string }> = {
   whatsapp: { icon: MessageCircle, tone: 'bg-emerald-100 text-emerald-700' },
   email: { icon: Mail, tone: 'bg-purple-100 text-purple-700' },
@@ -77,14 +90,18 @@ export function CampaignManagementScreen() {
   const [productFilter, setProductFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('');
   const [status, setStatus] = useState('');
+  const [activeTab, setActiveTab] = useState<'campaigns' | 'leads' | 'templates'>('campaigns');
   const [mode, setMode] = useState<'create' | 'edit' | 'view' | null>(null);
   const [selected, setSelected] = useState<Campaign | null>(null);
+  const [emailCampaign, setEmailCampaign] = useState<Campaign | null>(null);
+  const [templateOverlay, setTemplateOverlay] = useState<React.ReactNode | null>(null);
   const [form, setForm] = useState(emptyForm);
 
   const lookups = useGetLeadsLookupsQuery().data;
   const growthLookups = lookups?.growth;
   const statuses = growthLookups?.campaign_statuses ?? STATUSES;
   const objectives = growthLookups?.campaign_objectives ?? ['Lead Generation'];
+  const audiences = growthLookups?.campaign_audiences ?? ['Leads', 'Customers', 'Partners', 'All audiences'];
   const channels = campaignChannels(growthLookups?.campaign_channels ?? Object.keys(CHANNEL_ICON));
   const products = useGetLeadProductDropdownQuery().data ?? [];
   const all = useAllCampaignsQuery();
@@ -118,6 +135,7 @@ export function CampaignManagementScreen() {
   ].filter(Boolean))).sort();
   const kpi = kpiQuery.currentData;
   const createOpen = mode !== null;
+  const sidePanelOpen = createOpen || Boolean(emailCampaign);
   const saving = createState.isLoading || updateState.isLoading;
 
   function changeStatus(value: string) {
@@ -142,11 +160,14 @@ export function CampaignManagementScreen() {
         name: record.Campaign_Name, product: productName(record),
         productId: typeof record.Product_Id === 'object' ? record.Product_Id?.id ?? null : record.Product_Id,
         objective: record.Objective, audience: record.Target_Audience, channels: campaignChannels(record.Channels),
+        templateMappings: record.template_mappings ?? record.Channel_Templates ?? {},
         startDate: record.Start_Date, endDate: record.End_Date, budget: record.Budget ?? '',
         targetLeads: record.Target_Leads === null ? '' : String(record.Target_Leads),
         status: record.Status, description: record.Campaign_Notes ?? '',
       });
+      setTemplateOverlay(null);
       setMode(nextMode);
+      setEmailCampaign(null);
     } catch (error) {
       toast.error(errorMessage(error, 'Could not load campaign'));
     }
@@ -161,6 +182,7 @@ export function CampaignManagementScreen() {
     const payload: CampaignPayload = {
       Campaign_Name: form.name.trim(), Product_Id: form.productId, Product: form.product,
       Objective: form.objective, Target_Audience: form.audience.trim(), Channels: form.channels,
+      template_mappings: form.templateMappings,
       Start_Date: form.startDate, End_Date: form.endDate, Budget: form.budget || null,
       Target_Leads: form.targetLeads === '' ? null : Number(form.targetLeads),
       Status: form.status, Campaign_Notes: form.description || null,
@@ -215,12 +237,18 @@ export function CampaignManagementScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => { setForm({ ...emptyForm, objective: lookups?.defaults?.campaign_objectives ?? objectives[0] ?? emptyForm.objective, status: lookups?.defaults?.campaign_statuses ?? emptyForm.status, channels: campaignChannels([lookups?.defaults?.campaign_channels]) }); setSelected(null); setMode('create'); }} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => { setActiveTab('campaigns'); setEmailCampaign(null); setTemplateOverlay(null); setForm(emptyForm); setSelected(null); setMode('create'); }} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Create Campaign
           </Button>
         </div>
       </div>
 
+      <nav aria-label="Campaign management" className="flex gap-2 border-b pb-2">
+        <Button size="sm" variant={activeTab === 'campaigns' ? 'default' : 'outline'} aria-pressed={activeTab === 'campaigns'} onClick={() => setActiveTab('campaigns')}>Campaigns</Button>
+        <Button size="sm" variant={activeTab === 'leads' ? 'default' : 'outline'} aria-pressed={activeTab === 'leads'} onClick={() => setActiveTab('leads')}>Campaign Leads</Button>
+        <Button size="sm" variant={activeTab === 'templates' ? 'default' : 'outline'} aria-pressed={activeTab === 'templates'} onClick={() => setActiveTab('templates')}>Templates</Button>
+      </nav>
+      {activeTab === 'leads' ? <SalesLeadsPanel campaigns={all.data ?? []} /> : activeTab === 'templates' ? <CampaignTemplatesPanel module="campaign" /> : <>
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
@@ -245,8 +273,8 @@ export function CampaignManagementScreen() {
       {kpiQuery.isError && <p role="alert" className="text-xs text-red-700">Could not load campaign KPIs.</p>}
 
       {/* Campaigns Table Card + Optional Right Side Panel */}
-      <div className={cn(createOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', createOpen && 'lg:col-span-7')}>
+      <div className={cn(sidePanelOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', sidePanelOpen && 'lg:col-span-7')}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div className="flex items-center gap-4 text-xs font-semibold">
             {['', ...statuses].map((value) => (
@@ -310,7 +338,9 @@ export function CampaignManagementScreen() {
                   {activeQuery.isError ? 'Could not load campaigns.' : activeQuery.isFetching ? 'Loading campaigns…' : 'No campaigns found.'}
                 </td></tr>
               )}
-              {!activeQuery.isError && filtered.map((c, idx) => (
+              {!activeQuery.isError && filtered.map((c, idx) => {
+                const emailHint = getCampaignEmailHint(c, campaignChannels(c.Channels));
+                return (
                 <tr key={c.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-2 text-slate-500">{offset + idx + 1}</td>
                   <td className="py-3 px-2 font-semibold text-slate-900">{c.Campaign_Name}</td>
@@ -349,6 +379,20 @@ export function CampaignManagementScreen() {
                   </td>
                   <td className="py-3 px-2 text-right">
                     <div className="inline-flex items-center gap-1">
+                      <ActionTooltip label={emailHint || 'Send Campaign Email'}>
+                        <button
+                          type="button"
+                          aria-label="Send campaign email"
+                          disabled={Boolean(emailHint) || detailState.isFetching || saving}
+                          onClick={() => { setMode(null); setEmailCampaign(c); }}
+                          className={cn(
+                            'p-1 transition-colors',
+                            emailHint ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:text-[#6222cc] cursor-pointer',
+                          )}
+                        >
+                          <Mail className="h-3.5 w-3.5" />
+                        </button>
+                      </ActionTooltip>
                       <ActionTooltip label="View Campaign">
                         <button type="button" aria-label="View campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'view')} className="p-1 text-slate-500 hover:text-[#6222cc]"><Eye className="h-3.5 w-3.5" /></button>
                       </ActionTooltip>
@@ -361,7 +405,8 @@ export function CampaignManagementScreen() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -375,8 +420,15 @@ export function CampaignManagementScreen() {
         </div>
       </div>
 
+      {emailCampaign && (
+        <div className="lg:col-span-5">
+          <SalesEmailPanel key={emailCampaign.id + ':' + emailCampaign.Target_Audience} campaign={emailCampaign} close={() => setEmailCampaign(null)} />
+        </div>
+      )}
       {createOpen && (
-        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
+        <div className="lg:col-span-5">
+        {templateOverlay}
+        <div className={cn('bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden', templateOverlay && 'hidden')}>
           <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
             <div>
               <h2 className="text-base font-semibold text-slate-900">{mode === 'view' ? 'Campaign Details' : mode === 'edit' ? 'Edit Campaign' : 'Create Campaign'}</h2>
@@ -405,7 +457,6 @@ export function CampaignManagementScreen() {
                   required
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. School Admission Drive 2027"
                   className="h-9 text-xs"
                 />
               </div>
@@ -434,14 +485,19 @@ export function CampaignManagementScreen() {
                 <datalist id="campaign-objectives">{objectives.map((objective) => <option key={objective} value={objective} />)}</datalist>
               </div>
               <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Target Audience *</label>
-                <Input
+                <label htmlFor="campaign-audience" className="font-semibold text-slate-700 block mb-1">Target Audience *</label>
+                <select
+                  id="campaign-audience"
                   required
                   value={form.audience}
-                  onChange={(e) => setForm({ ...form, audience: e.target.value })}
-                  placeholder="e.g. Schools & Parents, IT Decision Makers"
-                  className="h-9 text-xs"
-                />
+                  onChange={e => setForm({ ...form, audience: e.target.value })}
+                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs focus-visible:ring-2 focus-visible:ring-[#6222cc]/30"
+                >
+                  <option value="" disabled>Select target audience</option>
+                  {Array.from(new Set([...audiences, form.audience].filter(Boolean))).map(audience => (
+                    <option key={audience} value={audience}>{audience}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Start Date *</label>
@@ -485,40 +541,57 @@ export function CampaignManagementScreen() {
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1.5">Channels *</label>
-                <div className="flex flex-wrap gap-2">
-                  {Array.from(new Set([...channels, ...form.channels])).map((ch) => {
-                    const active = form.channels.includes(ch);
-                    const cfg = CHANNEL_ICON[ch];
-                    const Icon = cfg?.icon;
-                    return (
-                      <button
-                        key={ch}
-                        type="button"
-                        onClick={() => toggleChannel(ch)}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold capitalize cursor-pointer transition-all',
-                          active
-                            ? 'border-[#6222cc] bg-purple-50 text-[#6222cc]'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        )}
-                      >
-                        {Icon && <Icon className="h-3.5 w-3.5" />}
-                        {ch}
-                      </button>
-                    );
-                  })}
-                </div>
+                <label htmlFor="campaign-channels" className="font-semibold text-slate-700 block mb-1">Channels *</label>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    id="campaign-channels"
+                    type="button"
+                    disabled={saving || mode === 'view'}
+                    className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-2.5 py-2 text-left text-xs focus-visible:ring-2 focus-visible:ring-[#6222cc]/30"
+                  >
+                    <span className="break-words">{form.channels.length ? form.channels.map(channelLabel).join(', ') : 'Select channels'}</span>
+                    <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto bg-white">
+                    {Array.from(new Set([...channels, ...form.channels])).map(channel => {
+                      const Icon = CHANNEL_ICON[channel]?.icon;
+                      return (
+                        <DropdownMenuCheckboxItem
+                          key={channel}
+                          checked={form.channels.includes(channel)}
+                          onCheckedChange={() => toggleChannel(channel)}
+                          closeOnClick={false}
+                          className="cursor-pointer py-2 text-xs data-highlighted:bg-purple-50 data-checked:text-[#6222cc]"
+                        >
+                          {Icon && <Icon aria-hidden="true" />}
+                          {channelLabel(channel)}
+                        </DropdownMenuCheckboxItem>
+                      );
+                    })}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
               <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Status</label>
+                <label className="font-semibold text-slate-700 block mb-1">Status *</label>
                 <select
+                  required
                   value={form.status}
                   onChange={(e) => setForm({ ...form, status: e.target.value })}
                   className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
                 >
+                  <option value="">Select status</option>
                   {statuses.map((value) => <option key={value}>{value}</option>)}
                 </select>
+              </div>
+              <div className="sm:col-span-2">
+                <ChannelTemplateSelectors
+                  module="campaign"
+                  channels={form.channels}
+                  mappings={form.templateMappings}
+                  disabled={mode === 'view' || saving}
+                  onChange={(next) => setForm((prev) => ({ ...prev, templateMappings: next }))}
+                  onOverlayChange={setTemplateOverlay}
+                />
               </div>
             </fieldset>
 
@@ -528,7 +601,7 @@ export function CampaignManagementScreen() {
                 disabled={saving || mode === 'view'}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Key offer, landing page URL, CTA details..."
+
                 className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20"
               />
             </div>
@@ -543,8 +616,10 @@ export function CampaignManagementScreen() {
             </div>
           </form>
         </div>
+        </div>
       )}
       </div>
+      </>}
       <ConfirmDeleteDialog
         isOpen={Boolean(recordToDelete)}
         onClose={() => setRecordToDelete(undefined)}

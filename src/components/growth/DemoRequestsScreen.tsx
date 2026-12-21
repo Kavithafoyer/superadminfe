@@ -94,10 +94,10 @@ const EMPTY_FORM = {
   productId: undefined as number | undefined,
   source: '',
   demoDate: '',
-  demoTime: '11:00 AM',
-  demoMode: 'Online Video Call',
+  demoTime: '',
+  demoMode: '',
   assignedSpecialistId: undefined as number | undefined,
-  status: 'Scheduled',
+  status: '',
   notes: '',
 };
 
@@ -122,7 +122,6 @@ export function DemoRequestsScreen() {
   const productDropdownQuery = useGetLeadProductDropdownQuery();
   const leadsLookupsQuery = useGetLeadsLookupsQuery();
   const growthLookups = leadsLookupsQuery.data?.growth;
-  const lookupDefaults = leadsLookupsQuery.data?.defaults;
   const specialistsQuery = useGetLeadOwnersDropdownQuery();
   const statusOptions = growthLookups?.demo_statuses ?? STATUS_OPTIONS;
   const demoModes = growthLookups?.demo_modes ?? ['Online Video Call', 'On-Site Visit', 'Recorded Walkthrough'];
@@ -160,7 +159,8 @@ export function DemoRequestsScreen() {
   const useSearchApi = hasSearch && !useFilterApi;
 
   // DemoRequest backend queries
-  const kpiQuery = useGetDemoRequestsKPIQuery(dropdownFilterParams);
+  const summaryParams = hasSearch ? { ...dropdownFilterParams, search: search.trim() } : dropdownFilterParams;
+  const kpiQuery = useGetDemoRequestsKPIQuery(summaryParams);
   const paginatedQuery = useGetDemoRequestsPaginatedQuery({ page }, { skip: hasSearch || useFilterApi });
   const searchQuery = useSearchDemoRequestsQuery({ search: search.trim(), page }, { skip: !useSearchApi });
   const filterQuery = useFilterDemoRequestsQuery(filterPayload, { skip: !useFilterApi });
@@ -215,16 +215,7 @@ export function DemoRequestsScreen() {
   const hasNextPage = Boolean(activeListQuery.currentData?.next) || (demos.length > 0 && page * 10 < totalCount);
 
   const openCreatePanel = () => {
-    setForm({
-      ...EMPTY_FORM,
-      demoMode: lookupDefaults?.demo_modes ?? demoModes[0] ?? EMPTY_FORM.demoMode,
-      demoTime: lookupDefaults?.demo_slots ?? demoSlots[0] ?? EMPTY_FORM.demoTime,
-      product: productOptions[0]?.label || '',
-      productId: productOptions[0]?.id,
-      source: lookupDefaults?.request_sources ?? sourceOptions[0] ?? '',
-      status: lookupDefaults?.demo_statuses ?? EMPTY_FORM.status,
-      demoDate: new Date().toISOString().split('T')[0],
-    });
+    setForm(EMPTY_FORM);
     setPanelMode('create');
   };
 
@@ -248,10 +239,10 @@ export function DemoRequestsScreen() {
       productId: prodId,
       source: demo.Request_Source || '',
       demoDate: demo.Preferred_Demo_Date ? String(demo.Preferred_Demo_Date).split('T')[0] : '',
-      demoTime: demo.Preferred_Time_Slot || '11:00 AM',
-      demoMode: demo.Demo_Mode || 'Online Video Call',
+      demoTime: demo.Preferred_Time_Slot || '',
+      demoMode: demo.Demo_Mode || '',
       assignedSpecialistId: specId,
-      status: demo.Status || 'Scheduled',
+      status: demo.Status || '',
       notes: demo.Demo_Notes || '',
     });
     setPanelMode('edit');
@@ -282,7 +273,7 @@ export function DemoRequestsScreen() {
         Phone_Number: form.contactPhone.trim(),
         Product: form.product || null,
         Product_Id: form.productId ?? matchedProd?.id ?? null,
-        Request_Source: form.source || 'Website',
+        Request_Source: form.source,
         Demo_Mode: form.demoMode,
         Preferred_Demo_Date: form.demoDate,
         Preferred_Time_Slot: form.demoTime,
@@ -653,23 +644,23 @@ export function DemoRequestsScreen() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Company / Organization *</label>
-                    <Input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="e.g. ABC Public School" className="h-9 text-xs" />
+                    <Input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">City / Location</label>
-                    <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="e.g. Chennai" className="h-9 text-xs" />
+                    <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Contact Name *</label>
-                    <Input required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} placeholder="Ms. Priya Sharma" className="h-9 text-xs" />
+                    <Input required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Contact Email *</label>
-                    <Input required type="email" value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} placeholder="priya@abcschool.in" className="h-9 text-xs" />
+                    <Input required type="email" value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Phone / Mobile *</label>
-                    <Input required type="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} placeholder="+91 98400 12345" className="h-9 text-xs" />
+                    <Input required type="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Product Interested</label>
@@ -688,8 +679,8 @@ export function DemoRequestsScreen() {
                     </select>
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Request Source</label>
-                    <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                    <label className="font-semibold text-slate-700 block mb-1">Request Source *</label>
+                    <select required value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                       <option value="">Select source</option>
                       {Array.from(new Set([...sourceOptions, form.source].filter(Boolean))).map((src) => (
                         <option key={src} value={src}>{src}</option>
@@ -697,8 +688,9 @@ export function DemoRequestsScreen() {
                     </select>
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Demo Mode</label>
-                    <select value={form.demoMode} onChange={(e) => setForm({ ...form, demoMode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                    <label className="font-semibold text-slate-700 block mb-1">Demo Mode *</label>
+                    <select required value={form.demoMode} onChange={(e) => setForm({ ...form, demoMode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                      <option value="">Select demo mode</option>
                       {[...new Set([...demoModes, form.demoMode].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
 </select>
                   </div>
@@ -707,8 +699,9 @@ export function DemoRequestsScreen() {
                     <Input required type="date" value={form.demoDate} onChange={(e) => setForm({ ...form, demoDate: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Preferred Time Slot</label>
-                    <select value={form.demoTime} onChange={(e) => setForm({ ...form, demoTime: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                    <label className="font-semibold text-slate-700 block mb-1">Preferred Time Slot *</label>
+                    <select required value={form.demoTime} onChange={(e) => setForm({ ...form, demoTime: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                      <option value="">Select time slot</option>
                       {[...new Set([...demoSlots, form.demoTime].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
 </select>
                   </div>
@@ -726,8 +719,9 @@ export function DemoRequestsScreen() {
                     </select>
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Status</label>
-                    <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                    <label className="font-semibold text-slate-700 block mb-1">Status *</label>
+                    <select required value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                      <option value="">Select status</option>
                       {statusOptions.map((st) => (
                         <option key={st} value={st}>{st}</option>
                       ))}
@@ -737,7 +731,7 @@ export function DemoRequestsScreen() {
 
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Demo Agenda / Notes</label>
-                  <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Modules to highlight, participant count, key pain points..." className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20" />
+                  <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20" />
                 </div>
 
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

@@ -25,13 +25,13 @@ export function ExecutiveDashboardReportScreen() {
             ['paying_tenants', 'Paying tenants'],
             ['trial_tenants', 'Trial tenants'],
           ]} />
-          <Metrics data={data} fields={[
-            ['total_partners', 'Total partners'],
-            ['active_partners', 'Active partners'],
-            ['certified_partners', 'Certified partners'],
-            ['mrr', 'Monthly recurring revenue (MRR)', 'inr'],
-            ['arr', 'Annual recurring revenue (ARR)', 'inr'],
-            ['addon_revenue', 'Add-on revenue', 'inr'],
+          <Metrics data={data} sixColumns fields={[
+            ['total_partners', 'Total Partners'],
+            ['active_partners', 'Active Partners'],
+            ['certified_partners', 'Certified Partners'],
+            ['mrr', 'MRR', 'inr'],
+            ['arr', 'ARR', 'inr'],
+            ['addon_revenue', 'Add-on Revenue', 'inr'],
           ]} />
           <div className={pair}>
             <Chart title="Revenue Trend" rows={data.revenue_trend}

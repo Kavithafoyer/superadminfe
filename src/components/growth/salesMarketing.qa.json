@@ -1,0 +1,1156 @@
+{
+  "LeadsListwithPagination": {
+    "count": 1,
+    "results": [
+      {
+        "id": 1,
+        "LeadId": "LED000000001",
+        "LeadFirstName": "QA",
+        "LeadLastName": "Sample",
+        "CompanyName": "Sample Ltd",
+        "LeadScore": 0,
+        "Lead_Status": "open",
+        "Maps": "",
+        "LeadMLQStatus": false,
+        "LeadSLQStatus": false,
+        "LeadQualifyStatus": false,
+        "Decissionmaker": false,
+        "Callconnected": false,
+        "Deal_Created": false,
+        "LeadGrowth": "Down",
+        "Is_Deleted": false,
+        "Lead_Json": {},
+        "Company_status": false,
+        "MQL_Qualified_Date": "2026-12-17",
+        "SQL_Qualified_Date": "2026-12-17",
+        "Created_Date": "2026-12-17",
+        "Updated_Date": "2026-12-17",
+        "Tags": [],
+        "Customer_Id": 1
+      }
+    ]
+  },
+  "LeadsListWithoutPagination": [
+    {
+      "id": 1,
+      "LeadId": "LED000000001",
+      "LeadFirstName": "QA",
+      "LeadLastName": "Sample",
+      "CompanyName": "Sample Ltd",
+      "LeadScore": 0,
+      "Lead_Status": "open",
+      "Maps": "",
+      "LeadMLQStatus": false,
+      "LeadSLQStatus": false,
+      "LeadQualifyStatus": false,
+      "Decissionmaker": false,
+      "Callconnected": false,
+      "Deal_Created": false,
+      "LeadGrowth": "Down",
+      "Is_Deleted": false,
+      "Lead_Json": {},
+      "Company_status": false,
+      "MQL_Qualified_Date": "2026-12-17",
+      "SQL_Qualified_Date": "2026-12-17",
+      "Created_Date": "2026-12-17",
+      "Updated_Date": "2026-12-17",
+      "Tags": [],
+      "Customer_Id": 1
+    }
+  ],
+  "LeadsKPI": {
+    "status": true,
+    "total_leads": 1,
+    "open_leads": 1,
+    "qualified_leads": 0,
+    "partner_leads": 0,
+    "superadmin_leads": 0,
+    "deal_created": 0,
+    "cards": [
+      {
+        "key": "total_leads",
+        "label": "Total Leads",
+        "value": 1
+      },
+      {
+        "key": "open_leads",
+        "label": "Open Leads",
+        "value": 1
+      },
+      {
+        "key": "qualified_leads",
+        "label": "Qualified Leads",
+        "value": 0
+      },
+      {
+        "key": "partner_leads",
+        "label": "Partner Leads",
+        "value": 0
+      }
+    ],
+    "lead_funnel": [
+      {
+        "key": "total_leads",
+        "label": "Total Leads",
+        "count": 1,
+        "percentage": 100
+      },
+      {
+        "key": "new",
+        "label": "New / Open",
+        "count": 1,
+        "percentage": 100
+      },
+      {
+        "key": "contacted",
+        "label": "Contacted",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "qualified",
+        "label": "Qualified",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "proposal_sent",
+        "label": "Proposal Sent",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "converted",
+        "label": "Converted / Deal Created",
+        "count": 0,
+        "percentage": 0
+      }
+    ],
+    "stage_counts": [
+      {
+        "stage": "Unspecified",
+        "count": 1,
+        "percentage": 100
+      }
+    ],
+    "leads_by_source": [
+      {
+        "source": "Other",
+        "count": 1,
+        "percentage": 100
+      }
+    ]
+  },
+  "DemoRequestListwithPagination": {
+    "count": 1,
+    "results": [
+      {
+        "id": 1,
+        "Demo_Request_ID": "DR-2026-0001",
+        "Company_Name": "Sample Ltd",
+        "Contact_Name": "QA",
+        "Contact_Email": "qa@example.org",
+        "Phone_Number": "1234567890",
+        "Request_Source": "Website",
+        "Demo_Mode": "Online",
+        "Preferred_Demo_Date": "2030-02-10",
+        "Preferred_Time_Slot": "10:00",
+        "Status": "New",
+        "Requested_On": "2026-12-17T17:48:37.181056+05:30",
+        "Updated_At": "2026-12-17T17:48:37.181079+05:30",
+        "Is_Active": true,
+        "Is_Deleted": false,
+        "Created_Date": "2026-12-17T17:48:37.180729+05:30",
+        "Updated_Date": "2026-12-17T17:48:37.180742+05:30"
+      }
+    ]
+  },
+  "DemoRequestListWithoutPagination": [
+    {
+      "id": 1,
+      "Demo_Request_ID": "DR-2026-0001",
+      "Company_Name": "Sample Ltd",
+      "Contact_Name": "QA",
+      "Contact_Email": "qa@example.org",
+      "Phone_Number": "1234567890",
+      "Request_Source": "Website",
+      "Demo_Mode": "Online",
+      "Preferred_Demo_Date": "2030-02-10",
+      "Preferred_Time_Slot": "10:00",
+      "Status": "New",
+      "Requested_On": "2026-12-17T17:48:37.181056+05:30",
+      "Updated_At": "2026-12-17T17:48:37.181079+05:30",
+      "Is_Active": true,
+      "Is_Deleted": false,
+      "Created_Date": "2026-12-17T17:48:37.180729+05:30",
+      "Updated_Date": "2026-12-17T17:48:37.180742+05:30"
+    }
+  ],
+  "DemoRequestKPI": {
+    "status": true,
+    "total_requests": 1,
+    "new_requests": 1,
+    "scheduled_requests": 0,
+    "completed_requests": 0,
+    "converted_requests": 0,
+    "cancelled_requests": 0,
+    "cards": [
+      {
+        "key": "total_requests",
+        "label": "Total Requests",
+        "value": 1
+      },
+      {
+        "key": "new_requests",
+        "label": "New",
+        "value": 1
+      },
+      {
+        "key": "scheduled_requests",
+        "label": "Scheduled",
+        "value": 0
+      },
+      {
+        "key": "completed_requests",
+        "label": "Completed",
+        "value": 0
+      }
+    ]
+  },
+  "CampaignListwithPagination": {
+    "count": 1,
+    "results": [
+      {
+        "id": 1,
+        "Campaign_ID": "CAM-2026-0001",
+        "Campaign_Name": "Sample",
+        "Objective": "Sales",
+        "Target_Audience": "SMB",
+        "Start_Date": "2026-01-01",
+        "End_Date": "2030-02-20",
+        "Target_Leads": 0,
+        "Channels": [
+          "Email"
+        ],
+        "Status": "Draft",
+        "Created_At": "2026-12-17T17:48:37.190537+05:30",
+        "Updated_At": "2026-12-17T17:48:37.190555+05:30",
+        "Is_Active": true,
+        "Is_Deleted": false,
+        "Created_Date": "2026-12-17T17:48:37.190200+05:30",
+        "Updated_Date": "2026-12-17T17:48:37.190211+05:30"
+      }
+    ]
+  },
+  "CampaignListWithoutPagination": [
+    {
+      "id": 1,
+      "Campaign_ID": "CAM-2026-0001",
+      "Campaign_Name": "Sample",
+      "Objective": "Sales",
+      "Target_Audience": "SMB",
+      "Start_Date": "2026-01-01",
+      "End_Date": "2030-02-20",
+      "Target_Leads": 0,
+      "Channels": [
+        "Email"
+      ],
+      "Status": "Draft",
+      "Created_At": "2026-12-17T17:48:37.190537+05:30",
+      "Updated_At": "2026-12-17T17:48:37.190555+05:30",
+      "Is_Active": true,
+      "Is_Deleted": false,
+      "Created_Date": "2026-12-17T17:48:37.190200+05:30",
+      "Updated_Date": "2026-12-17T17:48:37.190211+05:30"
+    }
+  ],
+  "CampaignKPI": {
+    "status": true,
+    "total_campaigns": 1,
+    "draft_campaigns": 1,
+    "scheduled_campaigns": 0,
+    "running_campaigns": 0,
+    "completed_campaigns": 0,
+    "total_budget": 0,
+    "total_target_leads": 0,
+    "cards": [
+      {
+        "key": "total_campaigns",
+        "label": "Total Campaigns",
+        "value": 1
+      },
+      {
+        "key": "running_campaigns",
+        "label": "Running",
+        "value": 0
+      },
+      {
+        "key": "scheduled_campaigns",
+        "label": "Scheduled",
+        "value": 0
+      },
+      {
+        "key": "total_target_leads",
+        "label": "Target Leads",
+        "value": 0
+      }
+    ]
+  },
+  "ReferralTrackingListwithPagination": {
+    "count": 1,
+    "results": [
+      {
+        "id": 1,
+        "Referral_ID": "REF-2026-0001",
+        "Referrer_Type": "Partner",
+        "Referrer_Name": "Sample",
+        "Referred_Name": "QA",
+        "Status": "Submitted",
+        "Referred_Date": "2026-12-17",
+        "Deal_Value": "0.00",
+        "Reward_Amount": "0.00",
+        "Is_Active": true,
+        "Is_Deleted": false,
+        "Created_Date": "2026-12-17T17:48:37.198618+05:30",
+        "Updated_Date": "2026-12-17T17:48:37.198627+05:30"
+      }
+    ]
+  },
+  "ReferralTrackingListWithoutPagination": [
+    {
+      "id": 1,
+      "Referral_ID": "REF-2026-0001",
+      "Referrer_Type": "Partner",
+      "Referrer_Name": "Sample",
+      "Referred_Name": "QA",
+      "Status": "Submitted",
+      "Referred_Date": "2026-12-17",
+      "Deal_Value": "0.00",
+      "Reward_Amount": "0.00",
+      "Is_Active": true,
+      "Is_Deleted": false,
+      "Created_Date": "2026-12-17T17:48:37.198618+05:30",
+      "Updated_Date": "2026-12-17T17:48:37.198627+05:30"
+    }
+  ],
+  "ReferralTrackingKPI": {
+    "status": true,
+    "total_referrals": 1,
+    "submitted_referrals": 1,
+    "qualified_referrals": 0,
+    "demo_scheduled_referrals": 0,
+    "proposal_sent_referrals": 0,
+    "converted_referrals": 0,
+    "total_deal_value": 0,
+    "referral_revenue": 0,
+    "total_reward_amount": 0,
+    "rewards_paid": 0,
+    "converted_reward_amount": 0,
+    "cards": [
+      {
+        "key": "total_referrals",
+        "label": "Total Referrals",
+        "value": 1
+      },
+      {
+        "key": "qualified_referrals",
+        "label": "Qualified",
+        "value": 0
+      },
+      {
+        "key": "demo_scheduled_referrals",
+        "label": "Demos Scheduled",
+        "value": 0
+      },
+      {
+        "key": "converted_referrals",
+        "label": "Converted (Won)",
+        "value": 0
+      },
+      {
+        "key": "referral_revenue",
+        "label": "Referral Revenue",
+        "value": 0
+      },
+      {
+        "key": "rewards_paid",
+        "label": "Recorded Rewards Paid",
+        "value": 0
+      }
+    ],
+    "referral_funnel": [
+      {
+        "key": "total_referrals",
+        "label": "Total Referrals",
+        "count": 1
+      },
+      {
+        "key": "qualified",
+        "label": "Qualified",
+        "count": 0
+      },
+      {
+        "key": "demo_scheduled",
+        "label": "Demo Scheduled",
+        "count": 0
+      },
+      {
+        "key": "proposal_sent",
+        "label": "Proposal Sent",
+        "count": 0
+      },
+      {
+        "key": "converted",
+        "label": "Converted",
+        "count": 0
+      }
+    ],
+    "referrals_by_source": {
+      "total": 1,
+      "breakdown": [
+        {
+          "source": "Partner",
+          "count": 1,
+          "percentage": 100
+        }
+      ]
+    },
+    "top_referrers": [
+      {
+        "rank": 1,
+        "referrer_name": "Sample",
+        "referrer_type": "Partner",
+        "referrals": 1,
+        "conversions": 0,
+        "rewards": 0
+      }
+    ]
+  },
+  "DealListWithPagination": {
+    "count": 1,
+    "results": [
+      {
+        "id": 1,
+        "Created_Date": "2026-12-17",
+        "Updated_Date": "2026-12-17",
+        "Deal_Id": "DEA000000001",
+        "Deal_Name": "Sample",
+        "Account_Name": "Sample Ltd",
+        "Amount": 100,
+        "DealScore": 0,
+        "ApproxDealAmount": 0,
+        "ActualDealAmount": 0,
+        "MinimumTurnOver": 0,
+        "Deal_Stage": "Open",
+        "Deal_Competitor": {},
+        "Probability_Id": 0,
+        "ExpClosing_Date": "2026-12-17T17:48:37.211359+05:30",
+        "Active_Flag": false,
+        "Is_Deleted": false,
+        "Deal_Json": {}
+      }
+    ]
+  },
+  "DealListWithoutPagination": [
+    {
+      "id": 1,
+      "Created_Date": "2026-12-17",
+      "Updated_Date": "2026-12-17",
+      "Deal_Id": "DEA000000001",
+      "Deal_Name": "Sample",
+      "Account_Name": "Sample Ltd",
+      "Amount": 100,
+      "DealScore": 0,
+      "ApproxDealAmount": 0,
+      "ActualDealAmount": 0,
+      "MinimumTurnOver": 0,
+      "Deal_Stage": "Open",
+      "Deal_Competitor": {},
+      "Probability_Id": 0,
+      "ExpClosing_Date": "2026-12-17T17:48:37.211359+05:30",
+      "Active_Flag": false,
+      "Is_Deleted": false,
+      "Deal_Json": {}
+    }
+  ],
+  "DealKPI": {
+    "status": true,
+    "total_pipeline_value": 100,
+    "active_deals": 1,
+    "weighted_value": 0,
+    "expected_closure_this_qtr": 100,
+    "deals_won_ytd": 0,
+    "cards": [
+      {
+        "key": "total_pipeline_value",
+        "label": "Total Pipeline Value",
+        "value": 100
+      },
+      {
+        "key": "active_deals",
+        "label": "Active Deals",
+        "value": 1
+      },
+      {
+        "key": "weighted_value",
+        "label": "Weighted Value",
+        "value": 0
+      },
+      {
+        "key": "expected_closure_this_qtr",
+        "label": "Expected Closure (This Qtr)",
+        "value": 100
+      },
+      {
+        "key": "deals_won_ytd",
+        "label": "Deals Won (YTD)",
+        "value": 0
+      }
+    ],
+    "sales_pipeline_funnel": {
+      "deal_value": 100,
+      "stages": [
+        {
+          "key": "leads",
+          "label": "Leads / Enquiries",
+          "count": 1,
+          "percentage": 100
+        },
+        {
+          "key": "qualified",
+          "label": "Qualified",
+          "count": 0,
+          "percentage": 0
+        },
+        {
+          "key": "proposal",
+          "label": "Proposal",
+          "count": 0,
+          "percentage": 0
+        },
+        {
+          "key": "negotiation",
+          "label": "Negotiation",
+          "count": 0,
+          "percentage": 0
+        },
+        {
+          "key": "won",
+          "label": "Won",
+          "count": 0,
+          "percentage": 0
+        }
+      ]
+    },
+    "pipeline_by_product": {
+      "total": 100,
+      "breakdown": [
+        {
+          "product": "Other",
+          "value": 100,
+          "count": 1,
+          "percentage": 100
+        }
+      ]
+    },
+    "key_insights": {
+      "win_rate": 0,
+      "avg_sales_cycle_days": 0,
+      "avg_deal_size": 0,
+      "forecast_next_qtr": 0
+    }
+  },
+  "PartnerRecruitmentCampaignListwithPagination": {
+    "count": 1,
+    "results": [
+      {
+        "id": 1,
+        "Channels": [],
+        "Conversion": 0,
+        "Recruitment_Campaign_ID": "PRC1244403d8b7e4ea09aa116b279e0d00c",
+        "Tracking_Mode": "Live",
+        "Campaign_Name": "Sample",
+        "Target_Region": "",
+        "Period_Label": "",
+        "Status": "Running",
+        "Reach": 0,
+        "Signups": 0,
+        "Qualified": 0,
+        "Onboarded": 0,
+        "Certified": 0,
+        "Is_Active": true,
+        "Is_Deleted": false,
+        "Created_Date": "2026-12-17T17:48:37.218262+05:30",
+        "Updated_Date": "2026-12-17T17:48:37.218649+05:30"
+      }
+    ],
+    "status_counts": {
+      "All": 1,
+      "Running": 1,
+      "Planned": 0,
+      "Completed": 0
+    }
+  },
+  "PartnerRecruitmentCampaignListWithoutPagination": [
+    {
+      "id": 1,
+      "Channels": [],
+      "Conversion": 0,
+      "Recruitment_Campaign_ID": "PRC1244403d8b7e4ea09aa116b279e0d00c",
+      "Tracking_Mode": "Live",
+      "Campaign_Name": "Sample",
+      "Target_Region": "",
+      "Period_Label": "",
+      "Status": "Running",
+      "Reach": 0,
+      "Signups": 0,
+      "Qualified": 0,
+      "Onboarded": 0,
+      "Certified": 0,
+      "Is_Active": true,
+      "Is_Deleted": false,
+      "Created_Date": "2026-12-17T17:48:37.218262+05:30",
+      "Updated_Date": "2026-12-17T17:48:37.218649+05:30"
+    }
+  ],
+  "PartnerRecruitmentCampaignKPI": {
+    "status": true,
+    "kpis": {
+      "total_reach": 0,
+      "total_signups": 0,
+      "total_qualified": 0,
+      "total_onboarded": 0,
+      "total_certified": 0
+    },
+    "funnel": [
+      {
+        "stage": "Reached",
+        "count": 0
+      },
+      {
+        "stage": "Sign-ups",
+        "count": 0
+      },
+      {
+        "stage": "Qualified",
+        "count": 0
+      },
+      {
+        "stage": "Onboarded",
+        "count": 0
+      },
+      {
+        "stage": "Certified",
+        "count": 0
+      }
+    ],
+    "by_region": [
+      {
+        "region": "Other",
+        "pct": 0,
+        "signups": 0,
+        "campaigns": 1
+      }
+    ],
+    "trend": [],
+    "regions": []
+  },
+  "DealPipeline": {
+    "status": true,
+    "tab_counts": {
+      "all": 1,
+      "open": 1,
+      "won": 0,
+      "lost": 0,
+      "my": 1
+    },
+    "stages": [
+      {
+        "stage": "Qualified",
+        "count": 0,
+        "total_amount": 0,
+        "deals": []
+      },
+      {
+        "stage": "Proposal",
+        "count": 0,
+        "total_amount": 0,
+        "deals": []
+      },
+      {
+        "stage": "Negotiation",
+        "count": 0,
+        "total_amount": 0,
+        "deals": []
+      },
+      {
+        "stage": "Won",
+        "count": 0,
+        "total_amount": 0,
+        "deals": []
+      },
+      {
+        "stage": "Lost",
+        "count": 0,
+        "total_amount": 0,
+        "deals": []
+      },
+      {
+        "stage": "Open",
+        "count": 1,
+        "total_amount": 100,
+        "deals": [
+          {
+            "id": 1,
+            "Deal_Id": "DEA000000001",
+            "Deal_Name": "Sample",
+            "Account_Name": "Sample Ltd",
+            "Amount": 100,
+            "Deal_Stage": "Open",
+            "ExpClosing_Date": "2026-12-17T12:18:37.211359+00:00"
+          }
+        ]
+      }
+    ]
+  },
+  "LeadsCharts": {
+    "status": true,
+    "total_leads": 1,
+    "lead_funnel": [
+      {
+        "key": "total_leads",
+        "label": "Total Leads",
+        "count": 1,
+        "percentage": 100
+      },
+      {
+        "key": "new",
+        "label": "New / Open",
+        "count": 1,
+        "percentage": 100
+      },
+      {
+        "key": "contacted",
+        "label": "Contacted",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "qualified",
+        "label": "Qualified",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "proposal_sent",
+        "label": "Proposal Sent",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "converted",
+        "label": "Converted / Deal Created",
+        "count": 0,
+        "percentage": 0
+      }
+    ],
+    "stage_counts": [
+      {
+        "stage": "Unspecified",
+        "count": 1,
+        "percentage": 100
+      }
+    ],
+    "leads_by_source": [
+      {
+        "source": "Other",
+        "count": 1,
+        "percentage": 100
+      }
+    ]
+  },
+  "ReferralTrackingDashboard": {
+    "status": true,
+    "total_referrals": 1,
+    "submitted_referrals": 1,
+    "qualified_referrals": 0,
+    "demo_scheduled_referrals": 0,
+    "proposal_sent_referrals": 0,
+    "converted_referrals": 0,
+    "total_deal_value": 0,
+    "referral_revenue": 0,
+    "total_reward_amount": 0,
+    "rewards_paid": 0,
+    "converted_reward_amount": 0,
+    "cards": [
+      {
+        "key": "total_referrals",
+        "label": "Total Referrals",
+        "value": 1
+      },
+      {
+        "key": "qualified_referrals",
+        "label": "Qualified",
+        "value": 0
+      },
+      {
+        "key": "demo_scheduled_referrals",
+        "label": "Demos Scheduled",
+        "value": 0
+      },
+      {
+        "key": "converted_referrals",
+        "label": "Converted (Won)",
+        "value": 0
+      },
+      {
+        "key": "referral_revenue",
+        "label": "Referral Revenue",
+        "value": 0
+      },
+      {
+        "key": "rewards_paid",
+        "label": "Recorded Rewards Paid",
+        "value": 0
+      }
+    ],
+    "referral_funnel": [
+      {
+        "key": "total_referrals",
+        "label": "Total Referrals",
+        "count": 1
+      },
+      {
+        "key": "qualified",
+        "label": "Qualified",
+        "count": 0
+      },
+      {
+        "key": "demo_scheduled",
+        "label": "Demo Scheduled",
+        "count": 0
+      },
+      {
+        "key": "proposal_sent",
+        "label": "Proposal Sent",
+        "count": 0
+      },
+      {
+        "key": "converted",
+        "label": "Converted",
+        "count": 0
+      }
+    ],
+    "referrals_by_source": {
+      "total": 1,
+      "breakdown": [
+        {
+          "source": "Partner",
+          "count": 1,
+          "percentage": 100
+        }
+      ]
+    },
+    "top_referrers": [
+      {
+        "rank": 1,
+        "referrer_name": "Sample",
+        "referrer_type": "Partner",
+        "referrals": 1,
+        "conversions": 0,
+        "rewards": 0
+      }
+    ]
+  },
+  "ConversionAnalyticsOverview": {
+    "status": true,
+    "date_range": {
+      "fromdate": "2026-09-19",
+      "todate": "2026-12-17"
+    },
+    "cards": [
+      {
+        "key": "leads",
+        "label": "Leads / Enquiries",
+        "value": 1
+      },
+      {
+        "key": "demos",
+        "label": "Demos",
+        "value": 1
+      },
+      {
+        "key": "proposals",
+        "label": "Proposals",
+        "value": 0
+      },
+      {
+        "key": "converted_customers",
+        "label": "Converted Customers",
+        "value": 0
+      },
+      {
+        "key": "overall_conversion_rate",
+        "label": "Overall Conversion Rate",
+        "value": 0
+      },
+      {
+        "key": "converted_deal_value",
+        "label": "Converted Deal Value",
+        "value": 0
+      }
+    ],
+    "funnel": [
+      {
+        "key": "leads",
+        "label": "Leads / Enquiries",
+        "count": 1,
+        "percentage": 100
+      },
+      {
+        "key": "qualified",
+        "label": "Qualified",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "demos",
+        "label": "Demos",
+        "count": 1,
+        "percentage": 100
+      },
+      {
+        "key": "proposals",
+        "label": "Proposals",
+        "count": 0,
+        "percentage": 0
+      },
+      {
+        "key": "customers",
+        "label": "Customers",
+        "count": 0,
+        "percentage": 0
+      }
+    ],
+    "conversion_rate_trend": {
+      "current_rate": 0,
+      "series": [
+        {
+          "date": "2026-07-01",
+          "month": "Jul",
+          "year": 2026,
+          "leads": 0,
+          "customers": 0,
+          "conversion_rate": 0
+        },
+        {
+          "date": "2026-08-01",
+          "month": "Aug",
+          "year": 2026,
+          "leads": 0,
+          "customers": 0,
+          "conversion_rate": 0
+        },
+        {
+          "date": "2026-09-01",
+          "month": "Sep",
+          "year": 2026,
+          "leads": 0,
+          "customers": 0,
+          "conversion_rate": 0
+        },
+        {
+          "date": "2026-10-01",
+          "month": "Oct",
+          "year": 2026,
+          "leads": 0,
+          "customers": 0,
+          "conversion_rate": 0
+        },
+        {
+          "date": "2026-11-01",
+          "month": "Nov",
+          "year": 2026,
+          "leads": 0,
+          "customers": 0,
+          "conversion_rate": 0
+        },
+        {
+          "date": "2026-12-01",
+          "month": "Dec",
+          "year": 2026,
+          "leads": 1,
+          "customers": 0,
+          "conversion_rate": 0
+        }
+      ]
+    },
+    "conversion_by_product": [
+      {
+        "name": "Other",
+        "leads": 1,
+        "qualified": 0,
+        "demos": 1,
+        "proposals": 0,
+        "customers": 0,
+        "conversion_rate": 0,
+        "deal_value": 0,
+        "trend_pp": 0,
+        "rank": 1
+      }
+    ],
+    "key_conversion_metrics": {
+      "lead_to_qualified": 0,
+      "qualified_to_demo": 0,
+      "demo_to_proposal": 0,
+      "proposal_to_customer": 0
+    },
+    "conversion_by_channel": {
+      "overall": 0,
+      "breakdown": [
+        {
+          "name": "Other",
+          "leads": 1,
+          "qualified": 0,
+          "demos": 0,
+          "proposals": 0,
+          "customers": 0,
+          "conversion_rate": 0,
+          "deal_value": 0,
+          "trend_pp": 0,
+          "rank": 1
+        },
+        {
+          "name": "Website",
+          "leads": 0,
+          "qualified": 0,
+          "demos": 1,
+          "proposals": 0,
+          "customers": 0,
+          "conversion_rate": 0,
+          "deal_value": 0,
+          "trend_pp": 0,
+          "rank": 2
+        }
+      ]
+    },
+    "insights": [
+      "Overall conversion rate: 0.0% (+0.0 pp MoM).",
+      "Other has the highest conversion (0.0%).",
+      "Demo -> Proposal conversion can be improved (current: 0.0%)."
+    ]
+  },
+  "ConversionAnalyticsComparison": {
+    "status": true,
+    "date_range": {
+      "fromdate": "2026-09-19",
+      "todate": "2026-12-17"
+    },
+    "previous_date_range": {
+      "fromdate": "2026-06-21",
+      "todate": "2026-09-18"
+    },
+    "metrics": {
+      "leads": {
+        "current": 1,
+        "previous": 0,
+        "delta": 1
+      },
+      "qualified": {
+        "current": 0,
+        "previous": 0,
+        "delta": 0
+      },
+      "demos": {
+        "current": 1,
+        "previous": 0,
+        "delta": 1
+      },
+      "proposals": {
+        "current": 0,
+        "previous": 0,
+        "delta": 0
+      },
+      "converted_customers": {
+        "current": 0,
+        "previous": 0,
+        "delta": 0
+      },
+      "overall_conversion_rate": {
+        "current": 0,
+        "previous": 0,
+        "delta": 0
+      },
+      "converted_deal_value": {
+        "current": 0,
+        "previous": 0,
+        "delta": 0
+      }
+    }
+  },
+  "ConversionAnalyticsTrend": {
+    "status": true,
+    "date_range": {
+      "fromdate": "2026-09-19",
+      "todate": "2026-12-17"
+    },
+    "granularity": "month",
+    "series": [
+      {
+        "date": "2026-09-19",
+        "month": "Sep",
+        "year": 2026,
+        "leads": 0,
+        "customers": 0,
+        "conversion_rate": 0
+      },
+      {
+        "date": "2026-10-01",
+        "month": "Oct",
+        "year": 2026,
+        "leads": 0,
+        "customers": 0,
+        "conversion_rate": 0
+      },
+      {
+        "date": "2026-11-01",
+        "month": "Nov",
+        "year": 2026,
+        "leads": 0,
+        "customers": 0,
+        "conversion_rate": 0
+      },
+      {
+        "date": "2026-12-01",
+        "month": "Dec",
+        "year": 2026,
+        "leads": 1,
+        "customers": 0,
+        "conversion_rate": 0
+      }
+    ]
+  },
+  "ConversionAnalyticsBreakdown": {
+    "status": true,
+    "by": "product",
+    "date_range": {
+      "fromdate": "2026-09-19",
+      "todate": "2026-12-17"
+    },
+    "count": 1,
+    "results": [
+      {
+        "name": "Other",
+        "leads": 1,
+        "qualified": 0,
+        "demos": 1,
+        "proposals": 0,
+        "customers": 0,
+        "conversion_rate": 0,
+        "deal_value": 0,
+        "trend_pp": 0,
+        "rank": 1
+      }
+    ]
+  }
+}
