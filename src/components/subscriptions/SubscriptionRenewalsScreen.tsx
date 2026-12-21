@@ -1589,7 +1589,7 @@ export function SubscriptionRenewalsScreen() {
                 {[
                   { id: 'overview', label: 'Overview' },
                   { id: 'usage', label: 'Usage' },
-                  { id: 'invoice', label: 'Quote' },
+                  // { id: 'invoice', label: 'Quote' },
                   { id: 'payment', label: 'Payment' },
                   { id: 'reminders', label: 'Reminders' },
                 ].map((tab) => (
@@ -1779,7 +1779,8 @@ export function SubscriptionRenewalsScreen() {
                 </div>
               )}
 
-              {detailTab === 'invoice' && (
+              {/* Quote tab hidden — email quote moved to Subscription Lifecycle */}
+              {false && detailTab === 'invoice' && (
                 <div className="space-y-4">
                   {/* Live Real-Time Quote Preview */}
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2 text-xs">
