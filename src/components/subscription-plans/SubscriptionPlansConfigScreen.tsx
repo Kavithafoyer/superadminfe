@@ -48,7 +48,7 @@ const TOP_TABS = [
 
 export function SubscriptionPlansConfigScreen() {
   const router = useRouter();
-  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [plans, setPlans] = useState<SubscriptionPlanItem[]>([]);
   const [viewMode, setViewMode] = useState<"list" | "split">("list");
   const [selectedPlanId, setSelectedPlanId] = useState("");
@@ -58,6 +58,7 @@ export function SubscriptionPlansConfigScreen() {
   const [editionFilter, setEditionFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [tenantSysConfig, setTenantSysConfig] = useState<Record<string, any>>({});
+  const rawPlansRef = React.useRef<any[] | null>(null);
 
   const mapPlanRecord = (
     p: any,
@@ -135,13 +136,17 @@ export function SubscriptionPlansConfigScreen() {
     let active = true;
     (async () => {
       try {
-        const tenantIdParam = selectedTenant === "ALL" ? undefined : selectedTenant;
-        const [res, globalSysRes, tenantSysRes] = await Promise.all([
-          platformConfigApi.getSubscriptionPlans(),
-          platformConfigApi.getSystemParameterSetting().catch(() => null),
-          tenantIdParam ? platformConfigApi.getSystemParameterSetting(tenantIdParam).catch(() => null) : Promise.resolve(null),
+        const tenantIdParam = selectedTenantId ?? undefined;
+        const [resSettled, globalSysSettled, tenantSysSettled] = await Promise.allSettled([
+          rawPlansRef.current ? Promise.resolve(rawPlansRef.current) : platformConfigApi.getSubscriptionPlans(),
+          platformConfigApi.getSystemParameterSetting(),
+          tenantIdParam ? platformConfigApi.getSystemParameterSetting(tenantIdParam) : Promise.resolve(null),
         ]);
         if (!active) return;
+
+        const res = resSettled.status === "fulfilled" ? resSettled.value : [];
+        const globalSysRes = globalSysSettled.status === "fulfilled" ? globalSysSettled.value : null;
+        const tenantSysRes = tenantSysSettled.status === "fulfilled" ? tenantSysSettled.value : null;
 
         const globalCfg = globalSysRes?.Config_JSON || globalSysRes?.data?.Config_JSON || {};
         const tenantCfg = tenantSysRes?.Config_JSON || tenantSysRes?.data?.Config_JSON || {};
@@ -151,6 +156,7 @@ export function SubscriptionPlansConfigScreen() {
         const tenantOverrides: Record<string, any> = tenantIdParam ? (tenantCfg?.plan_config?.plan_overrides || {}) : {};
 
         const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        if (list.length > 0) rawPlansRef.current = list;
         const mapped: SubscriptionPlanItem[] = list.map((p: any, idx: number) =>
           mapPlanRecord(p, idx, globalOverrides, tenantOverrides)
         );
@@ -163,7 +169,7 @@ export function SubscriptionPlansConfigScreen() {
     return () => {
       active = false;
     };
-  }, [selectedTenant]);
+  }, [selectedTenantId]);
 
   const persistPlans = (next: SubscriptionPlanItem[]) => {
     setPlans(next);
@@ -246,7 +252,7 @@ export function SubscriptionPlansConfigScreen() {
   const handleSavePlan = async (asDraft = false) => {
     if (!selectedPlan) return;
     try {
-      const isGlobal = selectedTenant === "ALL";
+      const isGlobal = selectedTenantId === null;
       if (isGlobal) {
         await platformConfigApi.updateSubscriptionPlan({
           id: Number(selectedPlan.id),
@@ -291,7 +297,7 @@ export function SubscriptionPlansConfigScreen() {
       };
       const nextCfg = { ...tenantSysConfig, plan_config: nextPlanCfg };
       await platformConfigApi.saveSystemParameterSetting({
-        Tenant_Id: isGlobal ? null : Number(selectedTenant),
+        Tenant_Id: isGlobal ? null : selectedTenantId,
         Config_JSON: nextCfg,
       });
       setTenantSysConfig(nextCfg);

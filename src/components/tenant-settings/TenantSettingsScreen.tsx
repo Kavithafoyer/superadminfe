@@ -186,12 +186,17 @@ export function TenantSettingsScreen({
       if (active) setTenants([]);
     };
     loadTenants();
-    try {
-      const rawDef = window.localStorage.getItem(DEFAULTS_KEY);
-      if (rawDef) setDefaults((prev) => ({ ...prev, ...JSON.parse(rawDef) }));
-    } catch {
-      // ignore
-    }
+    (async () => {
+      try {
+        const sysRes = await platformConfigApi.getSystemParameterSetting();
+        const cfg = sysRes?.Config_JSON || sysRes?.data?.Config_JSON || {};
+        if (active && cfg?.tenant_defaults && typeof cfg.tenant_defaults === "object") {
+          setDefaults((prev) => ({ ...prev, ...cfg.tenant_defaults }));
+        }
+      } catch {
+        // ignore if SystemParameterCRUD unreachable
+      }
+    })();
     const totalTenantsCount = tenants.length;
   const activeTenantsCount = tenants.filter((t) => t.status === "Active").length;
   const trialTenantsCount = tenants.filter((t) => t.status === "Trial").length;
@@ -249,13 +254,18 @@ export function TenantSettingsScreen({
     }
   };
 
-  const saveDefaults = () => {
+  const saveDefaults = async () => {
     try {
-      window.localStorage.setItem(DEFAULTS_KEY, JSON.stringify(defaults));
-    } catch {
-      // ignore
+      const sysRes = await platformConfigApi.getSystemParameterSetting().catch(() => null);
+      const existingCfg = sysRes?.Config_JSON || sysRes?.data?.Config_JSON || {};
+      await platformConfigApi.saveSystemParameterSetting({
+        Tenant_Id: null,
+        Config_JSON: { ...existingCfg, tenant_defaults: defaults },
+      });
+      toast.success("Tenant configuration & defaults saved in database");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save tenant defaults");
     }
-    toast.success("Tenant configuration & defaults saved");
   };
 
   const totalTenantsCount = tenants.length;
