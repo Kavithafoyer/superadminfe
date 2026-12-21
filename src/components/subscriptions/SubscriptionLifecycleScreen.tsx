@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   useFilterSubscriptionLifecycleQuery,
@@ -107,11 +107,29 @@ export function SubscriptionLifecycleScreen() {
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [sortBy, setSortBy] = useState<string>('id');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [openActionRowId, setOpenActionRowId] = useState<string | null>(null);
+  const [openActionMenu, setOpenActionMenu] = useState<{
+    sub: any;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  const actionMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openActionMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target as Node)) {
+        setOpenActionMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [openActionMenu]);
 
   // Right details tab (Overview & Usage commented out per request)
   const [detailsTab, setDetailsTab] = useState<'overview' | 'lifecycle' | 'usage' | 'invoices' | 'history'>('lifecycle');
-  const [showCreatePlanSide, setShowCreatePlanSide] = useState(false);
+  const [showCreatePlanSide, setShowCreatePlanSide] = useState(true);
+  const [editingSubId, setEditingSubId] = useState<string | number | null>(null);
 
   // Lifecycle Action Modal State
   const [actionModal, setActionModal] = useState<null | 'change_plan' | 'suspend' | 'reactivate' | 'cancel'>(null);
@@ -400,6 +418,7 @@ export function SubscriptionLifecycleScreen() {
   };
 
   const handleCreateSubscription = () => {
+    setEditingSubId(null);
     setShowCreatePlanSide(true);
   };
 
@@ -859,11 +878,14 @@ export function SubscriptionLifecycleScreen() {
                     </tr>
                   ) : (
                   filteredSubscriptions.map((sub) => {
-                    const isSelected = selectedSubId === sub.id;
+                    const isSelected = !showCreatePlanSide && selectedSubId === sub.id;
                     return (
                       <tr
                         key={sub.id}
-                        onClick={() => setSelectedSubId(sub.id)}
+                        onClick={() => {
+                          setSelectedSubId(sub.id);
+                          setShowCreatePlanSide(false);
+                        }}
                         className={cn(
                           'transition-colors cursor-pointer',
                           isSelected
@@ -875,7 +897,10 @@ export function SubscriptionLifecycleScreen() {
                           <input
                             type="checkbox"
                             checked={isSelected}
-                            onChange={() => setSelectedSubId(sub.id)}
+                            onChange={() => {
+                              setSelectedSubId(sub.id);
+                              setShowCreatePlanSide(false);
+                            }}
                             className="rounded border-slate-300 accent-[#6222cc] text-[#6222cc] h-3.5 w-3.5"
                           />
                         </td>
@@ -941,7 +966,8 @@ export function SubscriptionLifecycleScreen() {
                               onClick={() => {
                                 setSelectedSubId(sub.id);
                                 setDetailsTab('lifecycle');
-                                setOpenActionRowId(null);
+                                setShowCreatePlanSide(false);
+                                setOpenActionMenu(null);
                               }}
                               className="p-1 rounded text-slate-400 hover:text-[#6222cc] hover:bg-slate-100 cursor-pointer"
                               title="View details"
@@ -950,81 +976,27 @@ export function SubscriptionLifecycleScreen() {
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
-                                setOpenActionRowId((prev) => (prev === sub.id ? null : sub.id))
-                              }
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (openActionMenu?.sub?.id === sub.id) {
+                                  setOpenActionMenu(null);
+                                  return;
+                                }
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                const menuWidth = 160;
+                                const left = Math.min(
+                                  window.innerWidth - menuWidth - 12,
+                                  Math.max(12, rect.right - menuWidth)
+                                );
+                                const top = Math.min(window.innerHeight - 180, rect.bottom + 4);
+                                setOpenActionMenu({ sub, top, left });
+                              }}
                               className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
                               title="More actions"
                             >
                               <MoreVertical className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                          {openActionRowId === sub.id && (
-                            <div className="absolute right-4 mt-1 w-40 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-30 text-left text-xs">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedSubId(sub.id);
-                                  setDetailsTab('lifecycle');
-                                  setOpenActionRowId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
-                              >
-                                View Lifecycle
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedSubId(sub.id);
-                                  setSelectedNewPlanId('');
-                                  setActionModal('change_plan');
-                                  setOpenActionRowId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
-                              >
-                                Change Plan
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedSubId(sub.id);
-                                  setDetailsTab('history');
-                                  setOpenActionRowId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
-                              >
-                                View History
-                              </button>
-                              {sub.status !== 'Suspended' && sub.status !== 'Cancelled' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedSubId(sub.id);
-                                    setActionReason('');
-                                    setActionModal('suspend');
-                                    setOpenActionRowId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-amber-50 text-amber-700 cursor-pointer"
-                                >
-                                  Suspend
-                                </button>
-                              )}
-                              {sub.status !== 'Cancelled' && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedSubId(sub.id);
-                                    setActionReason('');
-                                    setActionModal('cancel');
-                                    setOpenActionRowId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                              )}
-                            </div>
-                          )}
                         </td>
                       </tr>
                     );
@@ -1107,9 +1079,14 @@ export function SubscriptionLifecycleScreen() {
         <div className="lg:col-span-5">
           {showCreatePlanSide ? (
             <SubscriptionCreateSidePanel
-              onClose={() => setShowCreatePlanSide(false)}
+              editSubscriptionId={editingSubId}
+              onClose={() => {
+                setShowCreatePlanSide(false);
+                setEditingSubId(null);
+              }}
               onCreated={() => {
                 setShowCreatePlanSide(false);
+                setEditingSubId(null);
                 refetchList();
                 refetchLifecycleKpi();
               }}
@@ -1671,6 +1648,96 @@ export function SubscriptionLifecycleScreen() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {openActionMenu && (
+        <div
+          ref={actionMenuRef}
+          style={{ top: openActionMenu.top, left: openActionMenu.left }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed w-40 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-50 flex flex-col text-left text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSubId(openActionMenu.sub.id);
+              setDetailsTab('lifecycle');
+              setShowCreatePlanSide(false);
+              setEditingSubId(null);
+              setOpenActionMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
+          >
+            View Lifecycle
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSubId(openActionMenu.sub.id);
+              setEditingSubId(openActionMenu.sub.id);
+              setShowCreatePlanSide(true);
+              setOpenActionMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-purple-50 text-[#6222cc] font-medium cursor-pointer"
+          >
+            Edit Subscription
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSubId(openActionMenu.sub.id);
+              setSelectedNewPlanId('');
+              setShowCreatePlanSide(false);
+              setActionModal('change_plan');
+              setOpenActionMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
+          >
+            Change Plan
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSubId(openActionMenu.sub.id);
+              setDetailsTab('history');
+              setShowCreatePlanSide(false);
+              setOpenActionMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 cursor-pointer"
+          >
+            View History
+          </button>
+          {openActionMenu.sub.status !== 'Suspended' && openActionMenu.sub.status !== 'Cancelled' && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSubId(openActionMenu.sub.id);
+                setActionReason('');
+                setShowCreatePlanSide(false);
+                setActionModal('suspend');
+                setOpenActionMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-amber-50 text-amber-700 cursor-pointer"
+            >
+              Suspend
+            </button>
+          )}
+          {openActionMenu.sub.status !== 'Cancelled' && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSubId(openActionMenu.sub.id);
+                setActionReason('');
+                setShowCreatePlanSide(false);
+                setActionModal('cancel');
+                setOpenActionMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 cursor-pointer"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

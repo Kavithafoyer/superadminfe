@@ -232,6 +232,7 @@ export const addonCategoryApi = baseApi.injectEndpoints({
 
 export const {
   useGetAddonCategoriesQuery,
+  useLazyGetAddonCategoriesQuery,
   useGetAddonCategoriesPaginatedQuery,
   useSearchAddonCategoriesQuery,
   useFilterAddonCategoriesQuery,

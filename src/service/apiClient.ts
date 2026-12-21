@@ -43,11 +43,25 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
 
   const makeRequest = async (host: string) => {
     const url = `${host}/${tenant}/${cleanEndpoint}`;
-    return fetch(url, {
-      credentials: 'omit',
-      ...options,
-      headers,
-    });
+    if (options?.signal) {
+      return fetch(url, {
+        credentials: 'omit',
+        ...options,
+        headers,
+      });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      return await fetch(url, {
+        credentials: 'omit',
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   };
 
   let res: Response;

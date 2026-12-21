@@ -1,21 +1,22 @@
 'use client';
 
-import { useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import Link from 'next/link';
-import { Building2, FileText, Globe, ImageIcon, Info, Link2, MapPin, Palette, Pencil, Settings, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
+import { Building2, ChevronDown, FileText, Globe, ImageIcon, Info, Link2, MapPin, Palette, Pencil, Settings, SlidersHorizontal, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ToggleSwitch } from '@/components/integrations/IntegrationShared';
 import { SettingsMasterFooter, SettingsMasterHeader } from './SettingsMasterShared';
-import { SettingsField, SettingsPanel, SettingsSelect, tabStyle } from './SettingsControls';
-import { TENANTS, useSettingsDocument, useSettingsTenant } from './SettingsTenant';
+import { SettingsField, SettingsPanel, tabStyle } from './SettingsControls';
+import { TENANTS, useSettingsTenant } from './SettingsTenant';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 
 const sections = [
   { title: 'Organization Profile', icon: Building2 }, { title: 'Business & Compliance', icon: FileText },
   { title: 'Regional Settings', icon: Globe }, { title: 'Operational Settings', icon: SlidersHorizontal },
-  { title: 'Branding & Theme', icon: Palette }, { title: 'Integrations', icon: Link2 },
+  { title: 'Branding & Theme', icon: Palette }, /* { title: 'Integrations', icon: Link2 }, */
 ];
 const preferences = ['Multi-tenant (SaaS) Mode', 'Enable Partner Ecosystem', 'Enable Add-on Marketplace', 'Enable Online Payments', 'Enable Notifications & Announcements'];
 const identifiers = ['CIN', 'GSTIN', 'PAN', 'TAN'] as const;
@@ -70,12 +71,206 @@ function BrandAsset({ banner, value, name, onChange }: {
   </div>;
 }
 
+const TIMEZONE_OPTIONS = [
+  'Asia/Kolkata',
+  'UTC',
+  'Europe/London',
+  'America/New_York',
+  'America/Los_Angeles',
+  'Asia/Dubai',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+];
+
+function EditableComboSelect({
+  value,
+  options,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  options: string[];
+  onChange: (next: string) => void;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filterMode, setFilterMode] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setFilterMode(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const filtered = filterMode && value.trim()
+    ? options.filter((opt) => opt.toLowerCase().includes(value.toLowerCase()))
+    : options;
+  const displayOptions = filtered.length > 0 ? filtered : options;
+
+  return (
+    <div ref={containerRef} className="relative min-w-0">
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => {
+          setOpen(true);
+          setFilterMode(false);
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setFilterMode(true);
+        }}
+        className="h-9 w-full rounded-md border border-input bg-background pl-3 pr-8 text-xs focus:border-[#6222cc] focus:outline-none"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Toggle options"
+        onClick={() => {
+          setOpen((prev) => !prev);
+          setFilterMode(false);
+        }}
+        className="absolute right-0 top-0 flex h-9 w-8 items-center justify-center text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-md border border-border bg-card py-1 text-xs shadow-lg"
+        >
+          {displayOptions.map((opt) => (
+            <li
+              key={opt}
+              role="option"
+              aria-selected={opt === value}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(opt);
+                setOpen(false);
+                setFilterMode(false);
+              }}
+              className={`cursor-pointer px-3 py-1.5 hover:bg-muted ${
+                opt === value ? 'bg-[#6222cc]/10 font-semibold text-[#6222cc]' : ''
+              }`}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function OrganizationSettingsScreen() {
-  const { tenant } = useSettingsTenant();
-  const { value, update, reset, save } = useSettingsDocument('organization', organizationDefaults(tenant));
+  const { tenant, tenantId } = useSettingsTenant();
+  const initialDefaults = organizationDefaults(tenant);
+  const [value, setValue] = useState(initialDefaults);
+  const [saved, setSaved] = useState(initialDefaults);
+  const [orgId, setOrgId] = useState<number | null>(null);
   const [section, setSection] = useState('Organization Profile');
   const profile = section === 'Organization Profile';
   const form = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getOrganizationSetting(tenantId ?? undefined);
+        if (!active || !res || res.Error) return;
+        setOrgId(res.id ?? null);
+        const mapped = {
+          name: res.Organization_Name || initialDefaults.name,
+          alias: res.Short_Name || initialDefaults.alias,
+          type: res.Organization_Type || initialDefaults.type,
+          industry: res.Industry || initialDefaults.industry,
+          website: res.Website ?? initialDefaults.website,
+          email: res.Organization_Mail || initialDefaults.email,
+          phone: res.Phone ?? initialDefaults.phone,
+          timezone: res.Time_Zone || initialDefaults.timezone,
+          currency: res.Currencies || initialDefaults.currency,
+          language: res.Language || initialDefaults.language,
+          registered: res.Registered_Address ?? initialDefaults.registered,
+          sameAddress: res.Same_As_Registered !== undefined ? Boolean(res.Same_As_Registered) : initialDefaults.sameAddress,
+          communication: res.Communication_Address_Text ?? initialDefaults.communication,
+          logo: res.Logo_Data || initialDefaults.logo,
+          banner: res.Banner_Data || initialDefaults.banner,
+          CIN: res.CIN ?? initialDefaults.CIN,
+          GSTIN: res.Organization_GST ?? initialDefaults.GSTIN,
+          PAN: res.PAN ?? initialDefaults.PAN,
+          TAN: res.TAN ?? initialDefaults.TAN,
+          preferences: Array.isArray(res.Preferences_JSON) && res.Preferences_JSON.length > 0
+            ? res.Preferences_JSON
+            : initialDefaults.preferences,
+        };
+        setValue(mapped);
+        setSaved(mapped);
+      } catch (err) {
+        console.warn('Failed to load OrganizationSettingCRUD:', err);
+      }
+    })();
+    return () => { active = false; };
+  }, [tenantId]);
+
+  function update<K extends keyof typeof value>(field: K, next: (typeof value)[K]) {
+    setValue((current) => ({ ...current, [field]: next }));
+  }
+
+  function reset() {
+    setValue(saved);
+    toast.info('Unsaved changes discarded.');
+  }
+
+  async function save(mode: 'draft' | 'published') {
+    try {
+      const payload = {
+        ...(orgId ? { id: orgId } : {}),
+        Tenant_Id: tenantId,
+        Organization_Name: value.name,
+        Short_Name: value.alias,
+        Organization_Type: value.type,
+        Industry: value.industry,
+        Website: value.website,
+        Organization_Mail: value.email,
+        Phone: value.phone,
+        Time_Zone: value.timezone,
+        Language: value.language,
+        Currencies: value.currency,
+        Registered_Address: value.registered,
+        Communication_Address_Text: value.sameAddress ? value.registered : value.communication,
+        Same_As_Registered: value.sameAddress,
+        Logo_Data: value.logo,
+        Banner_Data: value.banner,
+        CIN: value.CIN,
+        Organization_GST: value.GSTIN,
+        PAN: value.PAN,
+        TAN: value.TAN,
+        Preferences_JSON: value.preferences,
+        Config_JSON: value,
+        Status: mode,
+      };
+      const res = await platformConfigApi.saveOrganizationSetting(payload);
+      if (res?.id) setOrgId(res.id);
+      setSaved(value);
+      toast.success(
+        mode === 'draft'
+          ? 'Draft saved to Userorganizationmaster.'
+          : 'Organization settings saved to Userorganizationmaster.'
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save organization settings.');
+    }
+  }
 
   function textField(key: 'name' | 'alias' | 'website' | 'email' | 'phone' | typeof identifiers[number], label: string, props: ComponentProps<'input'> = {}) {
     return <SettingsField key={key} label={label} required={props.required}>
@@ -84,15 +279,37 @@ export function OrganizationSettingsScreen() {
   }
   function selectField(key: 'type' | 'industry' | 'timezone' | 'language' | 'currency', label: string, options: string[]) {
     return <SettingsField label={label} required>
-      <SettingsSelect value={value[key]} options={options} onChange={e => update(key, e.target.value)} />
+      <EditableComboSelect value={value[key]} options={options} onChange={next => update(key, next)} placeholder={`Type or select ${label.toLowerCase()}`} />
     </SettingsField>;
   }
   function publish() {
-    if (!value.name.trim() || !value.alias.trim() || (value.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.email)) ||
-        (value.website && !URL.canParse(value.website))) {
+    const name = (value.name || '').trim();
+    const alias = (value.alias || '').trim();
+    const email = (value.email || '').trim();
+    const website = (value.website || '').trim();
+
+    if (!name) {
       setSection('Organization Profile');
-      toast.error('Check the organization name, alias, website and email.');
+      toast.error('Organization Name is required.');
       return;
+    }
+    if (!alias) {
+      setSection('Organization Profile');
+      toast.error('Short Name / Alias is required.');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setSection('Organization Profile');
+      toast.error('Please enter a valid Official Email address.');
+      return;
+    }
+    if (website) {
+      const normalizedUrl = /^https?:\/\//i.test(website) ? website : `https://${website}`;
+      if (!URL.canParse(normalizedUrl)) {
+        setSection('Organization Profile');
+        toast.error('Please enter a valid Website URL (e.g. https://www.foyertech.com).');
+        return;
+      }
     }
     if (form.current?.reportValidity()) save('published');
   }
@@ -109,10 +326,12 @@ export function OrganizationSettingsScreen() {
     </div>)}
   </SettingsPanel>;
   const timezone = <SettingsField label="Time Zone" required>
-    <select className="h-9 w-full rounded-md border border-input px-2" value={value.timezone} onChange={e => update('timezone', e.target.value)}>
-      <option value="Asia/Kolkata">(UTC+05:30) India – Chennai, Kolkata, Mumbai, New Delhi</option>
-      <option value="UTC">UTC</option><option value="Europe/London">Europe / London</option><option value="America/New_York">America / New York</option>
-    </select>
+    <EditableComboSelect
+      value={value.timezone}
+      options={TIMEZONE_OPTIONS}
+      onChange={next => update('timezone', next)}
+      placeholder="Type or select time zone"
+    />
   </SettingsField>;
 
   return <div className="space-y-5 pb-8">
@@ -130,7 +349,7 @@ export function OrganizationSettingsScreen() {
           {textField('alias', 'Short Name / Alias', { required: true })}
           {selectField('type', 'Organization Type', ['Private Limited Company', 'Public Limited Company', 'Partnership', 'Sole Proprietorship'])}
           {selectField('industry', 'Industry', ['IT / Software Services', 'Manufacturing', 'Financial Services', 'Retail', 'Other'])}
-          {textField('website', 'Website', { type: 'url' })}{textField('email', 'Official Email', { type: 'email' })}{textField('phone', 'Phone', { type: 'tel' })}
+          {textField('website', 'Website')}{textField('email', 'Official Email', { type: 'email' })}{textField('phone', 'Phone', { type: 'tel' })}
           {timezone}
         </SettingsPanel>
         <div className="min-w-0 space-y-4">
@@ -153,9 +372,9 @@ export function OrganizationSettingsScreen() {
       </SettingsPanel>}
       {section === 'Operational Settings' && <div className="max-w-2xl">{preferencePanel}</div>}
       {section === 'Branding & Theme' && <div className="max-w-2xl">{branding}</div>}
-      {section === 'Integrations' && <SettingsPanel title="Integrations" icon={Link2} className="max-w-2xl">
+      {/* {section === 'Integrations' && <SettingsPanel title="Integrations" icon={Link2} className="max-w-2xl">
         <Link href="/integrations/registry" className="font-semibold text-[#6222cc] underline">Open integration registry</Link>
-      </SettingsPanel>}
+      </SettingsPanel>} */}
     </form>
     <SettingsMasterFooter primaryLabel="Save & Publish" onCancel={reset} onSaveDraft={() => save('draft')} onPrimary={publish} />
   </div>;

@@ -65,6 +65,13 @@ function editionTag(id: number | 'ALL' = 'ALL') {
   return [{ type: 'ProductEditions' as const, id }];
 }
 
+function toNumericId(value: unknown): number {
+  if (typeof value === 'object' && value !== null && 'id' in value) {
+    return Number((value as { id?: unknown }).id);
+  }
+  return Number(value);
+}
+
 type ModuleInput = Pick<ProductModule, 'Module_name' | 'Module_Type' | 'Description' | 'Status'>;
 type FeatureScope = { Product_Id: number; Module_Id?: number };
 type FeatureFields = Pick<ProductFeature, 'Feature_Name' | 'Description' | 'Is_Active'> & { Edition_Ids?: number[] };
@@ -116,12 +123,21 @@ export const productEditionApi = baseApi.injectEndpoints({
       extraOptions,
     }),
     getProductModules: builder.query<ProductModule[], number | null>({
-      query: Product_Id => ({ url: 'superadmin/ModuleMasterlistwithoutpaginaton/', params: Product_Id == null ? undefined : { Product_Id } }),
+      query: Product_Id => ({
+        url: 'superadmin/ModuleMasterlistwithoutpaginaton/',
+        params: Product_Id == null ? undefined : { Product_Id: toNumericId(Product_Id) },
+      }),
       providesTags: tags,
       extraOptions,
     }),
     getProductFeatures: builder.query<ProductFeature[], FeatureScope>({
-      query: params => ({ url: 'superadmin/ProductFeaturelistwithoutpaginaton/', params }),
+      query: params => ({
+        url: 'superadmin/ProductFeaturelistwithoutpaginaton/',
+        params: {
+          ...params,
+          Product_Id: toNumericId(params.Product_Id),
+        },
+      }),
       providesTags: tags,
       extraOptions,
     }),

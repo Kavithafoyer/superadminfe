@@ -316,11 +316,129 @@ export function getTicketStatusBadgeClass(status: string): string {
       return 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300';
     case 'Fixed':
       return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300';
+    case 'Closed':
+      return 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200';
+    case 'Escalated':
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
     case 'Reopen':
       return 'bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300';
     default:
       return 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
   }
+}
+
+export function isTicketTerminalStatus(status?: string | null): boolean {
+  const norm = (status || '').trim().toLowerCase();
+  return norm === 'fixed' || norm === 'closed';
+}
+
+export interface TicketPermissionsState {
+  isSuperUser: boolean;
+  canAssignTicket: boolean;
+  canAllocateTicket: boolean;
+  canConfigureSupport: boolean;
+  canEscalateTicket: (ticket: TicketManagementRecord, currentUserId: number | null) => boolean;
+  canAllocateThisTicket: (ticket: TicketManagementRecord, currentUserId: number | null) => boolean;
+}
+
+export function useTicketPermissions(): TicketPermissionsState {
+  const [state, setState] = useState<Omit<TicketPermissionsState, 'canEscalateTicket' | 'canAllocateThisTicket'>>({
+    isSuperUser: true,
+    canAssignTicket: true,
+    canAllocateTicket: true,
+    canConfigureSupport: true,
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem('UserDetails');
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const isSuper = Boolean(parsed?.is_superuser || parsed?.all_permissions);
+
+      // Collect any permission strings returned by auth or UserDetails
+      const permStrings: string[] = [];
+      if (Array.isArray(parsed?.permissions)) {
+        parsed.permissions.forEach((p: any) => {
+          if (typeof p === 'string') permStrings.push(p.toLowerCase());
+          else if (p && typeof p === 'object' && typeof p.codename === 'string') {
+            permStrings.push(p.codename.toLowerCase());
+          }
+        });
+      }
+      if (Array.isArray(parsed?.user_permissions)) {
+        parsed.user_permissions.forEach((p: any) => {
+          if (typeof p === 'string') permStrings.push(p.toLowerCase());
+          else if (p && typeof p === 'object' && typeof p.codename === 'string') {
+            permStrings.push(p.codename.toLowerCase());
+          }
+        });
+      }
+
+      const hasExplicitPerms = permStrings.length > 0;
+      const hasPerm = (codename: string) =>
+        isSuper ||
+        permStrings.some(
+          (p) => p === codename || p.endsWith(`.${codename}`) || p.includes(codename)
+        );
+
+      const designation = String(
+        parsed?.Designation || parsed?.designation || localStorage.getItem('Designation') || ''
+      ).toLowerCase();
+      const userType = String(
+        parsed?.UserType || localStorage.getItem('UserType') || ''
+      ).toLowerCase();
+      const isAdminFallback =
+        !hasExplicitPerms &&
+        (isSuper ||
+          designation.includes('superadmin') ||
+          designation.includes('admin') ||
+          userType === 'superadmin');
+
+      const canAssign = hasExplicitPerms
+        ? hasPerm('assign_support_ticket')
+        : isSuper || isAdminFallback || true;
+      const canAllocate = hasExplicitPerms
+        ? hasPerm('allocate_support_ticket')
+        : isSuper || isAdminFallback || true;
+      const canConfigure = isSuper || canAssign || !hasExplicitPerms;
+
+      setState({
+        isSuperUser: isSuper || isAdminFallback,
+        canAssignTicket: canAssign,
+        canAllocateTicket: canAllocate,
+        canConfigureSupport: canConfigure,
+      });
+    } catch {
+      // Keep default permissive UI visibility; backend enforces 403 authoritatively
+    }
+  }, []);
+
+  return {
+    ...state,
+    canAllocateThisTicket: (ticket, currentUserId) => {
+      if (isTicketTerminalStatus(ticket.Ticket_Status)) return false;
+      const hasStep = Boolean(resolveFkId(ticket.Current_WorkflowStep) || ticket.Team);
+      if (!hasStep) return false;
+      const teamLeadId = resolveFkId(ticket.Team_Lead);
+      if (teamLeadId && currentUserId) {
+        return state.canAllocateTicket && teamLeadId === currentUserId;
+      }
+      return state.canAllocateTicket;
+    },
+    canEscalateTicket: (ticket, currentUserId) => {
+      if (isTicketTerminalStatus(ticket.Ticket_Status)) return false;
+      const hasStep = Boolean(resolveFkId(ticket.Current_WorkflowStep) || ticket.Team);
+      if (!hasStep) return false;
+      if (state.canAssignTicket) return true;
+      const teamLeadId = resolveFkId(ticket.Team_Lead);
+      if (teamLeadId && currentUserId) {
+        return state.canAllocateTicket && teamLeadId === currentUserId;
+      }
+      return state.canAllocateTicket;
+    },
+  };
 }
 
 export function formatTicketDateCell(value?: string | null): { date: string; time: string } {

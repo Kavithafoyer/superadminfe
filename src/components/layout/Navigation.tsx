@@ -55,6 +55,11 @@ import {
   ShoppingCart,
   Bell,
   ShieldCheck,
+  Lock,
+  Monitor,
+  Database,
+  Palette,
+  Settings2,
   Megaphone,
   Plug,
   Puzzle,
@@ -165,8 +170,7 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Module Master',
             path: '/products/modules',
           },
-          // {`
-
+          // {
           //   label: 'Feature Master',
           //   path: '/products/features',
           // },
@@ -214,10 +218,11 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Subscriptions',
         path: '/subscriptions/plans',
         subItems: [
-          {
-            label: 'Subscription Plans',
-            path: '/subscriptions/plans',
-          },
+          // Hidden from top-level Subscriptions (moved under Platform Configuration)
+          // {
+          //   label: 'Subscription Plans',
+          //   path: '/subscriptions/plans',
+          // },
           {
             label: 'Subscription Lifecycle',
             path: '/subscriptions/lifecycle',
@@ -265,14 +270,6 @@ export const getMenuGroups = (): MenuSection[] => [
           {
             label: 'Activations',
             path: '/purchase-activation/activations',
-          },
-          {
-            label: 'Extension Purchases',
-            path: '/purchase-activation/extension-purchases',
-          },
-          {
-            label: 'Extension Catalog',
-            path: '/purchase-activation/extensions',
           },
         ],
       },
@@ -347,8 +344,28 @@ export const getMenuGroups = (): MenuSection[] => [
           },
         ],
       },
+      {
+        icon: Puzzle,
+        label: 'Extension Marketplace',
+        path: '/extension-marketplace/master',
+        subItems: [
+          {
+            label: 'Extension Master',
+            path: '/extension-marketplace/master',
+          },
+          {
+            label: 'Extension Pricing',
+            path: '/extension-marketplace/pricing',
+          },
+          {
+            label: 'Extension Purchases',
+            path: '/extension-marketplace/purchases',
+          },
+        ],
+      },
     ],
   },
+  /* Tenant Management (moved under Platform Configuration -> Tenant Settings)
   {
     title: 'Tenant Management',
     items: [
@@ -379,7 +396,9 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  */
 
+  /* Moved under Platform Configuration -> Integration Management
   {
     title: 'Integration Management',
     items: [
@@ -428,6 +447,7 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  */
 
   {
     title: 'Sales Module',
@@ -578,8 +598,301 @@ export const getMenuGroups = (): MenuSection[] => [
       },
       {
         icon: Settings,
-        label: 'Platform Settings',
-        path: '/settings',
+        label: 'Platform Configuration',
+        path: '/platform-configuration',
+        subItems: [
+          {
+            icon: LayoutDashboard,
+            label: 'Platform Overview',
+            path: '/platform-configuration',
+          },
+          {
+            icon: Settings,
+            label: 'General Settings',
+            path: '/general-settings',
+          },
+          {
+            icon: Building2,
+            label: 'Organization Settings',
+            path: '/settings-master/organization-settings',
+          },
+          {
+            icon: Building2,
+            label: 'Tenant Settings',
+            path: '/tenant-management/all',
+            subItems: [
+              {
+                label: 'Tenant Application',
+                path: '/tenant-management/registration',
+              },
+              {
+                label: 'Tenant Onboarding',
+                path: '/tenant-management/onboarding',
+              },
+              {
+                label: 'All Tenants',
+                path: '/tenant-management/all',
+              },
+              {
+                label: 'Tenant Health & Usage',
+                path: '/tenant-management/usage',
+              },
+              {
+                label: 'Tenant Data Export & Deletion',
+                path: '/tenant-management/export-deletion',
+              },
+            ],
+          },
+          {
+            icon: Layers,
+            label: 'Module Configuration',
+            path: '/module-configuration',
+            subItems: [
+              {
+                label: 'Module List',
+                path: '/module-configuration',
+              },
+              {
+                label: 'Create Module',
+                path: '/module-configuration/create',
+              },
+            ],
+          },
+          {
+            icon: Sliders,
+            label: 'Feature Configuration',
+            path: '/feature-configuration',
+          },
+          {
+            icon: CreditCard,
+            label: 'Plan Configuration',
+            path: '/subscription-plans',
+            subItems: [
+              {
+                label: 'Plan List',
+                path: '/subscription-plans',
+              },
+              {
+                label: 'Create Plan',
+                path: '/subscription-plans/create',
+              },
+            ],
+          },
+          {
+            icon: UserCheck,
+            label: 'User Access & Setup',
+            path: '/user-access-setup/users',
+            subItems: [
+              {
+                label: 'Users',
+                path: '/user-access-setup/users',
+              },
+              {
+                label: 'Roles & Access',
+                path: '/user-access-setup/roles-access',
+              },
+              {
+                label: 'Access Profiles',
+                path: '/user-access-setup/access-profiles',
+              },
+              {
+                label: 'User Setup',
+                path: '/user-access-setup/user-setup',
+              },
+            ],
+          },
+          {
+            icon: Palette,
+            label: 'Branding & UI',
+            path: '/branding-ui',
+            subItems: [
+              {
+                label: 'Branding & Appearance',
+                path: '/branding-ui/branding-appearance',
+              },
+              {
+                label: 'Email Branding',
+                path: '/branding-ui/email-branding',
+              },
+              {
+                label: 'Login & Portal',
+                path: '/branding-ui/login-portal',
+              },
+              {
+                label: 'White Labeling',
+                path: '/branding-ui/white-labeling',
+              },
+              {
+                label: 'Custom Assets',
+                path: '/branding-ui/custom-assets',
+              },
+            ],
+          },
+          {
+            icon: Bell,
+            label: 'Notification Setting',
+            path: '/notification-setting',
+            subItems: [
+              {
+                label: 'General Settings',
+                path: '/notification-setting?tab=general',
+              },
+              {
+                label: 'Templates',
+                path: '/notification-setting?tab=templates',
+              },
+              {
+                label: 'Events & Triggers',
+                path: '/notification-setting?tab=events',
+              },
+              {
+                label: 'Create Event',
+                path: '/notification-setting/create-event',
+              },
+              {
+                label: 'Channel Configuration',
+                path: '/notification-setting?tab=channels',
+              },
+              {
+                label: 'Delivery Rules',
+                path: '/notification-setting?tab=delivery',
+              },
+              {
+                label: 'Logs & History',
+                path: '/notification-setting?tab=logs',
+              },
+            ],
+          },
+          {
+            icon: Plug,
+            label: 'Integration Management',
+            path: '/integrations/registry',
+            subItems: [
+              {
+                label: 'Integration Registry',
+                path: '/integrations/registry',
+              },
+              {
+                label: 'WhatsApp & Email Dashboard',
+                path: '/integrations/whatsapp-email',
+              },
+              {
+                label: 'WhatsApp & Email Messaging Interface',
+                path: '/integrations/whatsapp-email/messaging',
+              },
+              {
+                label: 'Payment Gateway Configuration',
+                path: '/integrations/payment-gateways',
+              },
+              {
+                label: 'SMS Providers Configuration',
+                path: '/integrations/sms-providers',
+              },
+              {
+                label: 'Connector Management',
+                path: '/integrations/third-party-connectors',
+              },
+              {
+                label: 'API Keys & Webhooks',
+                path: '/integrations/api-keys-webhooks',
+              },
+              {
+                label: 'API Key Creation Panel',
+                path: '/integrations/api-keys-webhooks/create',
+              },
+              {
+                label: 'Integration Logs',
+                path: '/integrations/logs',
+              },
+            ],
+          },
+          {
+            icon: Database,
+            label: 'Data & Retention',
+            path: '/data-retention-policy',
+            subItems: [
+              {
+                label: 'Policy & Rules',
+                path: '/data-retention-policy',
+              },
+              {
+                label: 'Create Retention Rule',
+                path: '/data-retention-policy/create-rule',
+              },
+            ],
+          },
+          {
+            icon: Shield,
+            label: 'Security & Compliance',
+            path: '/general-security',
+            subItems: [
+              {
+                label: 'General Security',
+                path: '/general-security',
+              },
+              {
+                label: 'Authentication',
+                path: '/authentication',
+              },
+              {
+                label: 'Access Control',
+                path: '/access-control',
+              },
+              {
+                label: 'Session & Access',
+                path: '/session-access',
+              },
+              {
+                label: 'Data Protection',
+                path: '/data-protection',
+              },
+              {
+                label: 'Compliance',
+                path: '/compliance',
+              },
+              {
+                label: 'Audit & Monitoring',
+                path: '/audit-monitoring',
+              },
+            ],
+          },
+          {
+            icon: Settings2,
+            label: 'System Parameters',
+            path: '/system-parameters',
+          },
+          {
+            icon: CalendarClock,
+            label: 'Scheduler & Jobs',
+            path: '/scheduler-jobs',
+            subItems: [
+              {
+                label: 'Scheduler and Jobs',
+                path: '/scheduler-jobs',
+              },
+              {
+                label: 'Background Workers',
+                path: '/background-workers',
+              },
+              {
+                label: 'Job Queues',
+                path: '/job-queues',
+              },
+              {
+                label: 'Job History',
+                path: '/job-history',
+              },
+              {
+                label: 'Failed Jobs',
+                path: '/failed-jobs',
+              },
+              {
+                label: 'Job Alerts',
+                path: '/job-alerts',
+              },
+            ],
+          },
+        ],
       },
     ],
   },
@@ -591,10 +904,11 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Settings & Master',
         path: '/settings-master/country-currency',
         subItems: [
-          {
-            label: 'Organization Settings',
-            path: '/settings-master/organization-settings',
-          },
+          // Hidden from Settings & Master (moved under Platform Configuration)
+          // {
+          //   label: 'Organization Settings',
+          //   path: '/settings-master/organization-settings',
+          // },
           {
             label: 'Country & Currency',
             path: '/settings-master/country-currency',
@@ -690,6 +1004,17 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Ticket Assignment & Escalation',
         path: '/ticket-management/assignment-escalation',
       },
+      {
+        icon: Settings,
+        label: 'Settings',
+        path: '/ticket-management/settings/team-configuration',
+        subItems: [
+          {
+            label: 'Team Configuration',
+            path: '/ticket-management/settings/team-configuration',
+          },
+        ],
+      },
     ],
   },
   {
@@ -701,6 +1026,7 @@ export const getMenuGroups = (): MenuSection[] => [
         path: '/website-cms/foyertech/pages',
         subItems: [
           { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
+          { label: 'Blog & Articles', path: '/website-cms/foyertech/blog' },
           { label: 'Media Library', path: '/website-cms/foyertech/media' },
           { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
           { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
@@ -808,6 +1134,11 @@ export function isRouteActive(targetPath: string, currentPath: string | null): b
     return currentPath === '/usage' || currentPath === '/subscriptions/usage';
   }
 
+  // Exact match for /settings so sub-routes don't also highlight General Settings
+  if (targetPath === '/settings') {
+    return currentPath === '/settings';
+  }
+
   // Integration Management exact sub-routes
   if (
     targetPath === '/integrations/whatsapp-email' ||
@@ -894,13 +1225,25 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
 
   const menuSections = React.useMemo(() => getMenuGroups(), []);
 
-  // Universal auto-expand: expand any menu whose child is currently active
+  // Universal auto-expand: expand any menu whose child (or nested child) is currently active
   React.useEffect(() => {
     if (!pathname) return;
     menuSections.forEach((section) => {
       section.items.forEach((item) => {
-        if (item.subItems && item.subItems.some((sub) => isRouteActive(sub.path, pathname))) {
-          setExpandedMenus((prev) => (prev.includes(item.label) ? prev : [...prev, item.label]));
+        if (!item.subItems) return;
+        const hasDirectMatch = item.subItems.some((sub) => isRouteActive(sub.path, pathname));
+        const nestedMatch = item.subItems.find((sub) =>
+          sub.subItems?.some((nested) => isRouteActive(nested.path, pathname))
+        );
+        if (hasDirectMatch || nestedMatch) {
+          setExpandedMenus((prev) => {
+            const next = prev.includes(item.label) ? prev : [...prev, item.label];
+            if (nestedMatch) {
+              const nestedKey = `${item.label}::${nestedMatch.label}`;
+              return next.includes(nestedKey) ? next : [...next, nestedKey];
+            }
+            return next;
+          });
         }
       });
     });
@@ -932,7 +1275,12 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
               const isExpanded = expandedMenus.includes(item.label);
               const isItemActive = isRouteActive(item.path, pathname);
               const isChildActive = Boolean(
-                hasSubItems && item.subItems?.some((sub) => isRouteActive(sub.path, pathname))
+                hasSubItems &&
+                item.subItems?.some(
+                  (sub) =>
+                    isRouteActive(sub.path, pathname) ||
+                    Boolean(sub.subItems?.some((nested) => isRouteActive(nested.path, pathname)))
+                )
               );
               const isLinkActive = isItemActive || (item.path === '/usage' && isChildActive);
 
@@ -1059,6 +1407,81 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
                           className="overflow-hidden pl-5 pt-1.5 flex flex-col gap-1"
                         >
                           {item.subItems?.map((sub, subIdx) => {
+                            const hasNested = Boolean(sub.subItems && sub.subItems.length > 0);
+                            if (hasNested) {
+                              const nestedKey = `${item.label}::${sub.label}`;
+                              const isNestedExpanded = expandedMenus.includes(nestedKey);
+                              const isNestedActive = Boolean(
+                                sub.subItems?.some((nested) => isRouteActive(nested.path, pathname))
+                              );
+                              return (
+                                <div key={`${item.label}-${sub.label}-${subIdx}`} className="flex flex-col">
+                                  <button
+                                    type="button"
+                                    aria-expanded={isNestedExpanded}
+                                    onClick={() => toggleSubmenu(nestedKey)}
+                                    className={cn(
+                                      "flex items-center justify-between w-full text-xs py-2 px-3 rounded-lg transition-all duration-150 cursor-pointer font-medium",
+                                      isNestedActive
+                                        ? "bg-[#24126a] text-white font-semibold"
+                                        : "text-slate-300 hover:text-white hover:bg-white/5"
+                                    )}
+                                  >
+                                    <span className="flex items-center gap-2">
+                                      {isNestedActive && (
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[#a855f7] shrink-0" />
+                                      )}
+                                      <span>{sub.label}</span>
+                                    </span>
+                                    <ChevronDown
+                                      className={cn(
+                                        "h-3 w-3 transition-transform duration-200 shrink-0",
+                                        isNestedExpanded ? "rotate-180" : "",
+                                        isNestedActive ? "text-white" : "text-slate-400"
+                                      )}
+                                    />
+                                  </button>
+                                  <AnimatePresence initial={false}>
+                                    {isNestedExpanded && (
+                                      <motion.div
+                                        initial={{ height: 0, opacity: 0 }}
+                                        animate={{ height: 'auto', opacity: 1 }}
+                                        exit={{ height: 0, opacity: 0 }}
+                                        transition={{ duration: 0.2 }}
+                                        className="overflow-hidden pl-4 pt-1 flex flex-col gap-1"
+                                      >
+                                        {sub.subItems?.map((nested, nestedIdx) => {
+                                          const isLeafActive = isRouteActive(nested.path, pathname);
+                                          return (
+                                            <SidebarLink
+                                              key={`${nestedKey}-${nested.label}-${nestedIdx}`}
+                                              href={nested.path}
+                                              onClick={onNavigate}
+                                              active={isLeafActive}
+                                              className={cn(
+                                                "text-xs py-1.5 px-3 rounded-lg transition-all duration-150 cursor-pointer font-medium flex items-center gap-2",
+                                                isLeafActive
+                                                  ? "bg-[#24126a] text-white font-semibold"
+                                                  : "text-slate-300 hover:text-white hover:bg-white/5"
+                                              )}
+                                            >
+                                              <span
+                                                className={cn(
+                                                  "w-1.5 h-1.5 rounded-full shrink-0",
+                                                  isLeafActive ? "bg-[#a855f7]" : "bg-transparent"
+                                                )}
+                                              />
+                                              <span>{nested.label}</span>
+                                            </SidebarLink>
+                                          );
+                                        })}
+                                      </motion.div>
+                                    )}
+                                  </AnimatePresence>
+                                </div>
+                              );
+                            }
+
                             const isSubActive = isRouteActive(sub.path, pathname);
                             return (
                               <SidebarLink
