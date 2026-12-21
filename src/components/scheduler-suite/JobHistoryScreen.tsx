@@ -27,41 +27,47 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { SchedulerShell } from './SchedulerShell';
-import { INITIAL_JOB_HISTORY, type JobHistoryItem } from './types';
+import { type JobHistoryItem } from './types';
 
 export function JobHistoryScreen() {
+  const { selectedTenantId } = usePlatformTenants();
   const [rows, setRows] = useState<JobHistoryItem[]>([]);
-  const [selectedRow, setSelectedRow] = useState<JobHistoryItem>(INITIAL_JOB_HISTORY[0]);
+  const [selectedRow, setSelectedRow] = useState<JobHistoryItem | null>(null);
   const [dateRange, setDateRange] = useState('Last 7 Days');
   const [jobNameFilter, setJobNameFilter] = useState('All Jobs');
   const [statusFilter, setStatusFilter] = useState('All Status');
   const [logsModalOpen, setLogsModalOpen] = useState(false);
 
+  const loadHistory = async () => {
+    try {
+      const res = await platformConfigApi.getJobHistory(undefined, selectedTenantId ?? undefined);
+      const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+      const mapped: JobHistoryItem[] = list.map((r: any) => ({
+        id: String(r.id),
+        executedOn: r.Executed_On || '',
+        jobName: r.Job_Name || '',
+        jobType: r.Job_Type || 'System',
+        queue: r.Queue || 'default',
+        duration: r.Duration || '-',
+        status: (r.Status || 'Succeeded') as JobHistoryItem['status'],
+        records: Number(r.Records ?? 0),
+        retryCount: r.Retry_Count || '0 / 3',
+        errorMessage: r.Error_Message || undefined,
+      }));
+      setRows(mapped);
+      setSelectedRow(mapped.length > 0 ? mapped[0] : null);
+    } catch (err) {
+      console.error('Failed to load job history:', err);
+      setRows([]);
+      setSelectedRow(null);
+    }
+  };
+
   useEffect(() => {
-    (async () => {
-      try {
-        const res = await platformConfigApi.getJobHistory();
-        const list = Array.isArray(res) ? res : [];
-        const mapped: JobHistoryItem[] = list.map((r: any) => ({
-          id: String(r.id),
-          executedOn: r.Executed_On || '',
-          jobName: r.Job_Name || '',
-          jobType: r.Job_Type || 'System',
-          queue: r.Queue || 'default',
-          duration: r.Duration || '-',
-          status: (r.Status || 'Succeeded') as JobHistoryItem['status'],
-          records: Number(r.Records ?? 0),
-          retryCount: r.Retry_Count || '0 / 3',
-          errorMessage: r.Error_Message || undefined,
-        }));
-        setRows(mapped);
-        if (mapped.length > 0) setSelectedRow(mapped[0]);
-      } catch (err) {
-        console.error('Failed to load job history:', err);
-      }
-    })();
-  }, []);
+    loadHistory();
+  }, [selectedTenantId]);
 
   const filtered = useMemo(() => {
     return rows.filter((r) => {
@@ -82,7 +88,7 @@ export function JobHistoryScreen() {
         )
       );
       setSelectedRow((prev) =>
-        prev.id === item.id ? { ...prev, status: 'Succeeded', errorMessage: undefined } : prev
+        prev && prev.id === item.id ? { ...prev, status: 'Succeeded', errorMessage: undefined } : prev
       );
       toast.success(`Retried "${item.jobName}" — execution succeeded`);
     } catch (err: any) {
@@ -120,10 +126,10 @@ export function JobHistoryScreen() {
       description="View the execution history of all jobs, including status, duration, results, and error details."
       icon={History}
       onReset={() => {
-        setRows(INITIAL_JOB_HISTORY);
+        loadHistory();
         setJobNameFilter('All Jobs');
         setStatusFilter('All Status');
-        toast.info('Reset job history filters');
+        toast.info('Reloaded job history from database');
       }}
       onCancel={() => toast.info('Reverted unsaved changes')}
       onSave={() => toast.success('Job history view saved')}
@@ -133,36 +139,44 @@ export function JobHistoryScreen() {
         <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex items-center gap-3">
           <Server className="h-5 w-5 text-[#6222cc]" />
           <div>
-            <p className="text-lg font-bold text-foreground">12,486</p>
+            <p className="text-lg font-bold text-foreground">{rows.length}</p>
             <p className="text-xs text-muted-foreground">Total Executions</p>
           </div>
         </div>
         <div className="bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">11,902</p>
-            <p className="text-xs text-muted-foreground">Succeeded (95.3%)</p>
+            <p className="text-lg font-bold text-foreground">
+              {rows.filter((r) => r.status === 'Succeeded').length}
+            </p>
+            <p className="text-xs text-muted-foreground">Succeeded</p>
           </div>
         </div>
         <div className="bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <AlertTriangle className="h-5 w-5 text-rose-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">348</p>
-            <p className="text-xs text-muted-foreground">Failed (2.8%)</p>
+            <p className="text-lg font-bold text-foreground">
+              {rows.filter((r) => r.status === 'Failed').length}
+            </p>
+            <p className="text-xs text-muted-foreground">Failed</p>
           </div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex items-center gap-3">
           <Clock className="h-5 w-5 text-[#6222cc]" />
           <div>
-            <p className="text-lg font-bold text-foreground">236</p>
-            <p className="text-xs text-muted-foreground">Timed Out (1.9%)</p>
+            <p className="text-lg font-bold text-foreground">
+              {rows.filter((r) => r.status === 'Timed Out').length}
+            </p>
+            <p className="text-xs text-muted-foreground">Timed Out</p>
           </div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex items-center gap-3">
           <Clock className="h-5 w-5 text-[#6222cc]" />
           <div>
-            <p className="text-lg font-bold text-foreground">00:01:28</p>
-            <p className="text-xs text-muted-foreground">Avg. Duration</p>
+            <p className="text-lg font-bold text-foreground">
+              {selectedRow?.duration || '-'}
+            </p>
+            <p className="text-xs text-muted-foreground">Latest Duration</p>
           </div>
         </div>
       </div>
@@ -251,7 +265,7 @@ export function JobHistoryScreen() {
                     onClick={() => setSelectedRow(item)}
                     className={cn(
                       'cursor-pointer',
-                      selectedRow.id === item.id ? 'bg-[#6222cc]/10' : 'hover:bg-muted/30'
+                      selectedRow?.id === item.id ? 'bg-[#6222cc]/10' : 'hover:bg-muted/30'
                     )}
                   >
                     <td className="py-2 text-muted-foreground whitespace-nowrap">
@@ -311,63 +325,71 @@ export function JobHistoryScreen() {
             <h2 className="text-sm font-semibold text-foreground">Job Details</h2>
           </div>
 
-          <div className="space-y-2 text-xs">
-            {[
-              ['Job Name', selectedRow.jobName],
-              ['Job Type', selectedRow.jobType],
-              ['Queue', selectedRow.queue],
-              ['Executed On', selectedRow.executedOn],
-              ['Duration', selectedRow.duration],
-              ['Retry Count', selectedRow.retryCount],
-            ].map(([k, v]) => (
-              <div key={k} className="grid grid-cols-[100px_1fr] gap-2">
-                <span className="text-muted-foreground">{k}</span>
-                <span className="font-medium text-foreground">{v}</span>
-              </div>
-            ))}
-            <div className="grid grid-cols-[100px_1fr] items-center gap-2">
-              <span className="text-muted-foreground">Status</span>
-              <Badge
-                variant="ghost"
-                className={cn(
-                  'w-fit text-[10px]',
-                  selectedRow.status === 'Succeeded'
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-rose-50 text-rose-700'
+          {!selectedRow ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">
+              Select a job execution to inspect its details.
+            </p>
+          ) : (
+            <>
+              <div className="space-y-2 text-xs">
+                {[
+                  ['Job Name', selectedRow.jobName],
+                  ['Job Type', selectedRow.jobType],
+                  ['Queue', selectedRow.queue],
+                  ['Executed On', selectedRow.executedOn],
+                  ['Duration', selectedRow.duration],
+                  ['Retry Count', selectedRow.retryCount],
+                ].map(([k, v]) => (
+                  <div key={k} className="grid grid-cols-[100px_1fr] gap-2">
+                    <span className="text-muted-foreground">{k}</span>
+                    <span className="font-medium text-foreground">{v}</span>
+                  </div>
+                ))}
+                <div className="grid grid-cols-[100px_1fr] items-center gap-2">
+                  <span className="text-muted-foreground">Status</span>
+                  <Badge
+                    variant="ghost"
+                    className={cn(
+                      'w-fit text-[10px]',
+                      selectedRow.status === 'Succeeded'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-rose-50 text-rose-700'
+                    )}
+                  >
+                    {selectedRow.status}
+                  </Badge>
+                </div>
+                {selectedRow.errorMessage && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50/70 dark:bg-rose-950/20 p-2.5 text-[11px] text-rose-700 dark:text-rose-300">
+                    {selectedRow.errorMessage}
+                  </div>
                 )}
-              >
-                {selectedRow.status}
-              </Badge>
-            </div>
-            {selectedRow.errorMessage && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50/70 dark:bg-rose-950/20 p-2.5 text-[11px] text-rose-700 dark:text-rose-300">
-                {selectedRow.errorMessage}
               </div>
-            )}
-          </div>
 
-          <div className="flex items-center gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setLogsModalOpen(true)}
-              className="flex-1 h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              View Logs
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => handleRetry(selectedRow)}
-              className="flex-1 h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              Retry Job
-            </Button>
-          </div>
+              <div className="flex items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLogsModalOpen(true)}
+                  className="flex-1 h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  View Logs
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleRetry(selectedRow)}
+                  className="flex-1 h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1"
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  Retry Job
+                </Button>
+              </div>
+            </>
+          )}
         </section>
       </div>
 
@@ -383,20 +405,37 @@ export function JobHistoryScreen() {
           </div>
 
           <div className="flex items-end justify-between gap-3 h-32 pt-2 px-2 border-b border-border">
-            {['27 Nov', '28 Nov', '29 Nov', '30 Nov', '01 Dec', '02 Dec', '03 Dec'].map(
-              (d, idx) => (
-                <div key={d} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                  <div
-                    className="w-7 flex flex-col rounded-t overflow-hidden"
-                    style={{ height: `${55 + idx * 6}%` }}
-                  >
-                    <div className="h-1.5 bg-rose-500" />
-                    <div className="h-2 bg-amber-400" />
-                    <div className="flex-1 bg-emerald-500" />
-                  </div>
-                  <span className="text-[10px] text-muted-foreground pb-1">{d}</span>
-                </div>
+            {rows.length === 0 ? (
+              <p className="w-full self-center text-center text-xs text-muted-foreground">
+                No job execution trend data for this tenant yet.
+              </p>
+            ) : (
+              Array.from(
+                rows.reduce((map, r) => {
+                  const key = (r.executedOn || 'Unknown').split(',')[0].trim();
+                  const cur = map.get(key) || { total: 0, failed: 0, timedOut: 0, succeeded: 0 };
+                  cur.total += 1;
+                  if (r.status === 'Failed') cur.failed += 1;
+                  else if (r.status === 'Timed Out') cur.timedOut += 1;
+                  else cur.succeeded += 1;
+                  map.set(key, cur);
+                  return map;
+                }, new Map<string, { total: number; failed: number; timedOut: number; succeeded: number }>())
               )
+                .slice(0, 7)
+                .map(([d, stats]) => (
+                  <div key={d} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+                    <div
+                      className="w-7 flex flex-col rounded-t overflow-hidden"
+                      style={{ height: `${Math.min(100, Math.max(25, stats.total * 25))}%` }}
+                    >
+                      {stats.failed > 0 && <div className="h-2 bg-rose-500" />}
+                      {stats.timedOut > 0 && <div className="h-2 bg-amber-400" />}
+                      <div className="flex-1 bg-emerald-500" />
+                    </div>
+                    <span className="text-[10px] text-muted-foreground pb-1">{d}</span>
+                  </div>
+                ))
             )}
           </div>
         </section>
@@ -437,7 +476,7 @@ export function JobHistoryScreen() {
                 />
               </svg>
               <div className="absolute text-center">
-                <p className="text-sm font-bold text-foreground">12,486</p>
+                <p className="text-sm font-bold text-foreground">{rows.length}</p>
                 <p className="text-[10px] text-muted-foreground">Jobs</p>
               </div>
             </div>
@@ -445,15 +484,27 @@ export function JobHistoryScreen() {
             <div className="flex-1 space-y-2 text-xs">
               <div className="flex justify-between">
                 <span className="text-emerald-700 font-medium">Succeeded</span>
-                <span className="font-semibold">11,902 (95.3%)</span>
+                <span className="font-semibold">
+                  {rows.filter((r) => r.status === 'Succeeded').length} (
+                  {rows.length > 0
+                    ? `${Math.round((rows.filter((r) => r.status === 'Succeeded').length / rows.length) * 100)}%`
+                    : '0%'}
+                  )
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-amber-600 font-medium">Timed Out</span>
-                <span className="font-semibold">236 (1.9%)</span>
+                <span className="font-semibold">
+                  {rows.filter((r) => r.status === 'Timed Out').length} (
+                  {rows.length > 0
+                    ? `${Math.round((rows.filter((r) => r.status === 'Timed Out').length / rows.length) * 100)}%`
+                    : '0%'}
+                  )
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-rose-600 font-medium">Failed</span>
-                <span className="font-semibold">348 (2.8%)</span>
+                <span className="font-semibold">{rows.filter((r) => r.status === 'Failed').length}</span>
               </div>
             </div>
           </div>
@@ -461,16 +512,16 @@ export function JobHistoryScreen() {
       </div>
 
       {/* View Logs Modal */}
-      <Dialog open={logsModalOpen} onOpenChange={setLogsModalOpen}>
+      <Dialog open={Boolean(logsModalOpen && selectedRow)} onOpenChange={setLogsModalOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Execution Logs: {selectedRow.jobName}</DialogTitle>
-            <DialogDescription>{selectedRow.executedOn}</DialogDescription>
+            <DialogTitle>Execution Logs: {selectedRow?.jobName || ''}</DialogTitle>
+            <DialogDescription>{selectedRow?.executedOn || ''}</DialogDescription>
           </DialogHeader>
           <pre className="rounded-lg bg-slate-950 text-slate-100 p-3 text-[11px] font-mono overflow-x-auto">
-{`[${selectedRow.executedOn}] INFO  Starting job "${selectedRow.jobName}" on queue "${selectedRow.queue}"
+{selectedRow ? `[${selectedRow.executedOn}] INFO  Starting job "${selectedRow.jobName}" on queue "${selectedRow.queue}"
 [${selectedRow.executedOn}] INFO  Processing ${selectedRow.records} records...
-[${selectedRow.executedOn}] ${selectedRow.status === 'Succeeded' ? 'INFO  Completed in ' + selectedRow.duration : 'ERROR ' + (selectedRow.errorMessage || 'Execution failed')}`}
+[${selectedRow.executedOn}] ${selectedRow.status === 'Succeeded' ? 'INFO  Completed in ' + selectedRow.duration : 'ERROR ' + (selectedRow.errorMessage || 'Execution failed')}` : ''}
           </pre>
           <DialogFooter>
             <Button

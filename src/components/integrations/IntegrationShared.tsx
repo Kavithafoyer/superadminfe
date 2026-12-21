@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Copy, Eye, EyeOff, Check } from 'lucide-react';
+import { Building2, Check, ChevronDown, Copy, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 
 interface ToggleSwitchProps {
   checked: boolean;
@@ -230,15 +231,36 @@ export function IntegrationPageHeader<T extends string>({
   activeTab,
   onTabChange,
 }: IntegrationPageHeaderProps<T>) {
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-3">
-        <div className="h-11 w-11 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
-          <Icon className="h-6 w-6" />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-3">
+          <div className="h-11 w-11 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[#6222cc] shrink-0">
+            <Icon className="h-6 w-6" />
+          </div>
+          <div>
+            <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
+            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
-          <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+
+        <div className="relative shrink-0">
+          <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6222cc]" />
+          <select
+            value={selectedTenant}
+            onChange={(e) => setSelectedTenant(e.target.value)}
+            aria-label="Select tenant scope"
+            className="h-9 appearance-none rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-xs font-medium text-slate-800 shadow-2xs"
+          >
+            {tenantList.map((t) => (
+              <option key={t} value={t}>
+                Tenant: {t}
+              </option>
+            ))}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
         </div>
       </div>
 

@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
 import type { PlatformUserItem, UserOnboardingDefaults } from './types';
 
 export function UserSetupTab({
@@ -33,6 +34,10 @@ export function UserSetupTab({
   setUsers,
   onboarding,
   setOnboarding,
+  roleOptions = [],
+  profileOptions = [],
+  moduleOptions = [],
+  onSaveOnboarding,
   onBack,
   onGoCreateUser,
 }: {
@@ -40,6 +45,10 @@ export function UserSetupTab({
   setUsers: React.Dispatch<React.SetStateAction<PlatformUserItem[]>>;
   onboarding: UserOnboardingDefaults;
   setOnboarding: React.Dispatch<React.SetStateAction<UserOnboardingDefaults>>;
+  roleOptions?: string[];
+  profileOptions?: string[];
+  moduleOptions?: string[];
+  onSaveOnboarding?: (asDraft?: boolean) => Promise<boolean>;
   onBack: () => void;
   onGoCreateUser: () => void;
 }) {
@@ -66,21 +75,31 @@ export function UserSetupTab({
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         {[
-          { label: 'Total Users', value: '124', icon: Users, tone: '' },
+          { label: 'Total Users', value: String(users.length), icon: Users, tone: '' },
           {
             label: 'Active Users',
-            value: '118',
+            value: String(users.filter((u) => u.status === 'Active').length),
             icon: UserCheck,
             tone: 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200',
           },
           {
             label: 'Inactive Users',
-            value: '6',
+            value: String(users.filter((u) => u.status !== 'Active').length),
             icon: PauseCircle,
             tone: 'bg-amber-50/60 dark:bg-amber-950/20 border-amber-200',
           },
-          { label: 'New (Pending Approval)', value: '3', icon: UserPlus, tone: '' },
-          { label: 'Locked Users', value: '2', icon: Lock, tone: '' },
+          {
+            label: 'Force Password Reset',
+            value: String(users.filter((u) => u.forcePasswordChange).length),
+            icon: UserPlus,
+            tone: '',
+          },
+          {
+            label: 'Admin Users',
+            value: String(users.filter((u) => u.role.toLowerCase().includes('admin')).length),
+            icon: Lock,
+            tone: '',
+          },
         ].map((kpi) => {
           const Icon = kpi.icon;
           return (
@@ -164,9 +183,11 @@ export function UserSetupTab({
               className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
             >
               <option value="All Roles">All Roles</option>
-              <option value="Tenant Admin">Tenant Admin</option>
-              <option value="Manager">Manager</option>
-              <option value="Sales Executive">Sales Executive</option>
+              {Array.from(new Set([...roleOptions, ...users.map((u) => u.role).filter(Boolean)])).map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
             </select>
             <select
               value={profileFilter}
@@ -174,9 +195,11 @@ export function UserSetupTab({
               className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
             >
               <option value="All Access Profiles">All Access Profiles</option>
-              <option value="Full Access">Full Access</option>
-              <option value="CRM Ops">CRM Ops</option>
-              <option value="Sales Only">Sales Only</option>
+              {Array.from(new Set([...profileOptions, ...users.map((u) => u.accessProfile).filter(Boolean)])).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
             </select>
             <select
               value={statusFilter}
@@ -243,9 +266,14 @@ export function UserSetupTab({
                         className="h-3.5 w-3.5 inline text-[#6222cc] cursor-pointer"
                       />
                       <Trash2
-                        onClick={() => {
-                          setUsers((prev) => prev.filter((x) => x.id !== u.id));
-                          toast.success(`Removed ${u.name}`);
+                        onClick={async () => {
+                          try {
+                            await platformConfigApi.deleteUser(u.id);
+                            setUsers((prev) => prev.filter((x) => x.id !== u.id));
+                            toast.success(`Removed ${u.name} from database`);
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Failed to delete user');
+                          }
                         }}
                         className="h-3.5 w-3.5 inline text-muted-foreground hover:text-destructive cursor-pointer"
                       />
@@ -283,9 +311,11 @@ export function UserSetupTab({
                 }
                 className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
               >
-                <option value="User">User</option>
-                <option value="Manager">Manager</option>
-                <option value="Read Only">Read Only</option>
+                {Array.from(new Set([...(onboarding.defaultRole ? [onboarding.defaultRole] : []), ...roleOptions])).map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -300,9 +330,11 @@ export function UserSetupTab({
                 }
                 className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
               >
-                <option value="Standard">Standard</option>
-                <option value="CRM Ops">CRM Ops</option>
-                <option value="Read Only">Read Only</option>
+                {Array.from(new Set([...(onboarding.defaultAccessProfile ? [onboarding.defaultAccessProfile] : []), ...profileOptions])).map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -315,9 +347,17 @@ export function UserSetupTab({
                 }
                 className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
               >
-                <option value="Dashboard">Dashboard</option>
-                <option value="CRM">CRM</option>
-                <option value="Support Tickets">Support Tickets</option>
+                {Array.from(
+                  new Set([
+                    ...(onboarding.defaultLandingModule ? [onboarding.defaultLandingModule] : []),
+                    'Dashboard',
+                    ...moduleOptions,
+                  ])
+                ).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -406,7 +446,11 @@ export function UserSetupTab({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => toast.info('Saved user setup as draft')}
+            onClick={async () => {
+              const ok = onSaveOnboarding ? await onSaveOnboarding(true) : true;
+              if (ok) toast.info('Saved user setup as draft in database');
+              else toast.error('Failed to save user setup draft');
+            }}
           >
             <Save className="h-3.5 w-3.5 mr-1.5" />
             Save as Draft
@@ -414,7 +458,11 @@ export function UserSetupTab({
           <Button
             type="button"
             size="sm"
-            onClick={() => toast.success('User onboarding & setup defaults saved')}
+            onClick={async () => {
+              const ok = onSaveOnboarding ? await onSaveOnboarding(false) : true;
+              if (ok) toast.success('User onboarding & setup defaults saved in database');
+              else toast.error('Failed to save user setup');
+            }}
             className="bg-[#6222cc] hover:bg-[#521bb0] text-white font-semibold"
           >
             <Check className="h-3.5 w-3.5 mr-1.5" />

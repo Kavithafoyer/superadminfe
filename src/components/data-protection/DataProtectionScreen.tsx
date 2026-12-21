@@ -79,20 +79,42 @@ export function DataProtectionScreen() {
   const [isConsentLogOpen, setIsConsentLogOpen] = useState(false);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [settingId, setSettingId] = useState<number | null>(null);
+  const [consentUsers, setConsentUsers] = useState<Array<{ user: string; policy: string; date: string; status: string }>>([]);
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await platformConfigApi.getDataProtectionSetting(selectedTenantId ?? undefined);
-        if (!active || !res) return;
-        setSettingId(res.id ?? null);
-        const parsed =
-          res.Config_JSON && Object.keys(res.Config_JSON).length > 0
-            ? ({ ...DEFAULT_DATA_PROTECTION_CONFIG, ...res.Config_JSON } as DataProtectionConfig)
-            : DEFAULT_DATA_PROTECTION_CONFIG;
-        setSavedConfig(parsed);
-        setConfig(parsed);
+        const [res, usersRes] = await Promise.all([
+          platformConfigApi.getDataProtectionSetting(selectedTenantId ?? undefined),
+          platformConfigApi.getUsersList(selectedTenantId ?? undefined).catch(() => null),
+        ]);
+        if (!active) return;
+        if (res) {
+          const row = Array.isArray(res)
+            ? res[0]
+            : Array.isArray(res?.data)
+            ? res.data[0]
+            : Array.isArray(res?.results)
+            ? res.results[0]
+            : res?.data ?? res;
+          setSettingId(row?.id ?? null);
+          const parsed =
+            row?.Config_JSON && Object.keys(row.Config_JSON).length > 0
+              ? ({ ...DEFAULT_DATA_PROTECTION_CONFIG, ...row.Config_JSON } as DataProtectionConfig)
+              : DEFAULT_DATA_PROTECTION_CONFIG;
+          setSavedConfig(parsed);
+          setConfig(parsed);
+        }
+        const uList = Array.isArray(usersRes) ? usersRes : (usersRes?.results || usersRes?.data || []);
+        setConsentUsers(
+          uList.slice(0, 10).map((u: any) => ({
+            user: String(u.email || u.Email || u.username || 'User'),
+            policy: 'Privacy & Consent Policy',
+            date: u.created_at ? String(u.created_at).slice(0, 10) : 'Active',
+            status: u.is_active === false ? 'Pending' : 'Accepted',
+          }))
+        );
       } catch (err) {
         console.warn('Failed to load data protection settings:', err);
       }
@@ -959,12 +981,13 @@ export function DataProtectionScreen() {
             </DialogDescription>
           </DialogHeader>
           <div className="divide-y divide-border border border-border rounded-lg text-xs">
-            {[
-              { user: 'john@foyertech.com', policy: 'Privacy Notice v2.1', date: '03 Dec 2026', status: 'Accepted' },
-              { user: 'priya@foyertech.com', policy: 'Privacy Notice v2.1', date: '02 Dec 2026', status: 'Accepted' },
-              { user: 'rakesh@foyertech.com', policy: 'Analytics Opt-In', date: '01 Dec 2026', status: 'Declined' },
-            ].map((row) => (
-              <div key={row.user} className="flex items-center justify-between px-3 py-2">
+            {consentUsers.length === 0 ? (
+              <p className="px-3 py-4 text-center text-muted-foreground">
+                No user consent records found for {selectedTenantLabel}.
+              </p>
+            ) : (
+              consentUsers.map((row) => (
+                <div key={row.user} className="flex items-center justify-between px-3 py-2">
                 <div>
                   <p className="font-semibold text-foreground">{row.user}</p>
                   <p className="text-[11px] text-muted-foreground">
@@ -983,7 +1006,8 @@ export function DataProtectionScreen() {
                   {row.status}
                 </Badge>
               </div>
-            ))}
+              ))
+            )}
           </div>
           <DialogFooter>
             <Button

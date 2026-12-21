@@ -76,7 +76,7 @@ export function SessionAccessScreen() {
   const [config, setConfig] = useState<SessionAccessConfig>(
     DEFAULT_SESSION_ACCESS_CONFIG
   );
-  const [sessions, setSessions] = useState<ActiveSessionItem[]>(INITIAL_ACTIVE_SESSIONS);
+  const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
 
   // Modals
   const [isDevicesOpen, setIsDevicesOpen] = useState(false);
@@ -103,11 +103,14 @@ export function SessionAccessScreen() {
             : DEFAULT_SESSION_ACCESS_CONFIG;
         setSavedConfig(parsed);
         setConfig(parsed);
-        if (Array.isArray(res.Active_Sessions) && res.Active_Sessions.length > 0) {
-          setSessions(res.Active_Sessions);
-        }
+        setSessions(Array.isArray(res.Active_Sessions) ? res.Active_Sessions : []);
       } catch (err) {
         console.warn('Failed to load session access settings:', err);
+        if (active) {
+          setSavedConfig(DEFAULT_SESSION_ACCESS_CONFIG);
+          setConfig(DEFAULT_SESSION_ACCESS_CONFIG);
+          setSessions([]);
+        }
       }
     })();
     return () => {
@@ -821,14 +824,10 @@ export function SessionAccessScreen() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
-              { label: 'Total Logins', value: '156', icon: UserCheck },
-              {
-                label: 'Active Sessions',
-                value: `${138 + sessions.length}`,
-                icon: Monitor,
-              },
-              { label: 'Blocked Attempts', value: '3', icon: ShieldAlert },
-              { label: 'Locked Accounts', value: '2', icon: Lock },
+              { label: 'Active Sessions', value: String(sessions.length), icon: Monitor },
+              { label: 'Trusted Devices', value: String(config.deviceLocation.trustedDevices.length), icon: UserCheck },
+              { label: 'Allowlisted IPs', value: String(config.deviceLocation.ipAllowlist.length), icon: ShieldAlert },
+              { label: 'Max Failed Attempts', value: String(config.accountAccess.maxFailedAttempts), icon: Lock },
             ].map((stat) => {
               const Icon = stat.icon;
               return (

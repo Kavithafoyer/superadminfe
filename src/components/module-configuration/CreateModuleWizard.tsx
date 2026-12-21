@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -14,6 +14,7 @@ import {
   Layers,
   Pencil,
   Play,
+  Plus,
   Save,
   Settings,
   ShieldCheck,
@@ -25,11 +26,14 @@ import {
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { ModuleIconBadge } from "./ModuleConfigurationScreen";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
-  AVAILABLE_FEATURES_LIST,
+  useGetProductMasterListQuery,
+  useGetRolesListQuery,
+} from "@/service/api/superAdminService";
+import {
   ModuleItem,
-  TENANT_OPTIONS,
   WORKFLOW_OPTIONS,
 } from "./types";
 
@@ -44,42 +48,145 @@ const ACCENT_SWATCHES = ["#6222cc", "#ddd6fe", "#7dd3fc", "#86efac", "#fdba74", 
 
 export function CreateModuleWizard() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState(TENANT_OPTIONS[0]);
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const { data: productMasterList = [] } = useGetProductMasterListQuery();
+  const { data: userAdminRoles = [] } = useGetRolesListQuery();
   const [step, setStep] = useState(1);
   const [workflowTab, setWorkflowTab] = useState<"workflows" | "roles" | "approvals">("workflows");
+  const [newFeatureName, setNewFeatureName] = useState("");
+  const [newRoleName, setNewRoleName] = useState("");
+  const [availableFeatures, setAvailableFeatures] = useState<string[]>([]);
+  const [roleOptions, setRoleOptions] = useState<string[]>([]);
+  const [parentModuleOptions, setParentModuleOptions] = useState<string[]>([]);
 
   const [form, setForm] = useState<ModuleItem>({
     id: `mod-${Date.now()}`,
-    name: "Education",
-    code: "EDU",
-    description: "Student, Admission, Fees, Exams, and Academic Management",
+    name: "",
+    code: "",
+    productId: "",
+    productName: "",
+    description: "",
     status: "Active",
-    featuresCount: 6,
+    featuresCount: 0,
     displayOrder: 1,
-    iconKey: "education",
+    iconKey: "crm",
     accentColor: "#6222cc",
     enableForNewTenants: true,
     showInMainMenu: true,
     allowCustomization: true,
     includeInTrialPlan: true,
     allowDataImportExport: false,
-    defaultWorkflow: "Admission Workflow",
+    defaultWorkflow: WORKFLOW_OPTIONS[0] || "Standard Approval",
     parentModule: "",
     integrationRequired: "None",
     apiAccess: true,
     auditLogging: true,
     dataRetentionDays: 365,
     version: "v1.0",
-    selectedFeatures: [
-      "Lead Management",
-      "Student Management",
-      "Admission Management",
-      "Fees Management",
-      "Attendance",
-      "Examination & Results",
-    ],
-    rolesAccess: ["Tenant Admin", "Manager", "Sales Executive", "Counsellor"],
+    selectedFeatures: [],
+    rolesAccess: [],
   });
+
+  useEffect(() => {
+    if (Array.isArray(productMasterList) && productMasterList.length > 0 && !form.productId) {
+      const first: any = productMasterList[0];
+      setForm((prev) => ({
+        ...prev,
+        productId: String(first.id),
+        productName: String(first.Product_Name || first.product_name || first.name || ""),
+      }));
+    }
+  }, [productMasterList, form.productId]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [rolesRes, modsRes] = await Promise.all([
+          platformConfigApi.getRolesMaster().catch(() => null),
+          platformConfigApi.getModuleMasters().catch(() => null),
+        ]);
+        if (!active) return;
+        const rawRoles = Array.isArray(rolesRes) ? rolesRes : (rolesRes?.data || rolesRes?.results || []);
+        const combinedRoles = [
+          ...rawRoles,
+          ...(Array.isArray(userAdminRoles) ? userAdminRoles : []),
+        ];
+        const mappedRoles = Array.from(
+          new Set(
+            combinedRoles
+              .filter((r: any) => r && r.Is_Active !== false)
+              .map((r: any) => String(r.Role_Name || r.RoleName || r.role || r.name || "").trim())
+              .filter(Boolean)
+          )
+        ) as string[];
+        if (mappedRoles.length > 0) {
+          setRoleOptions((prev) => Array.from(new Set([...mappedRoles, ...prev])));
+          setForm((prev) =>
+            prev.rolesAccess.length > 0 ? prev : { ...prev, rolesAccess: mappedRoles }
+          );
+        }
+
+        const rawMods = Array.isArray(modsRes) ? modsRes : (modsRes?.results || modsRes?.data || []);
+        const mappedModNames = Array.from(
+          new Set(
+            rawMods
+              .filter((m: any) => m.Is_Active !== false && m.Status !== "Inactive")
+              .map((m: any) => String(m.Module_name || m.Module_Name || m.name || "").trim())
+              .filter(Boolean)
+          )
+        ) as string[];
+        setParentModuleOptions(mappedModNames);
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, [userAdminRoles]);
+
+  useEffect(() => {
+    let active = true;
+    if (!form.productId) {
+      setAvailableFeatures([]);
+      return;
+    }
+    (async () => {
+      try {
+        const res = await platformConfigApi
+          .getProductFeatures({ Product_Id: form.productId })
+          .catch(() => null);
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        const names = Array.from(
+          new Set(
+            list
+              .map((f: any) => String(f?.Feature_Name || f?.name || "").trim())
+              .filter(Boolean)
+          )
+        ) as string[];
+        setAvailableFeatures(names);
+      } catch {
+        if (active) setAvailableFeatures([]);
+      }
+    })();
+    return () => { active = false; };
+  }, [form.productId]);
+
+  const handleAddCustomFeature = () => {
+    const trimmed = newFeatureName.trim();
+    if (!trimmed) {
+      toast.error("Enter a feature name");
+      return;
+    }
+    setAvailableFeatures((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+    setForm((prev) => {
+      const next = prev.selectedFeatures.includes(trimmed)
+        ? prev.selectedFeatures
+        : [...prev.selectedFeatures, trimmed];
+      return { ...prev, selectedFeatures: next, featuresCount: next.length };
+    });
+    setNewFeatureName("");
+  };
 
   const toggleFeature = (feat: string) => {
     setForm((prev) => {
@@ -92,13 +199,17 @@ export function CreateModuleWizard() {
   };
 
   const persistModule = async (asDraft = false) => {
+    if (!form.productId) {
+      toast.error("Please select a Product");
+      return;
+    }
     if (!form.name.trim() || !form.code.trim()) {
       toast.error("Module Name and Module Code are required");
       return;
     }
     try {
-      await platformConfigApi.createModuleMaster({
-        Product_Id: 1,
+      const createdModule = await platformConfigApi.createModuleMaster({
+        Product_Id: Number(form.productId),
         Module_name: form.name.trim(),
         Module_Code: form.code.trim(),
         Description: form.description || form.name.trim(),
@@ -109,6 +220,31 @@ export function CreateModuleWizard() {
           Is_Active: true,
         })),
       });
+      const createdModuleId = createdModule?.id;
+      const roleAccessPayload = form.rolesAccess.map((r) => ({
+        role: r,
+        accessLevel: r.toLowerCase().includes("admin") ? "Full Access" : "Standard",
+        view: true,
+        create: r.toLowerCase().includes("admin") || r.toLowerCase().includes("manager"),
+        edit: r.toLowerCase().includes("admin") || r.toLowerCase().includes("manager"),
+        del: r.toLowerCase().includes("admin"),
+        assign: r.toLowerCase().includes("admin") || r.toLowerCase().includes("manager"),
+        exp: r.toLowerCase().includes("admin") || r.toLowerCase().includes("manager"),
+      }));
+      await Promise.all(
+        form.selectedFeatures.map((featName) =>
+          platformConfigApi
+            .createFeatureConfiguration({
+              ...(createdModuleId ? { Module: Number(createdModuleId) } : {}),
+              Module_Name: form.name.trim(),
+              Feature_Name: featName,
+              Is_Enabled: !asDraft,
+              Is_Draft: asDraft,
+              Role_Access: roleAccessPayload,
+            })
+            .catch(() => null)
+        )
+      );
       toast.success(
         asDraft ? `Saved "${form.name}" as draft in database` : `Created module "${form.name}" in database`
       );
@@ -145,7 +281,7 @@ export function CreateModuleWizard() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm focus:border-[#6222cc] focus:outline-none"
             >
-              {TENANT_OPTIONS.map((t) => (
+              {tenantList.map((t) => (
                 <option key={t} value={t}>
                   Tenant: {t}
                 </option>
@@ -227,10 +363,44 @@ export function CreateModuleWizard() {
 
               <div>
                 <label className="mb-1 block text-xs font-medium">
+                  Select Product <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={String(form.productId ?? "")}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const matched: any = Array.isArray(productMasterList)
+                      ? productMasterList.find((p: any) => String(p.id) === val)
+                      : undefined;
+                    setForm({
+                      ...form,
+                      productId: val,
+                      productName: String(matched?.Product_Name || matched?.product_name || matched?.name || ""),
+                    });
+                  }}
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
+                >
+                  <option value="">-- Select Product --</option>
+                  {Array.isArray(productMasterList) &&
+                    productMasterList.map((p: any) => {
+                      const pName = p.Product_Name || p.product_name || p.name || `Product ${p.id}`;
+                      const pCode = p.Product_Code || p.product_code || "";
+                      return (
+                        <option key={String(p.id)} value={String(p.id)}>
+                          {pCode ? `${pName} (${pCode})` : pName}
+                        </option>
+                      );
+                    })}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium">
                   Module Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
+                  placeholder="e.g. Lead Management"
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
@@ -353,21 +523,51 @@ export function CreateModuleWizard() {
                 </span>
               </div>
 
-              <div className="max-h-[210px] space-y-1.5 overflow-y-auto rounded-lg border border-border p-2.5">
-                {AVAILABLE_FEATURES_LIST.map((feat) => (
-                  <label
-                    key={feat}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted/50"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={form.selectedFeatures.includes(feat)}
-                      onChange={() => toggleFeature(feat)}
-                      className="h-3.5 w-3.5 accent-[#6222cc]"
-                    />
-                    <span>{feat}</span>
-                  </label>
-                ))}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newFeatureName}
+                  onChange={(e) => setNewFeatureName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomFeature();
+                    }
+                  }}
+                  placeholder="Add feature (e.g. Lead Create, Lead Delete)"
+                  className="h-8 flex-1 rounded-lg border border-border bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomFeature}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#6222cc] px-2.5 text-xs font-medium text-white hover:bg-[#531ab0]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add
+                </button>
+              </div>
+
+              <div className="max-h-[190px] space-y-1.5 overflow-y-auto rounded-lg border border-border p-2.5">
+                {availableFeatures.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-muted-foreground">
+                    No existing features for this product yet. Add features above (e.g. Lead Create, Lead Delete).
+                  </p>
+                ) : (
+                  availableFeatures.map((feat) => (
+                    <label
+                      key={feat}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted/50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.selectedFeatures.includes(feat)}
+                        onChange={() => toggleFeature(feat)}
+                        className="h-3.5 w-3.5 accent-[#6222cc]"
+                      />
+                      <span>{feat}</span>
+                    </label>
+                  ))
+                )}
               </div>
 
               <div className="space-y-2.5 pt-1">
@@ -498,27 +698,33 @@ export function CreateModuleWizard() {
 
                 {workflowTab === "roles" && (
                   <div className="space-y-2">
-                    {["Tenant Admin", "Manager", "Sales Executive", "Counsellor"].map((r) => (
-                      <label
-                        key={r}
-                        className="flex items-center justify-between rounded-lg border border-border px-3 py-1.5 text-xs"
-                      >
-                        <span>{r}</span>
-                        <input
-                          type="checkbox"
-                          checked={form.rolesAccess.includes(r)}
-                          onChange={() =>
-                            setForm((prev) => ({
-                              ...prev,
-                              rolesAccess: prev.rolesAccess.includes(r)
-                                ? prev.rolesAccess.filter((item) => item !== r)
-                                : [...prev.rolesAccess, r],
-                            }))
-                          }
-                          className="h-3.5 w-3.5 accent-[#6222cc]"
-                        />
-                      </label>
-                    ))}
+                    {roleOptions.length === 0 ? (
+                      <p className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
+                        No roles found in Role Master.
+                      </p>
+                    ) : (
+                      roleOptions.map((r) => (
+                        <label
+                          key={r}
+                          className="flex items-center justify-between rounded-lg border border-border px-3 py-1.5 text-xs"
+                        >
+                          <span>{r}</span>
+                          <input
+                            type="checkbox"
+                            checked={form.rolesAccess.includes(r)}
+                            onChange={() =>
+                              setForm((prev) => ({
+                                ...prev,
+                                rolesAccess: prev.rolesAccess.includes(r)
+                                  ? prev.rolesAccess.filter((item) => item !== r)
+                                  : [...prev.rolesAccess, r],
+                              }))
+                            }
+                            className="h-3.5 w-3.5 accent-[#6222cc]"
+                          />
+                        </label>
+                      ))
+                    )}
                   </div>
                 )}
 
@@ -550,8 +756,11 @@ export function CreateModuleWizard() {
                       className="h-9 w-full rounded-lg border border-border bg-background px-2.5"
                     >
                       <option value="">-- Select Module --</option>
-                      <option value="CRM">CRM</option>
-                      <option value="Core">Core Platform</option>
+                      {parentModuleOptions.map((pm) => (
+                        <option key={pm} value={pm}>
+                          {pm}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div>
@@ -609,32 +818,68 @@ export function CreateModuleWizard() {
         {/* Step 2, 3, 4 */}
         {step === 2 && (
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-4">
-            <h2 className="text-sm font-semibold">
-              Features &amp; Configuration ({form.selectedFeatures.length} selected)
-            </h2>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {AVAILABLE_FEATURES_LIST.map((feat) => {
-                const selected = form.selectedFeatures.includes(feat);
-                return (
-                  <label
-                    key={feat}
-                    className={`flex cursor-pointer items-center justify-between rounded-lg border p-3 text-xs ${
-                      selected
-                        ? "border-[#6222cc] bg-[#6222cc]/5"
-                        : "border-border bg-background"
-                    }`}
-                  >
-                    <span className="font-medium">{feat}</span>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      onChange={() => toggleFeature(feat)}
-                      className="h-4 w-4 accent-[#6222cc]"
-                    />
-                  </label>
-                );
-              })}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold">
+                  Features &amp; Configuration ({form.selectedFeatures.length} selected)
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Add new features for {form.name || "this module"} or select existing features.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newFeatureName}
+                  onChange={(e) => setNewFeatureName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomFeature();
+                    }
+                  }}
+                  placeholder="e.g. Lead Create, Lead Delete"
+                  className="h-9 min-w-[220px] rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomFeature}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg bg-[#6222cc] px-3 text-xs font-medium text-white hover:bg-[#531ab0]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Feature
+                </button>
+              </div>
             </div>
+            {availableFeatures.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+                No features added yet. Type a feature name above (e.g. Lead Create, Lead Delete) and click Add Feature.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {availableFeatures.map((feat) => {
+                  const selected = form.selectedFeatures.includes(feat);
+                  return (
+                    <label
+                      key={feat}
+                      className={`flex cursor-pointer items-center justify-between rounded-lg border p-3 text-xs ${
+                        selected
+                          ? "border-[#6222cc] bg-[#6222cc]/5"
+                          : "border-border bg-background"
+                      }`}
+                    >
+                      <span className="font-medium">{feat}</span>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => toggleFeature(feat)}
+                        className="h-4 w-4 accent-[#6222cc]"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
@@ -658,8 +903,51 @@ export function CreateModuleWizard() {
               </div>
               <div className="space-y-2">
                 <p className="text-xs font-medium">Allowed Roles</p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newRoleName}
+                    onChange={(e) => setNewRoleName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        const trimmed = newRoleName.trim();
+                        if (!trimmed) return;
+                        setRoleOptions((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                        setForm((prev) => ({
+                          ...prev,
+                          rolesAccess: prev.rolesAccess.includes(trimmed)
+                            ? prev.rolesAccess
+                            : [...prev.rolesAccess, trimmed],
+                        }));
+                        setNewRoleName("");
+                      }
+                    }}
+                    placeholder="Add role (e.g. Tenant Admin)"
+                    className="h-8 flex-1 rounded-lg border border-border bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const trimmed = newRoleName.trim();
+                      if (!trimmed) return;
+                      setRoleOptions((prev) => (prev.includes(trimmed) ? prev : [...prev, trimmed]));
+                      setForm((prev) => ({
+                        ...prev,
+                        rolesAccess: prev.rolesAccess.includes(trimmed)
+                          ? prev.rolesAccess
+                          : [...prev.rolesAccess, trimmed],
+                      }));
+                      setNewRoleName("");
+                    }}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#6222cc] px-2.5 text-xs font-medium text-white hover:bg-[#531ab0]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </button>
+                </div>
                 <div className="flex flex-wrap gap-2">
-                  {["Tenant Admin", "Manager", "Sales Executive", "Counsellor"].map((r) => (
+                  {roleOptions.map((r) => (
                     <label
                       key={r}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs"
@@ -702,6 +990,7 @@ export function CreateModuleWizard() {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3 text-xs">
               <div className="rounded-lg border border-border p-3 space-y-1">
                 <p className="font-semibold text-[#6222cc]">Basic Details</p>
+                <p>Product: {form.productName || "—"}</p>
                 <p>Name: {form.name}</p>
                 <p>Code: {form.code}</p>
                 <p>Status: {form.status}</p>
@@ -709,7 +998,7 @@ export function CreateModuleWizard() {
               </div>
               <div className="rounded-lg border border-border p-3 space-y-1">
                 <p className="font-semibold text-[#6222cc]">Features &amp; Settings</p>
-                <p>Selected Features: {form.selectedFeatures.length}</p>
+                <p>Selected Features ({form.selectedFeatures.length}): {form.selectedFeatures.join(", ") || "None"}</p>
                 <p>New Tenants: {form.enableForNewTenants ? "Yes" : "No"}</p>
                 <p>Trial Plan: {form.includeInTrialPlan ? "Yes" : "No"}</p>
                 <p>API Access: {form.apiAccess ? "Enabled" : "Disabled"}</p>

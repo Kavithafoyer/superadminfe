@@ -47,7 +47,7 @@ const TOP_TABS = [
   { label: "Integrations", href: "/integrations/registry", icon: Webhook, active: false },
   { label: "Branding & UI", href: "/branding-ui", icon: Palette, active: false },
   { label: "Email & Notifications", href: "/notification-setting", icon: Bell, active: false },
-  { label: "Audit & Logs", href: "/audit-monitoring", icon: FileText, active: false },
+  // { label: "Audit & Logs", href: "/audit-monitoring", icon: FileText, active: false },
 ];
 
 const MODULE_CARDS = [
@@ -92,7 +92,7 @@ const MODULE_CARDS = [
     iconColor: "text-indigo-600 dark:text-indigo-400",
   },
   {
-    title: "Subscription & Plans",
+    title: "Plan Configuration",
     description: "Plans, pricing, trial, usage limits and entitlements",
     href: "/subscription-plans",
     icon: Tag,

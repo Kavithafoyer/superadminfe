@@ -140,8 +140,23 @@ export const platformConfigApi = {
     if (params.Feature_Name) qs.set('Feature_Name', params.Feature_Name);
     return fetchFromApi(`superadmin/FeatureConfigurationCRUD/?${qs.toString()}`);
   },
+  createFeatureConfiguration: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/FeatureConfigurationCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
   saveFeatureConfiguration: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/FeatureConfigurationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteFeatureConfiguration: (id: number | string) =>
+    fetchFromApi(`superadmin/FeatureConfigurationCRUD/?id=${id}`, { method: 'DELETE' }),
+  getProductFeatures: (params?: { Product_Id?: number | string; Module_Id?: number | string }) => {
+    const qs = new URLSearchParams();
+    if (params?.Product_Id !== undefined && params.Product_Id !== '') qs.set('Product_Id', String(params.Product_Id));
+    if (params?.Module_Id !== undefined && params.Module_Id !== '') qs.set('Module_Id', String(params.Module_Id));
+    const q = qs.toString();
+    return fetchFromApi(`superadmin/ProductFeaturelistwithoutpaginaton/${q ? `?${q}` : ''}`);
+  },
+  createProductFeature: (payload: Record<string, any>) =>
+    fetchFromApi('superadmin/ProductFeatureCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteProductFeature: (id: number | string) =>
+    fetchFromApi(`superadmin/ProductFeatureCRUD/?id=${id}`, { method: 'DELETE' }),
   createFeatureBusinessRule: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/FeatureBusinessRuleCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
   deleteFeatureBusinessRule: (id: number | string) =>
@@ -179,13 +194,19 @@ export const platformConfigApi = {
     fetchFromApi('superadmin/GeneralSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
 
   // 11b. Organization Settings (existing CRMorganizationCRUD -> Userorganizationmaster)
-  getOrganizationSetting: (id?: number | string) =>
-    fetchFromApi(`useradmin/CRMorganizationCRUD/${id ? `?id=${id}` : ''}`),
+  getOrganizationSetting: (tenantId?: number | string) =>
+    fetchFromApi(`useradmin/CRMorganizationCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   saveOrganizationSetting: (payload: Record<string, any>) =>
     fetchFromApi('useradmin/CRMorganizationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
 
   // 12. Module Configuration
-  getModuleMasters: () => fetchFromApi('superadmin/ModuleMasterlistwithoutpaginaton/'),
+  getModuleMasters: (params?: { Product_Id?: number | string; product?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.Product_Id !== undefined && params.Product_Id !== '') qs.set('Product_Id', String(params.Product_Id));
+    if (params?.product) qs.set('product', params.product);
+    const query = qs.toString();
+    return fetchFromApi(`superadmin/ModuleMasterlistwithoutpaginaton/${query ? `?${query}` : ''}`);
+  },
   createModuleMaster: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/ModuleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
   updateModuleMaster: (payload: Record<string, any>) =>
@@ -203,14 +224,16 @@ export const platformConfigApi = {
     fetchFromApi(`superadmin/planCRUD/?id=${id}`, { method: 'DELETE' }),
 
   // 14. User Access & Setup (Users & Roles)
-  getUsersList: () => fetchFromApi('useradmin/UsersList/'),
+  getUsersList: (tenantId?: number | string) =>
+    fetchFromApi(`useradmin/UsersList/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   createUser: (payload: Record<string, any>) =>
     fetchFromApi('useradmin/UserCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (payload: Record<string, any>) =>
     fetchFromApi('useradmin/UserCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteUser: (id: number | string) =>
     fetchFromApi(`useradmin/UserCRUD/?id=${id}`, { method: 'DELETE' }),
-  getRolesMaster: () => fetchFromApi('auth/RoleMasterWithoutPagination/'),
+  getRolesMaster: (tenantId?: number | string) =>
+    fetchFromApi(`auth/RoleMasterWithoutPagination/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   createRoleMaster: (payload: Record<string, any>) =>
     fetchFromApi('auth/RoleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
   updateRoleMaster: (payload: Record<string, any>) =>
@@ -231,6 +254,7 @@ export const platformConfigApi = {
     fetchRootApi(`api/sa/notifications/events/${id}/`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteNotificationEvent: (id: number | string) =>
     fetchRootApi(`api/sa/notifications/events/${id}/`, { method: 'DELETE' }),
+  getNotificationFeed: () => fetchRootApi('api/sa/notifications/feed/'),
 
   // 17. General Security, Session & Access, Data Protection, Compliance
   getGeneralSecuritySetting: (tenantId?: number | string) =>

@@ -9,6 +9,8 @@ export interface ModuleItem {
   id: string;
   name: string;
   code: string;
+  productId?: string | number;
+  productName?: string;
   description: string;
   status: "Active" | "Inactive";
   featuresCount: number;

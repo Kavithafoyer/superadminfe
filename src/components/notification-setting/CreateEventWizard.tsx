@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
   EVENT_CATEGORIES,
@@ -62,49 +63,200 @@ const VARIABLE_CHIPS = [
   "{{Days}}",
 ];
 
+function EditableComboSelect({
+  value,
+  options,
+  onChange,
+  placeholder,
+  className = "",
+}: {
+  value: string;
+  options: string[];
+  onChange: (val: string) => void;
+  placeholder?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filterMode, setFilterMode] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        setFilterMode(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, []);
+
+  const filtered =
+    filterMode && value.trim()
+      ? options.filter((o) => o.toLowerCase().includes(value.toLowerCase()))
+      : options;
+  const list = filtered.length > 0 ? filtered : options;
+
+  return (
+    <div ref={ref} className={`relative ${className}`}>
+      <input
+        type="text"
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => {
+          setOpen(true);
+          setFilterMode(false);
+        }}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setFilterMode(true);
+        }}
+        className="h-9 w-full rounded-lg border border-border bg-background pl-3 pr-8 text-xs focus:border-[#6222cc] focus:outline-none"
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Toggle options"
+        onClick={() => {
+          setOpen((p) => !p);
+          setFilterMode(false);
+        }}
+        className="absolute right-0 top-0 flex h-9 w-8 items-center justify-center text-muted-foreground hover:text-foreground"
+      >
+        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute z-50 mt-1 max-h-48 w-full overflow-auto rounded-lg border border-border bg-card py-1 text-xs shadow-lg"
+        >
+          {list.map((opt) => (
+            <li
+              key={opt}
+              role="option"
+              aria-selected={opt === value}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(opt);
+                setOpen(false);
+                setFilterMode(false);
+              }}
+              className={`cursor-pointer px-3 py-1.5 hover:bg-muted ${
+                opt === value ? "bg-[#6222cc]/10 font-semibold text-[#6222cc]" : ""
+              }`}
+            >
+              {opt}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function CreateEventWizard() {
   const router = useRouter();
   const [step, setStep] = useState(1);
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
+
+  // Dynamic DB-backed option lists
+  const [categoryOptions, setCategoryOptions] = useState<string[]>(
+    EVENT_CATEGORIES.filter((c) => c.name !== "All Events").map((c) => c.name)
+  );
+  const [triggerEventOptions, setTriggerEventOptions] = useState<string[]>([]);
+  const [moduleOptions, setModuleOptions] = useState<string[]>([]);
+  const [roleOptions, setRoleOptions] = useState<string[]>([]);
+  const [userOptions, setUserOptions] = useState<string[]>([]);
+  const [variableChips, setVariableChips] = useState<string[]>(VARIABLE_CHIPS);
+  const [newVariable, setNewVariable] = useState("");
 
   const [form, setForm] = useState<NotificationEventItem>({
     id: `evt-${Date.now()}`,
-    eventName: "Subscription Expiry Reminder",
-    category: "Subscription & Billing",
-    eventType: "System Event",
-    description: "Send reminder to tenant users before subscription expiry.",
+    eventName: "",
+    category: "",
+    eventType: "Custom Event",
+    description: "",
     triggerType: "Data/Action Based (Record Event)",
-    whenToTrigger: "Subscription Expiry",
-    durationValue: 7,
+    whenToTrigger: "",
+    durationValue: 0,
     durationUnit: "Days",
-    condition: "Trigger only for active subscriptions.",
-    channels: ["Email", "WhatsApp", "In-App"],
-    template: "Subscription Expiry Reminder",
-    priority: "High",
-    recipients: ["Tenant Admin", "Billing Contact"],
+    condition: "",
+    channels: ["Email", "In-App"],
+    template: "",
+    priority: "Medium",
+    recipients: [],
     status: "Active",
   });
 
-  // Step 2: Trigger Condition Builder state (Screenshot 1)
-  const [triggerScope, setTriggerScope] = useState("All Tenants");
-  const [appliesToModule, setAppliesToModule] = useState("Subscription & Billing");
-  const [conditions, setConditions] = useState<TriggerRuleRow[]>([
-    { id: "c-1", field: "Subscription Status", operator: "Equals", value: "Active", logical: "AND" },
-    { id: "c-2", field: "Days to Expiry", operator: "Less Than or Equal To", value: "7", logical: "AND" },
-    { id: "c-3", field: "Auto Renewal", operator: "Equals", value: "No", logical: "" },
-  ]);
+  // Step 2: Trigger Condition Builder state
+  const [triggerScope, setTriggerScope] = useState("Selected Tenant");
+  const [appliesToModule, setAppliesToModule] = useState("");
+  const [conditions, setConditions] = useState<TriggerRuleRow[]>([]);
+  const [conditionGroups, setConditionGroups] = useState<Array<{ id: string; logic: "AND" | "OR"; rows: TriggerRuleRow[] }>>([]);
 
-  // Step 3: Notification Action state (Screenshot 2)
+  // Step 3: Notification Action state
   const [actionType, setActionType] = useState("Send Notification");
   const [recipientMode, setRecipientMode] = useState<"Role Based" | "User Based" | "Dynamic" | "Custom List">("Role Based");
+  const [recipientValues, setRecipientValues] = useState<Record<string, string>>({
+    "Role Based": "",
+    "User Based": "",
+    "Dynamic": "Record Owner",
+    "Custom List": "",
+  });
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [modsRes, evsRes, profsRes, usersRes, sysRes] = await Promise.allSettled([
+          platformConfigApi.getModuleMasters(),
+          platformConfigApi.getNotificationEvents(),
+          platformConfigApi.getAccessProfiles(selectedTenantId ?? undefined),
+          platformConfigApi.getUsersList(selectedTenantId ?? undefined),
+          platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined),
+        ]);
+        if (!active) return;
+        if (modsRes.status === "fulfilled") {
+          const list = Array.isArray(modsRes.value) ? modsRes.value : (modsRes.value?.results || modsRes.value?.data || []);
+          const names = Array.from(new Set(list.map((m: any) => String(m.Module_Name || m.module_name || m.name || "").trim()).filter(Boolean))) as string[];
+          setModuleOptions(names);
+        }
+        if (evsRes.status === "fulfilled") {
+          const list = Array.isArray(evsRes.value) ? evsRes.value : (evsRes.value?.results || evsRes.value?.data || []);
+          const names = Array.from(new Set(list.map((e: any) => String(e.event_name || e.event_code || "").trim()).filter(Boolean))) as string[];
+          setTriggerEventOptions(names);
+        }
+        if (profsRes.status === "fulfilled") {
+          const list = Array.isArray(profsRes.value) ? profsRes.value : (profsRes.value?.results || profsRes.value?.data || []);
+          const names = Array.from(new Set(list.map((p: any) => String(p.Profile_Name || p.name || "").trim()).filter(Boolean))) as string[];
+          setRoleOptions(names);
+        }
+        if (usersRes.status === "fulfilled") {
+          const list = Array.isArray(usersRes.value) ? usersRes.value : (usersRes.value?.results || usersRes.value?.data || []);
+          const emails = Array.from(new Set(list.map((u: any) => String(u.email || u.Email || u.username || "").trim()).filter(Boolean))) as string[];
+          setUserOptions(emails);
+        }
+        if (sysRes.status === "fulfilled") {
+          const rawSys = sysRes.value;
+          const sysRow = Array.isArray(rawSys) ? rawSys[0] : Array.isArray(rawSys?.data) ? rawSys.data[0] : Array.isArray(rawSys?.results) ? rawSys.results[0] : rawSys?.data ?? rawSys;
+          const n = sysRow?.Config_JSON?.notifications;
+          if (n && Array.isArray(n.customTplCategories) && n.customTplCategories.length > 0) {
+            setCategoryOptions((prev) => Array.from(new Set([...prev, ...n.customTplCategories])));
+          }
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => { active = false; };
+  }, [selectedTenantId]);
   const [sendOnce, setSendOnce] = useState(true);
   const [enableReminder, setEnableReminder] = useState(false);
   const [addToHistory, setAddToHistory] = useState(true);
-  const [subject, setSubject] = useState("Your Pegatto subscription will expire in {{Days}} days");
-  const [messageBody, setMessageBody] = useState(
-    'Dear {{RecipientName}},\n\nYour {{ProductName}} subscription for tenant "{{TenantName}}" will expire on {{ExpiryDate}} (in {{Days}} days). Please renew it to continue uninterrupted access to all features.\n\n[Renew Now]'
-  );
-  const [actionLink, setActionLink] = useState("https://app.pegatto.in/renew");
+  const [subject, setSubject] = useState("");
+  const [messageBody, setMessageBody] = useState("");
+  const [actionLink, setActionLink] = useState("");
 
   const toggleChannel = (ch: NotificationEventItem["channels"][number]) => {
     setForm((prev) => ({
@@ -132,6 +284,53 @@ export function CreateEventWizard() {
         app_name: form.category || "CRMSuperAdmin",
         model_name: form.whenToTrigger || "Platform",
         is_active: !asDraft && form.status === "Active",
+      });
+      const rawSys = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
+      const sysRes = Array.isArray(rawSys) ? rawSys[0] : Array.isArray(rawSys?.data) ? rawSys.data[0] : Array.isArray(rawSys?.results) ? rawSys.results[0] : rawSys?.data ?? rawSys;
+      const cfg = (sysRes?.Config_JSON && typeof sysRes.Config_JSON === "object" ? sysRes.Config_JSON : {}) as Record<string, any>;
+      const prevNotif = (cfg.notifications && typeof cfg.notifications === "object" ? cfg.notifications : {}) as Record<string, any>;
+      const prevEvents = Array.isArray(prevNotif.customEvents) ? prevNotif.customEvents : [];
+      const prevActivityLogs = Array.isArray(prevNotif.activityLogs) ? prevNotif.activityLogs : [];
+      const newLogEntry = {
+        id: `log-${Date.now()}`,
+        title: asDraft ? `Draft Event: ${form.eventName.trim()}` : `Created Event: ${form.eventName.trim()}`,
+        message: `Saved event "${form.eventName.trim()}" (${form.category || "System & Compliance"}) for tenant "${selectedTenant}"`,
+        channel: form.channels.join(", ") || "In-App",
+        status: asDraft ? "Draft" : "Active",
+        created_at: new Date().toISOString(),
+      };
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(sysRes?.id ? { id: sysRes.id } : {}),
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: {
+          ...cfg,
+          notifications: {
+            ...prevNotif,
+            activityLogs: [newLogEntry, ...prevActivityLogs].slice(0, 100),
+            customEvents: [
+              {
+                ...form,
+                category: form.category || "System & Compliance",
+                appliesToModule,
+                triggerScope,
+                conditions,
+                conditionGroups,
+                actionType,
+                recipientMode,
+                recipientValues,
+                subject,
+                messageBody,
+                actionLink,
+                sendOnce,
+                enableReminder,
+                addToHistory,
+                tenant: selectedTenant,
+                isDraft: asDraft,
+              },
+              ...prevEvents,
+            ],
+          },
+        },
       });
       toast.success(
         asDraft
@@ -171,8 +370,11 @@ export function CreateEventWizard() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -253,17 +455,12 @@ export function CreateEventWizard() {
                 </div>
                 <div>
                   <label className="mb-1 block font-medium">Category *</label>
-                  <select
+                  <EditableComboSelect
                     value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                  >
-                    {EVENT_CATEGORIES.filter((c) => c.name !== "All Events").map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    options={categoryOptions}
+                    onChange={(val) => setForm({ ...form, category: val })}
+                    placeholder="Type or select category"
+                  />
                 </div>
               </div>
               <div className="flex gap-6 pt-1">
@@ -359,29 +556,22 @@ export function CreateEventWizard() {
 
               <div>
                 <label className="mb-1 block font-medium">Trigger Event *</label>
-                <select
+                <EditableComboSelect
                   value={form.whenToTrigger}
-                  onChange={(e) => setForm({ ...form, whenToTrigger: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="Subscription Expiry">Subscription Expiry</option>
-                  <option value="User Created">User Created</option>
-                  <option value="Tenant Approved">Tenant Approved</option>
-                  <option value="Payment Failed">Payment Failed</option>
-                </select>
+                  options={triggerEventOptions}
+                  onChange={(val) => setForm({ ...form, whenToTrigger: val })}
+                  placeholder="Type or select trigger event"
+                />
               </div>
 
               <div>
                 <label className="mb-1 block font-medium">Applies To Module *</label>
-                <select
+                <EditableComboSelect
                   value={appliesToModule}
-                  onChange={(e) => setAppliesToModule(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                >
-                  <option value="Subscription & Billing">Subscription &amp; Billing</option>
-                  <option value="Tenant Management">Tenant Management</option>
-                  <option value="User & Access">User &amp; Access</option>
-                </select>
+                  options={moduleOptions}
+                  onChange={setAppliesToModule}
+                  placeholder="Type or select module"
+                />
               </div>
 
               <div>
@@ -441,36 +631,30 @@ export function CreateEventWizard() {
                   {conditions.map((c, idx) => (
                     <div key={c.id} className="grid grid-cols-12 items-center gap-2">
                       <span className="col-span-1 text-center text-muted-foreground">{idx + 1}</span>
-                      <select
-                        value={c.field}
-                        onChange={(e) =>
-                          setConditions((prev) =>
-                            prev.map((row) =>
-                              row.id === c.id ? { ...row, field: e.target.value } : row
+                      <div className="col-span-3">
+                        <EditableComboSelect
+                          value={c.field}
+                          options={["Subscription Status", "Days to Expiry", "Auto Renewal", "Tenant Status", "Plan Tier"]}
+                          onChange={(val) =>
+                            setConditions((prev) =>
+                              prev.map((row) => (row.id === c.id ? { ...row, field: val } : row))
                             )
-                          )
-                        }
-                        className="col-span-3 h-8 rounded border border-border bg-background px-2"
-                      >
-                        <option value="Subscription Status">Subscription Status</option>
-                        <option value="Days to Expiry">Days to Expiry</option>
-                        <option value="Auto Renewal">Auto Renewal</option>
-                      </select>
-                      <select
-                        value={c.operator}
-                        onChange={(e) =>
-                          setConditions((prev) =>
-                            prev.map((row) =>
-                              row.id === c.id ? { ...row, operator: e.target.value } : row
+                          }
+                          placeholder="Field"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <EditableComboSelect
+                          value={c.operator}
+                          options={["Equals", "Not Equals", "Less Than or Equal To", "Greater Than", "Contains"]}
+                          onChange={(val) =>
+                            setConditions((prev) =>
+                              prev.map((row) => (row.id === c.id ? { ...row, operator: val } : row))
                             )
-                          )
-                        }
-                        className="col-span-3 h-8 rounded border border-border bg-background px-2"
-                      >
-                        <option value="Equals">Equals</option>
-                        <option value="Less Than or Equal To">Less Than or Equal To</option>
-                        <option value="Not Equals">Not Equals</option>
-                      </select>
+                          }
+                          placeholder="Operator"
+                        />
+                      </div>
                       <input
                         type="text"
                         value={c.value}
@@ -481,25 +665,24 @@ export function CreateEventWizard() {
                             )
                           )
                         }
-                        className="col-span-2 h-8 rounded border border-border bg-background px-2"
+                        className="col-span-2 h-9 rounded-lg border border-border bg-background px-2"
                       />
-                      <select
-                        value={c.logical}
-                        onChange={(e) =>
-                          setConditions((prev) =>
-                            prev.map((row) =>
-                              row.id === c.id
-                                ? { ...row, logical: e.target.value as TriggerRuleRow["logical"] }
-                                : row
+                      <div className="col-span-2">
+                        <EditableComboSelect
+                          value={c.logical}
+                          options={["AND", "OR", "--"]}
+                          onChange={(val) =>
+                            setConditions((prev) =>
+                              prev.map((row) =>
+                                row.id === c.id
+                                  ? { ...row, logical: (val === "--" ? "" : val) as TriggerRuleRow["logical"] }
+                                  : row
+                              )
                             )
-                          )
-                        }
-                        className="col-span-2 h-8 rounded border border-border bg-background px-2"
-                      >
-                        <option value="AND">AND</option>
-                        <option value="OR">OR</option>
-                        <option value="">--</option>
-                      </select>
+                          }
+                          placeholder="Logic"
+                        />
+                      </div>
                       <button
                         type="button"
                         onClick={() =>
@@ -513,16 +696,127 @@ export function CreateEventWizard() {
                   ))}
                 </div>
 
+                {conditionGroups.map((grp, gIdx) => (
+                  <div key={grp.id} className="rounded-lg border border-dashed border-[#6222cc]/40 bg-[#6222cc]/5 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#6222cc]">Group {gIdx + 1} ({grp.logic})</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConditionGroups((prev) =>
+                              prev.map((g) =>
+                                g.id === grp.id
+                                  ? {
+                                      ...g,
+                                      rows: [
+                                        ...g.rows,
+                                        { id: `gr-${Date.now()}`, field: "Tenant Status", operator: "Equals", value: "Active", logical: "" },
+                                      ],
+                                    }
+                                  : g
+                              )
+                            )
+                          }
+                          className="rounded border border-border bg-background px-2 py-0.5 text-[11px] hover:bg-muted"
+                        >
+                          + Row
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConditionGroups((prev) => prev.filter((g) => g.id !== grp.id))}
+                          className="text-rose-500 hover:text-rose-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    {grp.rows.map((gr) => (
+                      <div key={gr.id} className="grid grid-cols-12 items-center gap-2">
+                        <input
+                          type="text"
+                          value={gr.field}
+                          onChange={(e) =>
+                            setConditionGroups((prev) =>
+                              prev.map((g) =>
+                                g.id === grp.id
+                                  ? { ...g, rows: g.rows.map((r) => (r.id === gr.id ? { ...r, field: e.target.value } : r)) }
+                                  : g
+                              )
+                            )
+                          }
+                          placeholder="Field"
+                          className="col-span-4 h-8 rounded border border-border bg-background px-2"
+                        />
+                        <input
+                          type="text"
+                          value={gr.operator}
+                          onChange={(e) =>
+                            setConditionGroups((prev) =>
+                              prev.map((g) =>
+                                g.id === grp.id
+                                  ? { ...g, rows: g.rows.map((r) => (r.id === gr.id ? { ...r, operator: e.target.value } : r)) }
+                                  : g
+                              )
+                            )
+                          }
+                          placeholder="Operator"
+                          className="col-span-4 h-8 rounded border border-border bg-background px-2"
+                        />
+                        <input
+                          type="text"
+                          value={gr.value}
+                          onChange={(e) =>
+                            setConditionGroups((prev) =>
+                              prev.map((g) =>
+                                g.id === grp.id
+                                  ? { ...g, rows: g.rows.map((r) => (r.id === gr.id ? { ...r, value: e.target.value } : r)) }
+                                  : g
+                              )
+                            )
+                          }
+                          placeholder="Value"
+                          className="col-span-3 h-8 rounded border border-border bg-background px-2"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConditionGroups((prev) =>
+                              prev.map((g) =>
+                                g.id === grp.id ? { ...g, rows: g.rows.filter((r) => r.id !== gr.id) } : g
+                              )
+                            )
+                          }
+                          className="col-span-1 flex justify-center text-rose-500"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+
                 <div className="flex items-center justify-between pt-2">
                   <button
                     type="button"
-                    onClick={() => toast.info("Added condition group")}
+                    onClick={() => {
+                      setConditionGroups((prev) => [
+                        ...prev,
+                        {
+                          id: `grp-${Date.now()}`,
+                          logic: "OR",
+                          rows: [{ id: `gr-${Date.now()}`, field: "Tenant Status", operator: "Equals", value: "Active", logical: "" }],
+                        },
+                      ]);
+                      toast.success("Added condition group");
+                    }}
                     className="inline-flex h-8 items-center gap-1 rounded-lg border border-border px-3 font-medium hover:bg-muted"
                   >
                     + Add Group ( )
                   </button>
                   <span className="text-[11px] text-muted-foreground">
                     Condition: ({conditions.map((_, i) => i + 1).join(" AND ")})
+                    {conditionGroups.length > 0 && ` OR (${conditionGroups.length} group)`}
                   </span>
                 </div>
               </div>
@@ -609,26 +903,39 @@ export function CreateEventWizard() {
 
               <div className="space-y-2">
                 <label className="block font-medium">Recipients *</label>
-                {(["Role Based", "User Based", "Dynamic", "Custom List"] as const).map((mode) => (
-                  <div key={mode} className="flex items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-1.5">
-                      <input
-                        type="radio"
-                        name="recipientMode"
-                        checked={recipientMode === mode}
-                        onChange={() => setRecipientMode(mode)}
-                        className="accent-[#6222cc]"
+                {(["Role Based", "User Based", "Dynamic", "Custom List"] as const).map((mode) => {
+                  const opts =
+                    mode === "Role Based"
+                      ? roleOptions
+                      : mode === "User Based"
+                      ? userOptions
+                      : mode === "Dynamic"
+                      ? ["Record Owner", "Tenant Admin", "Assigned Manager"]
+                      : [];
+                  return (
+                    <div key={mode} className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5">
+                        <input
+                          type="radio"
+                          name="recipientMode"
+                          checked={recipientMode === mode}
+                          onChange={() => setRecipientMode(mode)}
+                          className="accent-[#6222cc]"
+                        />
+                        <span>{mode}</span>
+                      </label>
+                      <EditableComboSelect
+                        value={recipientValues[mode] || ""}
+                        options={opts}
+                        onChange={(val) =>
+                          setRecipientValues((prev) => ({ ...prev, [mode]: val }))
+                        }
+                        placeholder={`Type or select ${mode}...`}
+                        className="w-52"
                       />
-                      <span>{mode}</span>
-                    </label>
-                    <input
-                      type="text"
-                      defaultValue={mode === "Role Based" ? "Tenant Admin, Billing Contact" : ""}
-                      placeholder={`Select ${mode}...`}
-                      className="h-8 w-52 rounded border border-border bg-background px-2.5"
-                    />
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
 
               <div className="space-y-2 pt-1">
@@ -690,10 +997,10 @@ export function CreateEventWizard() {
                       className="w-full rounded-lg border border-border bg-background p-2.5"
                     />
                   </div>
-                  <div className="sm:col-span-4 rounded-lg border border-border bg-muted/20 p-2.5 space-y-1.5">
+                  <div className="sm:col-span-4 rounded-lg border border-border bg-muted/20 p-2.5 space-y-2">
                     <p className="font-semibold">Insert Variable</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {VARIABLE_CHIPS.map((v) => (
+                      {variableChips.map((v) => (
                         <button
                           key={v}
                           type="button"
@@ -703,6 +1010,30 @@ export function CreateEventWizard() {
                           {v}
                         </button>
                       ))}
+                    </div>
+                    <div className="flex gap-1 pt-1">
+                      <input
+                        type="text"
+                        value={newVariable}
+                        onChange={(e) => setNewVariable(e.target.value)}
+                        placeholder="Add {{Var}}"
+                        className="h-7 flex-1 rounded border border-border bg-background px-2 text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const raw = newVariable.trim();
+                          if (!raw) return;
+                          const formatted = raw.startsWith("{{") ? raw : `{{${raw}}}`;
+                          if (!variableChips.includes(formatted)) {
+                            setVariableChips((prev) => [...prev, formatted]);
+                          }
+                          setNewVariable("");
+                        }}
+                        className="h-7 rounded bg-[#6222cc] px-2 text-[11px] text-white"
+                      >
+                        +
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -741,19 +1072,26 @@ export function CreateEventWizard() {
                 <div className="rounded-xl border border-border bg-background p-4 space-y-2">
                   <p className="font-bold text-sm text-[#6222cc]">Pegatto™</p>
                   <p className="font-semibold">
-                    {subject.replace("{{Days}}", String(form.durationValue))}
+                    {subject
+                      .replace(/\{\{Days\}\}/g, String(form.durationValue))
+                      .replace(/\{\{TenantName\}\}/g, selectedTenant)}
                   </p>
-                  <p className="text-muted-foreground">
-                    Dear John,
-                    <br />
-                    Your Pegatto Education subscription for tenant &quot;ABC School&quot; will expire on 09 Dec 2026 (in {form.durationValue} days). Please renew it to continue uninterrupted access to all features.
+                  <p className="text-muted-foreground whitespace-pre-line">
+                    {messageBody
+                      .replace(/\{\{RecipientName\}\}/g, recipientValues[recipientMode] || "Admin")
+                      .replace(/\{\{TenantName\}\}/g, selectedTenant)
+                      .replace(/\{\{ProductName\}\}/g, appliesToModule)
+                      .replace(/\{\{Days\}\}/g, String(form.durationValue))
+                      .replace(/\{\{ExpiryDate\}\}/g, new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }))}
                   </p>
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
-                  >
-                    Renew Now
-                  </button>
+                  {actionLink.trim() && (
+                    <button
+                      type="button"
+                      className="inline-flex h-8 items-center rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
+                    >
+                      Open Action Link
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

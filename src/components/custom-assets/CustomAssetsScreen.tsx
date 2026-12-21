@@ -86,9 +86,17 @@ function formatBytes(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean }) {
+export function CustomAssetsScreen({
+  embedded = false,
+  tenantId,
+}: {
+  embedded?: boolean;
+  tenantId?: number | null;
+}) {
   const { selectedTenantId } = usePlatformTenants();
+  const effectiveTenantId = tenantId !== undefined ? tenantId : selectedTenantId;
   const [assets, setAssets] = useState<CustomAssetItem[]>([]);
+  const [uploadFileObj, setUploadFileObj] = useState<File | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<AssetCategoryId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [usageFilter, setUsageFilter] = useState<string>('ALL');
@@ -100,7 +108,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     let active = true;
     const loadAssets = async () => {
       try {
-        const res = await platformConfigApi.getCustomAssetsAll(selectedTenantId ?? undefined);
+        const res = await platformConfigApi.getCustomAssetsAll(effectiveTenantId ?? undefined);
         if (!active || !Array.isArray(res)) return;
         const apiHost = normalizeApiUrl();
         const mapped: CustomAssetItem[] = res.map((a: any) => {
@@ -135,7 +143,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     };
     loadAssets();
     return () => { active = false; };
-  }, [selectedTenantId]);
+  }, [effectiveTenantId]);
 
   // Upload modal state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -397,6 +405,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     setUploadStatus('Active');
     setUploadTags('');
     setUploadPreviewUrl('');
+    setUploadFileObj(null);
     setUploadFormat('PNG');
     setUploadDimensions({ width: 300, height: 80 });
     setUploadFileSize('48 KB');
@@ -406,6 +415,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadFileObj(file);
 
     const ext = file.name.split('.').pop()?.toUpperCase() || 'PNG';
     setUploadName(file.name);
@@ -430,7 +440,7 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     reader.readAsDataURL(file);
   };
 
-  const handleUploadSubmit = (e: React.FormEvent) => {
+  const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = uploadName.trim();
     if (!trimmedName) {
@@ -439,37 +449,60 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
     }
 
     const categoryMeta = ASSET_CATEGORIES.find((c) => c.id === uploadCategory);
+    const svgContent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><rect width="240" height="100" rx="8" fill="#f1f5f9"/><rect x="88" y="22" width="64" height="44" rx="8" fill="#6222cc" opacity="0.15"/><text x="120" y="50" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#6222cc">${uploadFormat}</text><text x="120" y="84" text-anchor="middle" font-family="Inter, sans-serif" font-size="10" fill="#64748b">${trimmedName}</text></svg>`;
     const fallbackPreview =
       uploadPreviewUrl ||
-      `data:image/svg+xml;utf8,${encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><rect width="240" height="100" rx="8" fill="#f1f5f9"/><rect x="88" y="22" width="64" height="44" rx="8" fill="#6222cc" opacity="0.15"/><text x="120" y="50" text-anchor="middle" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#6222cc">${uploadFormat}</text><text x="120" y="84" text-anchor="middle" font-family="Inter, sans-serif" font-size="10" fill="#64748b">${trimmedName}</text></svg>`
-      )}`;
+      `data:image/svg+xml;utf8,${encodeURIComponent(svgContent)}`;
+    const tagList = uploadTags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
 
-    const newAsset: CustomAssetItem = {
-      id: `asset-${Date.now()}`,
-      name: trimmedName,
-      format: uploadFormat,
-      width: uploadDimensions.width,
-      height: uploadDimensions.height,
-      fileSize: uploadFileSize,
-      categoryId: uploadCategory,
-      categoryLabel: categoryMeta?.tagLabel || 'Asset',
-      usage: uploadUsage,
-      status: uploadStatus,
-      tags: uploadTags
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
-      previewUrl: fallbackPreview,
-      previewBg: 'light',
-      updatedAt: new Date().toISOString().slice(0, 10),
-      uploadedBy: 'Super Admin',
-    };
-
-    setAssets((prev) => [newAsset, ...prev]);
-    setIsUploadOpen(false);
-    setCurrentPage(1);
-    toast.success(`${trimmedName} uploaded to ${categoryMeta?.label || 'Custom Assets'}`);
+    try {
+      const fd = new FormData();
+      if (effectiveTenantId != null) fd.append('Tenant_Id', String(effectiveTenantId));
+      fd.append('Asset_Name', trimmedName);
+      fd.append('Category_Id', uploadCategory);
+      fd.append('Category_Label', categoryMeta?.tagLabel || 'Asset');
+      fd.append('Usage', uploadUsage);
+      fd.append('Status', uploadStatus);
+      fd.append('Format', uploadFormat);
+      fd.append('Dimensions', `${uploadDimensions.width} x ${uploadDimensions.height} px`);
+      fd.append('File_Size', uploadFileSize);
+      fd.append('Tags', JSON.stringify(tagList));
+      if (uploadFileObj) {
+        fd.append('File', uploadFileObj);
+      } else {
+        fd.append('File', new Blob([svgContent], { type: 'image/svg+xml' }), trimmedName);
+      }
+      const created = await platformConfigApi.createCustomAsset(fd);
+      const apiHost = normalizeApiUrl();
+      const newAsset: CustomAssetItem = {
+        id: String(created?.id ?? `asset-${Date.now()}`),
+        name: created?.Asset_Name || trimmedName,
+        format: created?.Format || uploadFormat,
+        width: uploadDimensions.width,
+        height: uploadDimensions.height,
+        fileSize: created?.File_Size || uploadFileSize,
+        categoryId: uploadCategory,
+        categoryLabel: created?.Category_Label || categoryMeta?.tagLabel || 'Asset',
+        usage: created?.Usage || uploadUsage,
+        status: created?.Status || uploadStatus,
+        tags: tagList,
+        previewUrl: created?.File
+          ? (String(created.File).startsWith('http') ? created.File : `${apiHost}${created.File}`)
+          : fallbackPreview,
+        previewBg: 'light',
+        updatedAt: new Date().toISOString().slice(0, 10),
+        uploadedBy: 'Super Admin',
+      };
+      setAssets((prev) => [newAsset, ...prev]);
+      setIsUploadOpen(false);
+      setCurrentPage(1);
+      toast.success(`${trimmedName} saved to database`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to upload asset to database');
+    }
   };
 
   const hasActiveFilters =
@@ -812,11 +845,15 @@ export function CustomAssetsScreen({ embedded = false }: { embedded?: boolean })
                       onClick={() => openPreviewOrEdit(asset, 'preview')}
                       className="relative h-28 w-full rounded-lg border border-border/70 bg-muted/30 overflow-hidden flex items-center justify-center p-2 cursor-pointer group-hover:border-[#6222cc]/30 transition-colors"
                     >
-                      <img
-                        src={asset.previewUrl}
-                        alt={asset.name}
-                        className="max-h-full max-w-full object-contain rounded"
-                      />
+                      {asset.previewUrl ? (
+                        <img
+                          src={asset.previewUrl}
+                          alt={asset.name}
+                          className="max-h-full max-w-full object-contain rounded"
+                        />
+                      ) : (
+                        <Images className="h-8 w-8 text-[#6222cc]/50" />
+                      )}
                     </button>
 
                     {/* Metadata & Actions */}

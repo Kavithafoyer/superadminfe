@@ -354,6 +354,7 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  /* Tenant Management (moved under Platform Configuration -> Tenant Settings)
   {
     title: 'Tenant Management',
     items: [
@@ -384,7 +385,9 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  */
 
+  /* Moved under Platform Configuration -> Integration Management
   {
     title: 'Integration Management',
     items: [
@@ -433,6 +436,7 @@ export const getMenuGroups = (): MenuSection[] => [
       },
     ],
   },
+  */
 
   {
     title: 'Sales Module',
@@ -604,15 +608,27 @@ export const getMenuGroups = (): MenuSection[] => [
           {
             icon: Building2,
             label: 'Tenant Settings',
-            path: '/tenant-settings',
+            path: '/tenant-management/all',
             subItems: [
               {
-                label: 'Tenants',
-                path: '/tenant-settings',
+                label: 'Tenant Application',
+                path: '/tenant-management/registration',
               },
               {
-                label: 'Add Tenant',
-                path: '/tenant-settings/add',
+                label: 'Tenant Onboarding',
+                path: '/tenant-management/onboarding',
+              },
+              {
+                label: 'All Tenants',
+                path: '/tenant-management/all',
+              },
+              {
+                label: 'Tenant Health & Usage',
+                path: '/tenant-management/usage',
+              },
+              {
+                label: 'Tenant Data Export & Deletion',
+                path: '/tenant-management/export-deletion',
               },
             ],
           },
@@ -637,6 +653,21 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/feature-configuration',
           },
           {
+            icon: CreditCard,
+            label: 'Plan Configuration',
+            path: '/subscription-plans',
+            subItems: [
+              {
+                label: 'Plan List',
+                path: '/subscription-plans',
+              },
+              {
+                label: 'Create Plan',
+                path: '/subscription-plans/create',
+              },
+            ],
+          },
+          {
             icon: UserCheck,
             label: 'User Access & Setup',
             path: '/user-access-setup/users',
@@ -656,21 +687,6 @@ export const getMenuGroups = (): MenuSection[] => [
               {
                 label: 'User Setup',
                 path: '/user-access-setup/user-setup',
-              },
-            ],
-          },
-          {
-            icon: CreditCard,
-            label: 'Subscription & Plans',
-            path: '/subscription-plans',
-            subItems: [
-              {
-                label: 'Plan List',
-                path: '/subscription-plans',
-              },
-              {
-                label: 'Create Plan',
-                path: '/subscription-plans/create',
               },
             ],
           },
@@ -702,6 +718,84 @@ export const getMenuGroups = (): MenuSection[] => [
             ],
           },
           {
+            icon: Bell,
+            label: 'Notification Setting',
+            path: '/notification-setting',
+            subItems: [
+              {
+                label: 'General Settings',
+                path: '/notification-setting?tab=general',
+              },
+              {
+                label: 'Templates',
+                path: '/notification-setting?tab=templates',
+              },
+              {
+                label: 'Events & Triggers',
+                path: '/notification-setting?tab=events',
+              },
+              {
+                label: 'Create Event',
+                path: '/notification-setting/create-event',
+              },
+              {
+                label: 'Channel Configuration',
+                path: '/notification-setting?tab=channels',
+              },
+              {
+                label: 'Delivery Rules',
+                path: '/notification-setting?tab=delivery',
+              },
+              {
+                label: 'Logs & History',
+                path: '/notification-setting?tab=logs',
+              },
+            ],
+          },
+          {
+            icon: Plug,
+            label: 'Integration Management',
+            path: '/integrations/registry',
+            subItems: [
+              {
+                label: 'Integration Registry',
+                path: '/integrations/registry',
+              },
+              {
+                label: 'WhatsApp & Email Dashboard',
+                path: '/integrations/whatsapp-email',
+              },
+              {
+                label: 'WhatsApp & Email Messaging Interface',
+                path: '/integrations/whatsapp-email/messaging',
+              },
+              {
+                label: 'Payment Gateway Configuration',
+                path: '/integrations/payment-gateways',
+              },
+              {
+                label: 'SMS Providers Configuration',
+                path: '/integrations/sms-providers',
+              },
+              {
+                label: 'Connector Management',
+                path: '/integrations/third-party-connectors',
+              },
+              {
+                label: 'API Keys & Webhooks',
+                path: '/integrations/api-keys-webhooks',
+              },
+              {
+                label: 'API Key Creation Panel',
+                path: '/integrations/api-keys-webhooks/create',
+              },
+              {
+                label: 'Integration Logs',
+                path: '/integrations/logs',
+              },
+            ],
+          },
+          {
             icon: Database,
             label: 'Data & Retention',
             path: '/data-retention-policy',
@@ -713,21 +807,6 @@ export const getMenuGroups = (): MenuSection[] => [
               {
                 label: 'Create Retention Rule',
                 path: '/data-retention-policy/create-rule',
-              },
-            ],
-          },
-          {
-            icon: Bell,
-            label: 'Notification Setting',
-            path: '/notification-setting',
-            subItems: [
-              {
-                label: 'Events & Triggers',
-                path: '/notification-setting',
-              },
-              {
-                label: 'Create Event',
-                path: '/notification-setting/create-event',
               },
             ],
           },

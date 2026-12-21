@@ -26,40 +26,110 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { InfoHint, ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { SchedulerShell } from './SchedulerShell';
 import {
-  INITIAL_JOB_HISTORY,
-  INITIAL_QUEUES,
-  INITIAL_SCHEDULED_JOBS,
+  type JobHistoryItem,
+  type JobQueueItem,
   type ScheduledJobItem,
 } from './types';
 
+const EMPTY_JOB_FORM: ScheduledJobItem = {
+  id: '',
+  jobName: '',
+  jobType: 'System',
+  schedule: '0 * * * *',
+  timeZone: '(GMT+05:30) India (IST)',
+  jobAction: 'Run Backup Process',
+  nextRun: '-',
+  status: 'Enabled',
+  enableJob: true,
+  runAsBackground: true,
+  retainHistory: true,
+  maxRetries: 3,
+};
+
 export function SchedulerJobsScreen() {
   const router = useRouter();
+  const { selectedTenantId } = usePlatformTenants();
   const [jobs, setJobs] = useState<ScheduledJobItem[]>([]);
-  const [form, setForm] = useState<ScheduledJobItem>(INITIAL_SCHEDULED_JOBS[0]);
-  const [isNew, setIsNew] = useState(false);
+  const [recentHistory, setRecentHistory] = useState<JobHistoryItem[]>([]);
+  const [queues, setQueues] = useState<JobQueueItem[]>([]);
+  const [form, setForm] = useState<ScheduledJobItem>(EMPTY_JOB_FORM);
+  const [isNew, setIsNew] = useState(true);
 
   const loadJobs = async () => {
     try {
-      const res = await platformConfigApi.getScheduledJobs();
-      const list = Array.isArray(res) ? res : [];
-      const mapped: ScheduledJobItem[] = list.map((j: any) => ({
-        id: String(j.id),
-        jobName: j.Job_Name || '',
-        jobType: (j.Job_Type || 'System') as ScheduledJobItem['jobType'],
-        schedule: j.Schedule || '',
-        timeZone: j.Time_Zone || 'UTC',
-        jobAction: j.Job_Action || '',
-        nextRun: j.Next_Run || '-',
-        status: (j.Status === 'Disabled' ? 'Disabled' : 'Enabled') as 'Enabled' | 'Disabled',
-        enableJob: Boolean(j.Enable_Job ?? (j.Status !== 'Disabled')),
-        runAsBackground: Boolean(j.Run_As_Background ?? true),
-        retainHistory: Boolean(j.Retain_History ?? true),
-        maxRetries: Number(j.Max_Retries ?? 3),
-      }));
-      setJobs(mapped);
-      if (mapped.length > 0 && !isNew) setForm(mapped[0]);
+      const [jobsRes, histRes, queuesRes] = await Promise.allSettled([
+        platformConfigApi.getScheduledJobs(selectedTenantId ?? undefined),
+        platformConfigApi.getJobHistory(undefined, selectedTenantId ?? undefined),
+        platformConfigApi.getJobQueues(selectedTenantId ?? undefined),
+      ]);
+      if (jobsRes.status === 'fulfilled') {
+        const raw = jobsRes.value;
+        const list = Array.isArray(raw) ? raw : (raw?.results || raw?.data || []);
+        const mapped: ScheduledJobItem[] = list.map((j: any) => ({
+          id: String(j.id),
+          jobName: j.Job_Name || '',
+          jobType: (j.Job_Type || 'System') as ScheduledJobItem['jobType'],
+          schedule: j.Schedule || '',
+          timeZone: j.Time_Zone || 'UTC',
+          jobAction: j.Job_Action || '',
+          nextRun: j.Next_Run || '-',
+          status: (j.Status === 'Disabled' ? 'Disabled' : 'Enabled') as 'Enabled' | 'Disabled',
+          enableJob: Boolean(j.Enable_Job ?? (j.Status !== 'Disabled')),
+          runAsBackground: Boolean(j.Run_As_Background ?? true),
+          retainHistory: Boolean(j.Retain_History ?? true),
+          maxRetries: Number(j.Max_Retries ?? 3),
+        }));
+        setJobs(mapped);
+        if (mapped.length > 0) {
+          setForm(mapped[0]);
+          setIsNew(false);
+        } else {
+          setForm({ ...EMPTY_JOB_FORM, id: `sj-${Date.now()}` });
+          setIsNew(true);
+        }
+      }
+      if (histRes.status === 'fulfilled') {
+        const raw = histRes.value;
+        const list = Array.isArray(raw) ? raw : (raw?.results || raw?.data || []);
+        setRecentHistory(
+          list.map((h: any) => ({
+            id: String(h.id),
+            executedOn: h.Executed_On || h.created_at || '-',
+            jobName: h.Job_Name || '',
+            jobType: h.Job_Type || 'System',
+            queue: h.Queue_Name || 'default',
+            duration: h.Duration || '00:00:00',
+            status: h.Status || 'Succeeded',
+            recordsProcessed: String(h.Records_Processed ?? '0'),
+            retryCount: Number(h.Retry_Count ?? 0),
+          }))
+        );
+      }
+      if (queuesRes.status === 'fulfilled') {
+        const raw = queuesRes.value;
+        const list = Array.isArray(raw) ? raw : (raw?.results || raw?.data || []);
+        setQueues(
+          list.map((q: any) => ({
+            id: String(q.id),
+            name: q.Queue_Name || '',
+            description: q.Description || '',
+            priority: q.Priority || 'Normal',
+            concurrency: Number(q.Concurrency || 4),
+            pending: Number(q.Pending_Count || 0),
+            running: Number(q.Running_Count || 0),
+            succeeded24h: Number(q.Succeeded_24h || 0),
+            failed24h: Number(q.Failed_24h || 0),
+            status: q.Status || 'Running',
+            retryAttempts: Number(q.Retry_Attempts || 3),
+            retryDelay: `${q.Retry_Delay_Minutes || 5} Minutes`,
+            jobTimeout: `${q.Job_Timeout_Minutes || 30} Minutes`,
+            deadLetterOnMaxRetry: Boolean(q.Dead_Letter_On_Max_Retry ?? true),
+          }))
+        );
+      }
     } catch (err) {
       console.error('Failed to load scheduled jobs:', err);
     }
@@ -67,7 +137,7 @@ export function SchedulerJobsScreen() {
 
   useEffect(() => {
     loadJobs();
-  }, []);
+  }, [selectedTenantId]);
 
   const handleSaveJob = async () => {
     if (!form.jobName.trim() || !form.schedule.trim()) {
@@ -75,6 +145,7 @@ export function SchedulerJobsScreen() {
       return;
     }
     const payload = {
+      ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
       Job_Name: form.jobName,
       Job_Type: form.jobType,
       Schedule: form.schedule,
@@ -146,13 +217,14 @@ export function SchedulerJobsScreen() {
       description="Configure and monitor scheduled tasks, background jobs, and automated processes."
       icon={CalendarClock}
       onReset={() => {
-        setJobs(INITIAL_SCHEDULED_JOBS);
-        setForm(INITIAL_SCHEDULED_JOBS[0]);
-        setIsNew(false);
-        toast.info('Reset scheduled jobs to defaults');
+        loadJobs();
+        toast.info('Reloaded scheduled jobs from database');
       }}
-      onCancel={() => toast.info('Reverted unsaved changes')}
-      onSave={() => toast.success('Scheduler configuration saved')}
+      onCancel={() => {
+        loadJobs();
+        toast.info('Reverted unsaved changes');
+      }}
+      onSave={handleSaveJob}
     >
       {/* Top 2-Column Row */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -303,9 +375,19 @@ export function SchedulerJobsScreen() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() =>
-                    toast.success(`Test run triggered for "${form.jobName || 'New Job'}"`)
-                  }
+                  onClick={async () => {
+                    if (/^\d+$/.test(String(form.id))) {
+                      try {
+                        await platformConfigApi.actionScheduledJob(Number(form.id), 'run_now');
+                        toast.success(`Test run triggered for "${form.jobName}"`);
+                        await loadJobs();
+                      } catch (err: any) {
+                        toast.error(err?.message || 'Failed to trigger test run');
+                      }
+                    } else {
+                      toast.info('Save the job first before triggering a test run');
+                    }
+                  }}
                   className="flex-1 h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] dark:text-purple-300 gap-1"
                 >
                   <Play className="h-3.5 w-3.5" />
@@ -466,7 +548,14 @@ export function SchedulerJobsScreen() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {INITIAL_JOB_HISTORY.slice(0, 5).map((h) => (
+              {recentHistory.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="py-6 text-center text-muted-foreground">
+                    No job execution history recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                recentHistory.slice(0, 5).map((h) => (
                 <tr key={h.id}>
                   <td className="py-2 text-muted-foreground whitespace-nowrap">
                     {h.executedOn.split(',')[1]?.trim() || h.executedOn}
@@ -498,7 +587,8 @@ export function SchedulerJobsScreen() {
                     </button>
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </section>
@@ -518,7 +608,10 @@ export function SchedulerJobsScreen() {
           </div>
 
           <div className="divide-y divide-border/60 text-xs">
-            {INITIAL_QUEUES.map((q) => (
+            {queues.length === 0 ? (
+              <p className="py-6 text-center text-muted-foreground">No job queues configured for this tenant.</p>
+            ) : (
+              queues.map((q) => (
               <div key={q.id} className="py-2.5 flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground capitalize">
                   {q.name} Queue
@@ -540,7 +633,8 @@ export function SchedulerJobsScreen() {
                   </Badge>
                 </div>
               </div>
-            ))}
+            ))
+            )}
           </div>
         </section>
 
@@ -578,11 +672,11 @@ export function SchedulerJobsScreen() {
 
             <div className="flex-1 space-y-2 text-xs">
               {[
-                ['Scheduler Service', 'Running'],
-                ['Background Workers', '4 / 4'],
-                ['Queued Jobs', '312'],
-                ['Failed Jobs (24h)', '3'],
-                ['Avg. Job Duration', '00:01:32'],
+                ['Scheduled Jobs', String(jobs.length)],
+                ['Active Jobs', `${jobs.filter((j) => j.status === 'Enabled').length} / ${jobs.length}`],
+                ['Queued Jobs', String(queues.reduce((acc, q) => acc + (q.pending || 0), 0))],
+                ['Failed Executions', String(recentHistory.filter((h) => h.status === 'Failed').length)],
+                ['Latest Duration', recentHistory[0]?.duration || '-'],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-muted-foreground">

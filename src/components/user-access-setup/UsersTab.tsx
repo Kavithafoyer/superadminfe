@@ -31,7 +31,6 @@ import { Badge } from '@/components/ui/badge';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
-  MODULE_OPTIONS,
   type PlatformUserItem,
 } from './types';
 
@@ -40,11 +39,27 @@ export function UsersTab({
   setUsers,
   rolesCount,
   profilesCount,
+  roleOptions = [],
+  profileOptions = [],
+  tenantOptions = [],
+  tenantMap = {},
+  selectedTenant = '',
+  selectedTenantId = null,
+  defaultOrgId = 1,
+  moduleOptions = [],
 }: {
   users: PlatformUserItem[];
   setUsers: React.Dispatch<React.SetStateAction<PlatformUserItem[]>>;
   rolesCount: number;
   profilesCount: number;
+  roleOptions?: string[];
+  profileOptions?: string[];
+  tenantOptions?: string[];
+  tenantMap?: Record<string, number | null>;
+  selectedTenant?: string;
+  selectedTenantId?: number | null;
+  defaultOrgId?: number;
+  moduleOptions?: string[];
 }) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('All Roles');
@@ -54,17 +69,13 @@ export function UsersTab({
 
   // Create / Edit User form
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [fullName, setFullName] = useState('Anita Sharma');
-  const [email, setEmail] = useState('anita@foyertech.com');
-  const [mobile, setMobile] = useState('+91 98400 12345');
-  const [role, setRole] = useState('Manager');
-  const [accessProfile, setAccessProfile] = useState('CRM Ops');
-  const [tenant, setTenant] = useState('Foyer Technology Pvt. Ltd.');
-  const [modules, setModules] = useState<string[]>([
-    'Education',
-    'IT (Projects)',
-    'CRM (Generic)',
-  ]);
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [mobile, setMobile] = useState('');
+  const [role, setRole] = useState('');
+  const [accessProfile, setAccessProfile] = useState('');
+  const [tenant, setTenant] = useState('');
+  const [modules, setModules] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [forcePasswordChange, setForcePasswordChange] = useState(true);
   const [setPasswordManually, setSetPasswordManually] = useState(false);
@@ -122,15 +133,21 @@ export function UsersTab({
     const firstName = parts[0] || fullName.trim();
     const lastName = parts.slice(1).join(' ') || '';
 
+    const resolvedOrgId = defaultOrgId || 1;
+
     try {
       if (editingId && /^\d+$/.test(String(editingId))) {
         await platformConfigApi.updateUser({
           id: Number(editingId),
+          Organization_Id: resolvedOrgId,
+          ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
           First_Name: firstName,
           Last_Name: lastName,
           Full_Name: fullName.trim(),
           email: email.trim(),
           Mobile_Number: mobile.trim(),
+          Role_Name: role || undefined,
+          Access_Profile: accessProfile || undefined,
           is_active: isActive,
         });
         setUsers((prev) =>
@@ -154,13 +171,24 @@ export function UsersTab({
         );
         toast.success(`Updated user "${fullName.trim()}" in database`);
       } else {
+        const todayIso = new Date().toISOString().slice(0, 10);
         const created = await platformConfigApi.createUser({
+          Organization_Id: resolvedOrgId,
+          ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
           username: email.trim().split('@')[0] + '_' + Date.now().toString().slice(-3),
+          password: `Pegatto@${Date.now().toString().slice(-4)}`,
+          User_Photo: '',
+          User_Photo_Name: '',
+          User_PwdUpdatedate: todayIso,
+          Created_Date: todayIso,
+          Updated_Date: todayIso,
           First_Name: firstName,
           Last_Name: lastName,
           Full_Name: fullName.trim(),
           email: email.trim(),
           Mobile_Number: mobile.trim(),
+          Role_Name: role || undefined,
+          Access_Profile: accessProfile || undefined,
           is_active: isActive,
         });
         const newUser: PlatformUserItem = {
@@ -310,11 +338,11 @@ export function UsersTab({
               className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
             >
               <option value="All Roles">All Roles</option>
-              <option value="Tenant Admin">Tenant Admin</option>
-              <option value="Manager">Manager</option>
-              <option value="Sales Executive">Sales Executive</option>
-              <option value="Counsellor">Counsellor</option>
-              <option value="Support">Support</option>
+              {Array.from(new Set([...roleOptions, ...users.map((u) => u.role).filter(Boolean)])).map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
             </select>
             <select
               value={statusFilter}
@@ -488,15 +516,16 @@ export function UsersTab({
                   Role <span className="text-destructive">*</span>
                 </Label>
                 <select
-                  value={role}
+                  value={role || roleOptions[0] || ''}
                   onChange={(e) => setRole(e.target.value)}
                   className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
                 >
-                  <option value="Tenant Admin">Tenant Admin</option>
-                  <option value="Manager">Manager</option>
-                  <option value="Sales Executive">Sales Executive</option>
-                  <option value="Counsellor">Counsellor</option>
-                  <option value="Support">Support</option>
+                  <option value="">-- Select Role --</option>
+                  {Array.from(new Set([...(role ? [role] : []), ...roleOptions])).map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
@@ -515,15 +544,16 @@ export function UsersTab({
                   Access Profile <span className="text-destructive">*</span>
                 </Label>
                 <select
-                  value={accessProfile}
+                  value={accessProfile || profileOptions[0] || ''}
                   onChange={(e) => setAccessProfile(e.target.value)}
                   className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
                 >
-                  <option value="CRM Ops">CRM Ops</option>
-                  <option value="Full Access">Full Access</option>
-                  <option value="Sales Only">Sales Only</option>
-                  <option value="Education Ops">Education Ops</option>
-                  <option value="Support Access">Support Access</option>
+                  <option value="">-- Select Access Profile --</option>
+                  {Array.from(new Set([...(accessProfile ? [accessProfile] : []), ...profileOptions])).map((p) => (
+                    <option key={p} value={p}>
+                      {p}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="space-y-1">
@@ -535,19 +565,10 @@ export function UsersTab({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">
-                  Tenant / Organization <span className="text-destructive">*</span>
-                </Label>
-                <select
-                  value={tenant}
-                  onChange={(e) => setTenant(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
-                >
-                  <option value="Foyer Technology Pvt. Ltd.">
-                    Foyer Technology Pvt. Ltd.
-                  </option>
-                  <option value="Pegatto IT Solutions">Pegatto IT Solutions</option>
-                </select>
+                <Label className="text-xs">Tenant Scope</Label>
+                <div className="flex h-9 w-full items-center rounded-lg border border-input bg-muted/40 px-2.5 text-xs font-medium text-muted-foreground">
+                  {selectedTenant || 'All Tenants (Global Default)'}
+                </div>
               </div>
             </div>
 
@@ -557,19 +578,25 @@ export function UsersTab({
                 Module Access
               </p>
               <div className="grid grid-cols-3 gap-2 text-xs">
-                {MODULE_OPTIONS.map((m) => (
-                  <label key={m} className="flex items-center gap-1.5 cursor-pointer">
-                    <Checkbox
-                      checked={modules.includes(m)}
-                      onCheckedChange={(c) =>
-                        setModules((prev) =>
-                          c ? [...prev, m] : prev.filter((x) => x !== m)
-                        )
-                      }
-                    />
-                    <span className="truncate">{m}</span>
-                  </label>
-                ))}
+                {moduleOptions.length === 0 ? (
+                  <p className="col-span-3 text-[11px] text-muted-foreground">
+                    Loading modules from database...
+                  </p>
+                ) : (
+                  moduleOptions.map((m) => (
+                    <label key={m} className="flex items-center gap-1.5 cursor-pointer">
+                      <Checkbox
+                        checked={modules.includes(m)}
+                        onCheckedChange={(c) =>
+                          setModules((prev) =>
+                            c ? [...prev, m] : prev.filter((x) => x !== m)
+                          )
+                        }
+                      />
+                      <span className="truncate">{m}</span>
+                    </label>
+                  ))
+                )}
               </div>
             </div>
 

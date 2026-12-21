@@ -31,13 +31,29 @@ import { Badge } from '@/components/ui/badge';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
 import type { AccessProfileItem } from './types';
 
+const EMPTY_PROFILE: AccessProfileItem = {
+  id: 'new',
+  name: '',
+  description: '',
+  status: 'Active',
+  usersCount: 0,
+  modulesCount: 0,
+  featuresCount: 0,
+  dataAccessCount: 0,
+  moduleRows: [],
+  dataAccessScope: 'Own & Team',
+  recordVisibility: 'Assigned Modules Only',
+};
+
 export function AccessProfilesTab({
   profiles,
   setProfiles,
+  selectedTenantId = null,
   onBack,
 }: {
   profiles: AccessProfileItem[];
   setProfiles: React.Dispatch<React.SetStateAction<AccessProfileItem[]>>;
+  selectedTenantId?: number | null;
   onBack: () => void;
 }) {
   const [search, setSearch] = useState('');
@@ -76,6 +92,7 @@ export function AccessProfilesTab({
   const persistProfile = async (isDraft: boolean) => {
     try {
       const payload = {
+        ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
         Profile_Name: activeProfile.name,
         Description: activeProfile.description,
         Status: isDraft ? 'Draft' : activeProfile.status,
@@ -109,14 +126,15 @@ export function AccessProfilesTab({
   }, [profiles, search]);
 
   const activeProfile = useMemo(
-    () => profiles.find((p) => p.id === selectedId) || profiles[0],
+    () => profiles.find((p) => p.id === selectedId) || profiles[0] || EMPTY_PROFILE,
     [profiles, selectedId]
   );
 
   const updateProfile = (updater: (p: AccessProfileItem) => AccessProfileItem) => {
-    setProfiles((prev) =>
-      prev.map((p) => (p.id === activeProfile.id ? updater(p) : p))
-    );
+    setProfiles((prev) => {
+      if (prev.length === 0) return [updater(EMPTY_PROFILE)];
+      return prev.map((p) => (p.id === activeProfile.id ? updater(p) : p));
+    });
   };
 
   const handleCreateProfile = () => {
@@ -165,7 +183,9 @@ export function AccessProfilesTab({
           <Users className="h-5 w-5 text-[#6222cc]" />
           <div>
             <p className="text-xs text-muted-foreground">Users Assigned</p>
-            <p className="text-lg font-bold text-foreground">124</p>
+            <p className="text-lg font-bold text-foreground">
+              {profiles.reduce((sum, p) => sum + (Number(p.usersCount) || 0), 0)}
+            </p>
           </div>
         </div>
       </div>

@@ -36,10 +36,11 @@ import {
   StatusPill,
   ToggleSwitch,
 } from './IntegrationShared';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
+import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { useIntLogListQuery } from '@/service/api/integrationManagementApi';
+import { useCommTemplateWithoutPaginationQuery } from '@/service/api/integrationPhase2Api';
 import {
-  INITIAL_COMM_TEMPLATES,
-  INITIAL_INTEGRATION_LOGS,
-  INITIAL_SMS_PROVIDERS,
   SmsMessageType,
   SmsProviderItem,
 } from './integrationData';
@@ -69,12 +70,33 @@ const SMS_TYPE_OPTIONS: Array<{ value: SmsMessageType; label: string }> = [
   { value: 'OTP', label: 'OTP (e.g., login, verification)' },
 ];
 
+const EMPTY_SMS_DRAFT: SmsProviderItem = {
+  id: '',
+  name: '',
+  subtitle: 'Transactional, Promotional, OTP',
+  brandKey: 'msg91',
+  enabled: true,
+  displayName: '',
+  provider: 'MSG91',
+  apiKey: '',
+  apiSecret: '',
+  baseUrl: 'https://api.msg91.com/api/v5/',
+  supportedTypes: ['Transactional', 'OTP'],
+  defaultType: 'Transactional',
+  senderId: '',
+  dltEntityId: '',
+  dailyLimit: 25000,
+  ratePerMinute: 300,
+  enableDeliveryReports: true,
+};
+
 export function SmsProvidersScreen() {
+  const { selectedTenant, selectedTenantId } = usePlatformTenants();
   const [activeTab, setActiveTab] = useState<SmsMainTab>('providers');
   const [configSubTab, setConfigSubTab] = useState<SmsConfigTab>('general');
-  const [providers, setProviders] = useState<SmsProviderItem[]>(INITIAL_SMS_PROVIDERS);
-  const [selectedId, setSelectedId] = useState<string>(INITIAL_SMS_PROVIDERS[0].id);
-  const [draft, setDraft] = useState<SmsProviderItem>(INITIAL_SMS_PROVIDERS[0]);
+  const [providers, setProviders] = useState<SmsProviderItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [draft, setDraft] = useState<SmsProviderItem>(EMPTY_SMS_DRAFT);
   const [testing, setTesting] = useState(false);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -86,6 +108,98 @@ export function SmsProvidersScreen() {
   const [globalDltRequired, setGlobalDltRequired] = useState(true);
   const [globalFailover, setGlobalFailover] = useState(true);
 
+  const { data: tplData } = useCommTemplateWithoutPaginationQuery();
+  const { data: logsData } = useIntLogListQuery({ page: 1, page_size: 50 });
+
+  const templatesList: any[] = Array.isArray(tplData)
+    ? tplData
+    : Array.isArray((tplData as any)?.results)
+    ? (tplData as any).results
+    : Array.isArray((tplData as any)?.data)
+    ? (tplData as any).data
+    : [];
+
+  const smsLogsList: any[] = Array.isArray(logsData)
+    ? logsData
+    : Array.isArray((logsData as any)?.results)
+    ? (logsData as any).results
+    : Array.isArray((logsData as any)?.data)
+    ? (logsData as any).data
+    : [];
+
+  const extractSysRow = (res: any) =>
+    Array.isArray(res)
+      ? res[0]
+      : Array.isArray(res?.data)
+      ? res.data[0]
+      : Array.isArray(res?.results)
+      ? res.results[0]
+      : res?.data ?? res;
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
+        const row = extractSysRow(res);
+        if (!active) return;
+        const integ = row?.Config_JSON?.integrations;
+        const list: SmsProviderItem[] = Array.isArray(integ?.smsProviders) ? integ.smsProviders : [];
+        setProviders(list);
+        if (list.length > 0) {
+          setSelectedId(list[0].id);
+          setDraft(list[0]);
+        } else {
+          setSelectedId('');
+          setDraft(EMPTY_SMS_DRAFT);
+        }
+        if (integ?.smsRouting) {
+          setGlobalDltRequired(Boolean(integ.smsRouting.globalDltRequired ?? true));
+          setGlobalFailover(Boolean(integ.smsRouting.globalFailover ?? true));
+        }
+      } catch {
+        if (active) {
+          setProviders([]);
+          setSelectedId('');
+          setDraft(EMPTY_SMS_DRAFT);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [selectedTenantId]);
+
+  const persistSmsToDb = async (
+    nextProviders: SmsProviderItem[],
+    nextRouting = { globalDltRequired, globalFailover },
+    successMsg?: string
+  ) => {
+    try {
+      const latestRes = await platformConfigApi
+        .getSystemParameterSetting(selectedTenantId ?? undefined)
+        .catch(() => null);
+      const row = extractSysRow(latestRes);
+      const cfg = row?.Config_JSON && typeof row.Config_JSON === 'object' ? row.Config_JSON : {};
+      const prevInteg = cfg.integrations && typeof cfg.integrations === 'object' ? cfg.integrations : {};
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(row?.id ? { id: row.id } : {}),
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: {
+          ...cfg,
+          integrations: {
+            ...prevInteg,
+            smsProviders: nextProviders,
+            smsRouting: nextRouting,
+          },
+        },
+      });
+      if (successMsg) toast.success(successMsg);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save SMS configuration to database');
+    }
+  };
+
   const selectedProvider =
     providers.find((p) => p.id === selectedId) ?? providers[0];
 
@@ -96,12 +210,13 @@ export function SmsProvidersScreen() {
   }, [selectedProvider]);
 
   const handleToggleProvider = (id: string, nextEnabled: boolean) => {
-    setProviders((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, enabled: nextEnabled } : p))
-    );
+    const next = providers.map((p) => (p.id === id ? { ...p, enabled: nextEnabled } : p));
+    setProviders(next);
     const target = providers.find((p) => p.id === id);
-    toast.success(
-      `${target?.name ?? 'Provider'} ${nextEnabled ? 'enabled' : 'disabled'}.`
+    void persistSmsToDb(
+      next,
+      undefined,
+      `${target?.name ?? 'Provider'} ${nextEnabled ? 'enabled' : 'disabled'} for ${selectedTenant}.`
     );
   };
 
@@ -124,16 +239,15 @@ export function SmsProvidersScreen() {
       toast.error('Display Name, API Key, and Base URL are required.');
       return;
     }
-    setProviders((prev) =>
-      prev.map((p) =>
-        p.id === draft.id ? { ...draft, name: draft.displayName.trim() } : p
-      )
+    const next = providers.map((p) =>
+      p.id === draft.id ? { ...draft, name: draft.displayName.trim() } : p
     );
-    toast.success(`${draft.displayName} SMS provider configuration saved.`);
+    setProviders(next);
+    void persistSmsToDb(next, undefined, `${draft.displayName} saved to database for ${selectedTenant}.`);
   };
 
   const handleCancelDraft = () => {
-    setDraft(selectedProvider);
+    if (selectedProvider) setDraft(selectedProvider);
     toast.info('Unsaved changes discarded.');
   };
 
@@ -166,18 +280,19 @@ export function SmsProvidersScreen() {
       supportedTypes: ['Transactional', 'OTP'],
       defaultType: 'Transactional',
       senderId: 'PEGATO',
-      dltEntityId: '110192837465000',
+      dltEntityId: '',
       dailyLimit: 25000,
       ratePerMinute: 300,
       enableDeliveryReports: true,
     };
-    setProviders((prev) => [...prev, created]);
+    const next = [...providers, created];
+    setProviders(next);
     setSelectedId(id);
     setAddModalOpen(false);
     setNewName('');
     setNewApiKey('');
     setNewApiSecret('');
-    toast.success(`${created.name} added to SMS providers.`);
+    void persistSmsToDb(next, undefined, `${created.name} added and saved to database for ${selectedTenant}.`);
   };
 
   return (
@@ -211,8 +326,13 @@ export function SmsProvidersScreen() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {providers.map((provider) => {
-                const isSelected = provider.id === selectedProvider.id;
+              {providers.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No SMS providers configured for {selectedTenant} yet. Click <strong>+ Add Provider</strong> to add one.
+                </p>
+              ) : (
+                providers.map((provider) => {
+                  const isSelected = provider.id === selectedProvider?.id;
                 return (
                   <div
                     key={provider.id}
@@ -261,7 +381,8 @@ export function SmsProvidersScreen() {
                     </div>
                   </div>
                 );
-              })}
+                })
+              )}
             </CardContent>
           </Card>
 
@@ -556,16 +677,30 @@ export function SmsProvidersScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {INITIAL_COMM_TEMPLATES.map((tpl) => (
-                    <tr key={tpl.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3 font-semibold text-slate-900">{tpl.name}</td>
-                      <td className="py-3 px-3 text-slate-700">{tpl.category}</td>
-                      <td className="py-3 px-3 text-slate-600">{tpl.content}</td>
-                      <td className="py-3 px-3">
-                        <StatusPill active={tpl.status === 'Active'} activeLabel="Active" />
+                  {templatesList.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-6 text-center text-slate-500">
+                        No SMS templates found in database.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    templatesList.map((tpl: any, idx: number) => (
+                      <tr key={tpl.id ?? idx} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-3 font-semibold text-slate-900">
+                          {tpl.Template_Name || tpl.name || `Template ${idx + 1}`}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700">
+                          {tpl.Channel || tpl.Category || 'SMS'}
+                        </td>
+                        <td className="py-3 px-3 text-slate-600 max-w-md truncate">
+                          {tpl.Body || tpl.Subject || tpl.content || '-'}
+                        </td>
+                        <td className="py-3 px-3">
+                          <StatusPill active={tpl.Status !== 'Inactive'} activeLabel="Active" />
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -614,7 +749,13 @@ export function SmsProvidersScreen() {
             <div className="flex justify-end">
               <Button
                 type="button"
-                onClick={() => toast.success('Global SMS routing settings saved.')}
+                onClick={() =>
+                  void persistSmsToDb(
+                    providers,
+                    { globalDltRequired, globalFailover },
+                    `SMS routing settings saved to database for ${selectedTenant}.`
+                  )
+                }
                 className="bg-[#6222cc] hover:bg-[#521bb0] text-white"
               >
                 <CheckCircle2 className="h-4 w-4 mr-1.5" />
@@ -645,21 +786,33 @@ export function SmsProvidersScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {INITIAL_INTEGRATION_LOGS.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{log.timestamp}</td>
-                      <td className="py-3 px-3 font-semibold text-slate-800">{log.source}</td>
-                      <td className="py-3 px-3 text-slate-700">{log.action}</td>
-                      <td className="py-3 px-3">
-                        <StatusPill
-                          active={log.status === 'Success'}
-                          activeLabel="Success"
-                          inactiveLabel={log.status}
-                        />
+                  {smsLogsList.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-slate-500">
+                        No SMS gateway logs recorded in database yet.
                       </td>
-                      <td className="py-3 px-3 text-slate-600">{log.message}</td>
                     </tr>
-                  ))}
+                  ) : (
+                    smsLogsList.map((log: any, idx: number) => (
+                      <tr key={log.id ?? idx} className="hover:bg-slate-50/70">
+                        <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                          {log.Created_Date ? new Date(log.Created_Date).toLocaleString() : log.Timestamp || '-'}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-800">
+                          {log.Provider_Name || log.Source || 'SMS'}
+                        </td>
+                        <td className="py-3 px-3 text-slate-700">{log.Action || log.Endpoint || '-'}</td>
+                        <td className="py-3 px-3">
+                          <StatusPill
+                            active={log.Status !== 'Failed'}
+                            activeLabel="Success"
+                            inactiveLabel={log.Status || 'Failed'}
+                          />
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">{log.Message || log.Details || '-'}</td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

@@ -34,10 +34,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { SchedulerShell } from './SchedulerShell';
 import {
-  INITIAL_QUEUES,
-  INITIAL_WORKERS,
   type BackgroundWorkerItem,
   type JobQueueItem,
 } from './types';
@@ -76,56 +75,80 @@ function GaugeArc({ label, pct, color }: { label: string; pct: number; color: st
 }
 
 export function BackgroundWorkersScreen() {
-  const [workers, setWorkers] = useState<BackgroundWorkerItem[]>(INITIAL_WORKERS);
-  const [queues, setQueues] = useState<JobQueueItem[]>(INITIAL_QUEUES);
+  const { selectedTenantId } = usePlatformTenants();
+  const [workers, setWorkers] = useState<BackgroundWorkerItem[]>([]);
+  const [queues, setQueues] = useState<JobQueueItem[]>([]);
+  const [historyStats, setHistoryStats] = useState({ total: 0, succeeded: 0, failed: 0 });
   const [isAddWorkerOpen, setIsAddWorkerOpen] = useState(false);
   const [newWorkerName, setNewWorkerName] = useState('');
   const [newWorkerHost, setNewWorkerHost] = useState('app-05');
 
-  useEffect(() => {
-    let active = true;
-    const loadWorkers = async () => {
-      try {
-        const [wRes, qRes] = await Promise.all([
-          platformConfigApi.getBackgroundWorkers(),
-          platformConfigApi.getJobQueues(),
-        ]);
-        if (!active) return;
-        if (Array.isArray(wRes) && wRes.length > 0) {
-          setWorkers(wRes.map((w: any) => ({
-            id: String(w.id),
-            name: w.Worker_Name,
-            host: w.Host_Node || 'app-01',
-            concurrency: Number(w.Concurrency || 4),
-            uptime: '0d 00h 00m',
-            status: w.Status || 'Running',
-          })));
-        }
-        if (Array.isArray(qRes) && qRes.length > 0) {
-          setQueues(qRes.map((q: any) => ({
-            id: String(q.id),
-            name: q.Queue_Name,
-            description: q.Description || '',
-            priority: q.Priority || 'Normal',
-            concurrency: Number(q.Concurrency || 4),
-            pending: 0,
-            running: 0,
-            succeeded24h: 0,
-            failed24h: 0,
-            status: q.Status || 'Running',
-            retryAttempts: Number(q.Retry_Attempts || 3),
-            retryDelay: `${q.Retry_Delay_Minutes || 5} Minutes`,
-            jobTimeout: `${q.Job_Timeout_Minutes || 30} Minutes`,
-            deadLetterOnMaxRetry: Boolean(q.Dead_Letter_On_Max_Retry ?? true),
-          })));
-        }
-      } catch {
-        // Keep initial state if offline
+  const loadWorkers = async () => {
+    try {
+      const [wRes, qRes, hRes] = await Promise.all([
+        platformConfigApi.getBackgroundWorkers(selectedTenantId ?? undefined),
+        platformConfigApi.getJobQueues(selectedTenantId ?? undefined),
+        platformConfigApi.getJobHistory(undefined, selectedTenantId ?? undefined),
+      ]);
+      const wList = Array.isArray(wRes) ? wRes : (wRes?.results || wRes?.data || []);
+      setWorkers(wList.map((w: any) => ({
+        id: String(w.id),
+        name: w.Worker_Name,
+        host: w.Host_Node || 'app-01',
+        concurrency: Number(w.Concurrency || 4),
+        uptime: w.Uptime || '0d 00h 00m',
+        status: w.Status || 'Running',
+      })));
+      const qList = Array.isArray(qRes) ? qRes : (qRes?.results || qRes?.data || []);
+      setQueues(qList.map((q: any) => ({
+        id: String(q.id),
+        name: q.Queue_Name,
+        description: q.Description || '',
+        priority: q.Priority || 'Normal',
+        concurrency: Number(q.Concurrency || 4),
+        pending: Number(q.Pending_Count || 0),
+        running: Number(q.Running_Count || 0),
+        succeeded24h: Number(q.Succeeded_24h || 0),
+        failed24h: Number(q.Failed_24h || 0),
+        status: q.Status || 'Running',
+        retryAttempts: Number(q.Retry_Attempts || 3),
+        retryDelay: `${q.Retry_Delay_Minutes || 5} Minutes`,
+        jobTimeout: `${q.Job_Timeout_Minutes || 30} Minutes`,
+        deadLetterOnMaxRetry: Boolean(q.Dead_Letter_On_Max_Retry ?? true),
+      })));
+      const hList = Array.isArray(hRes) ? hRes : (hRes?.results || hRes?.data || []);
+      setHistoryStats({
+        total: hList.length,
+        succeeded: hList.filter((h: any) => h.Status === 'Succeeded').length,
+        failed: hList.filter((h: any) => h.Status === 'Failed').length,
+      });
+      const sysRes = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined).catch(() => null);
+      const sysRow = Array.isArray(sysRes)
+        ? sysRes[0]
+        : Array.isArray(sysRes?.data)
+        ? sysRes.data[0]
+        : Array.isArray(sysRes?.results)
+        ? sysRes.results[0]
+        : sysRes?.data ?? sysRes;
+      if (sysRow?.Config_JSON?.worker_config && typeof sysRow.Config_JSON.worker_config === 'object') {
+        setWorkerConfig((prev) => ({ ...prev, ...sysRow.Config_JSON.worker_config }));
+      } else if (wList.length > 0) {
+        setWorkerConfig((prev) => ({
+          ...prev,
+          concurrency: String(wList[0].Concurrency || prev.concurrency),
+          workerType: wList[0].Worker_Type || prev.workerType,
+        }));
       }
-    };
+    } catch {
+      setWorkers([]);
+      setQueues([]);
+      setHistoryStats({ total: 0, succeeded: 0, failed: 0 });
+    }
+  };
+
+  useEffect(() => {
     loadWorkers();
-    return () => { active = false; };
-  }, []);
+  }, [selectedTenantId]);
 
   const [workerConfig, setWorkerConfig] = useState({
     workerType: 'Celery Worker',
@@ -159,6 +182,7 @@ export function BackgroundWorkersScreen() {
     let createdId = `w-${Date.now()}`;
     try {
       const res = await platformConfigApi.createBackgroundWorker({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
         Worker_Name: newWorkerName.trim(),
         Host_Node: newWorkerHost.trim() || 'app-05',
         Worker_Type: workerConfig.workerType,
@@ -191,6 +215,35 @@ export function BackgroundWorkersScreen() {
     toast.success('Added background worker');
   };
 
+  const saveWorkerConfig = async () => {
+    try {
+      if (workers.length > 0 && /^\d+$/.test(workers[0].id)) {
+        await platformConfigApi.updateBackgroundWorker({
+          id: Number(workers[0].id),
+          Worker_Type: workerConfig.workerType,
+          Concurrency: Number(workerConfig.concurrency) || 4,
+          Queues: workerConfig.queues.split(',').map((s) => s.trim()).filter(Boolean),
+          Auto_Restart: workerConfig.autoRestart,
+          Instances: Number(workerConfig.instances) || 1,
+          Max_Memory_MB: Number(workerConfig.maxMemoryMb) || 2048,
+          Max_Tasks_Per_Child: parseInt(workerConfig.maxTasksPerChild.replace(/,/g, ''), 10) || 1000,
+          Enable_Autoscaling: workerConfig.enableAutoscaling,
+        });
+      }
+      const sysRes = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined).catch(() => null);
+      const row = Array.isArray(sysRes) ? sysRes[0] : Array.isArray(sysRes?.data) ? sysRes.data[0] : Array.isArray(sysRes?.results) ? sysRes.results[0] : sysRes?.data ?? sysRes;
+      const cfg = row?.Config_JSON && typeof row.Config_JSON === 'object' ? row.Config_JSON : {};
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(row?.id ? { id: row.id } : {}),
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: { ...cfg, worker_config: workerConfig },
+      });
+      toast.success('Worker configuration saved to database');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save worker configuration');
+    }
+  };
+
   return (
     <SchedulerShell
       activeTab="background-workers"
@@ -198,12 +251,14 @@ export function BackgroundWorkersScreen() {
       description="Configure and monitor background workers (e.g., Celery) for asynchronous and scheduled processing."
       icon={Server}
       onReset={() => {
-        setWorkers(INITIAL_WORKERS);
-        setQueues(INITIAL_QUEUES);
-        toast.info('Reset workers & queues to defaults');
+        loadWorkers();
+        toast.info('Reloaded workers & queues from database');
       }}
-      onCancel={() => toast.info('Reverted unsaved changes')}
-      onSave={() => toast.success('Background worker configuration saved')}
+      onCancel={() => {
+        loadWorkers();
+        toast.info('Reverted unsaved changes');
+      }}
+      onSave={saveWorkerConfig}
     >
       {/* Top 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
@@ -229,21 +284,21 @@ export function BackgroundWorkersScreen() {
         <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex items-center gap-3">
           <Activity className="h-5 w-5 text-[#6222cc]" />
           <div>
-            <p className="text-lg font-bold text-foreground">312</p>
+            <p className="text-lg font-bold text-foreground">{historyStats.total}</p>
             <p className="text-xs text-muted-foreground">Jobs (Last 24h)</p>
           </div>
         </div>
         <div className="bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">309</p>
+            <p className="text-lg font-bold text-foreground">{historyStats.succeeded}</p>
             <p className="text-xs text-muted-foreground">Successful</p>
           </div>
         </div>
         <div className="bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <AlertTriangle className="h-5 w-5 text-rose-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">3</p>
+            <p className="text-lg font-bold text-foreground">{historyStats.failed}</p>
             <p className="text-xs text-muted-foreground">Failed</p>
           </div>
         </div>
@@ -454,7 +509,7 @@ export function BackgroundWorkersScreen() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => toast.success('Worker configuration saved')}
+              onClick={saveWorkerConfig}
               className="h-8 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1"
             >
               <Save className="h-3.5 w-3.5" />
@@ -532,9 +587,49 @@ export function BackgroundWorkersScreen() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <GaugeArc label="CPU Usage" pct={32} color="#16a34a" />
-            <GaugeArc label="Memory Usage" pct={58} color="#6222cc" />
-            <GaugeArc label="Queue Load" pct={27} color="#0ea5e9" />
+            <GaugeArc
+              label="Active Workers"
+              pct={
+                workers.length > 0
+                  ? Math.round(
+                      (workers.filter((w) => w.status === 'Running').length / workers.length) * 100
+                    )
+                  : 0
+              }
+              color="#16a34a"
+            />
+            <GaugeArc
+              label="Concurrency Load"
+              pct={
+                workers.length > 0
+                  ? Math.min(
+                      100,
+                      Math.round(
+                        (workers.reduce((sum, w) => sum + (w.concurrency || 0), 0) /
+                          (workers.length * 8)) *
+                          100
+                      )
+                    )
+                  : 0
+              }
+              color="#6222cc"
+            />
+            <GaugeArc
+              label="Queue Load"
+              pct={
+                queues.length > 0
+                  ? Math.min(
+                      100,
+                      Math.round(
+                        (queues.reduce((sum, q) => sum + (q.pending || 0) + (q.running || 0), 0) /
+                          Math.max(1, queues.length * 10)) *
+                          100
+                      )
+                    )
+                  : 0
+              }
+              color="#0ea5e9"
+            />
           </div>
         </section>
       </div>

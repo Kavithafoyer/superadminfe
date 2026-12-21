@@ -173,7 +173,7 @@ function EditableComboSelect({
 }
 
 export function OrganizationSettingsScreen() {
-  const { tenant } = useSettingsTenant();
+  const { tenant, tenantId } = useSettingsTenant();
   const initialDefaults = organizationDefaults(tenant);
   const [value, setValue] = useState(initialDefaults);
   const [saved, setSaved] = useState(initialDefaults);
@@ -186,7 +186,7 @@ export function OrganizationSettingsScreen() {
     let active = true;
     (async () => {
       try {
-        const res = await platformConfigApi.getOrganizationSetting();
+        const res = await platformConfigApi.getOrganizationSetting(tenantId ?? undefined);
         if (!active || !res || res.Error) return;
         setOrgId(res.id ?? null);
         const mapped = {
@@ -220,7 +220,7 @@ export function OrganizationSettingsScreen() {
       }
     })();
     return () => { active = false; };
-  }, []);
+  }, [tenantId]);
 
   function update<K extends keyof typeof value>(field: K, next: (typeof value)[K]) {
     setValue((current) => ({ ...current, [field]: next }));
@@ -235,6 +235,7 @@ export function OrganizationSettingsScreen() {
     try {
       const payload = {
         ...(orgId ? { id: orgId } : {}),
+        Tenant_Id: tenantId,
         Organization_Name: value.name,
         Short_Name: value.alias,
         Organization_Type: value.type,

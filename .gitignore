@@ -62,3 +62,13 @@ yarn-error.log*
 /.s*w*/
 /docs/s*w*/
 /.worktrees/
+
+# Microsoft Office lock files
+~$*
+
+# TypeScript incremental build cache
+tsconfig.tsbuildinfo
+
+
+
+
