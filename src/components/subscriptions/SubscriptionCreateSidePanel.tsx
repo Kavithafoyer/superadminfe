@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   useCreateSubscriptionMutation,
+  useUpdateSubscriptionMutation,
+  useGetSubscriptionByIdQuery,
   useFilterPlansQuery,
   useGetAccountsListQuery,
   useGetApplicableSubscriptionCouponsQuery,
+  useGetSubscriptionTaxResolveQuery,
 } from '@/service/api/superAdminService';
 import { Calendar, CheckCircle2, Layers, Tag, UserCheck, Wallet, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,13 +17,6 @@ import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 
 type BillingPeriod = 'Monthly' | 'Quarterly' | 'Half Yearly' | 'Yearly';
-
-const BILLING_PERIOD_OPTIONS: BillingPeriod[] = [
-  'Monthly',
-  'Quarterly',
-  'Half Yearly',
-  'Yearly',
-];
 
 const STATUS_OPTIONS = [
   { value: 'active', label: 'Active' },
@@ -139,13 +135,22 @@ function getCustomerDisplayName(customer: any): string {
 export function SubscriptionCreateSidePanel({
   onClose,
   onCreated,
+  editSubscriptionId,
 }: {
   onClose: () => void;
   onCreated?: () => void;
+  editSubscriptionId?: string | number | null;
 }) {
+  const isEditMode = Boolean(editSubscriptionId);
   const [createSubscription, { isLoading: isCreating }] = useCreateSubscriptionMutation();
+  const [updateSubscription, { isLoading: isUpdating }] = useUpdateSubscriptionMutation();
+  const { data: editSubData, isFetching: isLoadingEdit } = useGetSubscriptionByIdQuery(
+    editSubscriptionId as string | number,
+    { skip: !editSubscriptionId, refetchOnMountOrArgChange: true }
+  );
+  const lastLoadedEditIdRef = useRef<string>('');
   const { data: accountsRaw = [] } = useGetAccountsListQuery();
-  const { data: plansRaw } = useFilterPlansQuery({});
+  const { data: plansRaw } = useFilterPlansQuery({}, { refetchOnMountOrArgChange: true });
 
   const customers = useMemo(
     () => (Array.isArray(accountsRaw) ? accountsRaw : []),
@@ -195,11 +200,12 @@ export function SubscriptionCreateSidePanel({
   const [serverCost, setServerCost] = useState('');
   const [operationCost, setOperationCost] = useState('');
   const [discount, setDiscount] = useState('');
-  const [selectedCouponCode, setSelectedCouponCode] = useState('');
+  const [selectedCouponCodes, setSelectedCouponCodes] = useState<string[]>([]);
   const [isDiscountManual, setIsDiscountManual] = useState(false);
   const [taxPercentage, setTaxPercentage] = useState('');
   const [taxAmount, setTaxAmount] = useState('');
   const [isTaxManual, setIsTaxManual] = useState(false);
+  const [isTaxPctManual, setIsTaxPctManual] = useState(false);
 
   const selectedCustomer = useMemo(
     () => customers.find((c: any) => String(c.id) === customerId),
@@ -230,17 +236,60 @@ export function SubscriptionCreateSidePanel({
         selectedPlan?.Product_id || selectedPlan?.Product
           ? Number(selectedPlan.Product_id || selectedPlan.Product)
           : undefined,
+      Customer_Id: customerId ? Number(customerId) : undefined,
       Organization_Id: orgIdNum,
       Start_Date: startDate || undefined,
-      Subtotal: grossSubtotal,
     }),
-    [selectedPlan, orgIdNum, startDate, grossSubtotal]
+    [selectedPlan, customerId, orgIdNum, startDate]
   );
 
   const { data: applicableCouponsRes, isFetching: isCouponsFetching } =
     useGetApplicableSubscriptionCouponsQuery(couponQueryArgs, {
       skip: !selectedPlan?.id,
     });
+
+  const taxQueryArgs = useMemo(
+    () => ({
+      Plan_Id: selectedPlan?.id ? Number(selectedPlan.id) : undefined,
+      Product_Id:
+        selectedPlan?.Product_id || selectedPlan?.Product
+          ? Number(selectedPlan.Product_id || selectedPlan.Product)
+          : undefined,
+      Customer_Id: customerId ? Number(customerId) : undefined,
+      Start_Date: startDate || undefined,
+    }),
+    [selectedPlan, customerId, startDate]
+  );
+
+  const { data: resolvedTaxRes, isFetching: isTaxFetching } =
+    useGetSubscriptionTaxResolveQuery(taxQueryArgs, {
+      skip: !selectedPlan?.id,
+    });
+
+  useEffect(() => {
+    if (!selectedPlan?.id || !resolvedTaxRes) return;
+    if (isTaxPctManual || isTaxManual) return;
+
+    if (resolvedTaxRes.found) {
+      if (Number(resolvedTaxRes.tax_percentage) > 0) {
+        setTaxPercentage(String(resolvedTaxRes.tax_percentage));
+        setTaxAmount('');
+        setIsTaxManual(false);
+      } else if (Number(resolvedTaxRes.tax_amount) > 0) {
+        setTaxPercentage('');
+        setTaxAmount(String(resolvedTaxRes.tax_amount));
+        setIsTaxManual(true);
+      } else {
+        setTaxPercentage('0');
+        setTaxAmount('');
+        setIsTaxManual(false);
+      }
+    } else {
+      setTaxPercentage('');
+      setTaxAmount('');
+      setIsTaxManual(false);
+    }
+  }, [selectedPlan?.id, resolvedTaxRes, isTaxPctManual, isTaxManual]);
 
   const applicableCoupons = useMemo(
     () =>
@@ -250,32 +299,165 @@ export function SubscriptionCreateSidePanel({
     [applicableCouponsRes]
   );
 
-  const appliedCouponObj = useMemo(
+  const appliedCouponObjs = useMemo(
     () =>
-      selectedCouponCode
-        ? applicableCoupons.find((c: any) => c.Coupon_Code === selectedCouponCode) || null
-        : null,
-    [applicableCoupons, selectedCouponCode]
+      selectedCouponCodes
+        .map((code) => applicableCoupons.find((c: any) => c.Coupon_Code === code))
+        .filter(Boolean),
+    [applicableCoupons, selectedCouponCodes]
   );
 
-  // Auto-select best valid coupon for selected plan & start date (unless user switched to manual)
+  const computeMultiCouponDiscount = (couponsList: any[], subtotalAmt: number): number => {
+    const sub = Math.max(0, Number(subtotalAmt) || 0);
+    if (!couponsList.length || sub <= 0) return 0;
+
+    const pctCoupons: any[] = [];
+    const fixedCoupons: any[] = [];
+    for (const c of couponsList) {
+      const dtype = String(c.Discount_Type || 'Percentage').toLowerCase();
+      if (dtype.includes('percent') || dtype === '%') {
+        pctCoupons.push(c);
+      } else if (!dtype.includes('trial')) {
+        fixedCoupons.push(c);
+      }
+    }
+
+    let remaining = sub;
+    let totalDisc = 0;
+    for (const c of pctCoupons) {
+      const dval = Math.max(0, Number(c.Discount_Value) || 0);
+      const amt = round2(Math.min(remaining, round2((sub * dval) / 100)));
+      remaining = round2(Math.max(0, remaining - amt));
+      totalDisc = round2(totalDisc + amt);
+    }
+    for (const c of fixedCoupons) {
+      const dval = Math.max(0, Number(c.Discount_Value) || 0);
+      const amt = round2(Math.min(remaining, dval));
+      remaining = round2(Math.max(0, remaining - amt));
+      totalDisc = round2(totalDisc + amt);
+    }
+    return totalDisc;
+  };
+
+  // Auto-select best valid coupon for selected customer, plan & start date (unless user switched to manual)
+  useEffect(() => {
+    if (isEditMode) {
+      lastLoadedEditIdRef.current = '';
+    }
+  }, [editSubscriptionId, isEditMode]);
+
+  useEffect(() => {
+    if (!isEditMode || !editSubData || !editSubData.id) return;
+    const loadedKey = `${editSubData.id}-${editSubData.Updated_Date || ''}`;
+    if (lastLoadedEditIdRef.current === loadedKey) return;
+    lastLoadedEditIdRef.current = loadedKey;
+
+    const cId =
+      editSubData.Customer_Id && typeof editSubData.Customer_Id === 'object'
+        ? editSubData.Customer_Id.id
+        : editSubData.Customer_Id;
+    const pId =
+      editSubData.Plan_Id && typeof editSubData.Plan_Id === 'object'
+        ? editSubData.Plan_Id.id
+        : editSubData.Plan_Id;
+    const rawCycle =
+      editSubData.SubscriptionPeriod ||
+      (editSubData.Plan_Id && typeof editSubData.Plan_Id === 'object'
+        ? editSubData.Plan_Id.billing_cycle
+        : '');
+
+    setSubscriptionName(String(editSubData.Subscription_Name || ''));
+    setCustomerId(cId ? String(cId) : '');
+    setPlanId(pId ? String(pId) : '');
+    setSubscriptionPeriod(rawCycle ? normalizePeriodLabel(rawCycle) : '');
+    setStatus(String(editSubData.status || 'active').toLowerCase());
+    setStartDate(editSubData.start_date || todayStr);
+    setEndDate(editSubData.end_date || '');
+    setIsEndDateManual(Boolean(editSubData.end_date));
+    setNoOfUsers(
+      editSubData.Base_Users !== undefined && editSubData.Base_Users !== null
+        ? String(editSubData.Base_Users)
+        : ''
+    );
+    setStorageSize(
+      editSubData.Basestorage_Size !== undefined && editSubData.Basestorage_Size !== null
+        ? String(editSubData.Basestorage_Size)
+        : ''
+    );
+    setPrice(
+      editSubData.UnitPrice !== undefined && editSubData.UnitPrice !== null
+        ? String(editSubData.UnitPrice)
+        : ''
+    );
+    setServerCost(
+      editSubData.Server_cost !== undefined && editSubData.Server_cost !== null
+        ? String(editSubData.Server_cost)
+        : ''
+    );
+    setOperationCost(
+      editSubData.Operation_cost !== undefined && editSubData.Operation_cost !== null
+        ? String(editSubData.Operation_cost)
+        : ''
+    );
+    setDiscount(
+      editSubData.discount !== undefined && editSubData.discount !== null
+        ? String(editSubData.discount)
+        : ''
+    );
+    setIsDiscountManual(true);
+    const applied = Array.isArray(editSubData.Applied_Coupons)
+      ? editSubData.Applied_Coupons.map((c: any) => c.Coupon_Code).filter(Boolean)
+      : [];
+    setSelectedCouponCodes(applied);
+
+    const tPct = Number(editSubData.TaxPercentage ?? 0);
+    const tAmt = Number(editSubData.TaxAmount ?? 0);
+    setTaxPercentage(tPct > 0 ? String(tPct) : '');
+    setTaxAmount(tAmt > 0 ? String(tAmt) : '');
+    setIsTaxPctManual(true);
+    setIsTaxManual(tPct <= 0 && tAmt > 0);
+  }, [isEditMode, editSubData, todayStr]);
+
   useEffect(() => {
     if (!selectedPlan?.id || !applicableCouponsRes) return;
     if (isDiscountManual) return;
 
-    const currentStillValid = selectedCouponCode
-      ? applicableCoupons.find((c: any) => c.Coupon_Code === selectedCouponCode)
-      : null;
+    const stillValidCodes = selectedCouponCodes.filter((code) =>
+      applicableCoupons.some((c: any) => c.Coupon_Code === code)
+    );
 
-    const target = currentStillValid || applicableCouponsRes.best_coupon || null;
-    if (target) {
-      setSelectedCouponCode(target.Coupon_Code);
-      setDiscount(String(target.Computed_Discount ?? 0));
+    if (stillValidCodes.length > 0) {
+      const nextObjs = stillValidCodes
+        .map((code) => applicableCoupons.find((c: any) => c.Coupon_Code === code))
+        .filter(Boolean);
+      const nextDisc = computeMultiCouponDiscount(nextObjs, grossSubtotal);
+      if (stillValidCodes.length !== selectedCouponCodes.length) {
+        setSelectedCouponCodes(stillValidCodes);
+      }
+      setDiscount(String(nextDisc));
+      return;
+    }
+
+    const best =
+      applicableCoupons.length > 0
+        ? [...applicableCoupons].sort((a: any, b: any) => {
+          const specDiff = Number(b.Specificity || 0) - Number(a.Specificity || 0);
+          if (specDiff !== 0) return specDiff;
+          const discDiff =
+            computeMultiCouponDiscount([b], grossSubtotal) -
+            computeMultiCouponDiscount([a], grossSubtotal);
+          if (discDiff !== 0) return discDiff;
+          return Number(b.id || 0) - Number(a.id || 0);
+        })[0]
+        : applicableCouponsRes.best_coupon || null;
+    if (best) {
+      setSelectedCouponCodes([best.Coupon_Code]);
+      setDiscount(String(computeMultiCouponDiscount([best], grossSubtotal)));
     } else {
-      setSelectedCouponCode('');
+      setSelectedCouponCodes([]);
       setDiscount('');
     }
-  }, [selectedPlan?.id, applicableCouponsRes, applicableCoupons, isDiscountManual, selectedCouponCode]);
+  }, [selectedPlan?.id, customerId, applicableCouponsRes, applicableCoupons, isDiscountManual, grossSubtotal]);
 
   const computedDates = useMemo(
     () =>
@@ -304,6 +486,11 @@ export function SubscriptionCreateSidePanel({
 
   const handleCustomerChange = (newCustomerId: string) => {
     setCustomerId(newCustomerId);
+    setIsDiscountManual(false);
+    setSelectedCouponCodes([]);
+    setDiscount('');
+    setIsTaxPctManual(false);
+    setIsTaxManual(false);
   };
 
   const handlePlanChange = (newPlanId: string) => {
@@ -325,13 +512,20 @@ export function SubscriptionCreateSidePanel({
     const planPrice = getPlanPriceForPeriod(matched, mappedPeriod);
     setPrice(String(planPrice));
     setIsDiscountManual(false);
-    setSelectedCouponCode('');
+    setSelectedCouponCodes([]);
     setDiscount('');
     setNoOfUsers(String(matched.No_Of_Users ?? matched.noofuser ?? matched.Base_Users ?? ''));
     setStorageSize(
-      String(matched.AllocatedStorage ?? matched.storage ?? matched.Basestorage_Size ?? '')
+      String(
+        matched.AllocatedStorage ??
+        matched.Allocatedstorage ??
+        matched.storage ??
+        matched.Basestorage_Size ??
+        ''
+      )
     );
 
+    setIsTaxPctManual(false);
     const planTaxPct = Number(matched.TaxPercentage ?? 0);
     const planTaxAmt = Number(matched.TaxAmount ?? 0);
     if (planTaxPct > 0) {
@@ -349,26 +543,11 @@ export function SubscriptionCreateSidePanel({
     }
   };
 
-  const handlePeriodChange = (newPeriod: string) => {
-    setSubscriptionPeriod(newPeriod);
-    setIsEndDateManual(false);
-    const nextDates = computeSubscriptionDates(
-      startDate,
-      newPeriod,
-      status,
-      Number(selectedPlan?.Trialperiod) || 14
-    );
-    setEndDate(nextDates.endDate);
-
-    if (selectedPlan && newPeriod) {
-      const updatedPrice = getPlanPriceForPeriod(selectedPlan, newPeriod);
-      setPrice(String(updatedPrice));
-    }
-  };
-
   const handleStartDateChange = (newStartDate: string) => {
     setStartDate(newStartDate);
     setIsEndDateManual(false);
+    setIsTaxPctManual(false);
+    setIsTaxManual(false);
     const nextDates = computeSubscriptionDates(
       newStartDate,
       subscriptionPeriod,
@@ -455,8 +634,10 @@ export function SubscriptionCreateSidePanel({
       Server_cost: srvCost,
       Operation_cost: opsCost,
       discount: disc,
-      Coupon_Code: appliedCouponObj?.Coupon_Code || undefined,
-      Coupon_Id: appliedCouponObj?.id || undefined,
+      Coupon_Code: appliedCouponObjs[0]?.Coupon_Code || undefined,
+      Coupon_Id: appliedCouponObjs[0]?.id || undefined,
+      Coupon_Codes: appliedCouponObjs.map((c: any) => c.Coupon_Code),
+      Coupon_Ids: appliedCouponObjs.map((c: any) => c.id),
       TaxPercentage: effTaxPct,
       TaxAmount: effTaxAmount,
       SuscriptionAmount: totalAmount,
@@ -466,12 +647,22 @@ export function SubscriptionCreateSidePanel({
     };
 
     try {
-      await createSubscription(payload).unwrap();
-      toast.success(`Subscription "${payload.Subscription_Name}" created successfully!`);
+      if (isEditMode && editSubscriptionId) {
+        await updateSubscription({ id: Number(editSubscriptionId), ...payload }).unwrap();
+        toast.success(`Subscription "${payload.Subscription_Name}" updated successfully!`);
+      } else {
+        await createSubscription(payload).unwrap();
+        toast.success(`Subscription "${payload.Subscription_Name}" created successfully!`);
+      }
       onCreated?.();
       onClose();
     } catch (err: any) {
-      toast.error(err?.data?.Error || err?.data?.error || err?.data?.detail || 'Failed to create subscription');
+      toast.error(
+        err?.data?.Error ||
+        err?.data?.error ||
+        err?.data?.detail ||
+        `Failed to ${isEditMode ? 'update' : 'create'} subscription`
+      );
     }
   };
 
@@ -483,9 +674,13 @@ export function SubscriptionCreateSidePanel({
             <Tag className="h-4 w-4" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-900">Create Subscription</h3>
+            <h3 className="text-base font-bold text-slate-900">
+              {isEditMode ? 'Edit Subscription' : 'Create Subscription'}
+            </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Select customer and plan to auto-fetch quotas, dates, tax, and total amount.
+              {isEditMode
+                ? 'Update subscription details, quotas, schedule, or pricing.'
+                : 'Select customer and plan to auto-fetch quotas, dates, tax, and total amount.'}
             </p>
           </div>
         </div>
@@ -499,449 +694,553 @@ export function SubscriptionCreateSidePanel({
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-        {/* SECTION 1: SUBSCRIPTION, CUSTOMER & PLAN */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            <UserCheck className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>1. Subscription, Customer &amp; Plan</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Subscription ID</label>
-              <Input
-                value=""
-                placeholder="Auto-generated on save"
-                disabled
-                readOnly
-                className="h-8.5 text-xs font-mono bg-slate-100/80 text-slate-500 cursor-not-allowed"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Subscription Name <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                value={subscriptionName}
-                onChange={(e) => setSubscriptionName(e.target.value)}
-                placeholder="Enter subscription name"
-                className="h-8.5 text-xs"
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Customer Name <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={customerId}
-                onChange={(e) => handleCustomerChange(e.target.value)}
-                className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
-                required
-              >
-                <option value="">Select Customer</option>
-                {customers.map((c: any) => (
-                  <option key={c.id} value={String(c.id)}>
-                    {getCustomerDisplayName(c)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Plan Name <span className="text-rose-500">*</span>
-              </label>
-              <SearchableSelect
-                options={planOptions}
-                value={planId}
-                onChange={handlePlanChange}
-                placeholder="Select or search plan"
-                triggerClassName="flex h-8.5 w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-2 text-xs outline-none text-left focus:ring-1 focus:ring-[#6222cc] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              />
-            </div>
-          </div>
-
-          {selectedPlan && (
-            <div className="rounded-lg bg-purple-50/70 border border-purple-100 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
-              <span>
-                <span className="font-semibold text-slate-900">Product:</span>{' '}
-                {selectedPlan.product_name || selectedPlan.Product_name || '—'}
-              </span>
-              <span>
-                <span className="font-semibold text-slate-900">Cycle:</span>{' '}
-                {normalizePeriodLabel(selectedPlan.billing_cycle)}
-              </span>
-              <span>
-                <span className="font-semibold text-slate-900">Trial:</span>{' '}
-                {Number(selectedPlan.Trialperiod) || 14} days
-              </span>
-              {Number(selectedPlan.TaxPercentage) > 0 && (
-                <span>
-                  <span className="font-semibold text-slate-900">Tax:</span>{' '}
-                  {selectedPlan.TaxPercentage}%
-                </span>
-              )}
-            </div>
-          )}
+      {isEditMode && isLoadingEdit && !editSubData ? (
+        <div className="py-10 text-center text-xs text-slate-500">
+          Loading subscription details...
         </div>
-
-        {/* SECTION 2: PERIOD & DATES */}
-        <div className="space-y-2.5 pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            <Calendar className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>2. Period &amp; Schedule</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Subscription Period <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={subscriptionPeriod}
-                onChange={(e) => handlePeriodChange(e.target.value)}
-                className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
-                required
-              >
-                <option value="">Select Period</option>
-                {BILLING_PERIOD_OPTIONS.map((periodOpt) => (
-                  <option key={periodOpt} value={periodOpt}>
-                    {periodOpt}
-                  </option>
-                ))}
-              </select>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+          {/* SECTION 1: SUBSCRIPTION, CUSTOMER & PLAN */}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <UserCheck className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>1. Subscription, Customer &amp; Plan</span>
             </div>
 
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Status <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={status}
-                onChange={(e) => handleStatusChange(e.target.value)}
-                className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
-                required
-              >
-                {STATUS_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Subscription ID</label>
+                <Input
+                  value={isEditMode ? (editSubData?.Subscription_Id || '') : ''}
+                  placeholder="Auto-generated on save"
+                  disabled
+                  readOnly
+                  className="h-8.5 text-xs font-mono bg-slate-100/80 text-slate-500 cursor-not-allowed"
+                />
+              </div>
 
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Start Date <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                type="date"
-                value={startDate}
-                onChange={(e) => handleStartDateChange(e.target.value)}
-                className="h-8.5 text-xs"
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
+              <div className="space-y-1">
                 <label className="font-semibold text-slate-700">
-                  End Date <span className="text-rose-500">*</span>
+                  Subscription Name <span className="text-rose-500">*</span>
                 </label>
-                {displayedEndDate && (
-                  <span className="text-[10px] font-medium text-[#6222cc]">
-                    {isEndDateManual
-                      ? 'Manual override'
-                      : status === 'trial'
-                        ? `Trial (${Number(selectedPlan?.Trialperiod) || 14}d)`
-                        : 'Auto-calculated'}
-                  </span>
-                )}
+                <Input
+                  value={subscriptionName}
+                  onChange={(e) => setSubscriptionName(e.target.value)}
+                  placeholder="Enter subscription name"
+                  className="h-8.5 text-xs"
+                  required
+                />
               </div>
-              <Input
-                type="date"
-                value={displayedEndDate}
-                min={startDate || undefined}
-                onChange={(e) => {
-                  setEndDate(e.target.value);
-                  setIsEndDateManual(true);
-                }}
-                className="h-8.5 text-xs bg-slate-50/70"
-                required
-              />
-              {effectiveNextRenewal && (
-                <p className="text-[10px] text-slate-500">
-                  Next renewal: <span className="font-mono font-medium">{effectiveNextRenewal}</span>
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
 
-        {/* SECTION 3: PLAN QUOTAS */}
-        <div className="space-y-2.5 pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>3. Plan Quotas</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                No of Users <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                type="number"
-                min={1}
-                value={noOfUsers}
-                onChange={(e) => setNoOfUsers(e.target.value)}
-                placeholder="Fetched from plan"
-                className="h-8.5 text-xs"
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Storage Size (GB)</label>
-              <Input
-                type="number"
-                min={0}
-                value={storageSize}
-                onChange={(e) => setStorageSize(e.target.value)}
-                placeholder="Fetched from plan"
-                className="h-8.5 text-xs"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* SECTION 4: PRICING & TOTAL CALCULATION */}
-        <div className="space-y-2.5 pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
-            <Wallet className="h-3.5 w-3.5 text-[#6222cc]" />
-            <span>4. Pricing &amp; Total Amount</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Plan Price <span className="text-rose-500">*</span>
-              </label>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="0.00"
-                className="h-8.5 text-xs"
-                required
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Server Cost</label>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={serverCost}
-                onChange={(e) => setServerCost(e.target.value)}
-                placeholder="0.00"
-                className="h-8.5 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Operation Cost</label>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={operationCost}
-                onChange={(e) => setOperationCost(e.target.value)}
-                placeholder="0.00"
-                className="h-8.5 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">
-                Discount{appliedCouponObj ? ` (${appliedCouponObj.Coupon_Code})` : ''}
-              </label>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={discount}
-                onChange={(e) => {
-                  setDiscount(e.target.value);
-                  setSelectedCouponCode('');
-                  setIsDiscountManual(true);
-                }}
-                placeholder="0.00"
-                className="h-8.5 text-xs"
-              />
-            </div>
-
-            <div className="sm:col-span-2 space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="font-semibold text-slate-700">Discount Coupon</label>
-                {isCouponsFetching && (
-                  <span className="text-[10px] text-slate-400">Checking valid coupons...</span>
-                )}
-              </div>
-              <select
-                value={selectedCouponCode}
-                disabled={!selectedPlan}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  if (!code) {
-                    setSelectedCouponCode('');
-                    setDiscount('');
-                    setIsDiscountManual(true);
-                    return;
-                  }
-                  const match = applicableCoupons.find((c: any) => c.Coupon_Code === code);
-                  if (match) {
-                    setSelectedCouponCode(match.Coupon_Code);
-                    setDiscount(String(match.Computed_Discount ?? 0));
-                    setIsDiscountManual(false);
-                  }
-                }}
-                className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc] disabled:bg-slate-50 disabled:text-slate-400"
-              >
-                <option value="">
-                  {!selectedPlan
-                    ? 'Select a plan to fetch valid coupons'
-                    : applicableCoupons.length === 0
-                      ? 'No valid coupon for this plan & date (Manual)'
-                      : 'No Coupon (Manual Discount)'}
-                </option>
-                {applicableCoupons.map((c: any) => {
-                  const isPct = String(c.Discount_Type || '').toLowerCase().includes('percent');
-                  const valLabel = isPct
-                    ? `${c.Discount_Value}% off`
-                    : `${formatINR(Number(c.Discount_Value || 0))} off`;
-                  return (
-                    <option key={c.id} value={c.Coupon_Code}>
-                      {c.Coupon_Code} — {valLabel} (Valid till {c.Valid_To})
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Customer Name <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={customerId}
+                  onChange={(e) => handleCustomerChange(e.target.value)}
+                  className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                  required
+                >
+                  <option value="">Select Customer</option>
+                  {customers.map((c: any) => (
+                    <option key={c.id} value={String(c.id)}>
+                      {getCustomerDisplayName(c)}
                     </option>
-                  );
-                })}
-              </select>
-              {appliedCouponObj && (
-                <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-md px-2 py-1">
-                  <CheckCircle2 className="h-3 w-3 shrink-0" />
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Plan Name <span className="text-rose-500">*</span>
+                </label>
+                <SearchableSelect
+                  options={planOptions}
+                  value={planId}
+                  onChange={handlePlanChange}
+                  placeholder="Select or search plan"
+                  triggerClassName="flex h-8.5 w-full items-center justify-between rounded-lg border border-slate-200 bg-white px-2 text-xs outline-none text-left focus:ring-1 focus:ring-[#6222cc] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {selectedPlan && (
+              <div className="rounded-lg bg-purple-50/70 border border-purple-100 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-700">
+                <span>
+                  <span className="font-semibold text-slate-900">Product:</span>{' '}
+                  {selectedPlan.product_name || selectedPlan.Product_name || '—'}
+                </span>
+                <span>
+                  <span className="font-semibold text-slate-900">Cycle:</span>{' '}
+                  {normalizePeriodLabel(selectedPlan.billing_cycle)}
+                </span>
+                <span>
+                  <span className="font-semibold text-slate-900">Trial:</span>{' '}
+                  {Number(selectedPlan.Trialperiod) || 14} days
+                </span>
+                {Number(selectedPlan.TaxPercentage) > 0 && (
                   <span>
-                    <strong className="font-mono">{appliedCouponObj.Coupon_Code}</strong> auto-validated
-                    {' · '}Valid {appliedCouponObj.Valid_From} to {appliedCouponObj.Valid_To}
-                    {appliedCouponObj.Remaining_Global !== null && appliedCouponObj.Remaining_Global !== undefined
-                      ? ` · ${appliedCouponObj.Remaining_Global} left`
-                      : ''}
+                    <span className="font-semibold text-slate-900">Tax:</span>{' '}
+                    {selectedPlan.TaxPercentage}%
                   </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* SECTION 2: PERIOD & DATES */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <Calendar className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>2. Period &amp; Schedule</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">
+                    Subscription Period <span className="text-rose-500">*</span>
+                  </label>
+                  {selectedPlan && subscriptionPeriod && (
+                    <span className="text-[10px] font-medium text-[#6222cc]">Auto from plan</span>
+                  )}
+                </div>
+                <Input
+                  value={subscriptionPeriod}
+                  placeholder="Fetched from plan"
+                  disabled
+                  readOnly
+                  className="h-8.5 text-xs bg-slate-100/80 text-slate-700 font-medium cursor-not-allowed"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Status <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={status}
+                  onChange={(e) => handleStatusChange(e.target.value)}
+                  className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                  required
+                >
+                  {STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Start Date <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => handleStartDateChange(e.target.value)}
+                  className="h-8.5 text-xs"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">
+                    End Date <span className="text-rose-500">*</span>
+                  </label>
+                  {displayedEndDate && (
+                    <span className="text-[10px] font-medium text-[#6222cc]">
+                      {isEndDateManual
+                        ? 'Manual override'
+                        : status === 'trial'
+                          ? `Trial (${Number(selectedPlan?.Trialperiod) || 14}d)`
+                          : 'Auto-calculated'}
+                    </span>
+                  )}
+                </div>
+                <Input
+                  type="date"
+                  value={displayedEndDate}
+                  min={startDate || undefined}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setIsEndDateManual(true);
+                  }}
+                  className="h-8.5 text-xs bg-slate-50/70"
+                  required
+                />
+                {effectiveNextRenewal && (
+                  <p className="text-[10px] text-slate-500">
+                    Next renewal: <span className="font-mono font-medium">{effectiveNextRenewal}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 3: PLAN QUOTAS */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>3. Plan Quotas</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  No of Users <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={noOfUsers}
+                  onChange={(e) => setNoOfUsers(e.target.value)}
+                  placeholder="Fetched from plan"
+                  className="h-8.5 text-xs"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Storage Size (GB)</label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={storageSize}
+                  onChange={(e) => setStorageSize(e.target.value)}
+                  placeholder="Fetched from plan"
+                  className="h-8.5 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 4: PRICING & TOTAL CALCULATION */}
+          <div className="space-y-2.5 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">
+              <Wallet className="h-3.5 w-3.5 text-[#6222cc]" />
+              <span>4. Pricing &amp; Total Amount</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Plan Price <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="0.00"
+                  className="h-8.5 text-xs"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Server Cost</label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={serverCost}
+                  onChange={(e) => setServerCost(e.target.value)}
+                  placeholder="0.00"
+                  className="h-8.5 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">Operation Cost</label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={operationCost}
+                  onChange={(e) => setOperationCost(e.target.value)}
+                  placeholder="0.00"
+                  className="h-8.5 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700">
+                  Discount
+                  {appliedCouponObjs.length > 0
+                    ? ` (${appliedCouponObjs.map((c: any) => c.Coupon_Code).join(' + ')})`
+                    : ''}
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={discount}
+                  onChange={(e) => {
+                    setDiscount(e.target.value);
+                    setSelectedCouponCodes([]);
+                    setIsDiscountManual(true);
+                  }}
+                  placeholder="0.00"
+                  className="h-8.5 text-xs"
+                />
+              </div>
+
+              <div className="sm:col-span-2 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">
+                    Discount Coupons{appliedCouponObjs.length > 0 ? ` (${appliedCouponObjs.length} selected)` : ''}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {isCouponsFetching && (
+                      <span className="text-[10px] text-slate-400">Checking valid coupons...</span>
+                    )}
+                    {selectedCouponCodes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCouponCodes([]);
+                          setDiscount('');
+                          setIsDiscountManual(true);
+                        }}
+                        className="text-[10px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!selectedPlan ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-400">
+                    Select a customer &amp; plan to fetch eligible coupons
+                  </div>
+                ) : applicableCoupons.length === 0 ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                    No eligible coupons for this customer, plan &amp; date (you can enter a manual discount above)
+                  </div>
+                ) : (
+                  <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
+                    {applicableCoupons.map((c: any) => {
+                      const checked = selectedCouponCodes.includes(c.Coupon_Code);
+                      const isPct = String(c.Discount_Type || '').toLowerCase().includes('percent');
+                      const isTrial = String(c.Discount_Type || '').toLowerCase().includes('trial');
+                      const valLabel = isPct
+                        ? `${c.Discount_Value}% off`
+                        : isTrial
+                          ? `+${c.Discount_Value} trial days`
+                          : `${formatINR(Number(c.Discount_Value || 0))} off`;
+                      return (
+                        <label
+                          key={c.id}
+                          className={`flex items-start gap-2.5 px-2.5 py-2 cursor-pointer transition-colors ${checked ? 'bg-purple-50/60' : 'hover:bg-slate-50'
+                            }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextCodes = e.target.checked
+                                ? [...selectedCouponCodes, c.Coupon_Code]
+                                : selectedCouponCodes.filter((code) => code !== c.Coupon_Code);
+                              const nextObjs = nextCodes
+                                .map((code) => applicableCoupons.find((item: any) => item.Coupon_Code === code))
+                                .filter(Boolean);
+                              setSelectedCouponCodes(nextCodes);
+                              setDiscount(
+                                nextObjs.length > 0
+                                  ? String(computeMultiCouponDiscount(nextObjs, grossSubtotal))
+                                  : ''
+                              );
+                              setIsDiscountManual(nextCodes.length === 0);
+                            }}
+                            className="mt-0.5 rounded border-slate-300 accent-[#6222cc] h-3.5 w-3.5 shrink-0"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 truncate">
+                                <span className="font-mono font-bold text-[#6222cc] text-[11px]">
+                                  {c.Coupon_Code}
+                                </span>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
+                                  {c.Scope_Label || 'All Products'}
+                                </span>
+                              </div>
+                              <span className="font-semibold text-emerald-700 text-[11px] shrink-0">
+                                {valLabel}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-x-2">
+                              <span>{c.Coupon_Name}</span>
+                              <span>· Valid {c.Valid_From} to {c.Valid_To}</span>
+                              {c.Remaining_Global !== null && c.Remaining_Global !== undefined && (
+                                <span>· {c.Remaining_Global} total left</span>
+                              )}
+                              {c.Remaining_Tenant !== null && c.Remaining_Tenant !== undefined && (
+                                <span>· {c.Remaining_Tenant} customer left</span>
+                              )}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {appliedCouponObjs.length > 0 && (
+                  <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-md px-2 py-1">
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <span>
+                      {appliedCouponObjs.length} coupon{appliedCouponObjs.length > 1 ? 's' : ''} validated
+                      {' · '}Total savings <strong className="font-semibold">{formatINR(disc)}</strong>
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">Tax %</label>
+                  {isTaxFetching ? (
+                    <span className="text-[10px] text-slate-400">Resolving tax...</span>
+                  ) : resolvedTaxRes?.source === 'tax_mapping' && !isTaxPctManual ? (
+                    <span className="text-[10px] font-medium text-emerald-700">
+                      {resolvedTaxRes.mapping_type} Mapping
+                    </span>
+                  ) : null}
+                </div>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.01"
+                  value={taxPercentage}
+                  onChange={(e) => {
+                    setTaxPercentage(e.target.value);
+                    setIsTaxPctManual(true);
+                    setIsTaxManual(false);
+                  }}
+                  placeholder="e.g. 18"
+                  className="h-8.5 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">Tax Amount</label>
+                  {!isTaxManual && effTaxPct > 0 && (
+                    <span className="text-[10px] font-medium text-[#6222cc]">Auto ({effTaxPct}%)</span>
+                  )}
+                </div>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={isTaxManual ? taxAmount : (effTaxAmount > 0 ? String(effTaxAmount) : '')}
+                  onChange={(e) => {
+                    setTaxAmount(e.target.value);
+                    setIsTaxManual(true);
+                  }}
+                  placeholder="0.00"
+                  className="h-8.5 text-xs"
+                />
+              </div>
+
+              {selectedPlan && resolvedTaxRes && (
+                <div className="sm:col-span-2">
+                  {resolvedTaxRes.source === 'tax_mapping' ? (
+                    <div className="flex items-center gap-1.5 text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200/80 rounded-md px-2 py-1">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                      <span>
+                        <strong>{resolvedTaxRes.tax_name}</strong> ({resolvedTaxRes.tax_percentage}%)
+                        {resolvedTaxRes.rule_name ? ` · ${resolvedTaxRes.rule_name}` : ''}
+                        {resolvedTaxRes.mapping_type ? ` · ${resolvedTaxRes.mapping_type} Mapping` : ''}
+                        {resolvedTaxRes.effective_from
+                          ? ` · Effective ${resolvedTaxRes.effective_from} to ${resolvedTaxRes.effective_to || 'No expiry'}`
+                          : ''}
+                        {resolvedTaxRes.exemption ? ` · Exemption: ${resolvedTaxRes.exemption}` : ''}
+                      </span>
+                    </div>
+                  ) : resolvedTaxRes.source === 'plan_fallback' ? (
+                    <div className="text-[10px] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-md px-2 py-1">
+                      Using Plan default tax ({resolvedTaxRes.tax_percentage}%) — no active Tax Mapping for {resolvedTaxRes.check_date}.
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded-md px-2 py-1">
+                      No active Tax Mapping or Plan tax configured for {resolvedTaxRes.check_date}.
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Tax %</label>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                step="0.01"
-                value={taxPercentage}
-                onChange={(e) => {
-                  setTaxPercentage(e.target.value);
-                  setIsTaxManual(false);
-                }}
-                placeholder="e.g. 18"
-                className="h-8.5 text-xs"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <label className="font-semibold text-slate-700">Tax Amount</label>
-                {!isTaxManual && effTaxPct > 0 && (
-                  <span className="text-[10px] font-medium text-[#6222cc]">Auto ({effTaxPct}%)</span>
-                )}
+            {/* Live Breakdown Summary */}
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5 text-[11px]">
+              <div className="flex justify-between text-slate-600">
+                <span>Plan Price</span>
+                <span className="font-medium text-slate-800">{formatINR(basePrice)}</span>
               </div>
-              <Input
-                type="number"
-                min={0}
-                step="0.01"
-                value={isTaxManual ? taxAmount : (effTaxAmount > 0 ? String(effTaxAmount) : '')}
-                onChange={(e) => {
-                  setTaxAmount(e.target.value);
-                  setIsTaxManual(true);
-                }}
-                placeholder="0.00"
-                className="h-8.5 text-xs"
-              />
+              <div className="flex justify-between text-slate-600">
+                <span>+ Server Cost</span>
+                <span className="font-medium text-slate-800">{formatINR(srvCost)}</span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>+ Operation Cost</span>
+                <span className="font-medium text-slate-800">{formatINR(opsCost)}</span>
+              </div>
+              {disc > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>− Discount</span>
+                  <span className="font-medium">−{formatINR(disc)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-slate-600 border-t border-slate-200/80 pt-1">
+                <span>Taxable Subtotal</span>
+                <span className="font-semibold text-slate-900">{formatINR(taxableSubtotal)}</span>
+              </div>
+              <div className="flex justify-between text-slate-600">
+                <span>+ Tax Amount{effTaxPct > 0 ? ` (${effTaxPct}%)` : ''}</span>
+                <span className="font-medium text-slate-800">{formatINR(effTaxAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between border-t border-purple-200 pt-2 mt-1">
+                <span className="text-xs font-bold text-slate-900">
+                  Total Amount <span className="text-rose-500">*</span>
+                </span>
+                <span className="text-base font-bold text-[#6222cc]">{formatINR(totalAmount)}</span>
+              </div>
             </div>
           </div>
 
-          {/* Live Breakdown Summary */}
-          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5 text-[11px]">
-            <div className="flex justify-between text-slate-600">
-              <span>Plan Price</span>
-              <span className="font-medium text-slate-800">{formatINR(basePrice)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>+ Server Cost</span>
-              <span className="font-medium text-slate-800">{formatINR(srvCost)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>+ Operation Cost</span>
-              <span className="font-medium text-slate-800">{formatINR(opsCost)}</span>
-            </div>
-            {disc > 0 && (
-              <div className="flex justify-between text-emerald-700">
-                <span>− Discount</span>
-                <span className="font-medium">−{formatINR(disc)}</span>
-              </div>
-            )}
-            <div className="flex justify-between text-slate-600 border-t border-slate-200/80 pt-1">
-              <span>Taxable Subtotal</span>
-              <span className="font-semibold text-slate-900">{formatINR(taxableSubtotal)}</span>
-            </div>
-            <div className="flex justify-between text-slate-600">
-              <span>+ Tax Amount{effTaxPct > 0 ? ` (${effTaxPct}%)` : ''}</span>
-              <span className="font-medium text-slate-800">{formatINR(effTaxAmount)}</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-purple-200 pt-2 mt-1">
-              <span className="text-xs font-bold text-slate-900">
-                Total Amount <span className="text-rose-500">*</span>
-              </span>
-              <span className="text-base font-bold text-[#6222cc]">{formatINR(totalAmount)}</span>
-            </div>
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="text-xs h-8.5 px-3 cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={isCreating || isUpdating}
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 font-semibold cursor-pointer"
+            >
+              {isEditMode
+                ? isUpdating
+                  ? 'Updating...'
+                  : 'Update Subscription'
+                : isCreating
+                  ? 'Creating...'
+                  : 'Create Subscription'}
+            </Button>
           </div>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={onClose}
-            className="text-xs h-8.5 px-3 cursor-pointer"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={isCreating}
-            className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 font-semibold cursor-pointer"
-          >
-            {isCreating ? 'Creating...' : 'Create Subscription'}
-          </Button>
-        </div>
-      </form>
+        </form>
+      )}
     </div>
   );
 }

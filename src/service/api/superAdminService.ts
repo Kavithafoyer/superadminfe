@@ -3168,7 +3168,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "PUT",
         body: payload,
       }),
-      invalidatesTags: ["Subscriptions"],
+      invalidatesTags: ["Subscriptions", "SubscriptionCoupons"],
     }),
     deleteSubscription: builder.mutation<any, { id: string | number }>({
       query: ({ id }) => ({
@@ -3294,6 +3294,7 @@ export const superAdminApi = baseApi.injectEndpoints({
       {
         Plan_Id?: number;
         Product_Id?: number;
+        Customer_Id?: number;
         Organization_Id?: number;
         Start_Date?: string;
         Subtotal?: number;
@@ -3306,6 +3307,39 @@ export const superAdminApi = baseApi.injectEndpoints({
         body,
       }),
       providesTags: ["SubscriptionCoupons"],
+    }),
+    getSubscriptionTaxResolve: builder.query<
+      {
+        status: boolean;
+        check_date: string;
+        found: boolean;
+        source: "tax_mapping" | "plan_fallback" | "none";
+        tax_percentage: number;
+        tax_amount: number;
+        tax_name: string | null;
+        tax_code: string | null;
+        tax_type: string | null;
+        calculation_method: string;
+        rule_name: string | null;
+        mapping_name: string | null;
+        mapping_type: string | null;
+        effective_from: string | null;
+        effective_to: string | null;
+        exemption: string | null;
+      },
+      {
+        Plan_Id?: number;
+        Product_Id?: number;
+        Customer_Id?: number;
+        Start_Date?: string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionTaxResolve/",
+        method: "POST",
+        body,
+      }),
+      providesTags: ["Subscriptions"],
     }),
     filterSubscriptionCoupon: builder.query<any, Record<string, any>>({
       query: (body) => ({
@@ -6119,6 +6153,7 @@ export const {
   useSearchSubscriptionCouponQuery,
   useGetSubscriptionCouponListWithoutPaginationQuery,
   useGetApplicableSubscriptionCouponsQuery,
+  useGetSubscriptionTaxResolveQuery,
   useFilterSubscriptionCouponQuery,
   useGetSubscriptionCouponRedemptionPaginatedQuery,
   useGetSubscriptionCouponRedemptionListWithoutPaginationQuery,
