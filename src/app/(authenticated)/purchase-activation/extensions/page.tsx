@@ -61,11 +61,19 @@ import {
   ProjectExtensionComponentRecord,
   saveProjectExtension,
   updateProjectExtension,
-  uploadExtensionMedia,
 } from '@/service/api/extensionService';
 import { SuperAdminPlayStoreOverview } from '@/components/extensions/SuperAdminPlayStoreOverview';
 
 const PROJECT_OPTIONS = ['ALL', 'IT_CRM', 'EDUCATION_CRM', 'REALESTATE_CRM'];
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read selected file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 function formatCurrency(val: string | number | undefined, currency = 'INR') {
   const n = Number(val || 0);
@@ -118,6 +126,7 @@ export default function ExtensionCatalogPage() {
     Support_Url: '',
     Module_Requirements_Text: '',
     Data_Safety_Text: '',
+    Is_Free: false,
     Monthly_Price: '1000',
     Annual_Free_Months: '2',
     Annual_Price: '',
@@ -209,6 +218,7 @@ export default function ExtensionCatalogPage() {
       Support_Url: item.Support_Url || '',
       Module_Requirements_Text: Array.isArray(item.Module_Requirements) ? item.Module_Requirements.join('\n') : '',
       Data_Safety_Text: Array.isArray(item.Data_Safety_Items) ? item.Data_Safety_Items.join('\n') : '',
+      Is_Free: Boolean(item.Is_Free),
       Monthly_Price: String(item.Monthly_Price ?? 0),
       Annual_Free_Months: String(item.Annual_Free_Months ?? 0),
       Annual_Price: String(item.Annual_Price ?? 0),
@@ -276,6 +286,7 @@ export default function ExtensionCatalogPage() {
         Support_Url: form.Support_Url.trim() || null,
         Module_Requirements: form.Module_Requirements_Text.split('\n').map((s) => s.trim()).filter(Boolean),
         Data_Safety_Items: form.Data_Safety_Text.split('\n').map((s) => s.trim()).filter(Boolean),
+        Is_Free: form.Is_Free,
         Monthly_Price: Number(form.Monthly_Price || 0),
         Annual_Free_Months: Number(form.Annual_Free_Months || 0),
         Annual_Price: form.Annual_Price ? Number(form.Annual_Price) : 0,
@@ -834,6 +845,16 @@ export default function ExtensionCatalogPage() {
             <div className="md:col-span-2 flex flex-wrap items-center gap-6 pt-2">
               <div className="flex items-center space-x-2">
                 <Checkbox
+                  id="is-free"
+                  checked={form.Is_Free}
+                  onCheckedChange={(v) => setForm((f) => ({ ...f, Is_Free: Boolean(v) }))}
+                />
+                <Label htmlFor="is-free" className="cursor-pointer font-semibold text-emerald-700 dark:text-emerald-400">
+                  Free Extension (All tenants access without purchase)
+                </Label>
+              </div>
+              <div className="flex items-center space-x-2">
+                <Checkbox
                   id="is-active"
                   checked={form.Is_Active}
                   onCheckedChange={(v) => setForm((f) => ({ ...f, Is_Active: Boolean(v) }))}
@@ -954,15 +975,24 @@ export default function ExtensionCatalogPage() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label>App Icon URL</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={form.Icon_Url}
-                      onChange={(e) => setForm((f) => ({ ...f, Icon_Url: e.target.value }))}
-                      placeholder="https://... or upload"
-                    />
-                    <label className="inline-flex items-center px-3 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-50 shrink-0">
-                      <Upload className="h-3.5 w-3.5 mr-1" /> Upload
+                  <Label>App Icon (Image)</Label>
+                  <div className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 bg-slate-50/50 dark:bg-slate-900/50">
+                    {form.Icon_Url ? (
+                      <img
+                        src={form.Icon_Url}
+                        alt="App Icon"
+                        className="h-9 w-9 rounded-md object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="h-9 w-9 rounded-md bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center text-[10px] text-slate-500 shrink-0">
+                        None
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0 text-xs text-slate-500 truncate">
+                      {form.Icon_Url ? 'Icon image uploaded' : 'Select an icon image file'}
+                    </div>
+                    <label className="inline-flex items-center px-3 h-8 rounded-md border bg-white dark:bg-slate-900 text-xs font-semibold cursor-pointer hover:bg-slate-50 shrink-0">
+                      <Upload className="h-3.5 w-3.5 mr-1" /> {form.Icon_Url ? 'Replace' : 'Choose Image'}
                       <input
                         type="file"
                         accept="image/*"
@@ -972,50 +1002,90 @@ export default function ExtensionCatalogPage() {
                           if (!file) return;
                           setUploadingMedia(true);
                           try {
-                            const url = await uploadExtensionMedia(file);
-                            setForm((f) => ({ ...f, Icon_Url: url }));
-                            toast.success('Icon uploaded');
+                            const b64 = await fileToBase64(file);
+                            setForm((f) => ({ ...f, Icon_Url: b64 }));
+                            toast.success('Icon selected');
                           } catch (err: any) {
-                            toast.error(err?.message || 'Upload failed');
+                            toast.error(err?.message || 'Failed to read file');
                           } finally {
                             setUploadingMedia(false);
                           }
                         }}
                       />
                     </label>
+                    {form.Icon_Url && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2 text-rose-500"
+                        onClick={() => setForm((f) => ({ ...f, Icon_Url: '' }))}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label>Hero Banner Image URL</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={form.Hero_Banner_Url}
-                      onChange={(e) => setForm((f) => ({ ...f, Hero_Banner_Url: e.target.value }))}
-                      placeholder="https://... or upload"
-                    />
-                    <label className="inline-flex items-center px-3 rounded-md border text-xs font-semibold cursor-pointer hover:bg-slate-50 shrink-0">
-                      <Upload className="h-3.5 w-3.5 mr-1" /> Upload
+                  <Label>Hero Banner (Image / Video)</Label>
+                  <div className="flex items-center gap-3 rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2 bg-slate-50/50 dark:bg-slate-900/50">
+                    {form.Hero_Banner_Url ? (
+                      (form.Hero_Banner_Url.startsWith('data:video/') || /\.(mp4|webm|mov|m4v|ogg)(\?|$)/i.test(form.Hero_Banner_Url)) ? (
+                        <video
+                          src={form.Hero_Banner_Url}
+                          muted
+                          playsInline
+                          className="h-9 w-14 rounded-md object-cover border border-slate-200 shrink-0"
+                        />
+                      ) : (
+                        <img
+                          src={form.Hero_Banner_Url}
+                          alt="Hero Banner"
+                          className="h-9 w-14 rounded-md object-cover border border-slate-200 shrink-0"
+                        />
+                      )
+                    ) : (
+                      <div className="h-9 w-14 rounded-md bg-slate-200/70 dark:bg-slate-800 flex items-center justify-center text-[10px] text-slate-500 shrink-0">
+                        None
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0 text-xs text-slate-500 truncate">
+                      {form.Hero_Banner_Url ? 'Banner media uploaded' : 'Select image or video file'}
+                    </div>
+                    <label className="inline-flex items-center px-3 h-8 rounded-md border bg-white dark:bg-slate-900 text-xs font-semibold cursor-pointer hover:bg-slate-50 shrink-0">
+                      <Upload className="h-3.5 w-3.5 mr-1" /> {form.Hero_Banner_Url ? 'Replace' : 'Choose File'}
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,video/*"
                         className="hidden"
                         onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
                           setUploadingMedia(true);
                           try {
-                            const url = await uploadExtensionMedia(file);
-                            setForm((f) => ({ ...f, Hero_Banner_Url: url }));
-                            toast.success('Hero banner uploaded');
+                            const b64 = await fileToBase64(file);
+                            setForm((f) => ({ ...f, Hero_Banner_Url: b64 }));
+                            toast.success('Hero banner selected');
                           } catch (err: any) {
-                            toast.error(err?.message || 'Upload failed');
+                            toast.error(err?.message || 'Failed to read file');
                           } finally {
                             setUploadingMedia(false);
                           }
                         }}
                       />
                     </label>
+                    {form.Hero_Banner_Url && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 px-2 text-rose-500"
+                        onClick={() => setForm((f) => ({ ...f, Hero_Banner_Url: '' }))}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -1039,7 +1109,7 @@ export default function ExtensionCatalogPage() {
 
                 <div className="md:col-span-2 space-y-2">
                   <div className="flex items-center justify-between">
-                    <Label>Screenshots ({form.Screenshots.length})</Label>
+                    <Label>Screenshots (Images) ({form.Screenshots.length})</Label>
                     <Button
                       type="button"
                       variant="outline"
@@ -1079,20 +1149,25 @@ export default function ExtensionCatalogPage() {
                           }))
                         }
                       />
-                      <Input
-                        className="sm:col-span-4 h-8 text-xs"
-                        placeholder="Image URL"
-                        value={sc.image_url || ''}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, image_url: e.target.value } : s)),
-                          }))
-                        }
-                      />
+                      <div className="sm:col-span-4 flex items-center gap-2">
+                        {sc.image_url ? (
+                          <img
+                            src={sc.image_url}
+                            alt={sc.title || `Screenshot ${idx + 1}`}
+                            className="h-8 w-12 rounded object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="h-8 w-12 rounded bg-slate-200/70 flex items-center justify-center text-[10px] text-slate-500 shrink-0">
+                            None
+                          </div>
+                        )}
+                        <span className="text-[11px] text-slate-500 truncate">
+                          {sc.image_url ? 'Image uploaded' : 'No file selected'}
+                        </span>
+                      </div>
                       <div className="sm:col-span-2 flex items-center justify-end gap-1">
-                        <label className="inline-flex items-center px-2 h-8 rounded-md border bg-white text-[11px] font-semibold cursor-pointer hover:bg-slate-50">
-                          <Upload className="h-3 w-3" />
+                        <label className="inline-flex items-center gap-1 px-2.5 h-8 rounded-md border bg-white text-[11px] font-semibold cursor-pointer hover:bg-slate-50">
+                          <Upload className="h-3 w-3" /> {sc.image_url ? 'Replace' : 'Choose'}
                           <input
                             type="file"
                             accept="image/*"
@@ -1102,14 +1177,14 @@ export default function ExtensionCatalogPage() {
                               if (!file) return;
                               setUploadingMedia(true);
                               try {
-                                const url = await uploadExtensionMedia(file);
+                                const b64 = await fileToBase64(file);
                                 setForm((f) => ({
                                   ...f,
-                                  Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, image_url: url } : s)),
+                                  Screenshots: f.Screenshots.map((s, i) => (i === idx ? { ...s, image_url: b64 } : s)),
                                 }));
-                                toast.success('Screenshot uploaded');
+                                toast.success('Screenshot selected');
                               } catch (err: any) {
-                                toast.error(err?.message || 'Upload failed');
+                                toast.error(err?.message || 'Failed to read file');
                               } finally {
                                 setUploadingMedia(false);
                               }

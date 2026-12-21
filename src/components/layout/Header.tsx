@@ -129,6 +129,12 @@ export function Header() {
       else if (pathname.includes('/compatibility')) pageTitle = 'Product Compatibility';
       return { parent: 'Add-on Marketplace', current: pageTitle };
     }
+    if (pathname.includes('/extension-marketplace')) {
+      let pageTitle = 'Extension Master';
+      if (pathname.includes('/pricing')) pageTitle = 'Extension Pricing';
+      else if (pathname.includes('/purchases')) pageTitle = 'Extension Purchases';
+      return { parent: 'Extension Marketplace', current: pageTitle };
+    }
     if (pathname.startsWith('/growth/')) {
       const slug = pathname.split('/')[2] || '';
       const titles: Record<string, string> = {

@@ -24,6 +24,7 @@ async function superAdminFetch<T = any>(path: string, options?: RequestInit): Pr
 }
 
 export interface ExtensionPricingSummary {
+  Is_Free?: boolean;
   Currency_Code: string;
   Monthly_Price: number;
   Annual_Price: number;
@@ -73,6 +74,7 @@ export interface ProjectExtensionComponentRecord {
   Data_Safety_Items?: string[] | null;
   Average_Rating?: number | null;
   Total_Reviews?: number | null;
+  Is_Free?: boolean;
   Monthly_Price: string | number;
   Annual_Price: string | number;
   Annual_Free_Months: number;
@@ -410,27 +412,58 @@ export interface ExtensionReviewListResponse {
   Data: ExtensionReviewRecord[];
 }
 
-export async function uploadExtensionMedia(file: File): Promise<string> {
+export async function uploadExtensionMedia(
+  file: File,
+  role: 'icon' | 'banner' | 'screenshot' | 'media' = 'media'
+): Promise<string> {
   const token =
     typeof window !== 'undefined'
       ? localStorage.getItem('token') || localStorage.getItem('accesstoken') || localStorage.getItem('access_token')
       : null;
-  const form = new FormData();
-  form.append('file', file);
-  const headers: Record<string, string> = {};
+  const baseApiUrl = BASE_URL.replace(/\/+$/, '');
+  const authHeaders: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
   if (token && token !== 'null' && token !== 'undefined') {
-    headers['Authorization'] = `Bearer ${token}`;
+    authHeaders['Authorization'] = `Bearer ${token}`;
   }
-  const res = await fetch(`${BASE_URL.replace(/\/+$/, '')}/superadmin/ExtensionMediaUpload/`, {
+
+  // Step 1: Request Cloudflare R2 presigned PUT URL
+  const initRes = await fetch(`${baseApiUrl}/superadmin/ExtensionMediaUpload/`, {
     method: 'POST',
-    headers,
-    body: form,
+    headers: authHeaders,
+    body: JSON.stringify({
+      File_Name: file.name,
+      File_Size: file.size,
+      Media_Role: role,
+    }),
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json?.Status === 'Failed' || !json?.url) {
-    throw new Error(json?.Message || `Upload failed (${res.status})`);
+  const initJson = await initRes.json().catch(() => ({}));
+  if (!initRes.ok || initJson?.Status === 'Failed' || !initJson?.Upload_URL || !initJson?.Key) {
+    throw new Error(initJson?.Message || `Upload initialization failed (${initRes.status})`);
   }
-  return json.url;
+
+  // Step 2: PUT file directly to Cloudflare R2
+  const putRes = await fetch(initJson.Upload_URL, {
+    method: initJson.Upload_Method || 'PUT',
+    headers: initJson.Upload_Headers || { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  if (!putRes.ok) {
+    throw new Error(`Direct R2 upload failed (${putRes.status})`);
+  }
+
+  // Step 3: Verify upload with backend and retrieve signed R2 URL
+  const finishRes = await fetch(`${baseApiUrl}/superadmin/ExtensionMediaDirectUploadFinish/`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ Key: initJson.Key }),
+  });
+  const finishJson = await finishRes.json().catch(() => ({}));
+  if (!finishRes.ok || finishJson?.Status === 'Failed' || !finishJson?.url) {
+    throw new Error(finishJson?.Message || `Upload verification failed (${finishRes.status})`);
+  }
+  return finishJson.url;
 }
 
 export async function listExtensionReviews(params?: {

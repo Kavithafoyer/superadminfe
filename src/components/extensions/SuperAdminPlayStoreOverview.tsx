@@ -50,6 +50,10 @@ export interface PlayStoreOverviewData {
   Offer_Title?: string | null;
 }
 
+function isVideoMediaUrl(url?: string | null) {
+  return Boolean(url && /\.(mp4|webm|mov|m4v|ogg)(\?|$)/i.test(url));
+}
+
 function symFor(code?: string) {
   if (code === 'USD') return '$';
   if (code === 'EUR') return '€';
@@ -118,11 +122,22 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
       <div className="relative bg-[#202124] text-white overflow-hidden">
         {data.Hero_Banner_Url && (
           <div className="hidden md:block absolute right-0 top-0 bottom-0 w-[52%] pointer-events-none opacity-55">
-            <img
-              src={data.Hero_Banner_Url}
-              alt={data.Component_Name}
-              className="h-full w-full object-cover"
-            />
+            {isVideoMediaUrl(data.Hero_Banner_Url) ? (
+              <video
+                src={data.Hero_Banner_Url}
+                autoPlay
+                muted
+                loop
+                playsInline
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <img
+                src={data.Hero_Banner_Url}
+                alt={data.Component_Name}
+                className="h-full w-full object-cover"
+              />
+            )}
             <div
               className="absolute inset-0"
               style={{
@@ -150,7 +165,18 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
           <div className="flex flex-wrap items-center gap-5">
             <div className="h-14 w-14 rounded-xl bg-[#6222cc] flex items-center justify-center shrink-0 overflow-hidden border border-white/15">
               {data.Icon_Url ? (
-                <img src={data.Icon_Url} alt={data.Component_Name} className="h-full w-full object-cover" />
+                isVideoMediaUrl(data.Icon_Url) ? (
+                  <video
+                    src={data.Icon_Url}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <img src={data.Icon_Url} alt={data.Component_Name} className="h-full w-full object-cover" />
+                )
               ) : (
                 <Puzzle className="h-7 w-7 text-white" />
               )}
@@ -238,11 +264,20 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
                     key={idx}
                     className="relative shrink-0 w-72 h-44 rounded-xl border border-slate-200 overflow-hidden bg-slate-900"
                   >
-                    <img
-                      src={sc.image_url}
-                      alt={sc.title || `Screenshot ${idx + 1}`}
-                      className="h-full w-full object-cover"
-                    />
+                    {isVideoMediaUrl(sc.image_url) ? (
+                      <video
+                        src={sc.image_url}
+                        controls
+                        playsInline
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={sc.image_url}
+                        alt={sc.title || `Screenshot ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 py-2 text-white">
                       <div className="text-xs font-semibold truncate">{sc.title || `Preview ${idx + 1}`}</div>
                       {sc.caption && <div className="text-[10px] text-slate-300 truncate">{sc.caption}</div>}

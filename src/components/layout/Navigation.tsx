@@ -271,14 +271,6 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Activations',
             path: '/purchase-activation/activations',
           },
-          {
-            label: 'Extension Purchases',
-            path: '/purchase-activation/extension-purchases',
-          },
-          {
-            label: 'Extension Catalog',
-            path: '/purchase-activation/extensions',
-          },
         ],
       },
       {
@@ -349,6 +341,25 @@ export const getMenuGroups = (): MenuSection[] => [
           {
             label: 'Price History',
             path: '/addon-marketplace/price-history',
+          },
+        ],
+      },
+      {
+        icon: Puzzle,
+        label: 'Extension Marketplace',
+        path: '/extension-marketplace/master',
+        subItems: [
+          {
+            label: 'Extension Master',
+            path: '/extension-marketplace/master',
+          },
+          {
+            label: 'Extension Pricing',
+            path: '/extension-marketplace/pricing',
+          },
+          {
+            label: 'Extension Purchases',
+            path: '/extension-marketplace/purchases',
           },
         ],
       },
