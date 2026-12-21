@@ -200,12 +200,35 @@ export const platformConfigApi = {
     fetchFromApi('useradmin/CRMorganizationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
 
   // 12. Module Configuration
-  getModuleMasters: (params?: { Product_Id?: number | string; product?: string }) => {
+  getModuleMasters: async (params?: { Product_Id?: number | string; product?: string }) => {
     const qs = new URLSearchParams();
     if (params?.Product_Id !== undefined && params.Product_Id !== '') qs.set('Product_Id', String(params.Product_Id));
     if (params?.product) qs.set('product', params.product);
     const query = qs.toString();
-    return fetchFromApi(`superadmin/ModuleMasterlistwithoutpaginaton/${query ? `?${query}` : ''}`);
+    if (query) {
+      return fetchFromApi(`superadmin/ModuleMasterlistwithoutpaginaton/?${query}`);
+    }
+    try {
+      const prodsRes = await fetchFromApi('superadmin/ProductMasterCRUD/');
+      const prods = Array.isArray(prodsRes) ? prodsRes : (prodsRes?.results || prodsRes?.data || []);
+      const ids = prods.map((p: any) => p?.id).filter((id: any) => id != null);
+      if (ids.length > 0) {
+        const settled = await Promise.allSettled(
+          ids.map((id: any) => fetchFromApi(`superadmin/ModuleMasterlistwithoutpaginaton/?Product_Id=${id}`))
+        );
+        const merged: any[] = [];
+        for (const s of settled) {
+          if (s.status === 'fulfilled') {
+            const list = Array.isArray(s.value) ? s.value : (s.value?.results || s.value?.data || []);
+            if (Array.isArray(list)) merged.push(...list);
+          }
+        }
+        if (merged.length > 0) return merged;
+      }
+    } catch {
+      // fall through to unfiltered call
+    }
+    return fetchFromApi('superadmin/ModuleMasterlistwithoutpaginaton/');
   },
   createModuleMaster: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/ModuleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),

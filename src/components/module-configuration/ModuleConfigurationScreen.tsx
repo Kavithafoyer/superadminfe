@@ -88,7 +88,7 @@ export function ModuleConfigurationScreen() {
   const { data: productMasterList = [] } = useGetProductMasterListQuery();
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
-  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [viewMode, setViewMode] = useState<"table" | "split">("table");
   const [selectedId, setSelectedId] = useState<string>("");
   const [detailTab, setDetailTab] = useState<
@@ -106,15 +106,21 @@ export function ModuleConfigurationScreen() {
     let active = true;
     (async () => {
       try {
-        const tenantIdParam = selectedTenant === "ALL" ? undefined : selectedTenant;
-        const [res, featRes, roleRes, globalSysRes, tenantSysRes] = await Promise.all([
+        const tenantIdParam = selectedTenantId ?? undefined;
+        const [resSettled, featSettled, roleSettled, globalSysSettled, tenantSysSettled] = await Promise.allSettled([
           platformConfigApi.getModuleMasters(),
-          platformConfigApi.getProductFeatures().catch(() => []),
-          platformConfigApi.getRolesMaster(tenantIdParam).catch(() => []),
-          platformConfigApi.getSystemParameterSetting().catch(() => null),
-          tenantIdParam ? platformConfigApi.getSystemParameterSetting(tenantIdParam).catch(() => null) : Promise.resolve(null),
+          platformConfigApi.getProductFeatures(),
+          platformConfigApi.getRolesMaster(tenantIdParam),
+          platformConfigApi.getSystemParameterSetting(),
+          tenantIdParam ? platformConfigApi.getSystemParameterSetting(tenantIdParam) : Promise.resolve(null),
         ]);
         if (!active) return;
+
+        const res = resSettled.status === "fulfilled" ? resSettled.value : [];
+        const featRes = featSettled.status === "fulfilled" ? featSettled.value : [];
+        const roleRes = roleSettled.status === "fulfilled" ? roleSettled.value : [];
+        const globalSysRes = globalSysSettled.status === "fulfilled" ? globalSysSettled.value : null;
+        const tenantSysRes = tenantSysSettled.status === "fulfilled" ? tenantSysSettled.value : null;
 
         const featList = Array.isArray(featRes) ? featRes : (featRes?.results || featRes?.data || []);
         const allFeatureNames = Array.from(
@@ -230,7 +236,7 @@ export function ModuleConfigurationScreen() {
     return () => {
       active = false;
     };
-  }, [selectedTenant]);
+  }, [selectedTenantId]);
 
   const filteredModules = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -291,7 +297,7 @@ export function ModuleConfigurationScreen() {
   const handleSaveDraft = async () => {
     if (!draft) return;
     try {
-      const isGlobal = selectedTenant === "ALL";
+      const isGlobal = selectedTenantId === null;
       if (isGlobal) {
         await platformConfigApi.updateModuleMaster({
           id: Number(draft.id),
@@ -330,7 +336,7 @@ export function ModuleConfigurationScreen() {
       };
       const nextCfg = { ...tenantSysConfig, module_overrides: nextOverrides };
       await platformConfigApi.saveSystemParameterSetting({
-        Tenant_Id: isGlobal ? null : Number(selectedTenant),
+        Tenant_Id: isGlobal ? null : selectedTenantId,
         Config_JSON: nextCfg,
       });
       setTenantSysConfig(nextCfg);
