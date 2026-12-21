@@ -37,6 +37,10 @@ import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
+  useDeleteTenantLifecycleMutation,
+  useGetTenantLifecycleListQuery,
+} from "@/service/api/superAdminService";
+import {
   INITIAL_TENANTS,
   TENANT_SETTINGS_STORAGE_KEY,
   TenantSettingsItem,
@@ -56,8 +60,18 @@ const PLATFORM_TABS = [
 
 const DEFAULTS_KEY = "pegatto_tenant_defaults_v1";
 
-export function TenantSettingsScreen() {
+export function TenantSettingsScreen({
+  apiMode = "platform-config",
+  addPath,
+}: {
+  apiMode?: "platform-config" | "tenant-management";
+  addPath?: string;
+} = {}) {
   const router = useRouter();
+  const isLifecycleMode = apiMode === "tenant-management";
+  const targetAddPath = addPath || (isLifecycleMode ? "/tenant-management/create" : "/tenant-settings/add");
+  const { data: lifecycleRes, refetch: refetchLifecycle } = useGetTenantLifecycleListQuery({}, { skip: !isLifecycleMode });
+  const [deleteLifecycleTenant] = useDeleteTenantLifecycleMutation();
   const { tenants: tenantList, selectedTenant: selectedTenantScope, setSelectedTenant: setSelectedTenantScope } = usePlatformTenants();
   const [view, setView] = useState<"list" | "defaults">("list");
   const [tenants, setTenants] = useState<TenantSettingsItem[]>([]);
@@ -94,6 +108,41 @@ export function TenantSettingsScreen() {
   });
 
   useEffect(() => {
+    if (isLifecycleMode) {
+      const raw = Array.isArray(lifecycleRes?.data) ? lifecycleRes.data : [];
+      const mapped: TenantSettingsItem[] = raw.map((t: any) => ({
+        ...INITIAL_TENANTS[0],
+        id: String(t.id),
+        tenantName: t.tenant_name || "",
+        tenantId: t.tenant_code || `TEN-${t.id}`,
+        domain: t.domain || t.subdomain || "",
+        industry: t.custom_settings?.industry || t.product_name || "",
+        orgType: t.custom_settings?.org_type || "Company",
+        address: t.custom_settings?.address || "",
+        city: t.custom_settings?.city || "",
+        state: t.custom_settings?.state || "",
+        country: t.custom_settings?.country || "India",
+        pinCode: t.custom_settings?.pin_code || "",
+        plan: t.plan_name || "Standard",
+        billingCycle: t.custom_settings?.billing_cycle || "Yearly (Save 20%)",
+        maxUsers: Number(t.total_seats ?? t.active_users ?? 0),
+        storageGb: Number(t.storage_gb ?? 0),
+        storageLimit: `${t.storage_gb ?? 0} GB`,
+        maxProducts: Number(t.custom_settings?.max_products ?? 1),
+        maxAddons: Number(t.custom_settings?.max_addons ?? 0),
+        modules: Array.isArray(t.custom_settings?.assigned_modules) ? t.custom_settings.assigned_modules : [],
+        adminName: t.primary_contact_name || t.account_name || "",
+        adminEmail: t.primary_contact_email || "",
+        adminMobile: t.primary_contact_phone || "",
+        primaryColor: t.custom_settings?.primary_color || "#6222cc",
+        secondaryColor: t.custom_settings?.secondary_color || "#e9d8ff",
+        theme: t.custom_settings?.theme || "Light",
+        status: (["Active", "Trial", "Suspended", "Draft"].includes(t.status) ? t.status : "Active") as TenantSettingsItem["status"],
+      }));
+      setTenants(mapped);
+      return;
+    }
+
     let active = true;
     const loadTenants = async () => {
       try {
@@ -153,7 +202,7 @@ export function TenantSettingsScreen() {
   return () => {
       active = false;
     };
-  }, []);
+  }, [isLifecycleMode, lifecycleRes]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -187,13 +236,16 @@ export function TenantSettingsScreen() {
 
   const handleDelete = async (id: string) => {
     try {
-      if (/^\d+$/.test(String(id))) {
+      if (isLifecycleMode) {
+        await deleteLifecycleTenant(id).unwrap();
+        await refetchLifecycle();
+      } else if (/^\d+$/.test(String(id))) {
         await platformConfigApi.deletePlatformTenant(id);
       }
       setTenants((prev) => prev.filter((t) => t.id !== id));
       toast.success("Tenant removed from database");
     } catch (err: any) {
-      toast.error(err?.message || "Failed to delete tenant");
+      toast.error(err?.data?.message || err?.message || "Failed to delete tenant");
     }
   };
 
@@ -390,7 +442,7 @@ export function TenantSettingsScreen() {
               </button>
               <button
                 type="button"
-                onClick={() => router.push("/tenant-settings/add")}
+                onClick={() => router.push(targetAddPath)}
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0]"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -458,7 +510,7 @@ export function TenantSettingsScreen() {
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => router.push("/tenant-settings/add")}
+                            onClick={() => router.push(targetAddPath)}
                             className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
                           >
                             <Pencil className="h-3.5 w-3.5" />

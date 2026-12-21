@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Settings,
@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { TENANT_SCOPE_OPTIONS, type SchedulerTabId } from './types';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
+import type { SchedulerTabId } from './types';
 
 const SCHEDULER_TABS: {
   id: SchedulerTabId;
@@ -54,7 +55,7 @@ export function SchedulerShell({
   onSave?: () => void;
 }) {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
 
   return (
     <div className="space-y-6">
@@ -79,9 +80,9 @@ export function SchedulerShell({
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>

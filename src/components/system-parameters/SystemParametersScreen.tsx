@@ -105,22 +105,42 @@ export function SystemParametersScreen() {
   // Email Templates modal
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
   const [settingId, setSettingId] = useState<number | null>(null);
+  const [rawConfigJson, setRawConfigJson] = useState<Record<string, any>>({});
+
+  const extractSysRow = (res: any) =>
+    Array.isArray(res)
+      ? res[0]
+      : Array.isArray(res?.data)
+      ? res.data[0]
+      : Array.isArray(res?.results)
+      ? res.results[0]
+      : res?.data ?? res;
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
         const res = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
-        if (!active || !res) return;
-        setSettingId(res.id ?? null);
+        const row = extractSysRow(res);
+        if (!active) return;
+        setSettingId(row?.id ?? null);
+        const rawCfg =
+          row?.Config_JSON && typeof row.Config_JSON === 'object' ? row.Config_JSON : {};
+        setRawConfigJson(rawCfg);
         const parsed =
-          res.Config_JSON && Object.keys(res.Config_JSON).length > 0
-            ? ({ ...DEFAULT_SYSTEM_PARAMETERS, ...res.Config_JSON } as SystemParametersConfig)
+          rawCfg && Object.keys(rawCfg).length > 0
+            ? ({ ...DEFAULT_SYSTEM_PARAMETERS, ...rawCfg } as SystemParametersConfig)
             : DEFAULT_SYSTEM_PARAMETERS;
         setSavedConfig(parsed);
         setConfig(parsed);
       } catch (err) {
         console.warn('Failed to load system parameters:', err);
+        if (active) {
+          setSettingId(null);
+          setRawConfigJson({});
+          setSavedConfig(DEFAULT_SYSTEM_PARAMETERS);
+          setConfig(DEFAULT_SYSTEM_PARAMETERS);
+        }
       }
     })();
     return () => {
@@ -147,11 +167,26 @@ export function SystemParametersScreen() {
 
   const handleSave = async () => {
     try {
-      await platformConfigApi.saveSystemParameterSetting({
-        ...(settingId ? { id: settingId } : {}),
-        Tenant_Id: selectedTenantId,
-        Config_JSON: config,
+      const latestRes = await platformConfigApi
+        .getSystemParameterSetting(selectedTenantId ?? undefined)
+        .catch(() => null);
+      const latestRow = extractSysRow(latestRes);
+      const latestRawCfg =
+        latestRow?.Config_JSON && typeof latestRow.Config_JSON === 'object'
+          ? latestRow.Config_JSON
+          : rawConfigJson;
+      const mergedConfig = {
+        ...latestRawCfg,
+        ...config,
+      };
+      const saved = await platformConfigApi.saveSystemParameterSetting({
+        ...(latestRow?.id ?? settingId ? { id: latestRow?.id ?? settingId } : {}),
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: mergedConfig,
       });
+      const savedRow = extractSysRow(saved);
+      setSettingId(savedRow?.id ?? latestRow?.id ?? settingId ?? null);
+      setRawConfigJson(mergedConfig);
       setSavedConfig(config);
       toast.success(`System parameters saved to database for ${selectedTenantLabel}`);
     } catch (err: any) {

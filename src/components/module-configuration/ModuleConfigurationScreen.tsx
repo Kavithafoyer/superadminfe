@@ -41,8 +41,8 @@ import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import { useGetProductMasterListQuery } from "@/service/api/superAdminService";
 import {
-  AVAILABLE_FEATURES_LIST,
   ModuleItem,
   WORKFLOW_OPTIONS,
 } from "./types";
@@ -85,6 +85,7 @@ export function ModuleIconBadge({
 
 export function ModuleConfigurationScreen() {
   const router = useRouter();
+  const { data: productMasterList = [] } = useGetProductMasterListQuery();
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
@@ -97,15 +98,55 @@ export function ModuleConfigurationScreen() {
   const [statusFilter, setStatusFilter] = useState<"ALL" | "Active" | "Inactive">("ALL");
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const [draft, setDraft] = useState<ModuleItem | null>(null);
+  const [dbFeatures, setDbFeatures] = useState<string[]>([]);
+  const [dbRoles, setDbRoles] = useState<string[]>([]);
+  const [tenantSysConfig, setTenantSysConfig] = useState<Record<string, any>>({});
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await platformConfigApi.getModuleMasters();
+        const tenantIdParam = selectedTenant === "ALL" ? undefined : selectedTenant;
+        const [res, featRes, roleRes, globalSysRes, tenantSysRes] = await Promise.all([
+          platformConfigApi.getModuleMasters(),
+          platformConfigApi.getProductFeatures().catch(() => []),
+          platformConfigApi.getRolesMaster(tenantIdParam).catch(() => []),
+          platformConfigApi.getSystemParameterSetting().catch(() => null),
+          tenantIdParam ? platformConfigApi.getSystemParameterSetting(tenantIdParam).catch(() => null) : Promise.resolve(null),
+        ]);
         if (!active) return;
+
+        const featList = Array.isArray(featRes) ? featRes : (featRes?.results || featRes?.data || []);
+        const allFeatureNames = Array.from(
+          new Set(
+            featList
+              .map((f: any) => String(f?.Feature_Name || f?.name || "").trim())
+              .filter(Boolean)
+          )
+        ) as string[];
+        setDbFeatures(allFeatureNames);
+
+        const roleList = Array.isArray(roleRes) ? roleRes : (roleRes?.results || roleRes?.data || []);
+        const allRoleNames = Array.from(
+          new Set(
+            roleList
+              .map((r: any) => String(r?.Role_Name || r?.RoleName || r?.name || "").trim())
+              .filter(Boolean)
+          )
+        ) as string[];
+        setDbRoles(allRoleNames);
+
+        const globalCfg = globalSysRes?.Config_JSON || globalSysRes?.data?.Config_JSON || {};
+        const tenantCfg = tenantSysRes?.Config_JSON || tenantSysRes?.data?.Config_JSON || {};
+        const activeSysCfg = tenantIdParam ? tenantCfg : globalCfg;
+        setTenantSysConfig(activeSysCfg);
+
+        const globalOverrides: Record<string, any> = globalCfg?.module_overrides || {};
+        const tenantOverrides: Record<string, any> = tenantCfg?.module_overrides || {};
+
         const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
         const mapped: ModuleItem[] = list.map((m: any, idx: number) => {
+          const id = String(m.id ?? m.ModuleMasterId ?? idx);
           const name = m.Module_name || m.Module_Name || m.name || `Module ${idx + 1}`;
           const lower = String(name).toLowerCase();
           const iconKey: ModuleItem["iconKey"] = lower.includes("edu")
@@ -119,30 +160,60 @@ export function ModuleConfigurationScreen() {
                   : lower.includes("real")
                     ? "realestate"
                     : "crm";
+          const dbFeatureNames = Array.isArray(m.features)
+            ? m.features
+                .map((f: any) => String(f?.Feature_Name || f?.name || "").trim())
+                .filter(Boolean)
+            : [];
+          const prodId =
+            typeof m.Product_Id === "object" && m.Product_Id !== null
+              ? m.Product_Id.id
+              : m.Product_Id;
+          const prodName =
+            m.product_name ||
+            (typeof m.Product_Id === "object" && m.Product_Id !== null
+              ? m.Product_Id.Product_Name
+              : "") ||
+            "";
+          const ov = {
+            ...(globalOverrides[id] || globalOverrides[name] || {}),
+            ...(tenantIdParam ? (tenantOverrides[id] || tenantOverrides[name] || {}) : {}),
+          };
+          const baseStatus = m.Is_Active === false || m.Status === "Inactive" ? "Inactive" : "Active";
           return {
-            id: String(m.id ?? m.ModuleMasterId ?? idx),
+            id,
             name,
             code: m.Module_Code || m.ModuleMasterId || `MOD-${idx + 1}`,
+            productId: prodId ?? "",
+            productName: String(prodName).trim(),
             description: m.Description || m.Module_Description || `${name} (${m.organization_name || "Platform"})`,
-            status: m.Is_Active === false || m.Status === "Inactive" ? "Inactive" : "Active",
-            featuresCount: Number(m.feature_count ?? (Array.isArray(m.submodules) ? m.submodules.length : 0)),
-            displayOrder: Number(m.Display_Order ?? idx + 1),
+            status: ov.status || baseStatus,
+            featuresCount: Number(
+              ov.selectedFeatures?.length ??
+                m.feature_count ??
+                (dbFeatureNames.length > 0 ? dbFeatureNames.length : (Array.isArray(m.submodules) ? m.submodules.length : 0))
+            ),
+            displayOrder: Number(ov.displayOrder ?? m.Display_Order ?? idx + 1),
             iconKey,
-            accentColor: "#6222cc",
-            enableForNewTenants: true,
-            showInMainMenu: true,
-            allowCustomization: true,
-            includeInTrialPlan: true,
-            allowDataImportExport: true,
-            defaultWorkflow: WORKFLOW_OPTIONS[0] || "Standard",
-            parentModule: "None",
-            integrationRequired: "None",
-            apiAccess: true,
-            auditLogging: true,
-            dataRetentionDays: 365,
-            version: "1.0.0",
-            selectedFeatures: AVAILABLE_FEATURES_LIST.slice(0, Math.max(1, Number(m.feature_count ?? 1))),
-            rolesAccess: ["Super Admin", "Tenant Admin"],
+            accentColor: ov.accentColor || "#6222cc",
+            enableForNewTenants: ov.enableForNewTenants ?? true,
+            showInMainMenu: ov.showInMainMenu ?? true,
+            allowCustomization: ov.allowCustomization ?? true,
+            includeInTrialPlan: ov.includeInTrialPlan ?? true,
+            allowDataImportExport: ov.allowDataImportExport ?? true,
+            defaultWorkflow: ov.defaultWorkflow || WORKFLOW_OPTIONS[0] || "Standard",
+            parentModule: ov.parentModule || "None",
+            integrationRequired: ov.integrationRequired || "None",
+            apiAccess: ov.apiAccess ?? true,
+            auditLogging: ov.auditLogging ?? true,
+            dataRetentionDays: Number(ov.dataRetentionDays ?? 365),
+            version: ov.version || "1.0.0",
+            selectedFeatures: Array.isArray(ov.selectedFeatures) ? ov.selectedFeatures : dbFeatureNames,
+            rolesAccess: Array.isArray(ov.rolesAccess)
+              ? ov.rolesAccess
+              : allRoleNames.length > 0
+                ? allRoleNames.slice(0, 2)
+                : [],
           };
         });
         setModules(mapped);
@@ -159,7 +230,7 @@ export function ModuleConfigurationScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedTenant]);
 
   const filteredModules = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -220,15 +291,55 @@ export function ModuleConfigurationScreen() {
   const handleSaveDraft = async () => {
     if (!draft) return;
     try {
-      await platformConfigApi.updateModuleMaster({
-        id: Number(draft.id),
-        Module_name: draft.name,
-        Module_Code: draft.code,
-        Description: draft.description,
-        Is_Active: draft.status === "Active",
+      const isGlobal = selectedTenant === "ALL";
+      if (isGlobal) {
+        await platformConfigApi.updateModuleMaster({
+          id: Number(draft.id),
+          Module_name: draft.name,
+          Module_Code: draft.code,
+          Description: draft.description,
+          Is_Active: draft.status === "Active",
+          ...(draft.productId ? { Product_Id: Number(draft.productId) } : { Product_Id: null }),
+        });
+      }
+
+      const existingOverrides = tenantSysConfig?.module_overrides || {};
+      const nextOverrides = {
+        ...existingOverrides,
+        [draft.id]: {
+          name: draft.name,
+          code: draft.code,
+          status: draft.status,
+          displayOrder: draft.displayOrder,
+          accentColor: draft.accentColor,
+          enableForNewTenants: draft.enableForNewTenants,
+          showInMainMenu: draft.showInMainMenu,
+          allowCustomization: draft.allowCustomization,
+          includeInTrialPlan: draft.includeInTrialPlan,
+          allowDataImportExport: draft.allowDataImportExport,
+          defaultWorkflow: draft.defaultWorkflow,
+          parentModule: draft.parentModule,
+          integrationRequired: draft.integrationRequired,
+          apiAccess: draft.apiAccess,
+          auditLogging: draft.auditLogging,
+          dataRetentionDays: draft.dataRetentionDays,
+          version: draft.version,
+          selectedFeatures: draft.selectedFeatures,
+          rolesAccess: draft.rolesAccess,
+        },
+      };
+      const nextCfg = { ...tenantSysConfig, module_overrides: nextOverrides };
+      await platformConfigApi.saveSystemParameterSetting({
+        Tenant_Id: isGlobal ? null : Number(selectedTenant),
+        Config_JSON: nextCfg,
       });
-      setModules((prev) => prev.map((m) => (m.id === draft.id ? draft : m)));
-      toast.success(`Saved changes to "${draft.name}" in database`);
+      setTenantSysConfig(nextCfg);
+      setModules((prev) => prev.map((m) => (m.id === draft.id ? { ...draft, featuresCount: draft.selectedFeatures.length } : m)));
+      toast.success(
+        isGlobal
+          ? `Saved global configuration for "${draft.name}" in database`
+          : `Saved tenant configuration for "${draft.name}" in database`
+      );
     } catch (err: any) {
       toast.error(err?.message || "Failed to save module changes");
     }
@@ -754,6 +865,36 @@ export function ModuleConfigurationScreen() {
                         className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
                       />
                     </div>
+                    <div className="sm:col-span-2">
+                      <label className="mb-1 block text-xs font-medium">Linked Product</label>
+                      <select
+                        value={String(draft.productId ?? "")}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const matched: any = Array.isArray(productMasterList)
+                            ? productMasterList.find((p: any) => String(p.id) === val)
+                            : undefined;
+                          setDraft({
+                            ...draft,
+                            productId: val,
+                            productName: matched?.Product_Name || matched?.product_name || matched?.name || "",
+                          });
+                        }}
+                        className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
+                      >
+                        <option value="">-- Unassigned (All Products) --</option>
+                        {Array.isArray(productMasterList) &&
+                          productMasterList.map((p: any) => {
+                            const pName = p.Product_Name || p.product_name || p.name || `Product ${p.id}`;
+                            const pCode = p.Product_Code || p.product_code || "";
+                            return (
+                              <option key={String(p.id)} value={String(p.id)}>
+                                {pCode ? `${pName} (${pCode})` : pName}
+                              </option>
+                            );
+                          })}
+                      </select>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -848,34 +989,40 @@ export function ModuleConfigurationScreen() {
                     </Link>
                   </div>
                   <div className="max-h-[260px] space-y-1.5 overflow-y-auto pr-1">
-                    {AVAILABLE_FEATURES_LIST.map((feat) => {
-                      const checked = draft.selectedFeatures.includes(feat);
-                      return (
-                        <label
-                          key={feat}
-                          className="flex cursor-pointer items-center justify-between rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted/40"
-                        >
-                          <span>{feat}</span>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setDraft((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      selectedFeatures: checked
-                                        ? prev.selectedFeatures.filter((f) => f !== feat)
-                                        : [...prev.selectedFeatures, feat],
-                                    }
-                                  : null
-                              )
-                            }
-                            className="h-3.5 w-3.5 accent-[#6222cc]"
-                          />
-                        </label>
-                      );
-                    })}
+                    {Array.from(new Set([...dbFeatures, ...draft.selectedFeatures])).length === 0 ? (
+                      <p className="py-4 text-center text-xs text-muted-foreground">
+                        No features found in database for this module.
+                      </p>
+                    ) : (
+                      Array.from(new Set([...dbFeatures, ...draft.selectedFeatures])).map((feat) => {
+                        const checked = draft.selectedFeatures.includes(feat);
+                        return (
+                          <label
+                            key={feat}
+                            className="flex cursor-pointer items-center justify-between rounded-lg border border-border px-3 py-2 text-xs hover:bg-muted/40"
+                          >
+                            <span>{feat}</span>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setDraft((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        selectedFeatures: checked
+                                          ? prev.selectedFeatures.filter((f) => f !== feat)
+                                          : [...prev.selectedFeatures, feat],
+                                      }
+                                    : null
+                                )
+                              }
+                              className="h-3.5 w-3.5 accent-[#6222cc]"
+                            />
+                          </label>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               )}
@@ -911,9 +1058,14 @@ export function ModuleConfigurationScreen() {
 
               {detailTab === "access" && (
                 <div className="mt-4 space-y-2">
-                  {["Tenant Admin", "Manager", "Sales Executive", "Counsellor", "HR Manager"].map(
-                    (role) => {
-                      const active = draft.rolesAccess.includes(role);
+                  {Array.from(new Set([...dbRoles, ...draft.rolesAccess])).length === 0 ? (
+                    <p className="py-4 text-center text-xs text-muted-foreground">
+                      No roles found in database for the selected scope.
+                    </p>
+                  ) : (
+                    Array.from(new Set([...dbRoles, ...draft.rolesAccess])).map(
+                      (role) => {
+                        const active = draft.rolesAccess.includes(role);
                       return (
                         <div
                           key={role}
@@ -938,7 +1090,7 @@ export function ModuleConfigurationScreen() {
                         </div>
                       );
                     }
-                  )}
+                  ))}
                 </div>
               )}
 

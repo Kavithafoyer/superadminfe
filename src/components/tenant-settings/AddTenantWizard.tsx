@@ -27,6 +27,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import {
+  useCreateTenantLifecycleMutation,
+  useGetProductMasterListQuery,
+} from "@/service/api/superAdminService";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 
 export const TENANT_SETTINGS_STORAGE_KEY = "pegatto_tenant_settings_v1";
@@ -70,8 +74,14 @@ export interface TenantSettingsItem {
   primaryColor: string;
   secondaryColor: string;
   theme: string;
+  logo?: string;
+  productName?: string;
+  cloudProvider?: string;
+  cloudRegion?: string;
+  dedicatedDb?: boolean;
+  autoSuspension?: boolean;
   validTill?: string;
-  status: "Active" | "Trial" | "Suspended" | "Draft";
+  status: "Active" | "Onboarding" | "Trial" | "Suspended" | "Draft";
 }
 
 export const INITIAL_TENANTS: TenantSettingsItem[] = [
@@ -296,20 +306,45 @@ const MODULE_FEATURES = [
   "API Access",
 ];
 
-export function AddTenantWizard() {
+export function AddTenantWizard({
+  apiMode = "platform-config",
+  backPath,
+}: {
+  apiMode?: "platform-config" | "tenant-management";
+  backPath?: string;
+} = {}) {
   const router = useRouter();
+  const isLifecycleMode = apiMode === "tenant-management";
+  const targetBackPath = backPath || (isLifecycleMode ? "/tenant-management/all" : "/tenant-settings");
+  const [createLifecycleTenant] = useCreateTenantLifecycleMutation();
+  const { data: productMasterList = [] } = useGetProductMasterListQuery();
   const [step, setStep] = useState(1);
   const [selectedTenantScope, setSelectedTenantScope] = useState("Foyer Technology Pvt. Ltd.");
+  const [moduleCards, setModuleCards] = useState<
+    Array<{
+      name: string;
+      desc: string;
+      productId?: string | number;
+      productName?: string;
+      features?: string[];
+    }>
+  >(MODULE_CARDS);
+  const [featureTabs, setFeatureTabs] = useState<string[]>(FEATURE_TABS);
+  const [planOptions, setPlanOptions] = useState(PLAN_OPTIONS);
+  const [planProductNames, setPlanProductNames] = useState<string[]>([]);
+  const [moduleFeaturesByTab, setModuleFeaturesByTab] = useState<Record<string, string[]>>({});
   const [activeFeatureTab, setActiveFeatureTab] = useState("CRM");
-  const [enabledFeatures, setEnabledFeatures] = useState<string[]>([
-    "Lead Management",
-    "Contact Management",
-    "Sales Pipeline",
-    "Marketing & Campaigns",
-    "Task & Activity Management",
-    "Service / Ticket Management",
-    "Reports & Dashboards",
-  ]);
+  const [moduleFeaturesMap, setModuleFeaturesMap] = useState<Record<string, string[]>>({
+    CRM: [
+      "Lead Management",
+      "Contact Management",
+      "Sales Pipeline",
+      "Marketing & Campaigns",
+      "Task & Activity Management",
+      "Service / Ticket Management",
+      "Reports & Dashboards",
+    ],
+  });
 
   const [form, setForm] = useState<TenantSettingsItem>({
     ...INITIAL_TENANTS[0],
@@ -320,15 +355,162 @@ export function AddTenantWizard() {
     address: "",
     city: "",
     state: "",
+    country: "India (IST UTC+5:30)",
     pinCode: "",
     adminName: "",
     adminEmail: "",
     adminMobile: "",
     modules: [],
+    logo: "",
+    productName: "Pegatto CRM",
+    cloudProvider: "AWS (Amazon Web Services)",
+    cloudRegion: "ap-south-1 (Mumbai)",
+    dedicatedDb: false,
+    autoSuspension: true,
+    status: "Active",
   });
 
   useEffect(() => {
-    const p = PLAN_OPTIONS.find((x) => x.name === form.plan);
+    let active = true;
+    (async () => {
+      try {
+        const [modRes, planRes, roleRes] = await Promise.all([
+          platformConfigApi.getModuleMasters().catch(() => null),
+          platformConfigApi.getSubscriptionPlans().catch(() => null),
+          platformConfigApi.getRolesMaster().catch(() => null),
+        ]);
+        if (!active) return;
+
+        const modList = Array.isArray(modRes) ? modRes : (modRes?.results || modRes?.data || []);
+        if (Array.isArray(modList) && modList.length > 0) {
+          const seenMods = new Set<string>();
+          const mappedMods: Array<{
+            name: string;
+            desc: string;
+            productId?: string | number;
+            productName?: string;
+            features?: string[];
+          }> = [];
+          const initialFeaturesByTab: Record<string, string[]> = {};
+          modList
+            .filter((m: any) => m.Is_Active !== false && m.Status !== "Inactive")
+            .forEach((m: any, idx: number) => {
+              const name = String(m.Module_name || m.Module_Name || m.name || `Module ${idx + 1}`).trim();
+              const norm = name.toLowerCase();
+              if (!name || seenMods.has(norm)) return;
+              seenMods.add(norm);
+              const rawFeatures = Array.isArray(m.features)
+                ? m.features
+                    .map((f: any) => String(f?.Feature_Name || f?.name || "").trim())
+                    .filter(Boolean)
+                : [];
+              if (rawFeatures.length > 0) {
+                initialFeaturesByTab[name] = rawFeatures;
+              }
+              const prodId =
+                typeof m.Product_Id === "object" && m.Product_Id !== null
+                  ? m.Product_Id.id
+                  : m.Product_Id;
+              const prodName =
+                m.product_name ||
+                (typeof m.Product_Id === "object" && m.Product_Id !== null
+                  ? m.Product_Id.Product_Name
+                  : "") ||
+                m.Product_Name ||
+                m.Producttype ||
+                m.product ||
+                "";
+              mappedMods.push({
+                name,
+                desc: m.Description || m.Module_Description || m.organization_name || "Platform module",
+                productId: prodId ?? undefined,
+                productName: String(prodName).trim(),
+                features: rawFeatures,
+              });
+            });
+          if (mappedMods.length > 0) {
+            setModuleCards(mappedMods);
+            if (Object.keys(initialFeaturesByTab).length > 0) {
+              setModuleFeaturesByTab((prev) => ({ ...initialFeaturesByTab, ...prev }));
+            }
+            const tabs = mappedMods.map((m) => m.name);
+            setFeatureTabs(tabs);
+            setActiveFeatureTab((prev) => (tabs.includes(prev) ? prev : tabs[0]));
+          }
+        }
+
+        const planList = Array.isArray(planRes) ? planRes : (planRes?.results || planRes?.data || []);
+        if (Array.isArray(planList) && planList.length > 0) {
+          const mappedPlans = planList
+            .filter((p: any) => p.Is_Active !== false && p.Status !== "Inactive")
+            .map((p: any, idx: number) => {
+              const name = p.Plan_Name || p.Plan_name || p.Edition || p.Description || `Plan ${idx + 1}`;
+              const priceNum = Number(p.Planmonth_price ?? p.Plan_price ?? 0);
+              const yearlyPrice = priceNum > 0 ? `₹ ${priceNum.toLocaleString("en-IN")} / mo` : "Custom";
+              return {
+                name,
+                subtitle: p.Description || p.product_name || "Subscription plan",
+                price: yearlyPrice,
+                effective: yearlyPrice,
+                users: Number(p.Max_Users ?? p.max_users ?? 100),
+                storageGb: Number(p.Storage_Limit_GB ?? p.storage_gb ?? 50),
+                products: Number(p.Max_Products ?? p.max_products ?? 6),
+                addons: Number(p.Max_Addons ?? p.max_addons ?? 15),
+                api: Number(p.API_Rate_Limit ?? 5000),
+                emails: Number(p.Email_Sends_Per_Month ?? 50000),
+                whatsapp: Number(p.WhatsApp_Messages_Per_Month ?? 10000),
+              };
+            });
+          if (mappedPlans.length > 0) {
+            setPlanOptions(mappedPlans);
+            const pNames = Array.from(
+              new Set(
+                planList
+                  .map((p: any) => String(p.product_name || "").trim())
+                  .filter(Boolean)
+              )
+            );
+            if (pNames.length > 0) setPlanProductNames(pNames);
+            setForm((prev) =>
+              mappedPlans.some((p: { name: string }) => p.name === prev.plan)
+                ? prev
+                : { ...prev, plan: mappedPlans[0].name }
+            );
+          }
+        }
+
+        const roleList = Array.isArray(roleRes) ? roleRes : (roleRes?.data || roleRes?.results || []);
+        if (Array.isArray(roleList) && roleList.length > 0) {
+          const mappedRoles = roleList
+            .filter((r: any) => r.Is_Active !== false)
+            .map((r: any, idx: number) => ({
+              role: r.Role_Name || r.name || `Role ${idx + 1}`,
+              description: r.Role_Description || "Configured platform role",
+              accessLevel:
+                String(r.Role_Name || "").toLowerCase().includes("admin")
+                  ? "Full Access"
+                  : String(r.Role_Name || "").toLowerCase().includes("manager")
+                    ? "Manage"
+                    : String(r.Role_Name || "").toLowerCase().includes("view")
+                      ? "View Only"
+                      : "Standard",
+              enabled: true,
+            }));
+          if (mappedRoles.length > 0) {
+            setForm((prev) => ({ ...prev, rolesAccess: mappedRoles }));
+          }
+        }
+      } catch {
+        // Keep safe defaults if any catalog endpoint is unavailable
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const p = planOptions.find((x) => x.name === form.plan);
     if (p) {
       setForm((prev) => ({
         ...prev,
@@ -354,7 +536,98 @@ export function AddTenantWizard() {
   };
 
   const selectedPlanObj =
-    PLAN_OPTIONS.find((p) => p.name === form.plan) ?? PLAN_OPTIONS[1];
+    planOptions.find((p) => p.name === form.plan) ?? planOptions[0] ?? PLAN_OPTIONS[1];
+
+  const selectedProductObj = Array.isArray(productMasterList)
+    ? productMasterList.find(
+        (p: any) =>
+          String(p?.Product_Name || p?.product_name || p?.name || "").trim().toLowerCase() ===
+          String(form.productName || "").trim().toLowerCase()
+      )
+    : undefined;
+
+  const selectedProductKeyword = String(form.productName || "")
+    .toLowerCase()
+    .replace(/^pegatto\s+/i, "")
+    .trim();
+
+  const productFilteredModules =
+    selectedProductObj?.id || selectedProductKeyword
+      ? moduleCards.filter((m) => {
+          if (selectedProductObj?.id && m.productId != null && String(m.productId) === String(selectedProductObj.id)) {
+            return true;
+          }
+          const p = (m.productName || "").toLowerCase();
+          const n = m.name.toLowerCase();
+          return Boolean(
+            selectedProductKeyword &&
+              ((p && (p.includes(selectedProductKeyword) || selectedProductKeyword.includes(p))) ||
+                n.includes(selectedProductKeyword))
+          );
+        })
+      : [];
+
+  const visibleModuleCards =
+    productFilteredModules.length > 0 ? productFilteredModules : moduleCards;
+
+  const visibleFeatureTabs =
+    form.modules.length > 0
+      ? form.modules
+      : visibleModuleCards.length > 0
+        ? visibleModuleCards.map((m) => m.name)
+        : featureTabs;
+
+  const activeTabForFeatures = visibleFeatureTabs.includes(activeFeatureTab)
+    ? activeFeatureTab
+    : visibleFeatureTabs[0] || activeFeatureTab;
+
+  useEffect(() => {
+    let active = true;
+    if (!activeTabForFeatures || moduleFeaturesByTab[activeTabForFeatures]) return;
+    (async () => {
+      try {
+        const res = await platformConfigApi
+          .getFeatureConfiguration({ Module_Name: activeTabForFeatures })
+          .catch(() => null);
+        if (!active || !res) return;
+        const rawList = Array.isArray(res) ? res : (res?.results || res?.data || res?.Features || []);
+        if (Array.isArray(rawList) && rawList.length > 0) {
+          const names = rawList
+            .map((f: any) => f.Feature_Name || f.feature_name || f.name || (typeof f === "string" ? f : ""))
+            .filter(Boolean);
+          if (names.length > 0) {
+            setModuleFeaturesByTab((prev) => ({ ...prev, [activeTabForFeatures]: names }));
+          }
+        }
+      } catch {
+        // Fallback to MODULE_FEATURES
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeTabForFeatures, moduleFeaturesByTab]);
+
+  const dynamicProductOptions = Array.from(
+    new Set([
+      ...(Array.isArray(productMasterList)
+        ? productMasterList
+            .map((p: any) => String(p?.Product_Name || p?.product_name || p?.name || "").trim())
+            .filter(Boolean)
+        : []),
+      ...planProductNames,
+      ...(productMasterList.length === 0 && planProductNames.length === 0
+        ? [
+            "Pegatto CRM",
+            "Pegatto Education",
+            "Pegatto IT",
+            "Pegatto Retail",
+            "Pegatto People",
+            "Pegatto Real Estate",
+          ]
+        : []),
+    ])
+  );
 
   const handleSave = async (asDraft = false) => {
     if (!form.tenantName.trim() || !form.adminEmail.trim()) {
@@ -362,36 +635,102 @@ export function AddTenantWizard() {
       return;
     }
     try {
-      await platformConfigApi.createPlatformTenant({
-        Tenant_Name: form.tenantName,
-        Tenant_Code: form.tenantId,
-        Domain_URL: form.domain,
-        Industry_Edition: form.industry,
-        Organization_Type: form.orgType,
-        Address: form.address,
-        City: form.city,
-        State: form.state,
-        Country: form.country,
-        PIN_Code: form.pinCode,
-        Admin_Name: form.adminName,
-        Admin_Email: form.adminEmail,
-        Admin_Mobile: form.adminMobile,
-        Plan_Name: form.plan,
-        Billing_Cycle: form.billingCycle,
-        Max_Users: form.maxUsers,
-        Storage_Limit_GB: form.storageGb,
-        Max_Products: form.maxProducts,
-        Max_Addons: form.maxAddons,
-        Module_Access: form.modules,
-        Branding_Primary_Color: form.primaryColor,
-        Branding_Secondary_Color: form.secondaryColor,
-        Branding_Theme: form.theme,
-        Current_Step: step,
-        Is_Draft: asDraft,
-        Status: asDraft ? "Draft" : "Active",
-      });
-    } catch {
-      // Fallback to localStorage if offline
+      if (isLifecycleMode) {
+        const cleanSubdomain =
+          form.domain.trim().replace(/^https?:\/\//i, "").split(".")[0] ||
+          form.tenantName.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+        await createLifecycleTenant({
+          tenant_name: form.tenantName.trim(),
+          tenant_code: form.tenantId.trim() || undefined,
+          product_name: form.productName || form.industry || "Pegatto CRM",
+          plan_name: form.plan || "Enterprise",
+          subdomain: cleanSubdomain,
+          status: asDraft ? "Draft" : (form.status || "Active"),
+          primary_contact_name: form.adminName.trim() || form.tenantName.trim(),
+          primary_contact_email: form.adminEmail.trim(),
+          primary_contact_phone: form.adminMobile.trim(),
+          custom_settings: {
+            tenant_code: form.tenantId,
+            industry: form.industry,
+            org_type: form.orgType,
+            address: form.address,
+            city: form.city,
+            state: form.state,
+            country: form.country,
+            pin_code: form.pinCode,
+            billing_cycle: form.billingCycle,
+            max_users: form.maxUsers,
+            storage_gb: form.storageGb,
+            max_products: form.maxProducts,
+            max_addons: form.maxAddons,
+            assigned_modules: form.modules,
+            module_features: moduleFeaturesMap,
+            roles_access: form.rolesAccess,
+            allow_user_creation: form.allowUserCreation,
+            allow_data_import_export: form.allowDataImportExport,
+            allow_api_access: form.allowApiAccess,
+            enable_sso: form.enableSso,
+            data_isolation: form.dataIsolation,
+            enable_audit_logs: form.enableAuditLogs,
+            auto_backup: form.autoBackup,
+            retention_days: form.retentionDays,
+            cloud_provider: form.cloudProvider || "AWS (Amazon Web Services)",
+            region: form.cloudRegion || "ap-south-1 (Mumbai)",
+            dedicated_db: Boolean(form.dedicatedDb),
+            auto_suspension: form.autoSuspension !== false,
+            primary_color: form.primaryColor,
+            secondary_color: form.secondaryColor,
+            theme: form.theme,
+            logo: form.logo || undefined,
+          },
+        }).unwrap();
+      } else {
+        await platformConfigApi.createPlatformTenant({
+          Tenant_Name: form.tenantName,
+          Tenant_Code: form.tenantId,
+          Domain_URL: form.domain,
+          Industry_Edition: form.industry,
+          Organization_Type: form.orgType,
+          Address: form.address,
+          City: form.city,
+          State: form.state,
+          Country: form.country,
+          PIN_Code: form.pinCode,
+          Admin_Name: form.adminName,
+          Admin_Email: form.adminEmail,
+          Admin_Mobile: form.adminMobile,
+          Plan_Name: form.plan,
+          Billing_Cycle: form.billingCycle,
+          Max_Users: form.maxUsers,
+          Storage_Limit_GB: form.storageGb,
+          Max_Products: form.maxProducts,
+          Max_Addons: form.maxAddons,
+          Module_Access: form.modules,
+          Module_Features: moduleFeaturesMap,
+          Roles_Access: form.rolesAccess,
+          Allow_User_Creation: form.allowUserCreation,
+          Allow_Data_Import_Export: form.allowDataImportExport,
+          Allow_API_Access: form.allowApiAccess,
+          Enable_SSO: form.enableSso,
+          Data_Isolation: form.dataIsolation,
+          Enable_Audit_Logs: form.enableAuditLogs,
+          Auto_Backup: form.autoBackup,
+          Retention_Days: form.retentionDays,
+          Branding_Primary_Color: form.primaryColor,
+          Branding_Secondary_Color: form.secondaryColor,
+          Branding_Theme: form.theme,
+          Logo: form.logo || undefined,
+          Current_Step: step,
+          Is_Draft: asDraft,
+          Status: asDraft ? "Draft" : "Active",
+        });
+      }
+    } catch (err: any) {
+      if (isLifecycleMode) {
+        toast.error(err?.data?.message || err?.message || "Failed to create tenant");
+        return;
+      }
+      // Fallback to localStorage if offline in platform-config mode
     }
     try {
       const raw = window.localStorage.getItem(TENANT_SETTINGS_STORAGE_KEY);
@@ -409,7 +748,7 @@ export function AddTenantWizard() {
     toast.success(
       asDraft ? `Saved "${form.tenantName}" as draft` : `Created tenant "${form.tenantName}"`
     );
-    router.push("/tenant-settings");
+    router.push(targetBackPath);
   };
 
   return (
@@ -451,7 +790,7 @@ export function AddTenantWizard() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => (step > 1 ? setStep(step - 1) : router.push("/tenant-settings"))}
+              onClick={() => (step > 1 ? setStep(step - 1) : router.push(targetBackPath))}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background hover:bg-muted"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -539,26 +878,134 @@ export function AddTenantWizard() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Industry / Edition *</label>
+                    <label className="mb-1 block font-medium">Product *</label>
                     <select
-                      value={form.industry}
-                      onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                      value={form.productName || dynamicProductOptions[0] || "Pegatto CRM"}
+                      onChange={(e) => setForm({ ...form, productName: e.target.value })}
                       className="h-9 w-full rounded-lg border border-border bg-background px-3"
                     >
-                      <option value="Education">Education</option>
-                      <option value="IT (Projects)">IT (Projects)</option>
-                      <option value="People (HRMS)">People (HRMS)</option>
+                      {Array.from(
+                        new Set([
+                          ...(form.productName ? [form.productName] : []),
+                          ...dynamicProductOptions,
+                        ])
+                      ).map((prod, idx) => (
+                        <option key={`${prod}-${idx}`} value={prod}>
+                          {prod}
+                        </option>
+                      ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Status *</label>
+                    <select
+                      value={form.status}
+                      onChange={(e) =>
+                        setForm({ ...form, status: e.target.value as TenantSettingsItem["status"] })
+                      }
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    >
+                      <option value="Active">Active</option>
+                      <option value="Onboarding">Onboarding</option>
+                      <option value="Trial">Trial</option>
+                      <option value="Suspended">Suspended</option>
+                      <option value="Draft">Draft</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Industry / Edition *</label>
+                    <input
+                      type="text"
+                      list="tenant-industry-list"
+                      value={form.industry}
+                      onChange={(e) => setForm({ ...form, industry: e.target.value })}
+                      placeholder="Type or select industry"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                    <datalist id="tenant-industry-list">
+                      <option value="Information Technology" />
+                      <option value="Education" />
+                      <option value="IT (Projects)" />
+                      <option value="People (HRMS)" />
+                      <option value="Retail" />
+                      <option value="Real Estate" />
+                    </datalist>
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium">Address</label>
-                  <input
-                    type="text"
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                    className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                  />
+                  <label className="mb-1.5 block font-medium">Organization Type *</label>
+                  <div className="flex flex-wrap gap-3">
+                    {[
+                      "School / Educational Institution",
+                      "Company",
+                      "Trust / Group",
+                      "Other",
+                    ].map((opt) => (
+                      <label key={opt} className="inline-flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="radio"
+                          name="orgType"
+                          checked={form.orgType === opt}
+                          onChange={() => setForm({ ...form, orgType: opt })}
+                          className="accent-[#6222cc]"
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-medium">Address</label>
+                    <input
+                      type="text"
+                      value={form.address}
+                      onChange={(e) => setForm({ ...form, address: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">City *</label>
+                    <input
+                      type="text"
+                      value={form.city}
+                      onChange={(e) => setForm({ ...form, city: e.target.value })}
+                      placeholder="e.g. Chennai"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">State *</label>
+                    <input
+                      type="text"
+                      value={form.state}
+                      onChange={(e) => setForm({ ...form, state: e.target.value })}
+                      placeholder="e.g. Tamil Nadu"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-medium">Country &amp; Jurisdiction *</label>
+                    <input
+                      type="text"
+                      value={form.country}
+                      onChange={(e) => setForm({ ...form, country: e.target.value })}
+                      placeholder="e.g. India (IST UTC+5:30)"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">PIN Code</label>
+                    <input
+                      type="text"
+                      value={form.pinCode}
+                      onChange={(e) => setForm({ ...form, pinCode: e.target.value })}
+                      placeholder="e.g. 600042"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -568,27 +1015,36 @@ export function AddTenantWizard() {
                   Primary Administrator
                 </h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={form.adminName}
-                    onChange={(e) => setForm({ ...form, adminName: e.target.value })}
-                    placeholder="Admin Name"
-                    className="h-9 rounded-lg border border-border bg-background px-3"
-                  />
-                  <input
-                    type="email"
-                    value={form.adminEmail}
-                    onChange={(e) => setForm({ ...form, adminEmail: e.target.value })}
-                    placeholder="Email"
-                    className="h-9 rounded-lg border border-border bg-background px-3"
-                  />
-                  <input
-                    type="text"
-                    value={form.adminMobile}
-                    onChange={(e) => setForm({ ...form, adminMobile: e.target.value })}
-                    placeholder="Mobile"
-                    className="h-9 rounded-lg border border-border bg-background px-3"
-                  />
+                  <div>
+                    <label className="mb-1 block font-medium">Admin Name *</label>
+                    <input
+                      type="text"
+                      value={form.adminName}
+                      onChange={(e) => setForm({ ...form, adminName: e.target.value })}
+                      placeholder="Admin Name"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Email *</label>
+                    <input
+                      type="email"
+                      value={form.adminEmail}
+                      onChange={(e) => setForm({ ...form, adminEmail: e.target.value })}
+                      placeholder="Email"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Mobile</label>
+                    <input
+                      type="text"
+                      value={form.adminMobile}
+                      onChange={(e) => setForm({ ...form, adminMobile: e.target.value })}
+                      placeholder="Mobile"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
@@ -600,25 +1056,31 @@ export function AddTenantWizard() {
                   Plan &amp; Resource Limits
                 </h2>
                 <div className="grid grid-cols-2 gap-3">
-                  <select
-                    value={form.plan}
-                    onChange={(e) => setForm({ ...form, plan: e.target.value })}
-                    className="h-9 rounded-lg border border-border bg-background px-3"
-                  >
-                    {PLAN_OPTIONS.map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={form.billingCycle}
-                    onChange={(e) => setForm({ ...form, billingCycle: e.target.value })}
-                    className="h-9 rounded-lg border border-border bg-background px-3"
-                  >
-                    <option value="Yearly (Save 20%)">Yearly (Save 20%)</option>
-                    <option value="Monthly">Monthly</option>
-                  </select>
+                  <div>
+                    <label className="mb-1 block font-medium">Subscription Plan *</label>
+                    <select
+                      value={form.plan}
+                      onChange={(e) => setForm({ ...form, plan: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    >
+                      {planOptions.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Billing Cycle *</label>
+                    <select
+                      value={form.billingCycle}
+                      onChange={(e) => setForm({ ...form, billingCycle: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    >
+                      <option value="Yearly (Save 20%)">Yearly (Save 20%)</option>
+                      <option value="Monthly">Monthly</option>
+                    </select>
+                  </div>
                 </div>
                 <div className="grid grid-cols-4 gap-2 pt-1 text-center">
                   <div className="rounded-lg border border-border p-2">
@@ -640,38 +1102,113 @@ export function AddTenantWizard() {
                 </div>
               </div>
 
+              {/* Module Access hidden in Step 1 (configured in Step 3: Access & Modules)
+              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2.5 text-xs">
+                <div className="border-b border-border pb-2">
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    <Layers className="h-4 w-4 text-[#6222cc]" />
+                    Module Access
+                  </h2>
+                  <p className="text-[11px] text-muted-foreground">Enable modules for this tenant</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {visibleModuleCards.map((m, idx) => (
+                    <label
+                      key={`${m.name}-${idx}`}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 hover:bg-muted/40"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={form.modules.includes(m.name)}
+                        onChange={() => toggleModule(m.name)}
+                        className="accent-[#6222cc]"
+                      />
+                      <span className="truncate font-medium">{m.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              */}
+
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 text-xs">
                 <h2 className="flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">
                   <Palette className="h-4 w-4 text-[#6222cc]" />
                   Branding (Optional)
                 </h2>
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="flex h-9 items-center gap-2 rounded-lg border border-border px-2">
-                    <input
-                      type="color"
-                      value={form.primaryColor}
-                      onChange={(e) => setForm({ ...form, primaryColor: e.target.value })}
-                      className="h-5 w-5 border-0 bg-transparent p-0"
-                    />
-                    <span className="font-mono">{form.primaryColor}</span>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block font-medium">Logo</label>
+                    <div className="flex h-9 items-center justify-between gap-2 rounded-lg border border-border px-2">
+                      {form.logo ? (
+                        <>
+                          <img src={form.logo} alt="Tenant logo" className="h-6 max-w-[70px] object-contain" />
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, logo: "" })}
+                            className="text-muted-foreground hover:text-rose-600"
+                            title="Remove logo"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <label className="flex w-full cursor-pointer items-center justify-center text-[11px] font-medium text-[#6222cc] hover:underline">
+                          Upload Logo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                if (typeof reader.result === "string") {
+                                  setForm((prev) => ({ ...prev, logo: reader.result as string }));
+                                }
+                              };
+                              reader.readAsDataURL(file);
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex h-9 items-center gap-2 rounded-lg border border-border px-2">
-                    <input
-                      type="color"
-                      value={form.secondaryColor}
-                      onChange={(e) => setForm({ ...form, secondaryColor: e.target.value })}
-                      className="h-5 w-5 border-0 bg-transparent p-0"
-                    />
-                    <span className="font-mono">{form.secondaryColor}</span>
+                  <div>
+                    <label className="mb-1 block font-medium">Primary Color</label>
+                    <div className="flex h-9 items-center gap-2 rounded-lg border border-border px-2">
+                      <input
+                        type="color"
+                        value={form.primaryColor}
+                        onChange={(e) => setForm({ ...form, primaryColor: e.target.value })}
+                        className="h-5 w-5 border-0 bg-transparent p-0"
+                      />
+                      <span className="font-mono">{form.primaryColor}</span>
+                    </div>
                   </div>
-                  <select
-                    value={form.theme}
-                    onChange={(e) => setForm({ ...form, theme: e.target.value })}
-                    className="h-9 rounded-lg border border-border bg-background px-2"
-                  >
-                    <option value="Light">Light</option>
-                    <option value="Dark">Dark</option>
-                  </select>
+                  <div>
+                    <label className="mb-1 block font-medium">Secondary Color</label>
+                    <div className="flex h-9 items-center gap-2 rounded-lg border border-border px-2">
+                      <input
+                        type="color"
+                        value={form.secondaryColor}
+                        onChange={(e) => setForm({ ...form, secondaryColor: e.target.value })}
+                        className="h-5 w-5 border-0 bg-transparent p-0"
+                      />
+                      <span className="font-mono">{form.secondaryColor}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Theme</label>
+                    <select
+                      value={form.theme}
+                      onChange={(e) => setForm({ ...form, theme: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-2"
+                    >
+                      <option value="Light">Light</option>
+                      <option value="Dark">Dark</option>
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>
@@ -688,7 +1225,7 @@ export function AddTenantWizard() {
                   Subscription Plan <span className="text-rose-500">*</span>
                 </h2>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {PLAN_OPTIONS.map((p) => {
+                  {planOptions.map((p) => {
                     const active = form.plan === p.name;
                     return (
                       <button
@@ -821,6 +1358,51 @@ export function AddTenantWizard() {
                   </div>
                 );
               })}
+              <div className="border-t border-border pt-3 space-y-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block font-medium">Cloud Provider</label>
+                    <select
+                      value={form.cloudProvider || "AWS (Amazon Web Services)"}
+                      onChange={(e) => setForm({ ...form, cloudProvider: e.target.value })}
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    >
+                      <option value="AWS (Amazon Web Services)">AWS (Amazon Web Services)</option>
+                      <option value="Google Cloud (GCP)">Google Cloud (GCP)</option>
+                      <option value="Microsoft Azure">Microsoft Azure</option>
+                      <option value="Pegatto Cloud">Pegatto Cloud</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-medium">Cloud Region</label>
+                    <input
+                      type="text"
+                      value={form.cloudRegion || "ap-south-1 (Mumbai)"}
+                      onChange={(e) => setForm({ ...form, cloudRegion: e.target.value })}
+                      placeholder="e.g. ap-south-1 (Mumbai)"
+                      className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span>Dedicated Database Instance</span>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.dedicatedDb)}
+                    onChange={(e) => setForm({ ...form, dedicatedDb: e.target.checked })}
+                    className="h-4 w-4 accent-[#6222cc]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span>Auto-Suspension on Non-Payment</span>
+                  <input
+                    type="checkbox"
+                    checked={form.autoSuspension !== false}
+                    onChange={(e) => setForm({ ...form, autoSuspension: e.target.checked })}
+                    className="h-4 w-4 accent-[#6222cc]"
+                  />
+                </label>
+              </div>
             </div>
           </div>
         )}
@@ -836,15 +1418,15 @@ export function AddTenantWizard() {
                     Module Selection
                   </h2>
                   <p className="text-[11px] text-muted-foreground">
-                    Choose the products/modules to enable for this tenant.
+                    Enable modules for {form.productName || "this tenant"}.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                  {MODULE_CARDS.map((m) => {
+                  {visibleModuleCards.map((m, idx) => {
                     const checked = form.modules.includes(m.name);
                     return (
                       <label
-                        key={m.name}
+                        key={`${m.name}-${idx}`}
                         className={`cursor-pointer rounded-xl border p-3 transition-all ${
                           checked
                             ? "border-[#6222cc] bg-[#6222cc]/6"
@@ -878,13 +1460,13 @@ export function AddTenantWizard() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {FEATURE_TABS.map((t) => (
+                  {visibleFeatureTabs.map((t, idx) => (
                     <button
-                      key={t}
+                      key={`${t}-${idx}`}
                       type="button"
                       onClick={() => setActiveFeatureTab(t)}
                       className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
-                        activeFeatureTab === t
+                        activeTabForFeatures === t
                           ? "bg-[#6222cc] text-white"
                           : "border border-border bg-background text-muted-foreground"
                       }`}
@@ -894,23 +1476,30 @@ export function AddTenantWizard() {
                   ))}
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {MODULE_FEATURES.map((feat) => (
-                    <label key={feat} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={enabledFeatures.includes(feat)}
-                        onChange={() =>
-                          setEnabledFeatures((prev) =>
-                            prev.includes(feat)
-                              ? prev.filter((f) => f !== feat)
-                              : [...prev, feat]
-                          )
-                        }
-                        className="accent-[#6222cc]"
-                      />
-                      <span>{feat}</span>
-                    </label>
-                  ))}
+                  {(moduleFeaturesByTab[activeTabForFeatures] || MODULE_FEATURES).map((feat, idx) => {
+                    const tabEnabled = moduleFeaturesMap[activeTabForFeatures] || [];
+                    return (
+                      <label key={`${feat}-${idx}`} className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={tabEnabled.includes(feat)}
+                          onChange={() =>
+                            setModuleFeaturesMap((prev) => {
+                              const curr = prev[activeTabForFeatures] || [];
+                              return {
+                                ...prev,
+                                [activeTabForFeatures]: curr.includes(feat)
+                                  ? curr.filter((f) => f !== feat)
+                                  : [...curr, feat],
+                              };
+                            })
+                          }
+                          className="accent-[#6222cc]"
+                        />
+                        <span>{feat}</span>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -960,9 +1549,9 @@ export function AddTenantWizard() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {form.rolesAccess.map((r, i) => (
-                      <tr key={r.role}>
+                      <tr key={`${r.role}-${i}`}>
                         <td className="p-2 font-semibold">
-                          <label className="inline-flex items-center gap-1.5">
+                          <div className="flex items-center gap-1.5">
                             <input
                               type="checkbox"
                               checked={r.enabled}
@@ -976,28 +1565,69 @@ export function AddTenantWizard() {
                               }
                               className="accent-[#6222cc]"
                             />
-                            {r.role}
-                          </label>
+                            <input
+                              type="text"
+                              value={r.role}
+                              onChange={(e) =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  rolesAccess: prev.rolesAccess.map((item, idx) =>
+                                    idx === i ? { ...item, role: e.target.value } : item
+                                  ),
+                                }))
+                              }
+                              className="h-7 w-full min-w-[110px] rounded border border-transparent bg-transparent px-1.5 font-semibold focus:border-border focus:bg-background focus:outline-none"
+                            />
+                          </div>
                         </td>
-                        <td className="p-2 text-muted-foreground">{r.description}</td>
-                        <td className="p-2">
-                          <select
-                            value={r.accessLevel}
+                        <td className="p-2 text-muted-foreground">
+                          <input
+                            type="text"
+                            value={r.description}
                             onChange={(e) =>
                               setForm((prev) => ({
                                 ...prev,
                                 rolesAccess: prev.rolesAccess.map((item, idx) =>
-                                  idx === i ? { ...item, accessLevel: e.target.value } : item
+                                  idx === i ? { ...item, description: e.target.value } : item
                                 ),
                               }))
                             }
-                            className="h-7 rounded border border-border bg-background px-2"
-                          >
-                            <option value="Full Access">Full Access</option>
-                            <option value="Manage">Manage</option>
-                            <option value="Standard">Standard</option>
-                            <option value="View Only">View Only</option>
-                          </select>
+                            className="h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-muted-foreground focus:border-border focus:bg-background focus:outline-none"
+                          />
+                        </td>
+                        <td className="p-2">
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={r.accessLevel}
+                              onChange={(e) =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  rolesAccess: prev.rolesAccess.map((item, idx) =>
+                                    idx === i ? { ...item, accessLevel: e.target.value } : item
+                                  ),
+                                }))
+                              }
+                              className="h-7 rounded border border-border bg-background px-2"
+                            >
+                              <option value="Full Access">Full Access</option>
+                              <option value="Manage">Manage</option>
+                              <option value="Standard">Standard</option>
+                              <option value="View Only">View Only</option>
+                            </select>
+                            <button
+                              type="button"
+                              title="Remove role"
+                              onClick={() =>
+                                setForm((prev) => ({
+                                  ...prev,
+                                  rolesAccess: prev.rolesAccess.filter((_, idx) => idx !== i),
+                                }))
+                              }
+                              className="inline-flex h-7 w-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-rose-600"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1097,8 +1727,16 @@ export function AddTenantWizard() {
                 <p>Tenant Name: <strong>{form.tenantName}</strong></p>
                 <p>Tenant ID: <strong>{form.tenantId}</strong></p>
                 <p>Domain / URL: <strong className="text-[#6222cc]">{form.domain}</strong></p>
+                <p>Product: <strong>{form.productName || "Pegatto CRM"}</strong></p>
+                <p>Status: <strong>{form.status}</strong></p>
+                <p>Industry / Edition: <strong>{form.industry}</strong></p>
                 <p>Organization Type: <strong>{form.orgType}</strong></p>
-                <p>Address: <strong>{form.address}</strong></p>
+                <p>
+                  Address:{" "}
+                  <strong>
+                    {[form.address, form.city, form.state, form.pinCode, form.country].filter(Boolean).join(", ")}
+                  </strong>
+                </p>
               </div>
 
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
@@ -1193,11 +1831,35 @@ export function AddTenantWizard() {
                     <Pencil className="h-3 w-3" /> Edit
                   </button>
                 </div>
-                <p>Theme: <strong>{form.theme}</strong> | Primary: <strong>{form.primaryColor}</strong></p>
-                <p className="text-emerald-600">✓ Allow Tenant User Creation</p>
-                <p className="text-emerald-600">✓ Data Backup (Auto)</p>
-                <p className="text-emerald-600">✓ API Access (Tenant Level)</p>
-                <p className="text-emerald-600">✓ Data Isolation (Tenant Wise)</p>
+                <div className="flex flex-wrap items-center gap-3">
+                  {form.logo && (
+                    <img src={form.logo} alt="Tenant logo" className="h-8 max-w-[90px] rounded border border-border object-contain p-0.5" />
+                  )}
+                  <p>
+                    Theme: <strong>{form.theme}</strong> | Primary: <strong>{form.primaryColor}</strong> | Secondary:{" "}
+                    <strong>{form.secondaryColor}</strong>
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                  <p className={form.allowUserCreation ? "text-emerald-600" : "text-muted-foreground"}>
+                    {form.allowUserCreation ? "✓" : "✕"} Allow Tenant User Creation
+                  </p>
+                  <p className={form.autoBackup ? "text-emerald-600" : "text-muted-foreground"}>
+                    {form.autoBackup ? "✓" : "✕"} Data Backup (Auto)
+                  </p>
+                  <p className={form.allowApiAccess ? "text-emerald-600" : "text-muted-foreground"}>
+                    {form.allowApiAccess ? "✓" : "✕"} API Access (Tenant Level)
+                  </p>
+                  <p className={form.dataIsolation ? "text-emerald-600" : "text-muted-foreground"}>
+                    {form.dataIsolation ? "✓" : "✕"} Data Isolation (Tenant Wise)
+                  </p>
+                  <p className={form.enableAuditLogs ? "text-emerald-600" : "text-muted-foreground"}>
+                    {form.enableAuditLogs ? "✓" : "✕"} Enable Audit Logs
+                  </p>
+                  <p className={form.enableSso ? "text-emerald-600" : "text-muted-foreground"}>
+                    {form.enableSso ? "✓" : "✕"} Enable SSO (SAML/OAuth)
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -1207,7 +1869,7 @@ export function AddTenantWizard() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
           <button
             type="button"
-            onClick={() => (step > 1 ? setStep(step - 1) : router.push("/tenant-settings"))}
+            onClick={() => (step > 1 ? setStep(step - 1) : router.push(targetBackPath))}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-4 text-xs font-medium hover:bg-muted"
           >
             {step > 1 ? (

@@ -164,55 +164,42 @@ export function CreateEventWizard() {
   const [categoryOptions, setCategoryOptions] = useState<string[]>(
     EVENT_CATEGORIES.filter((c) => c.name !== "All Events").map((c) => c.name)
   );
-  const [triggerEventOptions, setTriggerEventOptions] = useState<string[]>([
-    "Subscription Expiry",
-    "User Created",
-    "Tenant Approved",
-    "Payment Failed",
-  ]);
-  const [moduleOptions, setModuleOptions] = useState<string[]>([
-    "Subscription & Billing",
-    "Tenant Management",
-    "User & Access",
-  ]);
-  const [roleOptions, setRoleOptions] = useState<string[]>(["Tenant Admin", "Billing Contact"]);
+  const [triggerEventOptions, setTriggerEventOptions] = useState<string[]>([]);
+  const [moduleOptions, setModuleOptions] = useState<string[]>([]);
+  const [roleOptions, setRoleOptions] = useState<string[]>([]);
   const [userOptions, setUserOptions] = useState<string[]>([]);
   const [variableChips, setVariableChips] = useState<string[]>(VARIABLE_CHIPS);
   const [newVariable, setNewVariable] = useState("");
 
   const [form, setForm] = useState<NotificationEventItem>({
     id: `evt-${Date.now()}`,
-    eventName: "Subscription Expiry Reminder",
-    category: "Subscription & Billing",
-    eventType: "System Event",
-    description: "Send reminder to tenant users before subscription expiry.",
+    eventName: "",
+    category: "",
+    eventType: "Custom Event",
+    description: "",
     triggerType: "Data/Action Based (Record Event)",
-    whenToTrigger: "Subscription Expiry",
-    durationValue: 7,
+    whenToTrigger: "",
+    durationValue: 0,
     durationUnit: "Days",
-    condition: "Trigger only for active subscriptions.",
-    channels: ["Email", "WhatsApp", "In-App"],
-    template: "Subscription Expiry Reminder",
-    priority: "High",
-    recipients: ["Tenant Admin", "Billing Contact"],
+    condition: "",
+    channels: ["Email", "In-App"],
+    template: "",
+    priority: "Medium",
+    recipients: [],
     status: "Active",
   });
 
-  // Step 2: Trigger Condition Builder state (Screenshot 1)
-  const [triggerScope, setTriggerScope] = useState("All Tenants");
-  const [appliesToModule, setAppliesToModule] = useState("Subscription & Billing");
-  const [conditions, setConditions] = useState<TriggerRuleRow[]>([
-    { id: "c-1", field: "Subscription Status", operator: "Equals", value: "Active", logical: "AND" },
-    { id: "c-2", field: "Days to Expiry", operator: "Less Than or Equal To", value: "7", logical: "AND" },
-    { id: "c-3", field: "Auto Renewal", operator: "Equals", value: "No", logical: "" },
-  ]);
+  // Step 2: Trigger Condition Builder state
+  const [triggerScope, setTriggerScope] = useState("Selected Tenant");
+  const [appliesToModule, setAppliesToModule] = useState("");
+  const [conditions, setConditions] = useState<TriggerRuleRow[]>([]);
   const [conditionGroups, setConditionGroups] = useState<Array<{ id: string; logic: "AND" | "OR"; rows: TriggerRuleRow[] }>>([]);
 
-  // Step 3: Notification Action state (Screenshot 2)
+  // Step 3: Notification Action state
   const [actionType, setActionType] = useState("Send Notification");
   const [recipientMode, setRecipientMode] = useState<"Role Based" | "User Based" | "Dynamic" | "Custom List">("Role Based");
   const [recipientValues, setRecipientValues] = useState<Record<string, string>>({
-    "Role Based": "Tenant Admin",
+    "Role Based": "",
     "User Based": "",
     "Dynamic": "Record Owner",
     "Custom List": "",
@@ -225,39 +212,41 @@ export function CreateEventWizard() {
         const [modsRes, evsRes, profsRes, usersRes, sysRes] = await Promise.allSettled([
           platformConfigApi.getModuleMasters(),
           platformConfigApi.getNotificationEvents(),
-          platformConfigApi.getAccessProfiles(),
-          platformConfigApi.getUsersList(),
+          platformConfigApi.getAccessProfiles(selectedTenantId ?? undefined),
+          platformConfigApi.getUsersList(selectedTenantId ?? undefined),
           platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined),
         ]);
         if (!active) return;
         if (modsRes.status === "fulfilled") {
           const list = Array.isArray(modsRes.value) ? modsRes.value : (modsRes.value?.results || modsRes.value?.data || []);
-          const names = list.map((m: any) => String(m.Module_Name || m.name || "")).filter(Boolean);
-          if (names.length > 0) setModuleOptions((prev) => Array.from(new Set([...names, ...prev])));
+          const names = Array.from(new Set(list.map((m: any) => String(m.Module_Name || m.module_name || m.name || "").trim()).filter(Boolean))) as string[];
+          setModuleOptions(names);
         }
         if (evsRes.status === "fulfilled") {
           const list = Array.isArray(evsRes.value) ? evsRes.value : (evsRes.value?.results || evsRes.value?.data || []);
-          const names = list.map((e: any) => String(e.event_name || e.event_code || "")).filter(Boolean);
-          if (names.length > 0) setTriggerEventOptions((prev) => Array.from(new Set([...names, ...prev])));
+          const names = Array.from(new Set(list.map((e: any) => String(e.event_name || e.event_code || "").trim()).filter(Boolean))) as string[];
+          setTriggerEventOptions(names);
         }
         if (profsRes.status === "fulfilled") {
           const list = Array.isArray(profsRes.value) ? profsRes.value : (profsRes.value?.results || profsRes.value?.data || []);
-          const names = list.map((p: any) => String(p.Profile_Name || p.name || "")).filter(Boolean);
-          if (names.length > 0) setRoleOptions((prev) => Array.from(new Set([...names, ...prev])));
+          const names = Array.from(new Set(list.map((p: any) => String(p.Profile_Name || p.name || "").trim()).filter(Boolean))) as string[];
+          setRoleOptions(names);
         }
         if (usersRes.status === "fulfilled") {
           const list = Array.isArray(usersRes.value) ? usersRes.value : (usersRes.value?.results || usersRes.value?.data || []);
-          const emails = list.map((u: any) => String(u.email || u.Email || u.username || "")).filter(Boolean);
-          if (emails.length > 0) setUserOptions(emails);
+          const emails = Array.from(new Set(list.map((u: any) => String(u.email || u.Email || u.username || "").trim()).filter(Boolean))) as string[];
+          setUserOptions(emails);
         }
-        if (sysRes.status === "fulfilled" && sysRes.value?.Config_JSON?.notifications) {
-          const n = sysRes.value.Config_JSON.notifications;
-          if (Array.isArray(n.customTplCategories) && n.customTplCategories.length > 0) {
+        if (sysRes.status === "fulfilled") {
+          const rawSys = sysRes.value;
+          const sysRow = Array.isArray(rawSys) ? rawSys[0] : Array.isArray(rawSys?.data) ? rawSys.data[0] : Array.isArray(rawSys?.results) ? rawSys.results[0] : rawSys?.data ?? rawSys;
+          const n = sysRow?.Config_JSON?.notifications;
+          if (n && Array.isArray(n.customTplCategories) && n.customTplCategories.length > 0) {
             setCategoryOptions((prev) => Array.from(new Set([...prev, ...n.customTplCategories])));
           }
         }
       } catch {
-        // keep defaults on offline
+        // ignore
       }
     })();
     return () => { active = false; };
@@ -265,11 +254,9 @@ export function CreateEventWizard() {
   const [sendOnce, setSendOnce] = useState(true);
   const [enableReminder, setEnableReminder] = useState(false);
   const [addToHistory, setAddToHistory] = useState(true);
-  const [subject, setSubject] = useState("Your Pegatto subscription will expire in {{Days}} days");
-  const [messageBody, setMessageBody] = useState(
-    'Dear {{RecipientName}},\n\nYour {{ProductName}} subscription for tenant "{{TenantName}}" will expire on {{ExpiryDate}} (in {{Days}} days). Please renew it to continue uninterrupted access to all features.\n\n[Renew Now]'
-  );
-  const [actionLink, setActionLink] = useState("https://app.pegatto.in/renew");
+  const [subject, setSubject] = useState("");
+  const [messageBody, setMessageBody] = useState("");
+  const [actionLink, setActionLink] = useState("");
 
   const toggleChannel = (ch: NotificationEventItem["channels"][number]) => {
     setForm((prev) => ({
@@ -298,34 +285,53 @@ export function CreateEventWizard() {
         model_name: form.whenToTrigger || "Platform",
         is_active: !asDraft && form.status === "Active",
       });
-      try {
-        const sysRes = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
-        const cfg = (sysRes?.Config_JSON && typeof sysRes.Config_JSON === "object" ? sysRes.Config_JSON : {}) as Record<string, any>;
-        const prevNotif = (cfg.notifications && typeof cfg.notifications === "object" ? cfg.notifications : {}) as Record<string, any>;
-        const prevEvents = Array.isArray(prevNotif.customEvents) ? prevNotif.customEvents : [];
-        await platformConfigApi.saveSystemParameterSetting({
-          ...(sysRes?.id ? { id: sysRes.id } : {}),
-          Tenant_Id: selectedTenantId,
-          Config_JSON: {
-            ...cfg,
-            notifications: {
-              ...prevNotif,
-              customEvents: [
-                {
-                  ...form,
-                  appliesToModule,
-                  triggerScope,
-                  tenant: selectedTenant,
-                  isDraft: asDraft,
-                },
-                ...prevEvents,
-              ],
-            },
+      const rawSys = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
+      const sysRes = Array.isArray(rawSys) ? rawSys[0] : Array.isArray(rawSys?.data) ? rawSys.data[0] : Array.isArray(rawSys?.results) ? rawSys.results[0] : rawSys?.data ?? rawSys;
+      const cfg = (sysRes?.Config_JSON && typeof sysRes.Config_JSON === "object" ? sysRes.Config_JSON : {}) as Record<string, any>;
+      const prevNotif = (cfg.notifications && typeof cfg.notifications === "object" ? cfg.notifications : {}) as Record<string, any>;
+      const prevEvents = Array.isArray(prevNotif.customEvents) ? prevNotif.customEvents : [];
+      const prevActivityLogs = Array.isArray(prevNotif.activityLogs) ? prevNotif.activityLogs : [];
+      const newLogEntry = {
+        id: `log-${Date.now()}`,
+        title: asDraft ? `Draft Event: ${form.eventName.trim()}` : `Created Event: ${form.eventName.trim()}`,
+        message: `Saved event "${form.eventName.trim()}" (${form.category || "System & Compliance"}) for tenant "${selectedTenant}"`,
+        channel: form.channels.join(", ") || "In-App",
+        status: asDraft ? "Draft" : "Active",
+        created_at: new Date().toISOString(),
+      };
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(sysRes?.id ? { id: sysRes.id } : {}),
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: {
+          ...cfg,
+          notifications: {
+            ...prevNotif,
+            activityLogs: [newLogEntry, ...prevActivityLogs].slice(0, 100),
+            customEvents: [
+              {
+                ...form,
+                category: form.category || "System & Compliance",
+                appliesToModule,
+                triggerScope,
+                conditions,
+                conditionGroups,
+                actionType,
+                recipientMode,
+                recipientValues,
+                subject,
+                messageBody,
+                actionLink,
+                sendOnce,
+                enableReminder,
+                addToHistory,
+                tenant: selectedTenant,
+                isDraft: asDraft,
+              },
+              ...prevEvents,
+            ],
           },
-        });
-      } catch {
-        // event already saved to sa_notification_event
-      }
+        },
+      });
       toast.success(
         asDraft
           ? `Saved "${form.eventName}" as draft in database`
@@ -1078,12 +1084,14 @@ export function CreateEventWizard() {
                       .replace(/\{\{Days\}\}/g, String(form.durationValue))
                       .replace(/\{\{ExpiryDate\}\}/g, new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }))}
                   </p>
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
-                  >
-                    Renew Now
-                  </button>
+                  {actionLink.trim() && (
+                    <button
+                      type="button"
+                      className="inline-flex h-8 items-center rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white"
+                    >
+                      Open Action Link
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -29,9 +29,19 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import { useGetProductEditionsQuery } from "@/service/api/productEditionApi";
 import {
-  INITIAL_SUBSCRIPTION_PLANS,
+  useGetProductMasterListQuery,
+  useGetProductPricingListQuery,
+  useSavePlanLimitMutation,
+} from "@/service/api/superAdminService";
+import {
+  useCreateTrialConfigurationMutation,
+  useGetTrialConfigurationsListQuery,
+} from "@/service/api/trialConfigurationApi";
+import {
   PlanFeatureRow,
   SubscriptionPlanItem,
 } from "./types";
@@ -45,44 +55,223 @@ const STEPS = [
   { id: 6, label: "Review & Create" },
 ];
 
-const ALL_MODULES = [
-  "Student Management",
-  "Admission & Enrollment",
-  "Attendance & Timetable",
-  "Examination & Assessment",
-  "Fees & Payments",
-  "Parent & Student Portal",
-  "Communication (Email/WhatsApp)",
-  "Analytics & Reports",
-  "Hostel Management",
-  "Transport Management",
-  "Library Management",
-  "Asset Management",
-];
-
-const INITIAL_MODULE_FEATURES: PlanFeatureRow[] = [
-  { feature: "Student Master", description: "Create and manage student profiles.", access: "Full Access", included: true },
-  { feature: "Student Groups", description: "Create classes, sections and batches.", access: "Full Access", included: true },
-  { feature: "Student Enrolment", description: "Enrol, transfer and withdraw students.", access: "Create & Edit", included: true },
-  { feature: "Student Documents", description: "Store and manage student documents.", access: "View & Upload", included: true },
-  { feature: "Student History", description: "Academic and activity history.", access: "View Only", included: true },
-  { feature: "Student Status", description: "Active, inactive, passed out, alumni.", access: "Create & Edit", included: true },
-  { feature: "ID Card Generation", description: "Generate and print student ID cards.", access: "Manage", included: false },
-  { feature: "Bulk Import / Export", description: "Import or export student data (CSV/Excel).", access: "Manage", included: false },
-  { feature: "Custom Fields", description: "Add institution-specific student fields.", access: "Manage", included: false },
-];
-
 export function CreatePlanWizard() {
   const router = useRouter();
+  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
+  const { data: productMasterList = [] } = useGetProductMasterListQuery();
   const [step, setStep] = useState(1);
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
-  const [activeModule, setActiveModule] = useState("Student Management");
-  const [moduleFeatures, setModuleFeatures] = useState<PlanFeatureRow[]>(INITIAL_MODULE_FEATURES);
+  const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [selectedEditionId, setSelectedEditionId] = useState<string>("");
+  const numericProductId = Number(selectedProductId);
+  const { data: productEditions = [] } = useGetProductEditionsQuery(numericProductId, {
+    skip: !selectedProductId || Number.isNaN(numericProductId),
+  });
+  const { data: productPricingList = [] } = useGetProductPricingListQuery(
+    selectedProductId ? { Product_Id: selectedProductId } : undefined,
+    { skip: !selectedProductId }
+  );
+  const { data: trialConfigs = [] } = useGetTrialConfigurationsListQuery(
+    selectedProductId ? { Product_Id: selectedProductId } : undefined,
+    { skip: !selectedProductId }
+  );
+  const [savePlanLimit] = useSavePlanLimitMutation();
+  const [createTrialConfiguration] = useCreateTrialConfigurationMutation();
+  const [allModules, setAllModules] = useState<
+    Array<{
+      id: string;
+      name: string;
+      productId?: string | number;
+      productName?: string;
+      features: PlanFeatureRow[];
+    }>
+  >([]);
+  const [activeModule, setActiveModule] = useState("");
+  const [moduleFeaturesByMod, setModuleFeaturesByMod] = useState<Record<string, PlanFeatureRow[]>>({});
 
   const [form, setForm] = useState<SubscriptionPlanItem>({
-    ...INITIAL_SUBSCRIPTION_PLANS[1],
     id: `plan-${Date.now()}`,
+    planName: "",
+    planCode: "",
+    product: "",
+    edition: "" as SubscriptionPlanItem["edition"],
+    description: "",
+    billingCycle: "Monthly",
+    priceInr: 0,
+    taxGst: "18%",
+    status: "Active",
+    subscribedTenants: 0,
+    createdOn: "",
+    trialDays: 0,
+    trialAccess: "Limited Features",
+    allowUpgradeDowngrade: true,
+    autoRenewal: true,
+    requireAdminApproval: false,
+    showInSelection: true,
+    selectedModules: [],
+    limits: {
+      tenants: 0,
+      usersPerTenant: 0,
+      adminUsers: 0,
+      externalUsers: 0,
+      studentsRecords: 0,
+      leadsContacts: 0,
+      transactionsPerMonth: 0,
+      workflows: 0,
+      storageGb: "",
+      maxFileSize: "",
+      dbRecords: "",
+      retentionPeriod: "",
+      emailsPerMonth: 0,
+      whatsappPerMonth: 0,
+      smsPerMonth: 0,
+      apiCallsPerMonth: 0,
+    },
+    pricingModel: "Subscription (Recurring)",
+    paymentMethods: [],
+    allowCoupons: true,
+    allowPromoDiscounts: true,
+    applyPartnerDiscount: false,
+    maxDiscountPct: 0,
   });
+
+  useEffect(() => {
+    if (Array.isArray(productMasterList) && productMasterList.length > 0 && !selectedProductId) {
+      const first: any = productMasterList[0];
+      setSelectedProductId(String(first.id));
+      setForm((prev) => ({
+        ...prev,
+        product: String(first.Product_Name || first.product_name || first.name || prev.product),
+      }));
+    }
+  }, [productMasterList, selectedProductId]);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const modRes = await platformConfigApi.getModuleMasters();
+        if (!active) return;
+        const modList = Array.isArray(modRes) ? modRes : (modRes?.results || modRes?.data || []);
+        const seen = new Set<string>();
+        const mapped: Array<{
+          id: string;
+          name: string;
+          productId?: string | number;
+          productName?: string;
+          features: PlanFeatureRow[];
+        }> = [];
+        const initialFeaturesMap: Record<string, PlanFeatureRow[]> = {};
+        modList
+          .filter((m: any) => m.Is_Active !== false && m.Status !== "Inactive")
+          .forEach((m: any, idx: number) => {
+            const name = String(m.Module_name || m.Module_Name || m.name || `Module ${idx + 1}`).trim();
+            if (!name || seen.has(name.toLowerCase())) return;
+            seen.add(name.toLowerCase());
+            const prodId =
+              typeof m.Product_Id === "object" && m.Product_Id !== null
+                ? m.Product_Id.id
+                : m.Product_Id;
+            const prodName =
+              m.product_name ||
+              (typeof m.Product_Id === "object" && m.Product_Id !== null
+                ? m.Product_Id.Product_Name
+                : "") ||
+              "";
+            const feats: PlanFeatureRow[] = Array.isArray(m.features)
+              ? m.features
+                  .filter((f: any) => f && (f.Feature_Name || f.name))
+                  .map((f: any) => ({
+                    feature: String(f.Feature_Name || f.name).trim(),
+                    description: String(f.Description || f.Feature_Name || f.name).trim(),
+                    access: "Full Access",
+                    included: f.Is_Active !== false,
+                  }))
+              : [];
+            if (feats.length > 0) {
+              initialFeaturesMap[name] = feats;
+            }
+            mapped.push({
+              id: String(m.id ?? m.ModuleMasterId ?? idx),
+              name,
+              productId: prodId ?? undefined,
+              productName: String(prodName).trim(),
+              features: feats,
+            });
+          });
+        setAllModules(mapped);
+        if (Object.keys(initialFeaturesMap).length > 0) {
+          setModuleFeaturesByMod((prev) => ({ ...initialFeaturesMap, ...prev }));
+        }
+        if (mapped.length > 0) {
+          setActiveModule((prev) => (prev && mapped.some((m) => m.name === prev) ? prev : mapped[0].name));
+        }
+      } catch {
+        // ignore if offline
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const visibleModules = (() => {
+    const prodKeyword = String(form.product || "").toLowerCase().replace(/^pegatto\s+/i, "").trim();
+    const filtered = allModules.filter((m) => {
+      if (selectedProductId && m.productId != null && String(m.productId) === String(selectedProductId)) {
+        return true;
+      }
+      if (prodKeyword && m.productName) {
+        const pn = m.productName.toLowerCase();
+        return pn.includes(prodKeyword) || prodKeyword.includes(pn);
+      }
+      return false;
+    });
+    return filtered.length > 0 ? filtered : allModules;
+  })();
+
+  const activeModuleName =
+    visibleModules.some((m) => m.name === activeModule)
+      ? activeModule
+      : visibleModules[0]?.name || "";
+
+  useEffect(() => {
+    let active = true;
+    if (!activeModuleName || moduleFeaturesByMod[activeModuleName]) return;
+    (async () => {
+      try {
+        const res = await platformConfigApi
+          .getFeatureConfiguration({ Module_Name: activeModuleName })
+          .catch(() => null);
+        if (!active || !res) return;
+        const rawList = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        const rows: PlanFeatureRow[] = rawList
+          .filter((f: any) => f && (f.Feature_Name || f.name))
+          .map((f: any) => ({
+            feature: String(f.Feature_Name || f.name).trim(),
+            description: String(f.Description || `${f.Feature_Name || f.name} feature`).trim(),
+            access: "Full Access",
+            included: f.Is_Enabled !== false,
+          }));
+        if (rows.length > 0) {
+          setModuleFeaturesByMod((prev) => ({ ...prev, [activeModuleName]: rows }));
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeModuleName, moduleFeaturesByMod]);
+
+  const moduleFeatures = moduleFeaturesByMod[activeModuleName] || [];
+  const setModuleFeatures = (updater: (prev: PlanFeatureRow[]) => PlanFeatureRow[]) => {
+    if (!activeModuleName) return;
+    setModuleFeaturesByMod((prev) => ({
+      ...prev,
+      [activeModuleName]: updater(prev[activeModuleName] || []),
+    }));
+  };
 
   // Step 4 & Step 5 extra controls
   const [proRata, setProRata] = useState(true);
@@ -107,22 +296,112 @@ export function CreatePlanWizard() {
 
   const finalPriceWithGst = Math.round(form.priceInr * 1.18);
 
+  useEffect(() => {
+    if (Array.isArray(productEditions) && productEditions.length > 0) {
+      const firstEd: any = productEditions[0];
+      const edName = String(firstEd.Edition_Name || firstEd.edition_name || firstEd.name || "");
+      setSelectedEditionId(String(firstEd.id ?? ""));
+      if (edName) {
+        setForm((prev) => ({
+          ...prev,
+          edition: edName as SubscriptionPlanItem["edition"],
+        }));
+      }
+    }
+  }, [productEditions]);
+
+  useEffect(() => {
+    if (Array.isArray(productPricingList) && productPricingList.length > 0) {
+      const match: any =
+        productPricingList.find(
+          (p: any) => String(p.Edition_Id ?? p.edition_id ?? "") === String(selectedEditionId)
+        ) || productPricingList[0];
+      const rawPrice = Number(match?.Monthly_Price ?? match?.Base_Price ?? match?.Price ?? 0);
+      if (rawPrice > 0) {
+        setForm((prev) => ({ ...prev, priceInr: rawPrice }));
+      }
+    }
+  }, [productPricingList, selectedEditionId]);
+
+  useEffect(() => {
+    if (Array.isArray(trialConfigs) && trialConfigs.length > 0) {
+      const t: any = trialConfigs[0];
+      const days = Number(t?.Trial_Duration_Days ?? 0);
+      const uLimit = Number(t?.User_Limit ?? 0);
+      if (days > 0 || uLimit > 0) {
+        setForm((prev) => ({
+          ...prev,
+          ...(days > 0 ? { trialDays: days } : {}),
+        }));
+      }
+    }
+  }, [trialConfigs]);
+
   const handleSave = async (asDraft = false) => {
     if (!form.planName.trim() || !form.planCode.trim()) {
       toast.error("Plan Name and Plan Code are required");
       return;
     }
     try {
-      await platformConfigApi.createSubscriptionPlan({
+      const includedFeaturesList = Object.entries(moduleFeaturesByMod)
+        .flatMap(([, rows]) => rows.filter((r) => r.included).map((r) => r.feature));
+      const createdPlan: any = await platformConfigApi.createSubscriptionPlan({
         Plan_Id: form.planCode.trim(),
+        Plan_Name: form.planName.trim(),
         Description: form.description || form.planName.trim(),
+        ...(selectedProductId ? { Product: Number(selectedProductId) } : {}),
+        ...(selectedEditionId ? { ProductEdition_id: Number(selectedEditionId), ProductEdition_Name: form.edition } : {}),
         Planmonth_price: form.priceInr,
         Planyear_price: form.priceInr * 10,
         Plan_per_month: form.billingCycle !== "Yearly",
         Plan_per_year: form.billingCycle === "Yearly",
-        features: form.selectedModules,
-        Is_Active: !asDraft,
+        billing_cycle: form.billingCycle.toLowerCase(),
+        No_Of_Users: form.limits.usersPerTenant,
+        AllocatedStorage: Number(String(form.limits.storageGb).replace(/[^0-9.]/g, "")) || 0,
+        Max_Leads: form.limits.studentsRecords,
+        Trialperiod: form.trialDays,
+        Tax: form.taxGst,
+        TaxPercentage: 18,
+        TotalAmount: finalPriceWithGst,
+        features: Array.from(new Set([...form.selectedModules, ...includedFeaturesList])),
+        Is_Active_Flg: !asDraft && form.status === "Active",
       });
+
+      const savedPlanPk = createdPlan?.id;
+      if (savedPlanPk) {
+        const limitRows = [
+          { Limit_Name: "Users per Tenant", Limit_Code: "MAX_USERS", Limit_Value: form.limits.usersPerTenant, Unit: "Users" },
+          { Limit_Name: "Records / Students", Limit_Code: "MAX_RECORDS", Limit_Value: form.limits.studentsRecords, Unit: "Records" },
+          { Limit_Name: "Storage Quota", Limit_Code: "STORAGE_GB", Limit_Value: Number(String(form.limits.storageGb).replace(/[^0-9.]/g, "")) || 0, Unit: "GB" },
+          { Limit_Name: "API Calls / Month", Limit_Code: "API_CALLS_MONTH", Limit_Value: form.limits.apiCallsPerMonth, Unit: "Calls" },
+          { Limit_Name: "Emails / Month", Limit_Code: "EMAILS_MONTH", Limit_Value: form.limits.emailsPerMonth, Unit: "Emails" },
+          { Limit_Name: "WhatsApp / Month", Limit_Code: "WHATSAPP_MONTH", Limit_Value: form.limits.whatsappPerMonth, Unit: "Messages" },
+        ].filter((l) => l.Limit_Value > 0);
+        await Promise.all(
+          limitRows.map((row) =>
+            savePlanLimit({
+              Plan_Id: savedPlanPk,
+              ...row,
+              Is_Active: true,
+            }).catch(() => null)
+          )
+        );
+
+        if (form.trialDays > 0 && selectedProductId) {
+          await createTrialConfiguration({
+            Trial_Plan_Name: `${form.planName.trim()} Trial`,
+            Product_Id: Number(selectedProductId),
+            ...(selectedEditionId ? { Edition_Id: Number(selectedEditionId) } : {}),
+            Plan_Id: savedPlanPk,
+            Trial_Duration_Days: form.trialDays,
+            User_Limit: form.limits.usersPerTenant,
+            Storage_Limit_GB: Number(String(form.limits.storageGb).replace(/[^0-9.]/g, "")) || 0,
+            Status: asDraft ? "Draft" : "Active",
+            Is_Active: !asDraft,
+          }).catch(() => null);
+        }
+      }
+
       toast.success(
         asDraft ? `Saved "${form.planName}" as draft in database` : `Created plan "${form.planName}" in database`
       );
@@ -143,7 +422,7 @@ export function CreatePlanWizard() {
               <span className="text-muted-foreground">&gt;</span>
               <span>Platform Configuration</span>
               <span className="text-muted-foreground">&gt;</span>
-              <span>Subscription &amp; Plans</span>
+              <span>Plan Configuration</span>
               <span className="text-muted-foreground">&gt;</span>
               <span className="text-[#6222cc] dark:text-purple-400">Create Plan</span>
             </div>
@@ -159,8 +438,11 @@ export function CreatePlanWizard() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -237,6 +519,7 @@ export function CreatePlanWizard() {
                     <label className="mb-1 block font-medium">Plan Name *</label>
                     <input
                       type="text"
+                      placeholder="e.g. Standard Plan"
                       value={form.planName}
                       onChange={(e) => setForm({ ...form, planName: e.target.value })}
                       className="h-9 w-full rounded-lg border border-border bg-background px-3"
@@ -246,6 +529,7 @@ export function CreatePlanWizard() {
                     <label className="mb-1 block font-medium">Plan Code *</label>
                     <input
                       type="text"
+                      placeholder="e.g. PLN-STD-01"
                       value={form.planCode}
                       onChange={(e) => setForm({ ...form, planCode: e.target.value.toUpperCase() })}
                       className="h-9 w-full rounded-lg border border-border bg-background px-3"
@@ -254,34 +538,66 @@ export function CreatePlanWizard() {
                   <div>
                     <label className="mb-1 block font-medium">Product / Edition *</label>
                     <select
-                      value={form.product}
-                      onChange={(e) => setForm({ ...form, product: e.target.value })}
+                      value={selectedProductId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedProductId(val);
+                        const matched: any = Array.isArray(productMasterList)
+                          ? productMasterList.find((p: any) => String(p.id) === val)
+                          : undefined;
+                        setForm({
+                          ...form,
+                          product: String(
+                            matched?.Product_Name || matched?.product_name || matched?.name || ""
+                          ),
+                        });
+                      }}
                       className="h-9 w-full rounded-lg border border-border bg-background px-3"
                     >
-                      <option value="Pegatto Education">Pegatto Education</option>
-                      <option value="Pegatto IT">Pegatto IT</option>
-                      <option value="Pegatto People">Pegatto People</option>
-                      <option value="Pegatto Retail">Pegatto Retail</option>
+                      <option value="">-- Select Product --</option>
+                      {Array.isArray(productMasterList) &&
+                        productMasterList.map((p: any) => {
+                          const pName = p.Product_Name || p.product_name || p.name || `Product ${p.id}`;
+                          const pCode = p.Product_Code || p.product_code || "";
+                          return (
+                            <option key={String(p.id)} value={String(p.id)}>
+                              {pCode ? `${pName} (${pCode})` : pName}
+                            </option>
+                          );
+                        })}
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block font-medium">Plan Type *</label>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(["Basic", "Standard", "Professional", "Enterprise"] as const).map((pt) => (
-                        <button
-                          key={pt}
-                          type="button"
-                          onClick={() => setForm({ ...form, edition: pt })}
-                          className={`rounded-lg px-2.5 py-1.5 font-medium ${
-                            form.edition === pt
-                              ? "bg-[#6222cc] text-white"
-                              : "border border-border bg-background text-muted-foreground"
-                          }`}
-                        >
-                          {pt}
-                        </button>
-                      ))}
-                    </div>
+                    <label className="mb-1 block font-medium">Plan Type / Edition *</label>
+                    {productEditions.length === 0 ? (
+                      <p className="rounded-lg border border-border bg-background px-3 py-2 text-[11px] text-muted-foreground">
+                        No editions configured for this product in Product Editions.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {productEditions.map((ed: any) => {
+                          const id = String(ed.id);
+                          const label = String(ed.Edition_Name || ed.Edition_Code || `Edition ${ed.id}`);
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedEditionId(id);
+                                setForm({ ...form, edition: label as SubscriptionPlanItem["edition"] });
+                              }}
+                              className={`rounded-lg px-2.5 py-1.5 font-medium ${
+                                form.edition === label
+                                  ? "bg-[#6222cc] text-white"
+                                  : "border border-border bg-background text-muted-foreground"
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 items-center">
@@ -326,11 +642,14 @@ export function CreatePlanWizard() {
                   </span>
                 </div>
                 <div className="space-y-1.5 text-emerald-700 dark:text-emerald-400">
-                  <p>✓ Student, Admission, Fees &amp; Academic Management</p>
-                  <p>✓ Parent &amp; Student Portal</p>
-                  <p>✓ Attendance, Timetable &amp; Exams</p>
-                  <p>✓ AI Insights &amp; Performance Prediction</p>
-                  <p>✓ Upto {form.limits.studentsRecords.toLocaleString()} Students | Upto {form.limits.usersPerTenant} Users</p>
+                  {form.selectedModules.length === 0 ? (
+                    <p className="text-muted-foreground">Select modules in Step 2 or below to preview included modules.</p>
+                  ) : (
+                    form.selectedModules.slice(0, 4).map((m) => (
+                      <p key={m}>✓ {m}</p>
+                    ))
+                  )}
+                  <p>✓ Upto {form.limits.studentsRecords.toLocaleString()} Records | Upto {form.limits.usersPerTenant} Users</p>
                 </div>
               </div>
             </div>
@@ -338,19 +657,23 @@ export function CreatePlanWizard() {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
                 <h3 className="font-semibold">Modules &amp; Features</h3>
-                {ALL_MODULES.slice(0, 6).map((m) => (
-                  <label key={m} className="flex items-center justify-between">
-                    <span className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={form.selectedModules.includes(m)}
-                        onChange={() => toggleModule(m)}
-                        className="accent-[#6222cc]"
-                      />
-                      {m}
-                    </span>
-                  </label>
-                ))}
+                {visibleModules.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">No modules found in Module Configuration.</p>
+                ) : (
+                  visibleModules.slice(0, 6).map((m) => (
+                    <label key={m.id} className="flex items-center justify-between">
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={form.selectedModules.includes(m.name)}
+                          onChange={() => toggleModule(m.name)}
+                          className="accent-[#6222cc]"
+                        />
+                        {m.name}
+                      </span>
+                    </label>
+                  ))
+                )}
               </div>
 
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
@@ -476,29 +799,37 @@ export function CreatePlanWizard() {
                 Modules
               </h2>
               <div className="space-y-1">
-                {ALL_MODULES.map((mod) => {
-                  const checked = form.selectedModules.includes(mod);
-                  return (
-                    <div
-                      key={mod}
-                      onClick={() => setActiveModule(mod)}
-                      className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 ${
-                        activeModule === mod ? "bg-[#6222cc]/10 font-semibold text-[#6222cc]" : "hover:bg-muted/40"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          e.stopPropagation();
-                          toggleModule(mod);
-                        }}
-                        className="accent-[#6222cc]"
-                      />
-                      <span>{mod}</span>
-                    </div>
-                  );
-                })}
+                {visibleModules.length === 0 ? (
+                  <p className="py-3 text-center text-[11px] text-muted-foreground">
+                    No modules found for this product.
+                  </p>
+                ) : (
+                  visibleModules.map((mod) => {
+                    const checked = form.selectedModules.includes(mod.name);
+                    return (
+                      <div
+                        key={mod.id}
+                        onClick={() => setActiveModule(mod.name)}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 ${
+                          activeModuleName === mod.name
+                            ? "bg-[#6222cc]/10 font-semibold text-[#6222cc]"
+                            : "hover:bg-muted/40"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            e.stopPropagation();
+                            toggleModule(mod.name);
+                          }}
+                          className="accent-[#6222cc]"
+                        />
+                        <span>{mod.name}</span>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -507,7 +838,7 @@ export function CreatePlanWizard() {
                 <div>
                   <h2 className="flex items-center gap-1.5 text-sm font-semibold">
                     <ListChecks className="h-4 w-4 text-[#6222cc]" />
-                    Module Features – {activeModule}
+                    Module Features – {activeModuleName || "Select Module"}
                   </h2>
                   <p className="text-[11px] text-muted-foreground">
                     Choose the features under the selected module.

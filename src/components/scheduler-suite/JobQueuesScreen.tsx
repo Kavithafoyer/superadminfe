@@ -33,47 +33,50 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { InfoHint } from '@/components/branding-ui/sharedControls';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { SchedulerShell } from './SchedulerShell';
-import { INITIAL_QUEUES, type JobQueueItem } from './types';
+import { type JobQueueItem } from './types';
 
 export function JobQueuesScreen() {
-  const [queues, setQueues] = useState<JobQueueItem[]>(INITIAL_QUEUES);
-  const [selectedQueueName, setSelectedQueueName] = useState<string>('report');
+  const { selectedTenantId } = usePlatformTenants();
+  const [queues, setQueues] = useState<JobQueueItem[]>([]);
+  const [selectedQueueName, setSelectedQueueName] = useState<string>('');
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newQueueName, setNewQueueName] = useState('');
   const [newQueueDesc, setNewQueueDesc] = useState('');
 
+  const loadQueues = async () => {
+    try {
+      const res = await platformConfigApi.getJobQueues(selectedTenantId ?? undefined);
+      const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+      const mapped: JobQueueItem[] = list.map((q: any) => ({
+        id: String(q.id),
+        name: q.Queue_Name,
+        description: q.Description || '',
+        priority: q.Priority || 'Normal',
+        concurrency: Number(q.Concurrency || 4),
+        pending: Number(q.Pending_Count || 0),
+        running: Number(q.Running_Count || 0),
+        succeeded24h: Number(q.Succeeded_24h || 0),
+        failed24h: Number(q.Failed_24h || 0),
+        status: q.Status || 'Running',
+        retryAttempts: Number(q.Retry_Attempts || 3),
+        retryDelay: `${q.Retry_Delay_Minutes || 5} Minutes`,
+        jobTimeout: `${q.Job_Timeout_Minutes || 30} Minutes`,
+        deadLetterOnMaxRetry: Boolean(q.Dead_Letter_On_Max_Retry ?? true),
+      }));
+      setQueues(mapped);
+      if (mapped.length > 0) setSelectedQueueName(mapped[0].name);
+      else setSelectedQueueName('');
+    } catch {
+      setQueues([]);
+      setSelectedQueueName('');
+    }
+  };
+
   useEffect(() => {
-    let active = true;
-    const loadQueues = async () => {
-      try {
-        const res = await platformConfigApi.getJobQueues();
-        if (!active || !Array.isArray(res) || res.length === 0) return;
-        const mapped: JobQueueItem[] = res.map((q: any) => ({
-          id: String(q.id),
-          name: q.Queue_Name,
-          description: q.Description || '',
-          priority: q.Priority || 'Normal',
-          concurrency: Number(q.Concurrency || 4),
-          pending: 0,
-          running: 0,
-          succeeded24h: 0,
-          failed24h: 0,
-          status: q.Status || 'Running',
-          retryAttempts: Number(q.Retry_Attempts || 3),
-          retryDelay: `${q.Retry_Delay_Minutes || 5} Minutes`,
-          jobTimeout: `${q.Job_Timeout_Minutes || 30} Minutes`,
-          deadLetterOnMaxRetry: Boolean(q.Dead_Letter_On_Max_Retry ?? true),
-        }));
-        setQueues(mapped);
-        if (mapped.length > 0) setSelectedQueueName(mapped[0].name);
-      } catch {
-        // Keep initial queues if backend is offline
-      }
-    };
     loadQueues();
-    return () => { active = false; };
-  }, []);
+  }, [selectedTenantId]);
 
   const activeQueue = useMemo(
     () => queues.find((q) => q.name === selectedQueueName) || queues[0],
@@ -84,6 +87,7 @@ export function JobQueuesScreen() {
     key: K,
     value: JobQueueItem[K]
   ) => {
+    if (!activeQueue) return;
     setQueues((prev) =>
       prev.map((q) => (q.name === activeQueue.name ? { ...q, [key]: value } : q))
     );
@@ -99,6 +103,7 @@ export function JobQueuesScreen() {
     let createdId = `q-${Date.now()}`;
     try {
       const res = await platformConfigApi.createJobQueue({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
         Queue_Name: qName,
         Description: qDesc,
         Priority: 'Normal',
@@ -143,8 +148,8 @@ export function JobQueuesScreen() {
       description="Manage job queues, monitor processing, and control retry, priority, and concurrency settings."
       icon={Layers}
       onReset={() => {
-        setQueues(INITIAL_QUEUES);
-        toast.info('Reset queues to defaults');
+        loadQueues();
+        toast.info('Reloaded queues from database');
       }}
       onCancel={() => toast.info('Reverted unsaved changes')}
       onSave={async () => {
@@ -177,15 +182,15 @@ export function JobQueuesScreen() {
             icon: CheckCircle2,
             tone: 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200',
           },
-          { label: 'Jobs in Queue', value: '286', icon: Clock, tone: '' },
-          { label: 'Processed (24h)', value: '1,842', icon: CheckCircle2, tone: '' },
+          { label: 'Jobs in Queue', value: String(queues.reduce((s, q) => s + (q.pending || 0), 0)), icon: Clock, tone: '' },
+          { label: 'Processed (24h)', value: String(queues.reduce((s, q) => s + (q.succeeded24h || 0), 0)), icon: CheckCircle2, tone: '' },
           {
             label: 'Failed (24h)',
-            value: '12',
+            value: String(queues.reduce((s, q) => s + (q.failed24h || 0), 0)),
             icon: AlertTriangle,
             tone: 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200',
           },
-          { label: 'Avg. Wait Time', value: '00:01:32', icon: Clock, tone: '' },
+          { label: 'Total Concurrency', value: String(queues.reduce((s, q) => s + (q.concurrency || 0), 0)), icon: Clock, tone: '' },
         ].map((kpi) => {
           const Icon = kpi.icon;
           return (
@@ -356,113 +361,135 @@ export function JobQueuesScreen() {
             </div>
           </div>
 
-          <div className="space-y-2.5 text-xs">
-            <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-              <Label className="text-xs font-medium">
-                Queue Name <span className="text-destructive">*</span>
-              </Label>
-              <select
-                value={activeQueue.name}
-                onChange={(e) => setSelectedQueueName(e.target.value)}
-                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+          {!activeQueue ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">
+              No job queues configured for this tenant. Click <strong>+ Create Queue</strong> to add one.
+            </p>
+          ) : (
+            <div className="space-y-2.5 text-xs">
+              <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium">
+                  Queue Name <span className="text-destructive">*</span>
+                </Label>
+                <select
+                  value={activeQueue.name}
+                  onChange={(e) => setSelectedQueueName(e.target.value)}
+                  className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                >
+                  {queues.map((q) => (
+                    <option key={q.id} value={q.name}>
+                      {q.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium">Priority</Label>
+                <select
+                  value={activeQueue.priority}
+                  onChange={(e) =>
+                    updateActiveQueue('priority', e.target.value as JobQueueItem['priority'])
+                  }
+                  className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                >
+                  <option value="High">High</option>
+                  <option value="Normal">Normal</option>
+                  <option value="Low">Low</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium">Concurrency</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={activeQueue.concurrency}
+                  onChange={(e) =>
+                    updateActiveQueue('concurrency', Math.max(1, Number(e.target.value) || 1))
+                  }
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium">Retry Attempts</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={activeQueue.retryAttempts}
+                  onChange={(e) =>
+                    updateActiveQueue('retryAttempts', Number(e.target.value) || 0)
+                  }
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium">Retry Delay</Label>
+                <select
+                  value={activeQueue.retryDelay}
+                  onChange={(e) => updateActiveQueue('retryDelay', e.target.value)}
+                  className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                >
+                  <option value="2 Minutes">2 Minutes</option>
+                  <option value="5 Minutes">5 Minutes</option>
+                  <option value="10 Minutes">10 Minutes</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs font-medium">Job Timeout</Label>
+                <select
+                  value={activeQueue.jobTimeout}
+                  onChange={(e) => updateActiveQueue('jobTimeout', e.target.value)}
+                  className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
+                >
+                  <option value="15 Minutes">15 Minutes</option>
+                  <option value="30 Minutes">30 Minutes</option>
+                  <option value="60 Minutes">60 Minutes</option>
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                <Checkbox
+                  checked={activeQueue.deadLetterOnMaxRetry}
+                  onCheckedChange={(c) =>
+                    updateActiveQueue('deadLetterOnMaxRetry', Boolean(c))
+                  }
+                />
+                <span>Dead-letter on Max Retry</span>
+                <InfoHint text="Moves permanently failed jobs to dead-letter queue after max retries." />
+              </label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    if (/^\d+$/.test(activeQueue.id)) {
+                      await platformConfigApi.updateJobQueue({
+                        id: Number(activeQueue.id),
+                        Priority: activeQueue.priority,
+                        Concurrency: activeQueue.concurrency,
+                        Retry_Attempts: activeQueue.retryAttempts,
+                        Retry_Delay_Minutes: parseInt(String(activeQueue.retryDelay), 10) || 5,
+                        Job_Timeout_Minutes: parseInt(String(activeQueue.jobTimeout), 10) || 30,
+                        Dead_Letter_On_Max_Retry: activeQueue.deadLetterOnMaxRetry,
+                      });
+                    }
+                    toast.success(`Saved configuration for "${activeQueue.name}" to database`);
+                  } catch (err: any) {
+                    toast.error(err?.message || 'Failed to save queue configuration');
+                  }
+                }}
+                className="w-full h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1.5"
               >
-                {queues.map((q) => (
-                  <option key={q.id} value={q.name}>
-                    {q.name}
-                  </option>
-                ))}
-              </select>
+                <Save className="h-3.5 w-3.5" />
+                Save Configuration
+              </Button>
             </div>
-
-            <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-              <Label className="text-xs font-medium">Priority</Label>
-              <select
-                value={activeQueue.priority}
-                onChange={(e) =>
-                  updateActiveQueue('priority', e.target.value as JobQueueItem['priority'])
-                }
-                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
-              >
-                <option value="High">High</option>
-                <option value="Normal">Normal</option>
-                <option value="Low">Low</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-              <Label className="text-xs font-medium">Concurrency</Label>
-              <Input
-                type="number"
-                min={1}
-                value={activeQueue.concurrency}
-                onChange={(e) =>
-                  updateActiveQueue('concurrency', Math.max(1, Number(e.target.value) || 1))
-                }
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-              <Label className="text-xs font-medium">Retry Attempts</Label>
-              <Input
-                type="number"
-                min={0}
-                value={activeQueue.retryAttempts}
-                onChange={(e) =>
-                  updateActiveQueue('retryAttempts', Number(e.target.value) || 0)
-                }
-                className="h-9 text-xs"
-              />
-            </div>
-
-            <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-              <Label className="text-xs font-medium">Retry Delay</Label>
-              <select
-                value={activeQueue.retryDelay}
-                onChange={(e) => updateActiveQueue('retryDelay', e.target.value)}
-                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
-              >
-                <option value="2 Minutes">2 Minutes</option>
-                <option value="5 Minutes">5 Minutes</option>
-                <option value="10 Minutes">10 Minutes</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-[110px_1fr] items-center gap-2">
-              <Label className="text-xs font-medium">Job Timeout</Label>
-              <select
-                value={activeQueue.jobTimeout}
-                onChange={(e) => updateActiveQueue('jobTimeout', e.target.value)}
-                className="h-9 rounded-lg border border-input bg-background px-2.5 text-xs"
-              >
-                <option value="15 Minutes">15 Minutes</option>
-                <option value="30 Minutes">30 Minutes</option>
-                <option value="60 Minutes">60 Minutes</option>
-              </select>
-            </div>
-
-            <label className="flex items-center gap-2 pt-1 cursor-pointer">
-              <Checkbox
-                checked={activeQueue.deadLetterOnMaxRetry}
-                onCheckedChange={(c) =>
-                  updateActiveQueue('deadLetterOnMaxRetry', Boolean(c))
-                }
-              />
-              <span>Dead-letter on Max Retry</span>
-              <InfoHint text="Moves permanently failed jobs to dead-letter queue after max retries." />
-            </label>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => toast.success(`Saved configuration for "${activeQueue.name}"`)}
-              className="w-full h-9 text-xs font-semibold border-[#6222cc]/35 text-[#6222cc] gap-1.5"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Save Configuration
-            </Button>
-          </div>
+          )}
         </section>
       </div>
 
@@ -480,34 +507,27 @@ export function JobQueuesScreen() {
           </div>
 
           <div className="flex items-end justify-between gap-2 h-36 pt-2 px-1 border-b border-border">
-            {[
-              { time: '12 AM', h: 15 },
-              { time: '2 AM', h: 20 },
-              { time: '4 AM', h: 28 },
-              { time: '6 AM', h: 36 },
-              { time: '8 AM', h: 48 },
-              { time: '10 AM', h: 55 },
-              { time: '12 PM', h: 66 },
-              { time: '2 PM', h: 74 },
-              { time: '4 PM', h: 80 },
-              { time: '6 PM', h: 90 },
-              { time: '8 PM', h: 72 },
-              { time: '10 PM', h: 65 },
-            ].map((bar) => (
-              <div
-                key={bar.time}
-                className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
-              >
-                <div className="w-4 flex flex-col rounded-t overflow-hidden" style={{ height: `${bar.h}%` }}>
-                  <div className="flex-1 bg-purple-300" />
-                  <div className="flex-1 bg-amber-400" />
-                  <div className="flex-1 bg-emerald-400" />
-                  <div className="flex-1 bg-sky-500" />
-                  <div className="flex-1 bg-[#6222cc]" />
-                </div>
-                <span className="text-[9px] text-muted-foreground pb-1">{bar.time}</span>
-              </div>
-            ))}
+            {queues.length === 0 ? (
+              <p className="w-full self-center text-center text-xs text-muted-foreground">
+                No queue load data for this tenant yet.
+              </p>
+            ) : (
+              queues.map((q) => {
+                const maxLoad = Math.max(1, ...queues.map((x) => x.pending + x.running + x.succeeded24h));
+                const pct = Math.max(15, Math.round(((q.pending + q.running + q.succeeded24h) / maxLoad) * 100));
+                return (
+                  <div
+                    key={q.id}
+                    className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
+                  >
+                    <div className="w-6 flex flex-col rounded-t overflow-hidden" style={{ height: `${pct}%` }}>
+                      <div className="flex-1 bg-[#6222cc]" />
+                    </div>
+                    <span className="text-[10px] text-muted-foreground pb-1 capitalize">{q.name}</span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </section>
 
@@ -543,11 +563,21 @@ export function JobQueuesScreen() {
                   strokeWidth="8"
                   strokeLinecap="round"
                   strokeDasharray={circumference}
-                  strokeDashoffset={strokeOffset}
+                  strokeDashoffset={
+                    circumference -
+                    ((queues.length > 0
+                      ? queues.filter((q) => q.status === 'Running').length / queues.length
+                      : 0) *
+                      circumference)
+                  }
                 />
               </svg>
               <div className="absolute text-center">
-                <p className="text-lg font-bold text-foreground leading-none">96%</p>
+                <p className="text-lg font-bold text-foreground leading-none">
+                  {queues.length > 0
+                    ? `${Math.round((queues.filter((q) => q.status === 'Running').length / queues.length) * 100)}%`
+                    : '0%'}
+                </p>
                 <p className="text-[10px] text-muted-foreground mt-0.5">Healthy</p>
               </div>
             </div>
@@ -555,10 +585,10 @@ export function JobQueuesScreen() {
             <div className="flex-1 space-y-1.5 text-xs">
               {[
                 ['Queues Running', `${queues.filter((q) => q.status === 'Running').length} / ${queues.length}`],
-                ['Workers Available', '8'],
-                ['Queue Backlog', '286'],
-                ['Failed Jobs (24h)', '12'],
-                ['Avg. Processing Time', '00:00:48'],
+                ['Total Concurrency', String(queues.reduce((s, q) => s + (q.concurrency || 0), 0))],
+                ['Queue Backlog', String(queues.reduce((s, q) => s + (q.pending || 0), 0))],
+                ['Failed Jobs (24h)', String(queues.reduce((s, q) => s + (q.failed24h || 0), 0))],
+                ['Succeeded (24h)', String(queues.reduce((s, q) => s + (q.succeeded24h || 0), 0))],
               ].map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-muted-foreground">

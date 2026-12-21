@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { useRouter } from 'next/navigation';
 import {
   BarChart3,
@@ -41,13 +42,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
-  ACTIVITY_TRENDS,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_SECURITY_ALERTS,
   SYSTEM_HEALTH_SERVICES,
-  TENANT_SCOPE_OPTIONS,
-  TOP_ACTIVITIES,
-  TOP_USERS,
+  type AuditLogEntry,
   type SecurityAlertItem,
 } from './types';
 
@@ -68,7 +64,8 @@ const SECURITY_TABS: {
 
 export function AuditMonitoringScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } =
+    usePlatformTenants();
 
   // Audit Log filters
   const [dateRange, setDateRange] = useState('Last 7 Days');
@@ -79,41 +76,126 @@ export function AuditMonitoringScreen() {
     user: 'All Users',
   });
 
-  // Alerts & Top View state
-  const [alerts, setAlerts] = useState<SecurityAlertItem[]>(INITIAL_SECURITY_ALERTS);
+  // Live API states
+  const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [alerts, setAlerts] = useState<SecurityAlertItem[]>([]);
+  const [activeSessionsCount, setActiveSessionsCount] = useState(0);
+  const [topUsers, setTopUsers] = useState<Array<{ user: string; totalActivities: number; lastActivity: string }>>([]);
+  const [topActivities, setTopActivities] = useState<Array<{ activity: string; module: string; count: number }>>([]);
   const [topView, setTopView] = useState<'users' | 'activities'>('users');
   const [activeAlert, setActiveAlert] = useState<SecurityAlertItem | null>(null);
   const [isAllLogsOpen, setIsAllLogsOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    const loadOverview = async () => {
-      try {
-        const res = await platformConfigApi.getAuditMonitoringOverview();
-        if (!active || !res) return;
-        if (Array.isArray(res.Recent_Alerts) && res.Recent_Alerts.length > 0) {
-          setAlerts(
-            res.Recent_Alerts.map((a: any) => ({
-              id: String(a.id),
-              title: a.Title,
-              timeDate: a.Created_Date ? String(a.Created_Date).slice(0, 16).replace('T', ' ') : 'Just now',
-              severity: (a.Severity || 'Medium') as any,
-              actionLabel: a.Severity === 'High' ? 'Investigate' : 'Review',
-              details: a.Details || a.Title,
-              resolved: a.Status === 'Resolved',
-            }))
-          );
-        }
-      } catch {
-        // Keep initial alerts if backend is offline
+  const loadOverview = async () => {
+    try {
+      const [overviewRes, alertsRes, feedRes, sysRes, sessRes] = await Promise.allSettled([
+        platformConfigApi.getAuditMonitoringOverview(selectedTenantId ?? undefined),
+        platformConfigApi.getSecurityAlerts(selectedTenantId ?? undefined),
+        platformConfigApi.getNotificationFeed(),
+        platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined),
+        platformConfigApi.getSessionAccessSetting(selectedTenantId ?? undefined),
+      ]);
+
+      const rawAlerts =
+        alertsRes.status === 'fulfilled'
+          ? Array.isArray(alertsRes.value)
+            ? alertsRes.value
+            : alertsRes.value?.results || alertsRes.value?.data || []
+          : overviewRes.status === 'fulfilled' && Array.isArray(overviewRes.value?.Recent_Alerts)
+          ? overviewRes.value.Recent_Alerts
+          : [];
+      setAlerts(
+        rawAlerts.map((a: any) => ({
+          id: String(a.id),
+          title: a.Title || 'Security Event',
+          timestamp: a.Created_Date ? String(a.Created_Date).slice(0, 16).replace('T', ' ') : 'Just now',
+          severity: (a.Severity || 'Medium') as SecurityAlertItem['severity'],
+          actionLabel: a.Severity === 'High' ? 'Investigate' : 'Review',
+          description: a.Details || a.Title || '',
+          resolved: a.Status === 'Resolved',
+        }))
+      );
+
+      const sysRow =
+        sysRes.status === 'fulfilled'
+          ? Array.isArray(sysRes.value)
+            ? sysRes.value[0]
+            : Array.isArray(sysRes.value?.data)
+            ? sysRes.value.data[0]
+            : sysRes.value?.data ?? sysRes.value
+          : null;
+      const notifLogs: any[] = Array.isArray(sysRow?.Config_JSON?.notifications?.activityLogs)
+        ? sysRow.Config_JSON.notifications.activityLogs
+        : [];
+      const feedList: any[] =
+        feedRes.status === 'fulfilled'
+          ? Array.isArray(feedRes.value)
+            ? feedRes.value
+            : feedRes.value?.results || feedRes.value?.data || []
+          : [];
+
+      const combinedLogs: AuditLogEntry[] = [
+        ...notifLogs.map((l: any, idx: number) => ({
+          id: String(l.id || `cfg-${idx}`),
+          timeDate: l.created_at ? new Date(l.created_at).toLocaleString() : 'Recent',
+          user: selectedTenant,
+          event: l.title || 'Config Update',
+          module: 'Platform Configuration',
+          details: l.message || '',
+          status: (l.status === 'Failed' ? 'Blocked' : 'Success') as AuditLogEntry['status'],
+        })),
+        ...feedList.slice(0, 20).map((f: any, idx: number) => ({
+          id: String(f.id || `feed-${idx}`),
+          timeDate: f.created_at ? new Date(f.created_at).toLocaleString() : 'Recent',
+          user: f.recipient_email || f.actor || 'system',
+          event: f.title || f.event_name || 'System Event',
+          module: f.type || 'Notifications',
+          details: f.message || '',
+          status: 'Success' as AuditLogEntry['status'],
+        })),
+      ];
+      setLogs(combinedLogs);
+
+      const userCounts = new Map<string, { count: number; last: string }>();
+      const actCounts = new Map<string, { module: string; count: number }>();
+      for (const l of combinedLogs) {
+        const u = userCounts.get(l.user) || { count: 0, last: l.timeDate };
+        u.count += 1;
+        userCounts.set(l.user, u);
+        const a = actCounts.get(l.event) || { module: l.module, count: 0 };
+        a.count += 1;
+        actCounts.set(l.event, a);
       }
-    };
+      setTopUsers(
+        Array.from(userCounts.entries())
+          .map(([user, info]) => ({ user, totalActivities: info.count, lastActivity: info.last }))
+          .sort((a, b) => b.totalActivities - a.totalActivities)
+          .slice(0, 5)
+      );
+      setTopActivities(
+        Array.from(actCounts.entries())
+          .map(([activity, info]) => ({ activity, module: info.module, count: info.count }))
+          .sort((a, b) => b.count - a.count)
+          .slice(0, 5)
+      );
+
+      if (sessRes.status === 'fulfilled' && Array.isArray(sessRes.value?.Active_Sessions)) {
+        setActiveSessionsCount(sessRes.value.Active_Sessions.length);
+      } else {
+        setActiveSessionsCount(0);
+      }
+    } catch {
+      setLogs([]);
+      setAlerts([]);
+    }
+  };
+
+  useEffect(() => {
     loadOverview();
-    return () => { active = false; };
-  }, [selectedTenant]);
+  }, [selectedTenantId]);
 
   const filteredLogs = useMemo(() => {
-    return INITIAL_AUDIT_LOGS.filter((log) => {
+    return logs.filter((log) => {
       if (
         appliedFilters.eventType !== 'All Events' &&
         log.event !== appliedFilters.eventType
@@ -125,11 +207,20 @@ export function AuditMonitoringScreen() {
       }
       return true;
     });
-  }, [appliedFilters]);
+  }, [logs, appliedFilters]);
 
   const openAlertsCount = useMemo(
-    () => 1 + alerts.filter((a) => !a.resolved).length,
+    () => alerts.filter((a) => !a.resolved).length,
     [alerts]
+  );
+
+  const uniqueEventTypes = useMemo(
+    () => Array.from(new Set(logs.map((l) => l.event).filter(Boolean))),
+    [logs]
+  );
+  const uniqueUsers = useMemo(
+    () => Array.from(new Set(logs.map((l) => l.user).filter(Boolean))),
+    [logs]
   );
 
   const handleSearch = () => {
@@ -177,8 +268,8 @@ export function AuditMonitoringScreen() {
     setEventTypeFilter('All Events');
     setUserFilter('All Users');
     setAppliedFilters({ eventType: 'All Events', user: 'All Users' });
-    setAlerts(INITIAL_SECURITY_ALERTS);
-    toast.info('Reset filters and alert view to defaults');
+    loadOverview();
+    toast.info('Reloaded audit logs and alerts from database');
   };
 
   return (
@@ -209,9 +300,9 @@ export function AuditMonitoringScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>
@@ -253,7 +344,7 @@ export function AuditMonitoringScreen() {
               <FileSearch className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xl font-bold text-foreground">1,24,836</p>
+              <p className="text-xl font-bold text-foreground">{logs.length}</p>
               <p className="text-xs text-muted-foreground">Total Audit Logs</p>
             </div>
           </div>
@@ -261,7 +352,7 @@ export function AuditMonitoringScreen() {
             variant="ghost"
             className="bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 text-[11px] font-semibold"
           >
-            &uarr; +12%
+            Live
           </Badge>
         </div>
 
@@ -271,7 +362,7 @@ export function AuditMonitoringScreen() {
               <UserCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xl font-bold text-foreground">1,284</p>
+              <p className="text-xl font-bold text-foreground">{alerts.length}</p>
               <p className="text-xs text-muted-foreground">Security Events</p>
             </div>
           </div>
@@ -279,7 +370,7 @@ export function AuditMonitoringScreen() {
             variant="ghost"
             className="bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 text-[11px] font-semibold"
           >
-            &uarr; +18%
+            Live
           </Badge>
         </div>
 
@@ -289,7 +380,7 @@ export function AuditMonitoringScreen() {
               <Monitor className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xl font-bold text-foreground">42</p>
+              <p className="text-xl font-bold text-foreground">{activeSessionsCount}</p>
               <p className="text-xs text-muted-foreground">Active Sessions</p>
             </div>
           </div>
@@ -297,7 +388,7 @@ export function AuditMonitoringScreen() {
             variant="ghost"
             className="bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 text-[11px] font-semibold"
           >
-            &darr; -6%
+            Live
           </Badge>
         </div>
 
@@ -367,12 +458,11 @@ export function AuditMonitoringScreen() {
                 className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs font-medium"
               >
                 <option value="All Events">All Events</option>
-                <option value="Login Success">Login Success</option>
-                <option value="Update Record">Update Record</option>
-                <option value="Role Change">Role Change</option>
-                <option value="Delete Attempt">Delete Attempt</option>
-                <option value="Export Data">Export Data</option>
-                <option value="Policy Update">Policy Update</option>
+                {uniqueEventTypes.map((ev) => (
+                  <option key={ev} value={ev}>
+                    {ev}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -384,10 +474,11 @@ export function AuditMonitoringScreen() {
                 className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs font-medium"
               >
                 <option value="All Users">All Users</option>
-                <option value="john@foyertech.com">john@foyertech.com</option>
-                <option value="priya@foyertech.com">priya@foyertech.com</option>
-                <option value="admin@foyertech.com">admin@foyertech.com</option>
-                <option value="system">system</option>
+                {uniqueUsers.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -607,31 +698,48 @@ export function AuditMonitoringScreen() {
           </div>
 
           <div className="flex items-end justify-between gap-2 h-36 pt-2 px-1 border-b border-border">
-            {ACTIVITY_TRENDS.map((point) => {
-              const userH = Math.round((point.userActivities / 25000) * 100);
-              const secH = Math.round((point.securityEvents / 25000) * 100);
-              return (
-                <div
-                  key={point.date}
-                  className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end"
-                  title={`${point.date}: ${point.userActivities.toLocaleString()} activities, ${point.securityEvents.toLocaleString()} events`}
-                >
-                  <div className="flex items-end gap-1 w-full justify-center h-full">
+            {logs.length === 0 ? (
+              <p className="w-full self-center text-center text-xs text-muted-foreground">
+                No activity trend data for this tenant yet.
+              </p>
+            ) : (
+              Array.from(
+                logs.reduce((map, l) => {
+                  const key = (l.timeDate || 'Recent').split(',')[0].trim();
+                  const cur = map.get(key) || { activities: 0, events: 0 };
+                  cur.activities += 1;
+                  if (l.status !== 'Success') cur.events += 1;
+                  map.set(key, cur);
+                  return map;
+                }, new Map<string, { activities: number; events: number }>())
+              )
+                .slice(0, 7)
+                .map(([date, stats]) => {
+                  const userH = Math.min(100, Math.max(20, stats.activities * 15));
+                  const secH = Math.min(100, Math.max(10, stats.events * 25));
+                  return (
                     <div
-                      className="w-2.5 rounded-t bg-[#6222cc] transition-all"
-                      style={{ height: `${userH}%` }}
-                    />
-                    <div
-                      className="w-2.5 rounded-t bg-[#c4b5fd] transition-all"
-                      style={{ height: `${secH}%` }}
-                    />
-                  </div>
-                  <span className="text-[10px] text-muted-foreground pb-1 whitespace-nowrap">
-                    {point.date}
-                  </span>
-                </div>
-              );
-            })}
+                      key={date}
+                      className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end"
+                      title={`${date}: ${stats.activities} activities, ${stats.events} security events`}
+                    >
+                      <div className="flex items-end gap-1 w-full justify-center h-full">
+                        <div
+                          className="w-2.5 rounded-t bg-[#6222cc] transition-all"
+                          style={{ height: `${userH}%` }}
+                        />
+                        <div
+                          className="w-2.5 rounded-t bg-[#c4b5fd] transition-all"
+                          style={{ height: `${secH}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] text-muted-foreground pb-1 whitespace-nowrap">
+                        {date}
+                      </span>
+                    </div>
+                  );
+                })
+            )}
           </div>
         </section>
 
@@ -690,7 +798,7 @@ export function AuditMonitoringScreen() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {TOP_USERS.map((u) => (
+                {topUsers.map((u) => (
                   <tr key={u.user}>
                     <td className="py-2 font-medium text-foreground truncate max-w-[130px]">
                       {u.user}
@@ -703,6 +811,13 @@ export function AuditMonitoringScreen() {
                     </td>
                   </tr>
                 ))}
+                {topUsers.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="py-4 text-center text-muted-foreground">
+                      No user activity recorded yet.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           ) : (
@@ -715,7 +830,7 @@ export function AuditMonitoringScreen() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {TOP_ACTIVITIES.map((a) => (
+                {topActivities.map((a) => (
                   <tr key={a.activity}>
                     <td className="py-2 font-medium text-foreground">{a.activity}</td>
                     <td className="py-2 text-muted-foreground">{a.module}</td>
@@ -724,6 +839,13 @@ export function AuditMonitoringScreen() {
                     </td>
                   </tr>
                 ))}
+                {topActivities.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="py-4 text-center text-muted-foreground">
+                      No activities recorded yet.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

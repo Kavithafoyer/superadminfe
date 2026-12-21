@@ -43,10 +43,12 @@ const ACTION_KEYS: { key: RoleActionKey; label: string }[] = [
 export function RolesAccessTab({
   roles,
   setRoles,
+  selectedTenantId = null,
   onBack,
 }: {
   roles: SetupRoleItem[];
   setRoles: React.Dispatch<React.SetStateAction<SetupRoleItem[]>>;
+  selectedTenantId?: number | null;
   onBack: () => void;
 }) {
   const [search, setSearch] = useState('');
@@ -73,6 +75,7 @@ export function RolesAccessTab({
     const roleName = `Custom Role ${roles.length + 1}`;
     try {
       const res = await platformConfigApi.createRoleMaster({
+        ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
         Role_Name: roleName,
         Role_Description: 'Custom role permissions',
         Is_System_Role: false,
@@ -447,10 +450,18 @@ export function RolesAccessTab({
                 if (/^\d+$/.test(String(activeRole.id))) {
                   await platformConfigApi.updateRoleMaster({
                     id: Number(activeRole.id),
+                    ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
                     Role_Name: activeRole.name,
                     Role_Description: activeRole.description,
                     Is_Active: activeRole.status === 'Active',
                   });
+                  await platformConfigApi
+                    .saveAccessControlMatrix({
+                      Role_Id: Number(activeRole.id),
+                      ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
+                      Matrix: activeRole.modulePerms,
+                    })
+                    .catch(() => null);
                 }
                 toast.success(`Saved "${activeRole.name}" to database`);
               } catch (err: any) {

@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useIntLogListQuery } from '@/service/api/integrationManagementApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   BrandAvatar,
   HeaderTabItem,
@@ -72,107 +74,6 @@ interface DetailedLogRecord {
   payload: Record<string, unknown>;
 }
 
-const INITIAL_DETAILED_LOGS: DetailedLogRecord[] = [
-  {
-    id: 'dl-1',
-    dateTime: '01 Dec 2026, 10:14:32',
-    integration: 'Whatsapp',
-    brandKey: 'whatsapp',
-    logType: 'API Call',
-    endpoint: '/messages/send',
-    method: 'POST',
-    status: 'Success',
-    responseTimeMs: 420,
-    message: 'Message sent successfully.',
-    requestId: 'req_9f4a8e2d',
-    payload: { to: '+919876543210', template: 'ticket_resolved', status: 'accepted' },
-  },
-  {
-    id: 'dl-2',
-    dateTime: '01 Dec 2026, 10:12:08',
-    integration: 'Email',
-    brandKey: 'smtp',
-    logType: 'API Call',
-    endpoint: '/mail/send',
-    method: 'POST',
-    status: 'Success',
-    responseTimeMs: 310,
-    message: 'Email delivered.',
-    requestId: 'req_7c21d9ab',
-    payload: { to: 'principal@abcschool.in', subject: 'Pegatto Education - Demo Invite' },
-  },
-  {
-    id: 'dl-3',
-    dateTime: '01 Dec 2026, 10:10:55',
-    integration: 'Payment Gateway',
-    brandKey: 'razorpay',
-    logType: 'Webhook',
-    endpoint: '/webhooks/payment',
-    method: 'POST',
-    status: 'Success',
-    responseTimeMs: 560,
-    message: 'Payment captured (₹4,999).',
-    requestId: 'req_a3d5f6c1',
-    payload: { event: 'payment.captured', amount: 499900, currency: 'INR' },
-  },
-  {
-    id: 'dl-4',
-    dateTime: '01 Dec 2026, 10:08:14',
-    integration: 'SMS',
-    brandKey: 'msg91',
-    logType: 'API Call',
-    endpoint: '/sms/send',
-    method: 'POST',
-    status: 'Failed',
-    responseTimeMs: 2340,
-    message: 'Provider timeout. Retry scheduled.',
-    requestId: 'req_b7e8c9d4',
-    payload: { error: 'GATEWAY_TIMEOUT', retryAttempt: 1 },
-  },
-  {
-    id: 'dl-5',
-    dateTime: '01 Dec 2026, 10:05:27',
-    integration: 'Google Workspace',
-    brandKey: 'google',
-    logType: 'Sync',
-    endpoint: '/sync/contacts',
-    method: 'GET',
-    status: 'Success',
-    responseTimeMs: 1120,
-    message: '150 contacts synced.',
-    requestId: 'req_d9e4f2b0',
-    payload: { syncedCount: 150, workspace: 'foyertech.com' },
-  },
-  {
-    id: 'dl-6',
-    dateTime: '01 Dec 2026, 10:02:11',
-    integration: 'ZKTeco',
-    brandKey: 'zkteco',
-    logType: 'Sync',
-    endpoint: '/attendance/sync',
-    method: 'POST',
-    status: 'Success',
-    responseTimeMs: 980,
-    message: 'Attendance data synced (5 devices).',
-    requestId: 'req_f1a6b8e7',
-    payload: { devicesOnline: 5, logsImported: 412 },
-  },
-  {
-    id: 'dl-7',
-    dateTime: '30 Nov 2026, 18:45:03',
-    integration: 'Twilio',
-    brandKey: 'twilio',
-    logType: 'API Call',
-    endpoint: '/calls/initiate',
-    method: 'POST',
-    status: 'Success',
-    responseTimeMs: 760,
-    message: 'Call initiated successfully.',
-    requestId: 'req_e6c3d2a9',
-    payload: { sid: 'CA9928374651', direction: 'outbound-api' },
-  },
-];
-
 const LOG_TYPE_STYLES: Record<DetailedLogRecord['logType'], string> = {
   'API Call': 'bg-purple-50 text-[#6222cc] border-purple-200',
   Webhook: 'bg-sky-50 text-sky-700 border-sky-200',
@@ -180,11 +81,12 @@ const LOG_TYPE_STYLES: Record<DetailedLogRecord['logType'], string> = {
 };
 
 export function IntegrationLogsScreen() {
+  const { selectedTenant } = usePlatformTenants();
   const [activeTab, setActiveTab] = useState<LogsMainTab>('logs');
   const [logTypeFilter, setLogTypeFilter] = useState('All Logs');
   const [integrationFilter, setIntegrationFilter] = useState('All Integrations');
   const [statusFilter, setStatusFilter] = useState('All Status');
-  const [dateRange, setDateRange] = useState('01 Nov 2026 - 01 Dec 2026');
+  const [dateRange, setDateRange] = useState('Last 30 Days');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortAsc, setSortAsc] = useState(false);
   const [rowsPerPage, setRowsPerPage] = useState(10);
@@ -196,9 +98,40 @@ export function IntegrationLogsScreen() {
   const [retentionDays, setRetentionDays] = useState('90');
   const [maskPii, setMaskPii] = useState(true);
 
+  const { data: apiLogsData } = useIntLogListQuery({ page: 1, page_size: 100 });
+
+  const allLogs: DetailedLogRecord[] = useMemo(() => {
+    const rawList: any[] = Array.isArray(apiLogsData)
+      ? apiLogsData
+      : Array.isArray((apiLogsData as any)?.results)
+      ? (apiLogsData as any).results
+      : Array.isArray((apiLogsData as any)?.data)
+      ? (apiLogsData as any).data
+      : [];
+    return rawList.map((item: any, idx: number) => ({
+      id: String(item.id ?? idx),
+      dateTime: item.Created_Date
+        ? new Date(item.Created_Date).toLocaleString()
+        : item.Timestamp || '-',
+      integration: item.Provider_Name || item.Source || item.Integration_Name || 'Integration',
+      brandKey: String(item.Provider_Name || item.Source || 'webhook').toLowerCase().replace(/\s+/g, ''),
+      logType: (item.Log_Type === 'Webhook' || item.Log_Type === 'Sync' ? item.Log_Type : 'API Call') as DetailedLogRecord['logType'],
+      endpoint: item.Endpoint || item.Action || '-',
+      method: (item.Method === 'GET' ? 'GET' : 'POST') as DetailedLogRecord['method'],
+      status: (item.Status === 'Failed' || item.Status === 'In Progress' ? item.Status : 'Success') as DetailedLogRecord['status'],
+      responseTimeMs: Number(item.Response_Time_Ms ?? 0),
+      message: item.Message || item.Details || '-',
+      requestId: item.Request_Id || `req_${item.id ?? idx}`,
+      payload:
+        item.Payload && typeof item.Payload === 'object'
+          ? item.Payload
+          : { tenant: selectedTenant, raw: item },
+    }));
+  }, [apiLogsData, selectedTenant]);
+
   const filteredLogs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = INITIAL_DETAILED_LOGS.filter((log) => {
+    const list = allLogs.filter((log) => {
       const matchesType =
         logTypeFilter === 'All Logs' || log.logType === logTypeFilter;
       const matchesIntegration =
@@ -215,7 +148,7 @@ export function IntegrationLogsScreen() {
       return matchesType && matchesIntegration && matchesStatus && matchesSearch;
     });
     return sortAsc ? [...list].reverse() : list;
-  }, [logTypeFilter, integrationFilter, statusFilter, searchQuery, sortAsc]);
+  }, [allLogs, logTypeFilter, integrationFilter, statusFilter, searchQuery, sortAsc]);
 
   const totalPages = Math.max(1, Math.ceil(filteredLogs.length / rowsPerPage));
   const safePage = Math.min(page, totalPages);
@@ -272,7 +205,7 @@ export function IntegrationLogsScreen() {
               >
                 <option value="All Integrations">All Integrations</option>
                 {Array.from(
-                  new Set(INITIAL_DETAILED_LOGS.map((l) => l.integration))
+                  new Set(allLogs.map((l) => l.integration))
                 ).map((name) => (
                   <option key={name} value={name}>
                     {name}
@@ -340,7 +273,7 @@ export function IntegrationLogsScreen() {
                 <div className="text-xs font-medium text-slate-600">
                   Total Requests
                 </div>
-                <div className="text-2xl font-bold text-slate-900">1,24,580</div>
+                <div className="text-2xl font-bold text-slate-900">{allLogs.length}</div>
               </div>
             </div>
 
@@ -351,9 +284,9 @@ export function IntegrationLogsScreen() {
               <div>
                 <div className="text-xs font-medium text-slate-600">Successful</div>
                 <div className="text-2xl font-bold text-slate-900">
-                  1,22,760{' '}
+                  {allLogs.filter((l) => l.status === 'Success').length}{' '}
                   <span className="text-xs font-semibold text-slate-600">
-                    (98.5%)
+                    ({allLogs.length > 0 ? Math.round((allLogs.filter((l) => l.status === 'Success').length / allLogs.length) * 100) : 0}%)
                   </span>
                 </div>
               </div>
@@ -366,9 +299,9 @@ export function IntegrationLogsScreen() {
               <div>
                 <div className="text-xs font-medium text-slate-600">Failed</div>
                 <div className="text-2xl font-bold text-slate-900">
-                  1,200{' '}
+                  {allLogs.filter((l) => l.status === 'Failed').length}{' '}
                   <span className="text-xs font-semibold text-slate-600">
-                    (1.0%)
+                    ({allLogs.length > 0 ? Math.round((allLogs.filter((l) => l.status === 'Failed').length / allLogs.length) * 100) : 0}%)
                   </span>
                 </div>
               </div>
@@ -381,9 +314,9 @@ export function IntegrationLogsScreen() {
               <div>
                 <div className="text-xs font-medium text-slate-600">In Progress</div>
                 <div className="text-2xl font-bold text-slate-900">
-                  620{' '}
+                  {allLogs.filter((l) => l.status === 'In Progress').length}{' '}
                   <span className="text-xs font-semibold text-slate-600">
-                    (0.5%)
+                    ({allLogs.length > 0 ? Math.round((allLogs.filter((l) => l.status === 'In Progress').length / allLogs.length) * 100) : 0}%)
                   </span>
                 </div>
               </div>

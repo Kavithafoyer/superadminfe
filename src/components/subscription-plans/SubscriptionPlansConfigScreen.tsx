@@ -34,14 +34,12 @@ import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
 import {
-  INITIAL_SUBSCRIPTION_PLANS,
-  SUBSCRIPTION_PLANS_KEY,
   SubscriptionPlanItem,
 } from "./types";
 
 const TOP_TABS = [
   { label: "Product Configuration", href: "/products/configuration", icon: Layers, active: false },
-  { label: "Subscription & Plans", href: "/subscription-plans", icon: Shield, active: true },
+  { label: "Plan Configuration", href: "/subscription-plans", icon: Shield, active: true },
   { label: "Pricing & Billing", href: "/products/pricing", icon: Tag, active: false },
   { label: "Trial Configuration", href: "/products/trial-configuration", icon: Clock, active: false },
   { label: "Discounts & Coupons", href: "/subscriptions/discounts-coupons", icon: Tag, active: false },
@@ -59,27 +57,103 @@ export function SubscriptionPlansConfigScreen() {
   const [productFilter, setProductFilter] = useState("ALL");
   const [editionFilter, setEditionFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [tenantSysConfig, setTenantSysConfig] = useState<Record<string, any>>({});
+
+  const mapPlanRecord = (
+    p: any,
+    idx: number,
+    globalOverrides: Record<string, any> = {},
+    tenantOverrides: Record<string, any> = {}
+  ): SubscriptionPlanItem => {
+    const id = String(p.id ?? p.Plan_Id ?? idx);
+    const ov = {
+      ...(globalOverrides[id] || {}),
+      ...(tenantOverrides[id] || {}),
+    };
+    return {
+      id,
+      planName: ov.planName || p.Plan_Name || p.Plan_name || p.Description || p.product_name || `Plan ${idx + 1}`,
+      planCode: p.Plan_Id || `PLN-${idx + 1}`,
+      product: ov.product || p.Product_Name || p.product_name || p.product_code || "—",
+      edition: (ov.edition || p.ProductEdition_Name || p.Edition || "Standard") as SubscriptionPlanItem["edition"],
+      description: ov.description ?? p.Description ?? "",
+      billingCycle:
+        ov.billingCycle ||
+        (String(p.billing_cycle || "").toLowerCase() === "quarterly"
+          ? "Quarterly"
+          : p.Plan_per_year && !p.Plan_per_month
+            ? "Yearly"
+            : "Monthly"),
+      priceInr: Number(ov.priceInr ?? p.Planmonth_price ?? p.Plan_price ?? 0),
+      taxGst: String(ov.taxGst ?? p.Tax ?? "18%"),
+      status:
+        ov.status ||
+        (p.Is_Active_Flg === false || p.Is_Active === false || p.Status === "Inactive"
+          ? "Inactive"
+          : "Active"),
+      subscribedTenants: Number(p.Subscribed_Tenants ?? 0),
+      createdOn: String(p.Created_Date || ""),
+      trialDays: Number(ov.trialDays ?? p.Trialperiod ?? p.Trial_Days ?? 0),
+      trialAccess: String(ov.trialAccess ?? p.Trial_Access ?? "Limited Features"),
+      allowUpgradeDowngrade: ov.allowUpgradeDowngrade ?? p.Allow_Upgrade_Downgrade ?? true,
+      autoRenewal: ov.autoRenewal ?? p.Auto_Renewal ?? true,
+      requireAdminApproval: ov.requireAdminApproval ?? p.Require_Admin_Approval ?? false,
+      showInSelection: ov.showInSelection ?? p.Show_In_Selection ?? true,
+      limits: {
+        tenants: Number(ov.limits?.tenants ?? p.Max_Tenants ?? 0),
+        usersPerTenant: Number(ov.limits?.usersPerTenant ?? p.No_Of_Users ?? p.Max_Users ?? p.Max_users ?? 0),
+        adminUsers: Number(ov.limits?.adminUsers ?? p.Max_Admin_Users ?? 0),
+        externalUsers: Number(ov.limits?.externalUsers ?? p.Max_External_Users ?? 0),
+        studentsRecords: Number(ov.limits?.studentsRecords ?? p.Max_Leads ?? p.Max_Records ?? 0),
+        leadsContacts: Number(ov.limits?.leadsContacts ?? p.Max_Leads ?? 0),
+        transactionsPerMonth: Number(ov.limits?.transactionsPerMonth ?? p.Max_Transactions ?? 0),
+        workflows: Number(ov.limits?.workflows ?? p.Max_Workflows ?? 0),
+        storageGb: String(ov.limits?.storageGb ?? p.AllocatedStorage ?? p.Storage_Limit_GB ?? p.Max_Storage_GB ?? ""),
+        maxFileSize: String(ov.limits?.maxFileSize ?? p.Max_File_Size ?? ""),
+        dbRecords: String(ov.limits?.dbRecords ?? p.Max_DB_Records ?? ""),
+        retentionPeriod: String(ov.limits?.retentionPeriod ?? p.Retention_Period ?? ""),
+        emailsPerMonth: Number(ov.limits?.emailsPerMonth ?? p.Email_Sends_Per_Month ?? 0),
+        whatsappPerMonth: Number(ov.limits?.whatsappPerMonth ?? p.WhatsApp_Messages_Per_Month ?? 0),
+        smsPerMonth: Number(ov.limits?.smsPerMonth ?? p.SMS_Per_Month ?? 0),
+        apiCallsPerMonth: Number(ov.limits?.apiCallsPerMonth ?? p.API_Calls_Per_Month ?? 0),
+      },
+      pricingModel: "Subscription (Recurring)",
+      paymentMethods: [],
+      allowCoupons: true,
+      allowPromoDiscounts: true,
+      applyPartnerDiscount: false,
+      maxDiscountPct: Number(p.Discount_Percent ?? 0),
+      selectedModules: Array.isArray(ov.selectedModules)
+        ? ov.selectedModules
+        : Array.isArray(p.features)
+          ? p.features.map((f: any) => (typeof f === "string" ? f : f?.Feature_Name || f?.name || "")).filter(Boolean)
+          : [],
+    };
+  };
 
   useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const res = await platformConfigApi.getSubscriptionPlans();
+        const tenantIdParam = selectedTenant === "ALL" ? undefined : selectedTenant;
+        const [res, globalSysRes, tenantSysRes] = await Promise.all([
+          platformConfigApi.getSubscriptionPlans(),
+          platformConfigApi.getSystemParameterSetting().catch(() => null),
+          tenantIdParam ? platformConfigApi.getSystemParameterSetting(tenantIdParam).catch(() => null) : Promise.resolve(null),
+        ]);
         if (!active) return;
+
+        const globalCfg = globalSysRes?.Config_JSON || globalSysRes?.data?.Config_JSON || {};
+        const tenantCfg = tenantSysRes?.Config_JSON || tenantSysRes?.data?.Config_JSON || {};
+        setTenantSysConfig(tenantIdParam ? tenantCfg : globalCfg);
+
+        const globalOverrides: Record<string, any> = globalCfg?.plan_config?.plan_overrides || {};
+        const tenantOverrides: Record<string, any> = tenantIdParam ? (tenantCfg?.plan_config?.plan_overrides || {}) : {};
+
         const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
-        const baseTemplate = INITIAL_SUBSCRIPTION_PLANS[0];
-        const mapped: SubscriptionPlanItem[] = list.map((p: any, idx: number) => ({
-          ...baseTemplate,
-          id: String(p.id ?? p.Plan_Id ?? idx),
-          planName: p.Plan_Name || p.Plan_name || p.Description || p.product_name || `Plan ${idx + 1}`,
-          planCode: p.Plan_Id || `PLN-${idx + 1}`,
-          product: p.product_name || p.product_code || "Pegatto",
-          edition: (["Basic", "Standard", "Professional", "Enterprise"].includes(p.Edition) ? p.Edition : "Enterprise") as SubscriptionPlanItem["edition"],
-          description: p.Description || `${p.product_name || "Platform"} subscription plan`,
-          billingCycle: p.Plan_per_year && !p.Plan_per_month ? "Yearly" : "Monthly",
-          priceInr: Number(p.Planmonth_price ?? p.Plan_price ?? 0),
-          status: p.Is_Active === false || p.Status === "Inactive" ? "Inactive" : "Active",
-        }));
+        const mapped: SubscriptionPlanItem[] = list.map((p: any, idx: number) =>
+          mapPlanRecord(p, idx, globalOverrides, tenantOverrides)
+        );
         setPlans(mapped);
         if (mapped.length > 0) setSelectedPlanId(mapped[0].id);
       } catch (err) {
@@ -89,7 +163,7 @@ export function SubscriptionPlansConfigScreen() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [selectedTenant]);
 
   const persistPlans = (next: SubscriptionPlanItem[]) => {
     setPlans(next);
@@ -135,19 +209,7 @@ export function SubscriptionPlansConfigScreen() {
       });
       const res = await platformConfigApi.getSubscriptionPlans();
       const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
-      const baseTemplate = INITIAL_SUBSCRIPTION_PLANS[0];
-      setPlans(list.map((p: any, idx: number) => ({
-        ...baseTemplate,
-        id: String(p.id ?? p.Plan_Id ?? idx),
-        planName: p.Plan_Name || p.Plan_name || p.Description || p.product_name || `Plan ${idx + 1}`,
-        planCode: p.Plan_Id || `PLN-${idx + 1}`,
-        product: p.product_name || p.product_code || "Pegatto",
-        edition: (["Basic", "Standard", "Professional", "Enterprise"].includes(p.Edition) ? p.Edition : "Enterprise") as SubscriptionPlanItem["edition"],
-        description: p.Description || `${p.product_name || "Platform"} subscription plan`,
-        billingCycle: p.Plan_per_year && !p.Plan_per_month ? "Yearly" : "Monthly",
-        priceInr: Number(p.Planmonth_price ?? p.Plan_price ?? 0),
-        status: p.Is_Active === false || p.Status === "Inactive" ? "Inactive" : "Active",
-      })));
+      setPlans(list.map((p: any, idx: number) => mapPlanRecord(p, idx)));
       toast.success(`Duplicated "${plan.planName}" in database`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to duplicate plan");
@@ -179,6 +241,68 @@ export function SubscriptionPlansConfigScreen() {
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Exported plans CSV");
+  };
+
+  const handleSavePlan = async (asDraft = false) => {
+    if (!selectedPlan) return;
+    try {
+      const isGlobal = selectedTenant === "ALL";
+      if (isGlobal) {
+        await platformConfigApi.updateSubscriptionPlan({
+          id: Number(selectedPlan.id),
+          Plan_Name: selectedPlan.planName,
+          Description: selectedPlan.description,
+          Planmonth_price: selectedPlan.priceInr,
+          Planyear_price: selectedPlan.priceInr * 10,
+          Plan_per_month: selectedPlan.billingCycle !== "Yearly",
+          Plan_per_year: selectedPlan.billingCycle === "Yearly",
+          Trialperiod: selectedPlan.trialDays,
+          Is_Active_Flg: asDraft ? false : selectedPlan.status === "Active",
+        });
+      }
+
+      const existingPlanCfg = tenantSysConfig?.plan_config || {};
+      const nextPlanCfg = {
+        ...existingPlanCfg,
+        active_plan_id: selectedPlan.id,
+        active_plan_name: selectedPlan.planName,
+        is_draft: asDraft,
+        plan_overrides: {
+          ...(existingPlanCfg.plan_overrides || {}),
+          [selectedPlan.id]: {
+            planName: selectedPlan.planName,
+            product: selectedPlan.product,
+            edition: selectedPlan.edition,
+            description: selectedPlan.description,
+            billingCycle: selectedPlan.billingCycle,
+            priceInr: selectedPlan.priceInr,
+            taxGst: selectedPlan.taxGst,
+            status: asDraft ? "Inactive" : selectedPlan.status,
+            trialDays: selectedPlan.trialDays,
+            trialAccess: selectedPlan.trialAccess,
+            allowUpgradeDowngrade: selectedPlan.allowUpgradeDowngrade,
+            autoRenewal: selectedPlan.autoRenewal,
+            requireAdminApproval: selectedPlan.requireAdminApproval,
+            showInSelection: selectedPlan.showInSelection,
+            limits: selectedPlan.limits,
+            selectedModules: selectedPlan.selectedModules,
+          },
+        },
+      };
+      const nextCfg = { ...tenantSysConfig, plan_config: nextPlanCfg };
+      await platformConfigApi.saveSystemParameterSetting({
+        Tenant_Id: isGlobal ? null : Number(selectedTenant),
+        Config_JSON: nextCfg,
+      });
+      setTenantSysConfig(nextCfg);
+      toast.success(
+        isGlobal
+          ? `Saved global plan "${selectedPlan.planName}"${asDraft ? " as draft" : ""} in database`
+          : `Saved tenant plan configuration for "${selectedPlan.planName}" in database`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save plan configuration");
+    }
   };
 
   const activeCount = plans.filter((p) => p.status === "Active").length;
@@ -716,7 +840,7 @@ export function SubscriptionPlansConfigScreen() {
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => toast.success(`Saved "${selectedPlan.planName}" as draft`)}
+                    onClick={() => handleSavePlan(true)}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 font-medium hover:bg-muted"
                   >
                     <Save className="h-3.5 w-3.5 text-[#6222cc]" />
@@ -724,7 +848,7 @@ export function SubscriptionPlansConfigScreen() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => toast.success(`Saved "${selectedPlan.planName}"`)}
+                    onClick={() => handleSavePlan(false)}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 font-medium text-white hover:bg-[#521bb0]"
                   >
                     <Check className="h-3.5 w-3.5" />

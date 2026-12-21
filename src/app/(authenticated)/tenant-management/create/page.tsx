@@ -1,12 +1,12 @@
 'use client';
 
 import React from 'react';
-import { TenantMasterListScreen } from '@/components/tenants/TenantMasterListScreen';
+import { AddTenantWizard } from '@/components/tenant-settings/AddTenantWizard';
 
 export default function TenantCreatePage() {
   return (
     <div className="w-full">
-      <TenantMasterListScreen initialMode="create" />
+      <AddTenantWizard apiMode="tenant-management" backPath="/tenant-management/all" />
     </div>
   );
 }

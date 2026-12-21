@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Bell,
   Building2,
@@ -77,157 +77,92 @@ interface TemplateItem {
 }
 
 export const EVENT_CATEGORIES = [
-  { name: "All Events", count: 68 },
-  { name: "User & Access", count: 10 },
-  { name: "Tenant Management", count: 8 },
-  { name: "Subscription & Billing", count: 10 },
-  { name: "Implementation & Projects", count: 8 },
-  { name: "Support & Tickets", count: 7 },
-  { name: "System & Compliance", count: 6 },
-  { name: "Data & Retention", count: 5 },
-  { name: "Integration & API", count: 6 },
-  { name: "Product & Add-ons", count: 8 },
+  { name: "All Events", count: 0 },
+  { name: "User & Access", count: 0 },
+  { name: "Tenant Management", count: 0 },
+  { name: "Subscription & Billing", count: 0 },
+  { name: "Implementation & Projects", count: 0 },
+  { name: "Support & Tickets", count: 0 },
+  { name: "System & Compliance", count: 0 },
+  { name: "Data & Retention", count: 0 },
+  { name: "Integration & API", count: 0 },
+  { name: "Product & Add-ons", count: 0 },
 ];
 
 const TEMPLATE_CATEGORIES = [
-  { name: "All Templates", count: 42 },
-  { name: "Tenant & User Management", count: 8 },
-  { name: "Subscription & Billing", count: 6 },
-  { name: "Implementation & Projects", count: 5 },
-  { name: "Support & Tickets", count: 7 },
-  { name: "System Alerts & Compliance", count: 6 },
-  { name: "Reports & Summaries", count: 4 },
-  { name: "Custom Templates", count: 6 },
+  { name: "All Templates", count: 0 },
+  { name: "Tenant & User Management", count: 0 },
+  { name: "Subscription & Billing", count: 0 },
+  { name: "Implementation & Projects", count: 0 },
+  { name: "Support & Tickets", count: 0 },
+  { name: "System Alerts & Compliance", count: 0 },
+  { name: "Reports & Summaries", count: 0 },
+  { name: "Custom Templates", count: 0 },
 ];
 
-const INITIAL_TEMPLATES: TemplateItem[] = [
-  {
-    id: "tpl-1",
-    name: "Tenant Welcome",
-    category: "Tenant & User Management",
-    channels: ["Email", "WhatsApp", "In-App"],
-    subject: "Welcome to Pegatto - Your Tenant is Ready",
-    body: "Hi {{AdminName}}, Your tenant {{TenantName}} has been successfully created on Pegatto. You can now invite users, assign roles and configure your settings.",
-    variables: ["{{AdminName}}", "{{TenantName}}", "{{LoginURL}}"],
-    status: "Active",
-    lastUpdated: "02 Dec 2026, 11:20 AM by Admin",
-  },
-  {
-    id: "tpl-2",
-    name: "User Activation",
-    category: "Tenant & User Management",
-    channels: ["Email", "In-App"],
-    subject: "Your Pegatto Account is Activated",
-    body: "Hi {{UserName}}, Your Pegatto user account is now active. Sign in to get started.",
-    variables: ["{{UserName}}", "{{LoginURL}}"],
-    status: "Active",
-    lastUpdated: "01 Dec 2026, 04:15 PM by Admin",
-  },
-  {
-    id: "tpl-3",
-    name: "Subscription Renewal",
-    category: "Subscription & Billing",
-    channels: ["Email", "WhatsApp", "SMS"],
-    subject: "Your Subscription Renewal is Due",
-    body: "Dear {{UserName}}, Your subscription for {{ProductName}} (Tenant: {{TenantName}}) will expire on {{ExpiryDate}}. Please renew to continue uninterrupted access.",
-    variables: ["{{UserName}}", "{{ProductName}}", "{{TenantName}}", "{{ExpiryDate}}"],
-    status: "Active",
-    lastUpdated: "02 Dec 2026, 09:40 AM by Admin",
-  },
-  {
-    id: "tpl-4",
-    name: "Payment Successful",
-    category: "Subscription & Billing",
-    channels: ["Email", "WhatsApp"],
-    subject: "Payment Received - Thank You",
-    body: "Dear {{BillingContact}}, We received your payment for {{InvoiceNo}}.",
-    variables: ["{{BillingContact}}", "{{InvoiceNo}}"],
-    status: "Active",
-    lastUpdated: "30 Nov 2026, 02:10 PM by Admin",
-  },
-  {
-    id: "tpl-5",
-    name: "Ticket Assigned",
-    category: "Support & Tickets",
-    channels: ["Email", "WhatsApp", "In-App"],
-    subject: "Support Ticket Assigned - #{{TicketNo}}",
-    body: "Ticket #{{TicketNo}} has been assigned to {{AgentName}}.",
-    variables: ["{{TicketNo}}", "{{AgentName}}"],
-    status: "Active",
-    lastUpdated: "29 Nov 2026, 06:00 PM by Admin",
-  },
+const DEFAULT_PREFS = {
+  enableNotifications: true,
+  allowTenantOverrides: true,
+  enableInApp: true,
+  realtimeWebPwa: true,
+  retentionDays: 90,
+  retentionUnit: "Days",
+};
+
+const DEFAULT_CHANNELS_STATE = [
+  { name: "Email", enabled: true, status: "Configured" },
+  { name: "WhatsApp", enabled: true, status: "Configured" },
+  { name: "SMS", enabled: false, status: "Not Configured" },
+  { name: "In-App (Bell)", enabled: true, status: "Configured" },
+  { name: "Push (Mobile)", enabled: true, status: "Configured" },
 ];
 
-export const INITIAL_EVENTS: NotificationEventItem[] = [
-  {
-    id: "evt-1",
-    eventName: "User Created",
-    category: "User & Access",
-    eventType: "System Event",
-    description: "Notify new user when an account is provisioned.",
-    triggerType: "Event Based (Immediate)",
-    whenToTrigger: "When a new user is created",
-    durationValue: 0,
-    durationUnit: "Minutes",
-    condition: "Active users only",
-    channels: ["Email", "In-App"],
-    template: "Welcome User",
-    priority: "Medium",
-    recipients: ["New User", "Tenant Admin"],
-    status: "Active",
-  },
-  {
-    id: "evt-2",
-    eventName: "Tenant Approved",
-    category: "Tenant Management",
-    eventType: "System Event",
-    description: "Send onboarding confirmation when a tenant is approved.",
-    triggerType: "Event Based (Immediate)",
-    whenToTrigger: "When a tenant is approved",
-    durationValue: 0,
-    durationUnit: "Minutes",
-    condition: "",
-    channels: ["Email", "WhatsApp", "In-App"],
-    template: "Tenant Approved Confirmation",
-    priority: "High",
-    recipients: ["Primary Admin"],
-    status: "Active",
-  },
-  {
-    id: "evt-3",
-    eventName: "Subscription Expiry Reminder",
-    category: "Subscription & Billing",
-    eventType: "System Event",
-    description: "Send reminder to tenant users before subscription expiry.",
-    triggerType: "Time Based (Scheduled)",
-    whenToTrigger: "Before expiry",
-    durationValue: 7,
-    durationUnit: "Days",
-    condition: "Trigger only for active subscriptions.",
-    channels: ["Email", "WhatsApp", "In-App"],
-    template: "Subscription Expiry Reminder",
-    priority: "High",
-    recipients: ["Tenant Admin", "Billing Contact"],
-    status: "Active",
-  },
-  {
-    id: "evt-4",
-    eventName: "Payment Successful",
-    category: "Subscription & Billing",
-    eventType: "System Event",
-    description: "Send invoice receipt on successful payment.",
-    triggerType: "Event Based (Immediate)",
-    whenToTrigger: "On successful payment",
-    durationValue: 0,
-    durationUnit: "Minutes",
-    condition: "",
-    channels: ["Email"],
-    template: "Payment Receipt",
-    priority: "Medium",
-    recipients: ["Billing Contact"],
-    status: "Active",
-  },
+const DEFAULT_RECIPIENTS = [
+  { label: "Platform Admins", checked: true },
+  { label: "Tenant Admins", checked: true },
+  { label: "Product Admins", checked: true },
+  { label: "Implementation Partners", checked: false },
+  { label: "Users (All or by Role)", checked: true },
 ];
+
+const DEFAULT_NOTIF_TYPES = [
+  { name: "Tenant & User Management", email: true, wa: true, sms: false, inApp: true, push: true, status: "Active" },
+  { name: "Subscription & Billing", email: true, wa: true, sms: false, inApp: true, push: true, status: "Active" },
+  { name: "Implementation & Projects", email: true, wa: false, sms: false, inApp: true, push: true, status: "Active" },
+  { name: "Support & Tickets", email: true, wa: true, sms: true, inApp: true, push: true, status: "Active" },
+  { name: "System Alerts & Compliance", email: true, wa: false, sms: false, inApp: true, push: true, status: "Active" },
+  { name: "Reports & Summaries", email: true, wa: false, sms: false, inApp: true, push: false, status: "Active" },
+];
+
+const DEFAULT_CHANNEL_CONFIG = {
+  smtpHost: "",
+  smtpPort: "587",
+  fromEmail: "",
+  whatsappProvider: "Meta Cloud API",
+  whatsappSender: "",
+  smsGateway: "Twilio",
+  smsSenderId: "",
+  pushProvider: "Firebase FCM",
+};
+
+const DEFAULT_DELIVERY_RULES = {
+  maxRetries: 3,
+  retryDelayMinutes: 5,
+  enableQuietHours: false,
+  quietStart: "22:00",
+  quietEnd: "07:00",
+  digestMode: "Instant",
+};
+
+function extractSysRow(res: any) {
+  return Array.isArray(res)
+    ? res[0]
+    : Array.isArray(res?.data)
+    ? res.data[0]
+    : Array.isArray(res?.results)
+    ? res.results[0]
+    : res?.data ?? res;
+}
 
 type MainTab =
   | "general"
@@ -331,7 +266,17 @@ function EditableComboSelect({
 
 export function NotificationSettingScreen() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<MainTab>("general");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams?.get("tab") as MainTab | null;
+  const validTabs: MainTab[] = ["general", "templates", "events", "channels", "delivery", "logs"];
+  const initialTab: MainTab = tabParam && validTabs.includes(tabParam) ? tabParam : "general";
+  const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
+
+  useEffect(() => {
+    if (tabParam && validTabs.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [tabParam]);
   const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [events, setEvents] = useState<NotificationEventItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("All Events");
@@ -358,60 +303,21 @@ export function NotificationSettingScreen() {
   });
 
   // Channel Config & Delivery Rules & Logs
-  const [channelConfig, setChannelConfig] = useState({
-    smtpHost: "smtp.gmail.com",
-    smtpPort: "587",
-    fromEmail: "noreply@pegatto.in",
-    whatsappProvider: "Meta Cloud API",
-    whatsappSender: "",
-    smsGateway: "Twilio",
-    smsSenderId: "PEGATO",
-    pushProvider: "Firebase FCM",
-  });
-  const [deliveryRules, setDeliveryRules] = useState({
-    maxRetries: 3,
-    retryDelayMinutes: 5,
-    enableQuietHours: false,
-    quietStart: "22:00",
-    quietEnd: "07:00",
-    digestMode: "Instant",
-  });
+  const [channelConfig, setChannelConfig] = useState(DEFAULT_CHANNEL_CONFIG);
+  const [deliveryRules, setDeliveryRules] = useState(DEFAULT_DELIVERY_RULES);
   const [feedLogs, setFeedLogs] = useState<any[]>([]);
+  const [activityLogs, setActivityLogs] = useState<any[]>([]);
   const [logsSearch, setLogsSearch] = useState("");
+  const [customEvents, setCustomEvents] = useState<NotificationEventItem[]>([]);
+  const [hiddenEventIds, setHiddenEventIds] = useState<string[]>([]);
 
-  // General Settings states (Screenshot 3)
-  const [prefs, setPrefs] = useState({
-    enableNotifications: true,
-    allowTenantOverrides: true,
-    enableInApp: true,
-    realtimeWebPwa: true,
-    retentionDays: 90,
-    retentionUnit: "Days",
-  });
-  const [channelsState, setChannelsState] = useState([
-    { name: "Email", enabled: true, status: "Configured" },
-    { name: "WhatsApp", enabled: true, status: "Configured" },
-    { name: "SMS", enabled: false, status: "Not Configured" },
-    { name: "In-App (Bell)", enabled: true, status: "Configured" },
-    { name: "Push (Mobile)", enabled: true, status: "Configured" },
-  ]);
-  const [defaultRecipients, setDefaultRecipients] = useState([
-    { label: "Platform Admins", checked: true },
-    { label: "Tenant Admins", checked: true },
-    { label: "Product Admins", checked: true },
-    { label: "Implementation Partners", checked: false },
-    { label: "Users (All or by Role)", checked: true },
-  ]);
-  const [notifTypes, setNotifTypes] = useState([
-    { name: "Tenant & User Management", email: true, wa: true, sms: false, inApp: true, push: true, status: "Active" },
-    { name: "Subscription & Billing", email: true, wa: true, sms: false, inApp: true, push: true, status: "Active" },
-    { name: "Implementation & Projects", email: true, wa: false, sms: false, inApp: true, push: true, status: "Active" },
-    { name: "Support & Tickets", email: true, wa: true, sms: true, inApp: true, push: true, status: "Active" },
-    { name: "System Alerts & Compliance", email: true, wa: false, sms: false, inApp: true, push: true, status: "Active" },
-    { name: "Reports & Summaries", email: true, wa: false, sms: false, inApp: true, push: false, status: "Active" },
-  ]);
+  // General Settings states
+  const [prefs, setPrefs] = useState(DEFAULT_PREFS);
+  const [channelsState, setChannelsState] = useState(DEFAULT_CHANNELS_STATE);
+  const [defaultRecipients, setDefaultRecipients] = useState(DEFAULT_RECIPIENTS);
+  const [notifTypes, setNotifTypes] = useState(DEFAULT_NOTIF_TYPES);
 
-  // Templates states (Screenshot 4)
+  // Templates states
   const [templates, setTemplates] = useState<TemplateItem[]>([]);
   const [selectedTplCat, setSelectedTplCat] = useState("All Templates");
   const [tplSearch, setTplSearch] = useState("");
@@ -421,11 +327,28 @@ export function NotificationSettingScreen() {
   const saveNotificationConfig = async (overrides: Record<string, any> = {}, successMsg = "Notification settings saved to database") => {
     try {
       const latestRes = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined);
-      const latestCfg = (latestRes?.Config_JSON && typeof latestRes.Config_JSON === "object"
-        ? latestRes.Config_JSON
+      const latestRow = extractSysRow(latestRes);
+      const latestCfg = (latestRow?.Config_JSON && typeof latestRow.Config_JSON === "object"
+        ? latestRow.Config_JSON
         : sysParamConfig) as Record<string, any>;
-      const recordId = latestRes?.id ?? sysParamId;
+      const recordId = latestRow?.id ?? sysParamId;
+      const latestNotif = (latestCfg.notifications && typeof latestCfg.notifications === "object"
+        ? latestCfg.notifications
+        : {}) as Record<string, any>;
+      const prevActivityLogs = Array.isArray(latestNotif.activityLogs)
+        ? latestNotif.activityLogs
+        : activityLogs;
+      const newLogEntry = {
+        id: `log-${Date.now()}`,
+        title: successMsg,
+        message: `Saved notification setting change for tenant "${selectedTenant}"`,
+        channel: "Config / DB",
+        status: "Saved",
+        created_at: new Date().toISOString(),
+      };
+      const nextActivityLogs = [newLogEntry, ...prevActivityLogs].slice(0, 100);
       const nextNotif = {
+        ...latestNotif,
         prefs,
         channelsState,
         defaultRecipients,
@@ -434,6 +357,17 @@ export function NotificationSettingScreen() {
         customTplCategories,
         channelConfig,
         deliveryRules,
+        activityLogs: nextActivityLogs,
+        customEvents: Array.isArray(overrides.customEvents)
+          ? overrides.customEvents
+          : Array.isArray(latestNotif.customEvents)
+          ? latestNotif.customEvents
+          : customEvents,
+        hiddenEventIds: Array.isArray(overrides.hiddenEventIds)
+          ? overrides.hiddenEventIds
+          : Array.isArray(latestNotif.hiddenEventIds)
+          ? latestNotif.hiddenEventIds
+          : hiddenEventIds,
         ...overrides,
       };
       const nextConfigJson = {
@@ -442,11 +376,13 @@ export function NotificationSettingScreen() {
       };
       const saved = await platformConfigApi.saveSystemParameterSetting({
         ...(recordId ? { id: recordId } : {}),
-        Tenant_Id: selectedTenantId,
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
         Config_JSON: nextConfigJson,
       });
-      setSysParamId(saved?.id ?? recordId ?? null);
-      setSysParamConfig(saved?.Config_JSON ?? nextConfigJson);
+      const savedRow = extractSysRow(saved);
+      setActivityLogs(nextActivityLogs);
+      setSysParamId(savedRow?.id ?? recordId ?? null);
+      setSysParamConfig(savedRow?.Config_JSON ?? nextConfigJson);
       toast.success(successMsg);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save notification settings to database");
@@ -463,46 +399,65 @@ export function NotificationSettingScreen() {
           platformConfigApi.getNotificationFeed(),
         ]);
         if (!active) return;
+
+        let globalEvents: NotificationEventItem[] = [];
         if (evRes.status === "fulfilled") {
           const res = evRes.value;
           const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
-          const mapped: NotificationEventItem[] = list.map((ev: any, idx: number) => ({
+          globalEvents = list.map((ev: any, idx: number) => ({
             id: String(ev.id ?? ev.event_code ?? idx),
             eventName: ev.event_name || ev.event_code || `Event ${idx + 1}`,
             category: ev.app_name || "System & Compliance",
-            eventType: "System Event",
+            eventType: "System Event" as const,
             description: `${ev.event_name || ev.event_code} (${ev.model_name || "Platform"})`,
             triggerType: "Instant",
             whenToTrigger: ev.model_name || "Immediately on event",
             durationValue: 0,
-            durationUnit: "Minutes",
+            durationUnit: "Minutes" as const,
             condition: "Always",
             channels: ["Email", "In-App"],
             template: "Default Template",
-            priority: "Medium",
+            priority: "Medium" as const,
             recipients: ["Super Admin"],
-            status: ev.is_active === false ? "Inactive" : "Active",
+            status: ev.is_active === false ? ("Inactive" as const) : ("Active" as const),
           }));
-          setEvents(mapped);
         }
-        if (sysRes.status === "fulfilled" && sysRes.value) {
-          setSysParamId(sysRes.value.id ?? null);
-          const cfg = (sysRes.value.Config_JSON && typeof sysRes.value.Config_JSON === "object"
-            ? sysRes.value.Config_JSON
-            : {}) as Record<string, any>;
-          setSysParamConfig(cfg);
-          const n = cfg.notifications;
-          if (n && typeof n === "object") {
-            if (n.prefs) setPrefs((p) => ({ ...p, ...n.prefs }));
-            if (Array.isArray(n.channelsState)) setChannelsState(n.channelsState);
-            if (Array.isArray(n.defaultRecipients)) setDefaultRecipients(n.defaultRecipients);
-            if (Array.isArray(n.notifTypes)) setNotifTypes(n.notifTypes);
-            if (Array.isArray(n.templates)) setTemplates(n.templates);
-            if (Array.isArray(n.customTplCategories)) setCustomTplCategories(n.customTplCategories);
-            if (n.channelConfig) setChannelConfig((c) => ({ ...c, ...n.channelConfig }));
-            if (n.deliveryRules) setDeliveryRules((d) => ({ ...d, ...n.deliveryRules }));
-          }
-        }
+
+        const sysRow = sysRes.status === "fulfilled" ? extractSysRow(sysRes.value) : null;
+        setSysParamId(sysRow?.id ?? null);
+        const cfg = (sysRow?.Config_JSON && typeof sysRow.Config_JSON === "object"
+          ? sysRow.Config_JSON
+          : {}) as Record<string, any>;
+        setSysParamConfig(cfg);
+
+        const n = cfg.notifications && typeof cfg.notifications === "object" ? cfg.notifications : null;
+        setPrefs(n?.prefs ? { ...DEFAULT_PREFS, ...n.prefs } : DEFAULT_PREFS);
+        setChannelsState(Array.isArray(n?.channelsState) ? n.channelsState : DEFAULT_CHANNELS_STATE);
+        setDefaultRecipients(Array.isArray(n?.defaultRecipients) ? n.defaultRecipients : DEFAULT_RECIPIENTS);
+        setNotifTypes(Array.isArray(n?.notifTypes) ? n.notifTypes : DEFAULT_NOTIF_TYPES);
+        setTemplates(Array.isArray(n?.templates) ? n.templates : []);
+        setCustomTplCategories(Array.isArray(n?.customTplCategories) ? n.customTplCategories : []);
+        setChannelConfig(n?.channelConfig ? { ...DEFAULT_CHANNEL_CONFIG, ...n.channelConfig } : DEFAULT_CHANNEL_CONFIG);
+        setDeliveryRules(n?.deliveryRules ? { ...DEFAULT_DELIVERY_RULES, ...n.deliveryRules } : DEFAULT_DELIVERY_RULES);
+        setActivityLogs(Array.isArray(n?.activityLogs) ? n.activityLogs : []);
+
+        const tenantCustomEvents: NotificationEventItem[] = Array.isArray(n?.customEvents) ? n.customEvents : [];
+        const tenantHiddenIds: string[] = Array.isArray(n?.hiddenEventIds) ? n.hiddenEventIds : [];
+        setCustomEvents(tenantCustomEvents);
+        setHiddenEventIds(tenantHiddenIds);
+
+        const customById = new Map(tenantCustomEvents.map((ce) => [String(ce.id), ce]));
+        const customByName = new Map(tenantCustomEvents.map((ce) => [ce.eventName.toLowerCase(), ce]));
+        const mergedGlobal = globalEvents
+          .filter((ge) => !tenantHiddenIds.includes(String(ge.id)))
+          .map((ge) => customById.get(String(ge.id)) || customByName.get(ge.eventName.toLowerCase()) || ge);
+        const mergedIds = new Set(mergedGlobal.map((m) => String(m.id)));
+        const mergedNames = new Set(mergedGlobal.map((m) => m.eventName.toLowerCase()));
+        const extraCustom = tenantCustomEvents.filter(
+          (ce) => !mergedIds.has(String(ce.id)) && !mergedNames.has(ce.eventName.toLowerCase())
+        );
+        setEvents([...extraCustom, ...mergedGlobal]);
+
         if (feedRes.status === "fulfilled") {
           const fList = Array.isArray(feedRes.value)
             ? feedRes.value
@@ -518,17 +473,18 @@ export function NotificationSettingScreen() {
     };
   }, [selectedTenantId]);
 
-  const dynamicEventCategories = useMemo(
-    () =>
-      EVENT_CATEGORIES.map((cat) => ({
-        name: cat.name,
-        count:
-          cat.name === "All Events"
-            ? events.length
-            : events.filter((e) => e.category === cat.name).length,
-      })),
-    [events]
-  );
+  const dynamicEventCategories = useMemo(() => {
+    const baseNames = EVENT_CATEGORIES.map((c) => c.name);
+    const evCats = events.map((e) => e.category).filter(Boolean);
+    const allNames = Array.from(new Set([...baseNames, ...evCats]));
+    return allNames.map((name) => ({
+      name,
+      count:
+        name === "All Events"
+          ? events.length
+          : events.filter((e) => e.category === name).length,
+    }));
+  }, [events]);
 
   const dynamicTemplateCategories = useMemo(() => {
     const baseNames = TEMPLATE_CATEGORIES.map((c) => c.name);
@@ -586,23 +542,42 @@ export function NotificationSettingScreen() {
           model_name: editing.whenToTrigger || "Platform",
           is_active: editing.status === "Active",
         });
-      } else {
-        await platformConfigApi.createNotificationEvent({
-          event_code: editing.eventName.toLowerCase().replace(/[^a-z0-9]+/g, "_"),
-          event_name: editing.eventName,
-          app_name: editing.category,
-          model_name: editing.whenToTrigger || "Platform",
-          is_active: editing.status === "Active",
-        });
       }
+      const nextCustom = customEvents.some((e) => String(e.id) === String(editing.id))
+        ? customEvents.map((e) => (String(e.id) === String(editing.id) ? editing : e))
+        : [editing, ...customEvents];
+      setCustomEvents(nextCustom);
+      await saveNotificationConfig(
+        { customEvents: nextCustom },
+        `Saved event "${editing.eventName}" for ${selectedTenant} in database`
+      );
       const exists = events.some((e) => e.id === editing.id);
       const next = exists
         ? events.map((e) => (e.id === editing.id ? editing : e))
-        : [...events, editing];
+        : [editing, ...events];
       persistEvents(next);
-      toast.success(`Saved event "${editing.eventName}" to database`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save notification event");
+    }
+  };
+
+  const handleDeleteEvent = async (ev: NotificationEventItem) => {
+    const isNumericId = /^\d+$/.test(String(ev.id));
+    try {
+      const nextCustom = customEvents.filter((x) => String(x.id) !== String(ev.id));
+      const nextHidden = isNumericId
+        ? Array.from(new Set([...hiddenEventIds, String(ev.id)]))
+        : hiddenEventIds;
+      setCustomEvents(nextCustom);
+      setHiddenEventIds(nextHidden);
+      if (editing?.id === ev.id) setEditing(null);
+      persistEvents(events.filter((x) => x.id !== ev.id));
+      await saveNotificationConfig(
+        { customEvents: nextCustom, hiddenEventIds: nextHidden },
+        `Deleted "${ev.eventName}" for ${selectedTenant}`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete notification event");
     }
   };
 
@@ -919,23 +894,22 @@ export function NotificationSettingScreen() {
                     Edit Template
                   </button>
                 </div>
-                <p className="font-semibold">Subscription Renewal Reminder</p>
-                <p className="text-muted-foreground">
-                  <strong>Subject:</strong> Your Pegatto subscription is due for renewal
-                </p>
-                <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
-                  <p>
-                    Dear {"{{UserName}}"},
-                    <br />
-                    Your subscription for {"{{ProductName}}"} (Tenant: {"{{TenantName}}"}) will expire on {"{{ExpiryDate}}"}. Please renew to continue uninterrupted access.
+                {templates.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                    No templates configured for this tenant yet. Click{" "}
+                    <strong>Edit Template</strong> to create one.
                   </p>
-                  <button
-                    type="button"
-                    className="inline-flex h-8 items-center rounded-lg bg-[#6222cc] px-3.5 text-xs font-medium text-white"
-                  >
-                    Renew Now
-                  </button>
-                </div>
+                ) : (
+                  <>
+                    <p className="font-semibold">{templates[0].name}</p>
+                    <p className="text-muted-foreground">
+                      <strong>Subject:</strong> {templates[0].subject || "No subject"}
+                    </p>
+                    <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-2">
+                      <p className="whitespace-pre-line">{templates[0].body || "No body content"}</p>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1301,10 +1275,7 @@ export function NotificationSettingScreen() {
                           <td className="p-2 text-right" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
-                              onClick={() => {
-                                persistEvents(events.filter((x) => x.id !== ev.id));
-                                toast.success(`Deleted "${ev.eventName}"`);
-                              }}
+                              onClick={() => void handleDeleteEvent(ev)}
                               className="rounded p-1 hover:text-rose-600"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -1502,7 +1473,7 @@ export function NotificationSettingScreen() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold flex items-center gap-2">
                 <History className="h-4 w-4 text-[#6222cc]" />
-                Notification Logs &amp; Delivery History ({feedLogs.length})
+                Notification Logs &amp; Delivery History ({activityLogs.length + feedLogs.length})
               </h2>
               <input
                 type="text"
@@ -1524,7 +1495,7 @@ export function NotificationSettingScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {feedLogs
+                  {[...activityLogs, ...feedLogs]
                     .filter((item) => {
                       const q = logsSearch.trim().toLowerCase();
                       if (!q) return true;
@@ -1533,7 +1504,7 @@ export function NotificationSettingScreen() {
                         String(item.message || item.body || "").toLowerCase().includes(q)
                       );
                     })
-                    .slice(0, 25)
+                    .slice(0, 50)
                     .map((item, idx) => (
                       <tr key={item.id ?? idx}>
                         <td className="p-2 font-semibold">{item.title || item.subject || item.event_name || "Notification"}</td>
@@ -1547,7 +1518,7 @@ export function NotificationSettingScreen() {
                         <td className="p-2 text-muted-foreground">{item.created_at ? new Date(item.created_at).toLocaleString() : "—"}</td>
                       </tr>
                     ))}
-                  {feedLogs.length === 0 && (
+                  {activityLogs.length + feedLogs.length === 0 && (
                     <tr>
                       <td colSpan={5} className="p-6 text-center text-muted-foreground">
                         No notification delivery logs found in database yet.

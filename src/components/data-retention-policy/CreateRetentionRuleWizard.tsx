@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Archive,
   Bell,
@@ -18,8 +18,10 @@ import {
   FileText,
   Info,
   Layers,
+  Loader2,
   Mail,
   Pencil,
+  Plus,
   Settings,
   Shield,
   Target,
@@ -29,8 +31,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
-
-const STORAGE_KEY = "pegatto_data_retention_policy_v1";
+import { usePlatformTenants } from "@/hooks/usePlatformTenants";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
+import type { RetentionRule } from "./DataRetentionPolicyScreen";
 
 const STEPS = [
   { id: 1, label: "Rule Details" },
@@ -40,41 +43,33 @@ const STEPS = [
   { id: 5, label: "Review & Create" },
 ];
 
-const MODULE_CARDS = [
-  "Education",
-  "IT",
-  "Retail",
-  "Real Estate",
-  "People (HRMS)",
-  "CRM (Generic)",
-  "Others",
-];
-
-const DATA_TYPES = [
-  { name: "Student Records (Profile, Enrollment, Academic, Attendance)", records: "2,48,300" },
-  { name: "Admission Applications & Leads", records: "54,120" },
-  { name: "Fees & Payments (Transactions, Invoices, Receipts)", records: "1,12,670" },
-  { name: "Academic Records (Exams, Assessments, Results)", records: "3,85,900" },
-  { name: "Communications & Activities (Notices, Messages, Logs)", records: "48,200" },
-];
-
 export function CreateRetentionRuleWizard() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editId = searchParams?.get("editId") || null;
+
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } =
+    usePlatformTenants();
+
   const [step, setStep] = useState(1);
-  const [selectedTenant, setSelectedTenant] = useState("Foyer Technology Pvt. Ltd.");
+  const [saving, setSaving] = useState(false);
+  const [loadingInitial, setLoadingInitial] = useState(true);
+  const [loadingModules, setLoadingModules] = useState(true);
+  const [existingConfigJson, setExistingConfigJson] = useState<Record<string, any>>({});
+  const [existingRules, setExistingRules] = useState<RetentionRule[]>([]);
+  const [availableModules, setAvailableModules] = useState<string[]>([]);
+  const [availableDataTypes, setAvailableDataTypes] = useState<string[]>([]);
+  const [customDataType, setCustomDataType] = useState("");
 
   // Rule state across all 5 steps
-  const [ruleName, setRuleName] = useState("Student Data Retention");
-  const [description, setDescription] = useState(
-    "Archive student records after 3 years and purge after 7 years."
-  );
+  const [ruleName, setRuleName] = useState("");
+  const [description, setDescription] = useState("");
   const [status, setStatus] = useState<"Active" | "Inactive">("Active");
-  const [applyTo, setApplyTo] = useState<"All Tenants (Global)" | "Selected Tenants" | "Selected Business Units / Locations">("Selected Tenants");
-  const [selectedModules, setSelectedModules] = useState<string[]>(["Education"]);
-  const [selectedDataTypes, setSelectedDataTypes] = useState<string[]>([
-    "Student Records (Profile, Enrollment, Academic, Attendance)",
-    "Admission Applications & Leads",
-  ]);
+  const [applyTo, setApplyTo] = useState<
+    "All Tenants (Global)" | "Selected Tenants" | "Selected Business Units / Locations"
+  >("Selected Tenants");
+  const [selectedModules, setSelectedModules] = useState<string[]>([]);
+  const [selectedDataTypes, setSelectedDataTypes] = useState<string[]>([]);
 
   // Step 3: Retention & Archival & Purge & Exceptions
   const [activePeriod, setActivePeriod] = useState(3);
@@ -128,31 +123,167 @@ export function CreateRetentionRuleWizard() {
     );
   };
 
-  const handleCreateRule = () => {
+  useEffect(() => {
+    let mounted = true;
+    setLoadingModules(true);
+    const loadModules = async () => {
+      try {
+        const modRes: any = await platformConfigApi.getModuleMasters();
+        const modList: any[] = Array.isArray(modRes?.data)
+          ? modRes.data
+          : Array.isArray(modRes?.results)
+          ? modRes.results
+          : Array.isArray(modRes)
+          ? modRes
+          : [];
+        const names = Array.from(
+          new Set(
+            modList
+              .map((m) => String(m?.Module_Name || m?.module_name || m?.name || "").trim())
+              .filter(Boolean)
+          )
+        );
+        if (mounted) setAvailableModules(names);
+      } catch {
+        if (mounted) setAvailableModules([]);
+      } finally {
+        if (mounted) setLoadingModules(false);
+      }
+    };
+    void loadModules();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadTenantRules = async () => {
+      setLoadingInitial(true);
+      try {
+        const sysRes: any = await platformConfigApi.getSystemParameterSetting(
+          selectedTenantId ?? undefined
+        );
+        const row = Array.isArray(sysRes)
+          ? sysRes[0]
+          : Array.isArray(sysRes?.data)
+          ? sysRes.data[0]
+          : Array.isArray(sysRes?.results)
+          ? sysRes.results[0]
+          : sysRes?.data ?? sysRes;
+        const cfg: Record<string, any> =
+          row?.Config_JSON && typeof row.Config_JSON === "object" ? row.Config_JSON : {};
+        const rulesList: RetentionRule[] = Array.isArray(cfg.data_retention_rules)
+          ? cfg.data_retention_rules
+          : [];
+        if (!mounted) return;
+        setExistingConfigJson(cfg);
+        setExistingRules(rulesList);
+
+        const derivedTypes = Array.from(
+          new Set(
+            rulesList.flatMap((r) =>
+              Array.isArray(r.selectedDataTypes) ? r.selectedDataTypes : []
+            )
+          )
+        );
+        setAvailableDataTypes((prev) => Array.from(new Set([...prev, ...derivedTypes])));
+
+        if (editId) {
+          const found = rulesList.find((r) => r.id === editId);
+          if (found) {
+            setRuleName(found.moduleDataType || "");
+            setDescription(found.description || "");
+            setStatus(found.status || "Active");
+            if (
+              found.applyTo === "All Tenants (Global)" ||
+              found.applyTo === "Selected Tenants" ||
+              found.applyTo === "Selected Business Units / Locations"
+            ) {
+              setApplyTo(found.applyTo);
+            }
+            if (Array.isArray(found.selectedModules)) setSelectedModules(found.selectedModules);
+            if (Array.isArray(found.selectedDataTypes)) {
+              setSelectedDataTypes(found.selectedDataTypes);
+              setAvailableDataTypes((prev) =>
+                Array.from(new Set([...prev, ...(found.selectedDataTypes || [])]))
+              );
+            }
+            if (typeof found.activePeriod === "number") setActivePeriod(found.activePeriod);
+            if (found.activeUnit) setActiveUnit(found.activeUnit);
+            if (typeof found.archivePeriod === "number") setArchivePeriod(found.archivePeriod);
+            if (found.archiveUnit) setArchiveUnit(found.archiveUnit);
+            if (found.postActionType) setPostActionType(found.postActionType as any);
+          }
+        }
+      } catch {
+        if (mounted) {
+          setExistingConfigJson({});
+          setExistingRules([]);
+        }
+      } finally {
+        if (mounted) setLoadingInitial(false);
+      }
+    };
+    void loadTenantRules();
+    return () => {
+      mounted = false;
+    };
+  }, [selectedTenantId, editId]);
+
+  const handleAddCustomDataType = () => {
+    const val = customDataType.trim();
+    if (!val) return;
+    setAvailableDataTypes((prev) => (prev.includes(val) ? prev : [...prev, val]));
+    setSelectedDataTypes((prev) => (prev.includes(val) ? prev : [...prev, val]));
+    setCustomDataType("");
+  };
+
+  const handleCreateRule = async () => {
     if (!ruleName.trim()) {
       toast.error("Rule Name is required");
       return;
     }
+    setSaving(true);
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      const existingRules = Array.isArray(parsed.rules) ? parsed.rules : [];
-      const newRule = {
-        id: `r-${Date.now()}`,
-        moduleDataType: ruleName,
+      const rulePayload: RetentionRule = {
+        id: editId || `r-${Date.now()}`,
+        moduleDataType: ruleName.trim(),
+        description: description.trim(),
         retentionPeriod: `${totalYears} ${activeUnit}`,
         postAction: postActionType === "Move to Archive" ? "Archive → Purge" : postActionType,
         status,
+        applyTo,
+        selectedModules,
+        selectedDataTypes,
+        activePeriod,
+        activeUnit,
+        archivePeriod,
+        archiveUnit,
+        postActionType,
       };
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ ...parsed, rules: [newRule, ...existingRules] })
+      const nextRules = editId
+        ? existingRules.map((r) => (r.id === editId ? rulePayload : r))
+        : [rulePayload, ...existingRules];
+
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: {
+          ...existingConfigJson,
+          data_retention_rules: nextRules,
+        },
+      });
+      toast.success(
+        editId
+          ? `Updated retention rule "${ruleName}" in database`
+          : `Created retention rule "${ruleName}" in database`
       );
-    } catch {
-      // ignore
+      router.push("/data-retention-policy");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save retention rule to database");
+    } finally {
+      setSaving(false);
     }
-    toast.success(`Created retention rule "${ruleName}"`);
-    router.push("/data-retention-policy");
   };
 
   const RuleSummarySidebar = () => (
@@ -233,8 +364,11 @@ export function CreateRetentionRuleWizard() {
               onChange={(e) => setSelectedTenant(e.target.value)}
               className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
             >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
+                </option>
+              ))}
             </select>
             <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
@@ -491,59 +625,84 @@ export function CreateRetentionRuleWizard() {
                     <Layers className="h-4 w-4 text-[#6222cc]" />
                     2.2 Select Module(s)
                   </h2>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {MODULE_CARDS.map((mod) => {
-                      const active = selectedModules.includes(mod);
-                      return (
-                        <button
-                          key={mod}
-                          type="button"
-                          onClick={() => toggleModule(mod)}
-                          className={`rounded-xl border p-2.5 text-center font-medium ${
-                            active
-                              ? "border-[#6222cc] bg-[#6222cc]/10 text-[#6222cc]"
-                              : "border-border bg-background text-muted-foreground"
-                          }`}
-                        >
-                          {mod}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {availableModules.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      {loadingModules ? "Loading modules from database..." : "No modules found in Module Master."}
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {availableModules.map((mod) => {
+                        const active = selectedModules.includes(mod);
+                        return (
+                          <button
+                            key={mod}
+                            type="button"
+                            onClick={() => toggleModule(mod)}
+                            className={`rounded-xl border p-2.5 text-center font-medium ${
+                              active
+                                ? "border-[#6222cc] bg-[#6222cc]/10 text-[#6222cc]"
+                                : "border-border bg-background text-muted-foreground"
+                            }`}
+                          >
+                            {mod}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
                 <h2 className="flex items-center gap-1.5 text-sm font-semibold">
                   <Database className="h-4 w-4 text-[#6222cc]" />
-                  2.3 Select Data Type(s)
+                  2.3 Select or Add Data Type(s)
                 </h2>
-                <table className="w-full text-left">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/40 text-muted-foreground">
-                      <th className="p-2">Education – Data Types</th>
-                      <th className="p-2 text-right">Estimated Records</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {DATA_TYPES.map((dt) => (
-                      <tr key={dt.name}>
-                        <td className="p-2">
-                          <label className="flex cursor-pointer items-center gap-2">
-                            <input
-                              type="checkbox"
-                              checked={selectedDataTypes.includes(dt.name)}
-                              onChange={() => toggleDataType(dt.name)}
-                              className="accent-[#6222cc]"
-                            />
-                            <span className="font-medium">{dt.name}</span>
-                          </label>
-                        </td>
-                        <td className="p-2 text-right font-mono">{dt.records}</td>
-                      </tr>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customDataType}
+                    onChange={(e) => setCustomDataType(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddCustomDataType();
+                      }
+                    }}
+                    placeholder="Type a data type (e.g. Student Records, Leads, Invoices)..."
+                    className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomDataType}
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#6222cc] px-3 text-xs font-medium text-[#6222cc] hover:bg-[#6222cc]/10"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </button>
+                </div>
+                {availableDataTypes.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    Add a data type above or select modules to associate with this retention rule.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-border rounded-lg border border-border">
+                    {availableDataTypes.map((dtName) => (
+                      <label
+                        key={dtName}
+                        className="flex cursor-pointer items-center gap-2 p-2.5 hover:bg-muted/30"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedDataTypes.includes(dtName)}
+                          onChange={() => toggleDataType(dtName)}
+                          className="accent-[#6222cc]"
+                        />
+                        <span className="font-medium">{dtName}</span>
+                      </label>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -877,11 +1036,16 @@ export function CreateRetentionRuleWizard() {
             ) : (
               <button
                 type="button"
+                disabled={saving}
                 onClick={handleCreateRule}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0]"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0] disabled:opacity-50"
               >
-                <Check className="h-3.5 w-3.5" />
-                <span>Create Rule</span>
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                <span>{saving ? "Saving..." : editId ? "Update Rule" : "Create Rule"}</span>
               </button>
             )}
           </div>

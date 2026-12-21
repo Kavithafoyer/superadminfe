@@ -28,6 +28,7 @@ import {
   Play,
   Plus,
   Puzzle,
+  RotateCcw,
   Save,
   Search,
   Settings,
@@ -332,9 +333,10 @@ export function FeatureConfigurationScreen() {
   const router = useRouter();
   const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
   const [step, setStep] = useState(2);
-  const [selectedModule, setSelectedModule] = useState(MODULES[0]);
-  const [features, setFeatures] = useState<FeatureItem[]>(INITIAL_FEATURES);
-  const [selectedFeatureId, setSelectedFeatureId] = useState(INITIAL_FEATURES[0].id);
+  const [moduleOptions, setModuleOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [selectedModule, setSelectedModule] = useState("");
+  const [features, setFeatures] = useState<FeatureItem[]>([]);
+  const [selectedFeatureId, setSelectedFeatureId] = useState("");
   const [featureDetailTab, setFeatureDetailTab] = useState<
     "settings" | "fields" | "rules" | "access" | "dependencies"
   >("settings");
@@ -343,8 +345,58 @@ export function FeatureConfigurationScreen() {
 
   // Step 3 states
   const [rules, setRules] = useState<BusinessRule[]>(INITIAL_RULES);
-  const [rolePerms, setRolePerms] = useState<RolePermissionRow[]>(INITIAL_ROLE_PERMS);
+  const [rolePerms, setRolePerms] = useState<RolePermissionRow[]>([]);
+  const [userPerms, setUserPerms] = useState<
+    Array<{
+      id: string;
+      name: string;
+      email: string;
+      view: boolean;
+      create: boolean;
+      edit: boolean;
+      del: boolean;
+      assign: boolean;
+      exp: boolean;
+    }>
+  >([]);
+  const [dataOwnership, setDataOwnership] = useState({
+    scope: "Own / Team / All Data",
+    allowCrossTeamView: false,
+    allowReassignOwnership: true,
+    restrictExportToOwner: false,
+  });
   const [accessTab, setAccessTab] = useState<"role" | "user" | "data">("role");
+
+  const syncRolesFromMaster = async () => {
+    try {
+      const rolesRes = await platformConfigApi.getRolesMaster();
+      const rawRoles = Array.isArray(rolesRes)
+        ? rolesRes
+        : (rolesRes?.data || rolesRes?.results || []);
+      if (Array.isArray(rawRoles) && rawRoles.length > 0) {
+        setRolePerms(
+          rawRoles.map((r: any, idx: number) => {
+            const name = String(r.Role_Name || r.name || `Role ${idx + 1}`);
+            const isAdmin = name.toLowerCase().includes("admin");
+            const isManager = name.toLowerCase().includes("manager");
+            return {
+              role: name,
+              accessLevel: (isAdmin ? "Full Access" : isManager ? "Manage" : "Standard") as RolePermissionRow["accessLevel"],
+              view: true,
+              create: isAdmin || isManager,
+              edit: isAdmin || isManager,
+              del: isAdmin,
+              assign: isAdmin || isManager,
+              exp: isAdmin || isManager,
+            };
+          })
+        );
+        toast.success("Synced roles from Role Master");
+      }
+    } catch {
+      toast.error("Failed to fetch roles from Role Master");
+    }
+  };
   const [advancedRules, setAdvancedRules] = useState({
     dependencyEnabled: true,
     dependencyValue: "Requires Contact Management",
@@ -359,13 +411,87 @@ export function FeatureConfigurationScreen() {
 
   useEffect(() => {
     let active = true;
+    (async () => {
+      try {
+        const modRes = await platformConfigApi.getModuleMasters();
+        if (!active) return;
+        const modList = Array.isArray(modRes) ? modRes : (modRes?.results || modRes?.data || []);
+        const seen = new Set<string>();
+        const mapped: Array<{ id: string; name: string }> = [];
+        modList
+          .filter((m: any) => m.Is_Active !== false && m.Status !== "Inactive")
+          .forEach((m: any, idx: number) => {
+            const name = String(m.Module_name || m.Module_Name || m.name || `Module ${idx + 1}`).trim();
+            if (!name || seen.has(name.toLowerCase())) return;
+            seen.add(name.toLowerCase());
+            mapped.push({ id: String(m.id ?? m.ModuleMasterId ?? idx), name });
+          });
+        setModuleOptions(mapped);
+        if (mapped.length > 0) {
+          setSelectedModule((prev) => (prev && mapped.some((m) => m.name === prev) ? prev : mapped[0].name));
+        }
+      } catch {
+        setModuleOptions([]);
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedModule) return;
+    let active = true;
     const loadFeatureConfig = async () => {
       try {
-        const res = await platformConfigApi.getFeatureConfiguration({
+        const listRes = await platformConfigApi.getFeatureConfiguration({
           ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
           Module_Name: selectedModule,
-          Feature_Name: currentFeature?.name || "Lead Management",
         });
+        if (!active) return;
+        const rawList = Array.isArray(listRes)
+          ? listRes
+          : (listRes?.results || listRes?.data || (listRes?.Feature_Name ? [listRes] : []));
+        const mappedFeatures: FeatureItem[] = rawList
+          .filter((item: any) => item && item.Feature_Name)
+          .map((item: any, idx: number) => ({
+            id: item.source === "product_feature" ? `pf-${item.id}` : String(item.id ?? `feat-${idx}`),
+            productFeatureId: item.source === "product_feature" ? String(item.id) : (item.Feature ? String(item.Feature) : undefined),
+            name: String(item.Feature_Name),
+            code: String(item.Feature_Code || item.Feature_Name || `FEAT_${idx + 1}`)
+              .toUpperCase()
+              .replace(/[^A-Z0-9]+/g, "_"),
+            category: item.Category || selectedModule,
+            status: item.Is_Enabled === false ? "Disabled" : "Enabled",
+            displayOrder: idx + 1,
+            description: item.Description || `${item.Feature_Name} for ${selectedModule}`,
+            customized: true,
+            keyConfig: {
+              websiteCapture: true,
+              autoAssignment: true,
+              aiScoring: false,
+              duplicateCheck: true,
+              followUpTasks: true,
+              whatsappEmail: true,
+              showInMobile: true,
+              auditLogging: true,
+            },
+          }));
+        setFeatures(mappedFeatures);
+        const activeFeat =
+          mappedFeatures.find((f) => f.id === selectedFeatureId) || mappedFeatures[0];
+        if (activeFeat) {
+          setSelectedFeatureId(activeFeat.id);
+        } else {
+          setSelectedFeatureId("");
+        }
+
+        const res = activeFeat
+          ? rawList.find((r: any) => String(r.id) === activeFeat.id) ||
+            (await platformConfigApi.getFeatureConfiguration({
+              ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
+              Module_Name: selectedModule,
+              Feature_Name: activeFeat.name,
+            }))
+          : null;
         if (!active || !res) return;
         if (Array.isArray(res.Business_Rules) && res.Business_Rules.length > 0) {
           setRules(
@@ -382,24 +508,69 @@ export function FeatureConfigurationScreen() {
           setRolePerms(res.Role_Access);
         } else {
           try {
-            const profiles = await platformConfigApi.getAccessProfiles();
-            if (active && Array.isArray(profiles) && profiles.length > 0) {
+            const rolesRes = await platformConfigApi.getRolesMaster();
+            const rawRoles = Array.isArray(rolesRes)
+              ? rolesRes
+              : (rolesRes?.data || rolesRes?.results || []);
+            if (active && Array.isArray(rawRoles) && rawRoles.length > 0) {
               setRolePerms(
-                profiles.map((p: any, idx: number) => ({
-                  role: String(p.Profile_Name || p.name || `Role ${idx + 1}`),
-                  accessLevel: (idx === 0 ? "Full Access" : "Standard") as RolePermissionRow["accessLevel"],
+                rawRoles.map((r: any, idx: number) => {
+                  const name = String(r.Role_Name || r.name || `Role ${idx + 1}`);
+                  const isAdmin = name.toLowerCase().includes("admin");
+                  const isManager = name.toLowerCase().includes("manager");
+                  return {
+                    role: name,
+                    accessLevel: (isAdmin ? "Full Access" : isManager ? "Manage" : "Standard") as RolePermissionRow["accessLevel"],
+                    view: true,
+                    create: isAdmin || isManager,
+                    edit: isAdmin || isManager,
+                    del: isAdmin,
+                    assign: isAdmin || isManager,
+                    exp: isAdmin || isManager,
+                  };
+                })
+              );
+            } else if (active) {
+              setRolePerms(INITIAL_ROLE_PERMS);
+            }
+          } catch {
+            if (active) setRolePerms(INITIAL_ROLE_PERMS);
+          }
+        }
+        if (Array.isArray(res.User_Access) && res.User_Access.length > 0) {
+          setUserPerms(res.User_Access);
+        } else {
+          try {
+            const usersRes = await platformConfigApi.getUsersList();
+            const rawUsers = Array.isArray(usersRes)
+              ? usersRes
+              : (usersRes?.results || usersRes?.data || []);
+            if (active && Array.isArray(rawUsers)) {
+              setUserPerms(
+                rawUsers.slice(0, 20).map((u: any, idx: number) => ({
+                  id: String(u.id ?? idx),
+                  name:
+                    u.Full_Name ||
+                    [u.First_Name, u.Last_Name].filter(Boolean).join(" ") ||
+                    u.username ||
+                    u.email ||
+                    `User ${idx + 1}`,
+                  email: u.email || u.Email || "",
                   view: true,
-                  create: idx < 2,
-                  edit: idx < 2,
-                  del: idx === 0,
-                  assign: idx < 2,
-                  exp: idx < 2,
+                  create: idx === 0,
+                  edit: idx === 0,
+                  del: false,
+                  assign: idx === 0,
+                  exp: false,
                 }))
               );
             }
           } catch {
-            // keep current rolePerms if AccessProfileCRUD is unavailable
+            // keep empty userPerms if UsersList unavailable
           }
+        }
+        if (res.Data_Access_Ownership && typeof res.Data_Access_Ownership === "object" && Object.keys(res.Data_Access_Ownership).length > 0) {
+          setDataOwnership((prev) => ({ ...prev, ...res.Data_Access_Ownership }));
         }
         setAdvancedRules((prev) => ({
           ...prev,
@@ -414,17 +585,9 @@ export function FeatureConfigurationScreen() {
           workflowValue: res.Automation_Workflow_Value ?? prev.workflowValue,
         }));
       } catch {
-        // Fallback to localStorage if offline
-        try {
-          const raw = window.localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed.features) && parsed.features.length > 0) setFeatures(parsed.features);
-            if (Array.isArray(parsed.rules)) setRules(parsed.rules);
-            if (Array.isArray(parsed.rolePerms)) setRolePerms(parsed.rolePerms);
-          }
-        } catch {
-          // ignore storage errors
+        if (active) {
+          setFeatures([]);
+          setSelectedFeatureId("");
         }
       }
     };
@@ -432,9 +595,30 @@ export function FeatureConfigurationScreen() {
     return () => { active = false; };
   }, [selectedModule, selectedTenantId]);
 
-  const currentFeature = useMemo(
-    () => features.find((f) => f.id === selectedFeatureId) ?? features[0],
-    [features, selectedFeatureId]
+  const hasFeatures = features.length > 0;
+  const currentFeature = useMemo<FeatureItem>(
+    () =>
+      features.find((f) => f.id === selectedFeatureId) ??
+      features[0] ?? {
+        id: "",
+        name: "No Feature Selected",
+        code: "",
+        category: selectedModule || "",
+        status: "Disabled",
+        displayOrder: 1,
+        description: "Click + Add Feature to create a feature for this module.",
+        keyConfig: {
+          websiteCapture: false,
+          autoAssignment: false,
+          aiScoring: false,
+          duplicateCheck: false,
+          followUpTasks: false,
+          whatsappEmail: false,
+          showInMobile: false,
+          auditLogging: false,
+        },
+      },
+    [features, selectedFeatureId, selectedModule]
   );
 
   const filteredFeatures = useMemo(() => {
@@ -451,26 +635,72 @@ export function FeatureConfigurationScreen() {
   }, [features, search, filterMode]);
 
   const updateCurrentFeature = (patch: Partial<FeatureItem>) => {
+    if (!currentFeature) return;
     setFeatures((prev) =>
       prev.map((f) => (f.id === currentFeature.id ? { ...f, ...patch } : f))
     );
   };
 
-  const handleAddFeature = () => {
+  const handleAddFeature = async () => {
     const idx = features.length + 1;
-    const created: FeatureItem = {
-      id: `feat-${Date.now()}`,
-      name: `New Feature ${idx}`,
-      code: `NEW_FEAT_${idx}`,
-      category: "Admissions",
-      status: "Enabled",
-      displayOrder: idx,
-      description: "Custom module feature configuration.",
-      keyConfig: { ...currentFeature.keyConfig },
-    };
-    setFeatures((prev) => [...prev, created]);
-    setSelectedFeatureId(created.id);
-    toast.success(`Added "${created.name}"`);
+    const featureName = `New Feature ${idx}`;
+    try {
+      const modObj = moduleOptions.find((m) => m.name === selectedModule);
+      const createdRes = await platformConfigApi.createFeatureConfiguration({
+        ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
+        ...(modObj && /^\d+$/.test(modObj.id) ? { Module: Number(modObj.id) } : {}),
+        Module_Name: selectedModule,
+        Feature_Name: featureName,
+        Is_Enabled: true,
+        Role_Access: rolePerms,
+        User_Access: userPerms,
+        Data_Access_Ownership: dataOwnership,
+      });
+      const created: FeatureItem = {
+        id: String(createdRes?.id ?? `feat-${Date.now()}`),
+        name: createdRes?.Feature_Name || featureName,
+        code: featureName.toUpperCase().replace(/[^A-Z0-9]+/g, "_"),
+        category: selectedModule || "General",
+        status: createdRes?.Is_Enabled === false ? "Disabled" : "Enabled",
+        displayOrder: idx,
+        description: "Custom module feature configuration.",
+        keyConfig: currentFeature?.keyConfig ?? {
+          websiteCapture: true,
+          autoAssignment: true,
+          aiScoring: false,
+          duplicateCheck: true,
+          followUpTasks: true,
+          whatsappEmail: true,
+          showInMobile: true,
+          auditLogging: true,
+        },
+      };
+      setFeatures((prev) => [...prev, created]);
+      setSelectedFeatureId(created.id);
+      toast.success(`Created "${created.name}" in database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to create feature");
+    }
+  };
+
+  const handleDeleteFeature = async (feat: FeatureItem & { productFeatureId?: string }) => {
+    try {
+      if (String(feat.id).startsWith("pf-") && feat.productFeatureId) {
+        await platformConfigApi.deleteProductFeature(feat.productFeatureId);
+      } else if (/^\d+$/.test(String(feat.id))) {
+        await platformConfigApi.deleteFeatureConfiguration(feat.id);
+      }
+      setFeatures((prev) => {
+        const remaining = prev.filter((f) => f.id !== feat.id);
+        if (selectedFeatureId === feat.id) {
+          setSelectedFeatureId(remaining[0]?.id || "");
+        }
+        return remaining;
+      });
+      toast.success(`Deleted "${feat.name}" from database`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete feature");
+    }
   };
 
   const handleAddRule = () => {
@@ -489,6 +719,10 @@ export function FeatureConfigurationScreen() {
   };
 
   const handleSaveAll = async (asDraft = false) => {
+    if (!hasFeatures || !currentFeature.id) {
+      toast.error("Please add a feature before saving");
+      return;
+    }
     try {
       const existing = await platformConfigApi.getFeatureConfiguration({
         ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
@@ -512,6 +746,8 @@ export function FeatureConfigurationScreen() {
         Automation_Workflow_Enabled: advancedRules.automationWorkflow,
         Automation_Workflow_Value: advancedRules.workflowValue,
         Role_Access: rolePerms,
+        User_Access: userPerms,
+        Data_Access_Ownership: dataOwnership,
         Business_Rules: rules.map((r) => ({
           Rule_Name: r.name,
           Condition_Logic: r.condition,
@@ -641,13 +877,13 @@ export function FeatureConfigurationScreen() {
               </p>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {MODULES.map((mod) => {
-                const active = selectedModule === mod;
+              {moduleOptions.map((mod) => {
+                const active = selectedModule === mod.name;
                 return (
                   <button
-                    key={mod}
+                    key={mod.id}
                     type="button"
-                    onClick={() => setSelectedModule(mod)}
+                    onClick={() => setSelectedModule(mod.name)}
                     className={`flex items-center justify-between rounded-xl border p-4 text-left transition-all ${
                       active
                         ? "border-[#6222cc] bg-[#6222cc]/8 shadow-sm"
@@ -659,7 +895,7 @@ export function FeatureConfigurationScreen() {
                         <GraduationCap className="h-5 w-5" />
                       </div>
                       <div>
-                        <p className="text-sm font-semibold">{mod}</p>
+                        <p className="text-sm font-semibold">{mod.name}</p>
                         <p className="text-xs text-muted-foreground">Click to configure features</p>
                       </div>
                     </div>
@@ -684,9 +920,9 @@ export function FeatureConfigurationScreen() {
                   onChange={(e) => setSelectedModule(e.target.value)}
                   className="h-9 min-w-[210px] rounded-lg border border-border bg-card px-3 text-xs font-medium shadow-sm"
                 >
-                  {MODULES.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  {moduleOptions.map((m) => (
+                    <option key={m.id} value={m.name}>
+                      {m.name}
                     </option>
                   ))}
                 </select>
@@ -823,15 +1059,28 @@ export function FeatureConfigurationScreen() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  const dup: FeatureItem = {
-                                    ...feat,
-                                    id: `feat-${Date.now()}`,
-                                    name: `${feat.name} Copy`,
-                                    code: `${feat.code}_COPY`,
-                                  };
-                                  setFeatures((prev) => [...prev, dup]);
-                                  toast.success(`Duplicated "${feat.name}"`);
+                                onClick={async () => {
+                                  const copyName = `${feat.name} Copy`;
+                                  try {
+                                    const modObj = moduleOptions.find((m) => m.name === selectedModule);
+                                    const dupRes = await platformConfigApi.createFeatureConfiguration({
+                                      ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
+                                      ...(modObj && /^\d+$/.test(modObj.id) ? { Module: Number(modObj.id) } : {}),
+                                      Module_Name: selectedModule,
+                                      Feature_Name: copyName,
+                                      Is_Enabled: feat.status === "Enabled",
+                                    });
+                                    const dup: FeatureItem = {
+                                      ...feat,
+                                      id: String(dupRes?.id ?? `feat-${Date.now()}`),
+                                      name: copyName,
+                                      code: `${feat.code}_COPY`,
+                                    };
+                                    setFeatures((prev) => [...prev, dup]);
+                                    toast.success(`Duplicated "${feat.name}" in database`);
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "Failed to duplicate feature");
+                                  }
                                 }}
                                 className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
                               >
@@ -839,11 +1088,7 @@ export function FeatureConfigurationScreen() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (features.length <= 1) return;
-                                  setFeatures((prev) => prev.filter((f) => f.id !== feat.id));
-                                  toast.success(`Removed "${feat.name}"`);
-                                }}
+                                onClick={() => handleDeleteFeature(feat)}
                                 className="rounded p-1 hover:bg-rose-50 hover:text-rose-600"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -1478,9 +1723,9 @@ export function FeatureConfigurationScreen() {
                     onChange={(e) => setSelectedModule(e.target.value)}
                     className="h-9 rounded-lg border border-border bg-background px-3"
                   >
-                    {MODULES.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
+                    {moduleOptions.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.name}
                       </option>
                     ))}
                   </select>
@@ -1631,14 +1876,50 @@ export function FeatureConfigurationScreen() {
 
               {/* Access & Permissions */}
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm xl:col-span-6 space-y-3">
-                <div>
-                  <h2 className="text-sm font-semibold flex items-center gap-1.5">
-                    <Shield className="h-4 w-4 text-[#6222cc]" />
-                    Access &amp; Permissions
-                  </h2>
-                  <p className="text-[11px] text-muted-foreground">
-                    Define which roles can access this feature and what they can do.
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                      <Shield className="h-4 w-4 text-[#6222cc]" />
+                      Access &amp; Permissions
+                    </h2>
+                    <p className="text-[11px] text-muted-foreground">
+                      Define which roles and users can access this feature and what they can do.
+                    </p>
+                  </div>
+                  {accessTab === "role" && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={syncRolesFromMaster}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-[11px] font-medium hover:bg-muted"
+                      >
+                        <RotateCcw className="h-3 w-3 text-[#6222cc]" />
+                        Sync Roles
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRolePerms((prev) => [
+                            ...prev,
+                            {
+                              role: `Custom Role ${prev.length + 1}`,
+                              accessLevel: "Standard",
+                              view: true,
+                              create: false,
+                              edit: false,
+                              del: false,
+                              assign: false,
+                              exp: false,
+                            },
+                          ])
+                        }
+                        className="inline-flex h-7 items-center gap-1 rounded-lg bg-[#6222cc] px-2.5 text-[11px] font-medium text-white hover:bg-[#531ab0]"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add Role
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -1666,75 +1947,195 @@ export function FeatureConfigurationScreen() {
                   })}
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-border bg-muted/40 text-muted-foreground">
-                        <th className="p-2">#</th>
-                        <th className="p-2">Role</th>
-                        <th className="p-2">Access Level</th>
-                        <th className="p-2 text-center">View</th>
-                        <th className="p-2 text-center">Create</th>
-                        <th className="p-2 text-center">Edit</th>
-                        <th className="p-2 text-center">Delete</th>
-                        <th className="p-2 text-center">Assign</th>
-                        <th className="p-2 text-center">Export</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {rolePerms.map((rp, idx) => (
-                        <tr key={rp.role}>
-                          <td className="p-2 text-muted-foreground">{idx + 1}</td>
-                          <td className="p-2 font-semibold">{rp.role}</td>
-                          <td className="p-2">
-                            <select
-                              value={rp.accessLevel}
-                              onChange={(e) =>
-                                setRolePerms((prev) =>
-                                  prev.map((row) =>
-                                    row.role === rp.role
-                                      ? {
-                                          ...row,
-                                          accessLevel: e.target
-                                            .value as RolePermissionRow["accessLevel"],
-                                        }
-                                      : row
-                                  )
-                                )
-                              }
-                              className="h-7 rounded border border-border bg-background px-2 text-[11px]"
-                            >
-                              <option value="Full Access">Full Access</option>
-                              <option value="Manage">Manage</option>
-                              <option value="Standard">Standard</option>
-                              <option value="Limited">Limited</option>
-                            </select>
-                          </td>
-                          {(["view", "create", "edit", "del", "assign", "exp"] as const).map(
-                            (field) => (
-                              <td key={field} className="p-2 text-center">
-                                <input
-                                  type="checkbox"
-                                  checked={rp[field]}
-                                  onChange={() =>
-                                    setRolePerms((prev) =>
-                                      prev.map((row) =>
-                                        row.role === rp.role
-                                          ? { ...row, [field]: !row[field] }
-                                          : row
-                                      )
-                                    )
-                                  }
-                                  className="h-3.5 w-3.5 accent-[#6222cc]"
-                                />
-                              </td>
-                            )
-                          )}
+                {accessTab === "role" && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                          <th className="p-2">#</th>
+                          <th className="p-2">Role</th>
+                          <th className="p-2">Access Level</th>
+                          <th className="p-2 text-center">View</th>
+                          <th className="p-2 text-center">Create</th>
+                          <th className="p-2 text-center">Edit</th>
+                          <th className="p-2 text-center">Delete</th>
+                          <th className="p-2 text-center">Assign</th>
+                          <th className="p-2 text-center">Export</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {rolePerms.map((rp, idx) => (
+                          <tr key={`${rp.role}-${idx}`}>
+                            <td className="p-2 text-muted-foreground">{idx + 1}</td>
+                            <td className="p-2 font-semibold">
+                              <input
+                                type="text"
+                                value={rp.role}
+                                onChange={(e) =>
+                                  setRolePerms((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx ? { ...row, role: e.target.value } : row
+                                    )
+                                  )
+                                }
+                                className="h-7 w-full min-w-[100px] rounded border border-transparent bg-transparent px-1.5 font-semibold focus:border-border focus:bg-background focus:outline-none"
+                              />
+                            </td>
+                            <td className="p-2">
+                              <select
+                                value={rp.accessLevel}
+                                onChange={(e) =>
+                                  setRolePerms((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx
+                                        ? {
+                                            ...row,
+                                            accessLevel: e.target
+                                              .value as RolePermissionRow["accessLevel"],
+                                          }
+                                        : row
+                                    )
+                                  )
+                                }
+                                className="h-7 rounded border border-border bg-background px-2 text-[11px]"
+                              >
+                                <option value="Full Access">Full Access</option>
+                                <option value="Manage">Manage</option>
+                                <option value="Standard">Standard</option>
+                                <option value="Limited">Limited</option>
+                              </select>
+                            </td>
+                            {(["view", "create", "edit", "del", "assign", "exp"] as const).map(
+                              (field) => (
+                                <td key={field} className="p-2 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={rp[field]}
+                                    onChange={() =>
+                                      setRolePerms((prev) =>
+                                        prev.map((row, rIdx) =>
+                                          rIdx === idx ? { ...row, [field]: !row[field] } : row
+                                        )
+                                      )
+                                    }
+                                    className="h-3.5 w-3.5 accent-[#6222cc]"
+                                  />
+                                </td>
+                              )
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {accessTab === "user" && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-muted-foreground">
+                          <th className="p-2">#</th>
+                          <th className="p-2">User</th>
+                          <th className="p-2 text-center">View</th>
+                          <th className="p-2 text-center">Create</th>
+                          <th className="p-2 text-center">Edit</th>
+                          <th className="p-2 text-center">Delete</th>
+                          <th className="p-2 text-center">Assign</th>
+                          <th className="p-2 text-center">Export</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {userPerms.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="p-4 text-center text-muted-foreground">
+                              No users loaded from UsersList API.
+                            </td>
+                          </tr>
+                        ) : (
+                          userPerms.map((up, idx) => (
+                            <tr key={up.id}>
+                              <td className="p-2 text-muted-foreground">{idx + 1}</td>
+                              <td className="p-2">
+                                <p className="font-semibold">{up.name}</p>
+                                {up.email && (
+                                  <p className="text-[10px] text-muted-foreground">{up.email}</p>
+                                )}
+                              </td>
+                              {(["view", "create", "edit", "del", "assign", "exp"] as const).map(
+                                (field) => (
+                                  <td key={field} className="p-2 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={up[field]}
+                                      onChange={() =>
+                                        setUserPerms((prev) =>
+                                          prev.map((row) =>
+                                            row.id === up.id
+                                              ? { ...row, [field]: !row[field] }
+                                              : row
+                                          )
+                                        )
+                                      }
+                                      className="h-3.5 w-3.5 accent-[#6222cc]"
+                                    />
+                                  </td>
+                                )
+                              )}
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {accessTab === "data" && (
+                  <div className="space-y-3 rounded-lg border border-border bg-background/60 p-3 text-xs">
+                    <div>
+                      <label className="mb-1 block font-medium">Record Ownership Scope</label>
+                      <select
+                        value={dataOwnership.scope}
+                        onChange={(e) =>
+                          setDataOwnership((prev) => ({ ...prev, scope: e.target.value }))
+                        }
+                        className="h-8 w-full rounded-lg border border-border bg-background px-2.5"
+                      >
+                        <option value="Own Records Only">Own Records Only</option>
+                        <option value="Team / Department">Team / Department</option>
+                        <option value="Own / Team / All Data">Own / Team / All Data</option>
+                        <option value="All Tenant Data">All Tenant Data</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span>Allow Cross-Team Record Viewing</span>
+                      <ToggleSwitch
+                        checked={dataOwnership.allowCrossTeamView}
+                        onCheckedChange={(v) =>
+                          setDataOwnership((prev) => ({ ...prev, allowCrossTeamView: v }))
+                        }
+                      />
+                    </label>
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span>Allow Reassigning Ownership</span>
+                      <ToggleSwitch
+                        checked={dataOwnership.allowReassignOwnership}
+                        onCheckedChange={(v) =>
+                          setDataOwnership((prev) => ({ ...prev, allowReassignOwnership: v }))
+                        }
+                      />
+                    </label>
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span>Restrict Export to Record Owner</span>
+                      <ToggleSwitch
+                        checked={dataOwnership.restrictExportToOwner}
+                        onCheckedChange={(v) =>
+                          setDataOwnership((prev) => ({ ...prev, restrictExportToOwner: v }))
+                        }
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
 
               {/* Advanced Rules */}

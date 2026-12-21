@@ -246,9 +246,7 @@ export function BrandingUiScreen({
   );
 
   const selectedTenantLabel = useMemo(
-    () =>
-      TENANT_OPTIONS.find((t) => t.id === selectedTenant)?.label ||
-      'Tenant Foyer Technology Pvt. Ltd.',
+    () => selectedTenant || 'All Tenants (Global Default)',
     [selectedTenant]
   );
 
@@ -483,7 +481,7 @@ export function BrandingUiScreen({
         />
       )}
 
-      {activeTab === 'custom-assets' && <CustomAssetsScreen embedded />}
+      {activeTab === 'custom-assets' && <CustomAssetsScreen embedded tenantId={selectedTenantId} />}
 
       {/* Bottom Action Bar for Tabs 1-4 */}
       {activeTab !== 'custom-assets' && (

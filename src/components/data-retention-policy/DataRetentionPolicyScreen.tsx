@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   HardDrive,
   Info,
   Layers,
+  Loader2,
   Pencil,
   Plus,
   RotateCcw,
@@ -27,100 +28,151 @@ import {
 import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
-
-const STORAGE_KEY = "pegatto_data_retention_policy_v1";
+import { platformConfigApi } from "@/service/api/platformConfigApi";
 
 const TOP_TABS = [
   { label: "General Settings", href: "/general-settings", icon: Settings, active: false },
   { label: "Tenant Settings", href: "/tenant-settings", icon: Building2, active: false },
   { label: "Module Configuration", href: "/module-configuration", icon: Layers, active: false },
   { label: "User Access & Setup", href: "/user-access-setup/users", icon: Users, active: false },
-  { label: "Subscription & Plans", href: "/subscription-plans", icon: Tag, active: false },
+  { label: "Plan Configuration", href: "/subscription-plans", icon: Tag, active: false },
   { label: "Data & Retention", href: "/data-retention-policy", icon: Database, active: true },
 ];
 
-interface RetentionRule {
+export interface RetentionRule {
   id: string;
   moduleDataType: string;
   retentionPeriod: string;
   postAction: string;
   status: "Active" | "Inactive";
+  description?: string;
+  applyTo?: string;
+  selectedModules?: string[];
+  selectedDataTypes?: string[];
+  activePeriod?: number;
+  activeUnit?: string;
+  archivePeriod?: number;
+  archiveUnit?: string;
+  postActionType?: string;
 }
 
-const INITIAL_RULES: RetentionRule[] = [
-  { id: "r-1", moduleDataType: "Leads & CRM Data", retentionPeriod: "7 Years", postAction: "Archive → Purge", status: "Active" },
-  { id: "r-2", moduleDataType: "Student & Academic Data", retentionPeriod: "7 Years", postAction: "Archive → Purge", status: "Active" },
-  { id: "r-3", moduleDataType: "Employee (HRMS) Data", retentionPeriod: "6 Years", postAction: "Archive → Purge", status: "Active" },
-  { id: "r-4", moduleDataType: "Transaction & Billing Data", retentionPeriod: "8 Years", postAction: "Archive → Purge", status: "Active" },
-  { id: "r-5", moduleDataType: "System & Access Logs", retentionPeriod: "2 Years", postAction: "Auto Purge", status: "Active" },
-];
+const DEFAULT_POLICY = {
+  businessRetention: "7 Years",
+  systemLogsRetention: "2 Years",
+  auditLogsRetention: "5 Years",
+  deletedDataRecycle: "90 Days",
+  autoBackup: true,
+  backupFrequency: "Daily",
+  backupRetention: "30 Days",
+  backupStorage: "Cloud (AWS S3)",
+  pointInTimeRecovery: true,
+  encryptAtRest: true,
+  encryptInTransit: true,
+  anonymizeOnDeletion: true,
+  gdprErasure: false,
+  dataExport: false,
+};
 
 export function DataRetentionPolicyScreen() {
   const router = useRouter();
-  const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
-  const [policy, setPolicy] = useState({
-    businessRetention: "7 Years",
-    systemLogsRetention: "2 Years",
-    auditLogsRetention: "5 Years",
-    deletedDataRecycle: "90 Days",
-    autoBackup: true,
-    backupFrequency: "Daily",
-    backupRetention: "30 Days",
-    backupStorage: "Cloud (AWS S3)",
-    pointInTimeRecovery: true,
-    encryptAtRest: true,
-    encryptInTransit: true,
-    anonymizeOnDeletion: true,
-    gdprErasure: false,
-    dataExport: false,
-  });
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } =
+    usePlatformTenants();
+  const [policy, setPolicy] = useState(DEFAULT_POLICY);
   const [rules, setRules] = useState<RetentionRule[]>([]);
+  const [existingConfigJson, setExistingConfigJson] = useState<Record<string, any>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
+  const extractRow = (res: any) =>
+    Array.isArray(res)
+      ? res[0]
+      : Array.isArray(res?.data)
+      ? res.data[0]
+      : Array.isArray(res?.results)
+      ? res.results[0]
+      : res?.data ?? res;
+
+  const loadFromDb = useCallback(async (tenantId: number | null) => {
+    setLoading(true);
     try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed.policy) setPolicy(parsed.policy);
-        if (Array.isArray(parsed.rules)) setRules(parsed.rules);
+      const res: any = await platformConfigApi.getSystemParameterSetting(
+        tenantId ?? undefined
+      );
+      const row = extractRow(res);
+      const cfg: Record<string, any> =
+        row?.Config_JSON && typeof row.Config_JSON === "object" ? row.Config_JSON : {};
+      setExistingConfigJson(cfg);
+
+      if (cfg.data_retention_policy && typeof cfg.data_retention_policy === "object") {
+        setPolicy({ ...DEFAULT_POLICY, ...cfg.data_retention_policy });
+      } else {
+        setPolicy(DEFAULT_POLICY);
+      }
+
+      if (Array.isArray(cfg.data_retention_rules)) {
+        setRules(cfg.data_retention_rules);
+      } else {
+        setRules([]);
       }
     } catch {
-      // ignore
+      setPolicy(DEFAULT_POLICY);
+      setRules([]);
+      toast.error("Failed to load retention settings from database");
+    } finally {
+      setLoading(false);
     }
   }, []);
 
-  const handleSave = () => {
+  useEffect(() => {
+    loadFromDb(selectedTenantId);
+  }, [selectedTenantId, loadFromDb]);
+
+  const persistToDb = async (
+    nextPolicy: typeof DEFAULT_POLICY,
+    nextRules: RetentionRule[],
+    successMsg?: string
+  ) => {
+    setSaving(true);
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ policy, rules }));
-    } catch {
-      // ignore
+      const nextConfigJson = {
+        ...existingConfigJson,
+        data_retention_policy: nextPolicy,
+        data_retention_rules: nextRules,
+      };
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: nextConfigJson,
+      });
+      setExistingConfigJson(nextConfigJson);
+      if (successMsg) toast.success(successMsg);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save Data & Retention policy to database");
+    } finally {
+      setSaving(false);
     }
-    toast.success("Data & Retention policy saved");
+  };
+
+  const handleSave = () => {
+    void persistToDb(policy, rules, "Data & Retention policy saved to database");
+  };
+
+  const handleDeleteRule = (id: string) => {
+    const nextRules = rules.filter((item) => item.id !== id);
+    setRules(nextRules);
+    void persistToDb(policy, nextRules, "Retention rule deleted from database");
   };
 
   const handleExportPolicy = () => {
-    const blob = new Blob([JSON.stringify({ policy, rules }, null, 2)], {
+    const blob = new Blob([JSON.stringify({ tenant: selectedTenant, policy, rules }, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "pegatto-data-retention-policy.json";
+    a.download = `pegatto-data-retention-${selectedTenantId ?? "global"}.json`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Exported retention policy JSON");
-  };
-
-  const handleAddRule = () => {
-    const next: RetentionRule = {
-      id: `r-${Date.now()}`,
-      moduleDataType: `Custom Data Rule ${rules.length + 1}`,
-      retentionPeriod: "5 Years",
-      postAction: "Archive → Purge",
-      status: "Active",
-    };
-    setRules((prev) => [...prev, next]);
-    toast.success("Added new retention rule");
   };
 
   return (
@@ -401,39 +453,69 @@ export function DataRetentionPolicyScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {rules.map((r, i) => (
-                    <tr key={r.id}>
-                      <td className="p-2 text-muted-foreground">{i + 1}</td>
-                      <td className="p-2 font-semibold">{r.moduleDataType}</td>
-                      <td className="p-2">{r.retentionPeriod}</td>
-                      <td className="p-2 text-muted-foreground">{r.postAction}</td>
-                      <td className="p-2">
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                          {r.status}
+                  {loading ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                        <span className="inline-flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                          Loading retention rules from database...
                         </span>
                       </td>
-                      <td className="p-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => toast.info(`Editing "${r.moduleDataType}"`)}
-                            className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRules((prev) => prev.filter((item) => item.id !== r.id))
-                            }
-                            className="rounded p-1 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                    </tr>
+                  ) : rules.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                        No retention rules configured for this tenant yet. Click{" "}
+                        <strong>Create Retention Rule</strong> to add one.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    rules.map((r, i) => (
+                      <tr key={r.id}>
+                        <td className="p-2 text-muted-foreground">{i + 1}</td>
+                        <td className="p-2 font-semibold">{r.moduleDataType}</td>
+                        <td className="p-2">{r.retentionPeriod}</td>
+                        <td className="p-2 text-muted-foreground">{r.postAction}</td>
+                        <td className="p-2">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              r.status === "Active"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </td>
+                        <td className="p-2 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                router.push(
+                                  `/data-retention-policy/create-rule?editId=${encodeURIComponent(
+                                    r.id
+                                  )}`
+                                )
+                              }
+                              className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
+                              title="Edit Rule"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRule(r.id)}
+                              className="rounded p-1 hover:text-rose-600"
+                              title="Delete Rule"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -443,38 +525,38 @@ export function DataRetentionPolicyScreen() {
             <div>
               <h2 className="flex items-center gap-1.5 text-sm font-semibold">
                 <Database className="h-4 w-4 text-[#6222cc]" />
-                Storage &amp; Usage
+                Policy &amp; Rules Summary
               </h2>
               <p className="text-[11px] text-muted-foreground">
-                Current data usage and retention impact.
+                Live tenant retention rule counts and backup configuration.
               </p>
             </div>
             <div className="flex items-center gap-4">
               <div className="flex h-20 w-20 shrink-0 flex-col items-center justify-center rounded-full border-[8px] border-[#6222cc] text-center">
-                <span className="text-xs font-bold">420 GB</span>
-                <span className="text-[10px] text-muted-foreground">Used</span>
+                <span className="text-sm font-bold">{rules.length}</span>
+                <span className="text-[10px] text-muted-foreground">Rules</span>
               </div>
               <div className="flex-1 space-y-1">
                 <div className="flex justify-between">
-                  <span>Active Data</span>
-                  <strong>280 GB (67%)</strong>
+                  <span>Active Rules</span>
+                  <strong>{rules.filter((r) => r.status === "Active").length}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>Archived Data</span>
-                  <strong>110 GB (26%)</strong>
+                  <span>Inactive Rules</span>
+                  <strong>{rules.filter((r) => r.status !== "Active").length}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span>Backups</span>
-                  <strong>30 GB (7%)</strong>
+                  <span>Backup Schedule</span>
+                  <strong>{policy.autoBackup ? policy.backupFrequency : "Disabled"}</strong>
                 </div>
               </div>
             </div>
             <div className="flex items-start gap-2 rounded-lg bg-purple-50/70 p-2.5 dark:bg-purple-950/30">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#6222cc]" />
               <div>
-                <p className="font-semibold">Upcoming Data Actions</p>
+                <p className="font-semibold">Tenant Scope</p>
                 <p className="text-[11px] text-muted-foreground">
-                  12.5 GB of data will be archived in 15 days (Leads, Logs).
+                  Configured for <strong>{selectedTenant}</strong> ({policy.businessRetention} business retention, {policy.backupRetention} backup retention).
                 </p>
               </div>
             </div>
@@ -485,8 +567,12 @@ export function DataRetentionPolicyScreen() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-sm">
           <button
             type="button"
-            onClick={() => toast.info("Reset retention policy to defaults")}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-4 text-xs font-medium hover:bg-muted"
+            disabled={saving}
+            onClick={() => {
+              setPolicy(DEFAULT_POLICY);
+              void persistToDb(DEFAULT_POLICY, rules, "Reset retention policy to defaults");
+            }}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-4 text-xs font-medium hover:bg-muted disabled:opacity-50"
           >
             <RotateCcw className="h-3.5 w-3.5 text-[#6222cc]" />
             Reset to Default
@@ -495,19 +581,28 @@ export function DataRetentionPolicyScreen() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => toast.info("Discarded unsaved changes")}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-4 text-xs font-medium hover:bg-muted"
+              disabled={loading || saving}
+              onClick={() => {
+                void loadFromDb(selectedTenantId);
+                toast.info("Reloaded saved settings from database");
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-4 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
               <X className="h-3.5 w-3.5" />
               Cancel
             </button>
             <button
               type="button"
+              disabled={saving || loading}
               onClick={handleSave}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0] disabled:opacity-50"
             >
-              <Save className="h-3.5 w-3.5" />
-              Save Changes
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              {saving ? "Saving..." : "Save Changes"}
             </button>
           </div>
         </div>

@@ -52,9 +52,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { InfoHint, ToggleSwitch } from '@/components/branding-ui/sharedControls';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   DEFAULT_ACCESS_CONTROL_CONFIG,
-  TENANT_SCOPE_OPTIONS,
   type AccessControlConfig,
   type ActionPermKey,
   type PermissionSetItem,
@@ -97,7 +97,8 @@ const STORAGE_KEY_PREFIX = 'pegatto_access_control_';
 
 export function AccessControlScreen() {
   const router = useRouter();
-  const [selectedTenant, setSelectedTenant] = useState<string>('foyer-tech');
+  const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } =
+    usePlatformTenants();
   const [savedConfig, setSavedConfig] = useState<AccessControlConfig>(
     DEFAULT_ACCESS_CONTROL_CONFIG
   );
@@ -118,83 +119,66 @@ export function AccessControlScreen() {
   const [newSetDesc, setNewSetDesc] = useState('');
   const [newSetModules, setNewSetModules] = useState('6');
 
+  const reloadOverview = async () => {
+    try {
+      const res = await platformConfigApi.getAccessControlOverview(selectedTenantId ?? undefined);
+      if (!res) return;
+      const mappedRoles: SystemRoleItem[] = Array.isArray(res.Roles)
+        ? res.Roles.map((r: any) => ({
+            id: String(r.id),
+            name: r.Role_Name,
+            description: r.Role_Description || '',
+            usersCount: Number(r.Users ?? 0),
+            status: (r.Status || 'Active') as SystemRoleItem['status'],
+            modules: DEFAULT_ACCESS_CONTROL_CONFIG.roles[0].modules,
+          }))
+        : [];
+      const merged: AccessControlConfig = {
+        roles: mappedRoles,
+        permissionSets: Array.isArray(res.Permission_Sets)
+          ? res.Permission_Sets.map((ps: any) => ({
+              id: String(ps.id),
+              name: ps.Name,
+              description: ps.Description || '',
+              modulesBadge: String(ps.Modules_Count ?? '0'),
+              status: (ps.Status || 'Active') as PermissionSetItem['status'],
+            }))
+          : [],
+        dataAccess: res.Data_Access
+          ? {
+              scope: res.Data_Access.Data_Access_Scope || DEFAULT_ACCESS_CONTROL_CONFIG.dataAccess.scope,
+              recordRestriction:
+                res.Data_Access.Record_Restriction || DEFAULT_ACCESS_CONTROL_CONFIG.dataAccess.recordRestriction,
+              dataMasking: res.Data_Access.Data_Masking ?? DEFAULT_ACCESS_CONTROL_CONFIG.dataAccess.dataMasking,
+            }
+          : DEFAULT_ACCESS_CONTROL_CONFIG.dataAccess,
+      };
+      if (mappedRoles.length > 0 && !mappedRoles.some((r) => r.id === selectedRoleId)) {
+        setSelectedRoleId(mappedRoles[0].id);
+      }
+      setSavedConfig(merged);
+      setConfig(merged);
+    } catch {
+      setSavedConfig({ roles: [], permissionSets: [], dataAccess: DEFAULT_ACCESS_CONTROL_CONFIG.dataAccess });
+      setConfig({ roles: [], permissionSets: [], dataAccess: DEFAULT_ACCESS_CONTROL_CONFIG.dataAccess });
+    }
+  };
+
   useEffect(() => {
     let active = true;
-    const loadAccessControl = async () => {
-      let base = DEFAULT_ACCESS_CONTROL_CONFIG;
-      try {
-        const raw = window.localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedTenant}`);
-        if (raw) base = JSON.parse(raw) as AccessControlConfig;
-      } catch {
-        // Ignore storage errors
-      }
-      try {
-        const res = await platformConfigApi.getAccessControlOverview();
-        if (!active || !res) return;
-        const mappedRoles: SystemRoleItem[] =
-          Array.isArray(res.Roles) && res.Roles.length > 0
-            ? res.Roles.map((r: any) => {
-                const template =
-                  base.roles.find((br) => br.name.toLowerCase() === String(r.Role_Name || '').toLowerCase()) ||
-                  base.roles[0];
-                return {
-                  id: String(r.id),
-                  name: r.Role_Name,
-                  description: r.Role_Description || template?.description || '',
-                  usersCount: Number(r.Users ?? 0),
-                  status: (r.Status || 'Active') as SystemRoleItem['status'],
-                  modules: template?.modules || DEFAULT_ACCESS_CONTROL_CONFIG.roles[0].modules,
-                };
-              })
-            : base.roles;
-
-        const merged: AccessControlConfig = {
-          ...base,
-          roles: mappedRoles,
-          permissionSets: Array.isArray(res.Permission_Sets) && res.Permission_Sets.length > 0
-            ? res.Permission_Sets.map((ps: any) => ({
-                id: String(ps.id),
-                name: ps.Name,
-                description: ps.Description || '',
-                modulesCount: ps.Modules_Count || '0',
-                status: ps.Status || 'Active',
-              }))
-            : base.permissionSets,
-          dataAccess: res.Data_Access
-            ? {
-                scope: res.Data_Access.Data_Access_Scope || base.dataAccess.scope,
-                recordRestriction: res.Data_Access.Record_Restriction || base.dataAccess.recordRestriction,
-                dataMasking: res.Data_Access.Data_Masking ?? base.dataAccess.dataMasking,
-              }
-            : base.dataAccess,
-        };
-        if (mappedRoles.length > 0 && !mappedRoles.some((r) => r.id === selectedRoleId)) {
-          setSelectedRoleId(mappedRoles[0].id);
-        }
-        setSavedConfig(merged);
-        setConfig(merged);
-        return;
-      } catch {
-        // Fallback to localStorage/default if backend is offline
-      }
-      setSavedConfig(base);
-      setConfig(base);
-    };
-    loadAccessControl();
+    (async () => {
+      if (!active) return;
+      await reloadOverview();
+    })();
     return () => { active = false; };
-  }, [selectedTenant]);
+  }, [selectedTenant, selectedTenantId]);
 
   const hasUnsavedChanges = useMemo(
     () => JSON.stringify(config) !== JSON.stringify(savedConfig),
     [config, savedConfig]
   );
 
-  const selectedTenantLabel = useMemo(
-    () =>
-      TENANT_SCOPE_OPTIONS.find((t) => t.id === selectedTenant)?.label ||
-      'Tenant Foyer Technology Pvt. Ltd.',
-    [selectedTenant]
-  );
+  const selectedTenantLabel = selectedTenant;
 
   const activeRole = useMemo(
     () => config.roles.find((r) => r.id === selectedRoleId) || config.roles[0],
@@ -204,7 +188,7 @@ export function AccessControlScreen() {
   const permissionStats = useMemo(() => {
     let total = 0;
     let granted = 0;
-    activeRole.modules.forEach((group) => {
+    (activeRole?.modules || []).forEach((group) => {
       group.features.forEach((f) => {
         ACTION_COLUMNS.forEach((col) => {
           total += 1;
@@ -219,6 +203,7 @@ export function AccessControlScreen() {
   const isAllSelected = permissionStats.total > 0 && permissionStats.granted === permissionStats.total;
 
   const toggleGroupExpand = (groupId: string) => {
+    if (!activeRole) return;
     setConfig((prev) => ({
       ...prev,
       roles: prev.roles.map((r) =>
@@ -317,12 +302,13 @@ export function AccessControlScreen() {
   const handleSave = async () => {
     try {
       await platformConfigApi.saveDataAccessRestriction({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
         Data_Access_Scope: config.dataAccess.scope,
         Record_Restriction: config.dataAccess.recordRestriction,
         Data_Masking: config.dataAccess.dataMasking,
       });
-      if (/^\d+$/.test(activeRole.id)) {
-        const matrix = activeRole.modules.flatMap((m) =>
+      if (activeRole && /^\d+$/.test(activeRole.id)) {
+        const matrix = (activeRole.modules || []).flatMap((m) =>
           m.features.map((f) => ({
             Module_Name: m.label,
             Feature_Name: f.label,
@@ -333,7 +319,11 @@ export function AccessControlScreen() {
             Can_Manage: f.perms.manage,
           }))
         );
-        await platformConfigApi.saveAccessControlMatrix({ Role_Id: Number(activeRole.id), Matrix: matrix });
+        await platformConfigApi.saveAccessControlMatrix({
+          Role_Id: Number(activeRole.id),
+          ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+          Matrix: matrix,
+        });
       }
     } catch {
       // Fallback to localStorage if backend is offline
@@ -360,50 +350,53 @@ export function AccessControlScreen() {
     toast.info('Reset to default roles and permissions. Click Save Changes to apply.');
   };
 
-  const handleCreateRole = () => {
+  const handleCreateRole = async () => {
     if (!newRoleName.trim()) {
       toast.error('Role name is required');
       return;
     }
-    const newRole: SystemRoleItem = {
-      id: `role-${Date.now()}`,
-      name: newRoleName.trim(),
-      description: newRoleDesc.trim() || 'Custom organization role',
-      usersCount: 0,
-      status: 'Active',
-      modules: DEFAULT_ACCESS_CONTROL_CONFIG.roles[1].modules,
-    };
-    setConfig((prev) => ({ ...prev, roles: [...prev.roles, newRole] }));
-    setSelectedRoleId(newRole.id);
+    try {
+      await platformConfigApi.createRoleMaster({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Role_Name: newRoleName.trim(),
+        Role_Description: newRoleDesc.trim() || 'Custom organization role',
+        Status: 'Active',
+      });
+      await reloadOverview();
+      toast.success(`Created role "${newRoleName.trim()}" in database`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create role');
+    }
     setNewRoleName('');
     setNewRoleDesc('');
     setIsCreateRoleOpen(false);
-    toast.success(`Created role "${newRole.name}"`);
   };
 
-  const handleCreatePermSet = () => {
+  const handleCreatePermSet = async () => {
     if (!newSetName.trim()) {
       toast.error('Permission set name is required');
       return;
     }
-    const newSet: PermissionSetItem = {
-      id: `ps-${Date.now()}`,
-      name: newSetName.trim(),
-      description: newSetDesc.trim() || 'Custom permission template',
-      modulesBadge: newSetModules.trim() || '6',
-      status: 'Active',
-    };
-    setConfig((prev) => ({
-      ...prev,
-      permissionSets: [...prev.permissionSets, newSet],
-    }));
+    try {
+      await platformConfigApi.createPermissionSet({
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Name: newSetName.trim(),
+        Description: newSetDesc.trim() || 'Custom permission template',
+        Modules_Count: newSetModules.trim() || '6',
+        Status: 'Active',
+      });
+      await reloadOverview();
+      toast.success(`Created permission set "${newSetName.trim()}" in database`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to create permission set');
+    }
     setNewSetName('');
     setNewSetDesc('');
     setIsCreatePermSetOpen(false);
-    toast.success(`Created permission set "${newSet.name}"`);
   };
 
   const applyPermSetToActiveRole = (set: PermissionSetItem) => {
+    if (!activeRole) return;
     if (set.name === 'Full Access') {
       toggleSelectAllPerms(true);
     } else if (set.name === 'Read Only') {
@@ -468,9 +461,9 @@ export function AccessControlScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenantList.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>
@@ -735,7 +728,7 @@ export function AccessControlScreen() {
                           />
                           <DropdownMenuContent align="end" className="w-48">
                             <DropdownMenuItem onClick={() => applyPermSetToActiveRole(set)}>
-                              Apply to {activeRole.name}
+                              Apply to {activeRole?.name || 'Role'}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -892,7 +885,7 @@ export function AccessControlScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {activeRole.modules.map((group) => {
+                  {(activeRole?.modules || []).map((group) => {
                     const GroupIcon = MODULE_ICONS[group.id] || Folder;
                     return (
                       <React.Fragment key={group.id}>
@@ -973,7 +966,7 @@ export function AccessControlScreen() {
             <div className="flex items-center gap-2 rounded-xl border border-[#6222cc]/20 bg-[#6222cc]/5 px-3.5 py-2.5 text-xs">
               <Info className="h-4 w-4 text-[#6222cc] dark:text-purple-300 shrink-0" />
               <span className="text-foreground font-medium">
-                Role Preview: <strong>{activeRole.name}</strong> has{' '}
+                Role Preview: <strong>{activeRole?.name || 'No Role Selected'}</strong> has{' '}
                 <strong>{permissionStats.granted}</strong> of{' '}
                 <strong>{permissionStats.total}</strong> permissions ({permissionStats.pct}%)
               </span>

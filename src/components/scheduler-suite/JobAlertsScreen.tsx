@@ -34,37 +34,55 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import { SchedulerShell } from './SchedulerShell';
-import { INITIAL_JOB_ALERTS, type JobAlertItem } from './types';
+import { type JobAlertItem } from './types';
 
 export function JobAlertsScreen() {
+  const { selectedTenantId } = usePlatformTenants();
   const [alerts, setAlerts] = useState<JobAlertItem[]>([]);
   const [selectedAlert, setSelectedAlert] = useState<JobAlertItem | null>(null);
   const [typeFilter, setTypeFilter] = useState('All Types');
   const [severityFilter, setSeverityFilter] = useState('All Severities');
   const [statusFilter, setStatusFilter] = useState('All Status');
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await platformConfigApi.getJobAlerts();
-        const list = Array.isArray(res) ? res : [];
-        const mapped: JobAlertItem[] = list.map((a: any) => ({
-          id: String(a.id),
-          alertTime: a.Alert_Time || '',
-          jobName: a.Job_Name || '',
-          queue: 'default',
-          alertType: a.Alert_Type || 'Failure',
-          severity: (a.Severity || 'High') as JobAlertItem['severity'],
-          message: a.Message || '',
-          status: (a.Status || 'Open') as JobAlertItem['status'],
-        }));
-        setAlerts(mapped);
-      } catch (err) {
-        console.error('Failed to load job alerts:', err);
+  const loadAlerts = async () => {
+    try {
+      const [res, sysRes] = await Promise.all([
+        platformConfigApi.getJobAlerts(selectedTenantId ?? undefined),
+        platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined).catch(() => null),
+      ]);
+      const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+      const mapped: JobAlertItem[] = list.map((a: any) => ({
+        id: String(a.id),
+        alertTime: a.Alert_Time || '',
+        jobName: a.Job_Name || '',
+        queue: 'default',
+        alertType: a.Alert_Type || 'Failure',
+        severity: (a.Severity || 'High') as JobAlertItem['severity'],
+        message: a.Message || '',
+        status: (a.Status || 'Open') as JobAlertItem['status'],
+      }));
+      setAlerts(mapped);
+      const sysRow = Array.isArray(sysRes)
+        ? sysRes[0]
+        : Array.isArray(sysRes?.data)
+        ? sysRes.data[0]
+        : Array.isArray(sysRes?.results)
+        ? sysRes.results[0]
+        : sysRes?.data ?? sysRes;
+      if (sysRow?.Config_JSON?.job_alert_rule && typeof sysRow.Config_JSON.job_alert_rule === 'object') {
+        setRule((prev) => ({ ...prev, ...sysRow.Config_JSON.job_alert_rule }));
       }
-    })();
-  }, []);
+    } catch (err) {
+      console.error('Failed to load job alerts:', err);
+      setAlerts([]);
+    }
+  };
+
+  useEffect(() => {
+    loadAlerts();
+  }, [selectedTenantId]);
 
   const [rule, setRule] = useState({
     alertType: 'Job Failure',
@@ -121,6 +139,22 @@ export function JobAlertsScreen() {
 
   const circumference = 2 * Math.PI * 36;
 
+  const saveAlertRule = async () => {
+    try {
+      const sysRes = await platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined).catch(() => null);
+      const sysRow = Array.isArray(sysRes) ? sysRes[0] : Array.isArray(sysRes?.data) ? sysRes.data[0] : Array.isArray(sysRes?.results) ? sysRes.results[0] : sysRes?.data ?? sysRes;
+      const cfg = sysRow?.Config_JSON && typeof sysRow.Config_JSON === 'object' ? sysRow.Config_JSON : {};
+      await platformConfigApi.saveSystemParameterSetting({
+        ...(sysRow?.id ? { id: sysRow.id } : {}),
+        ...(selectedTenantId ? { Tenant_Id: selectedTenantId } : {}),
+        Config_JSON: { ...cfg, job_alert_rule: rule },
+      });
+      toast.success(`Saved alert rule for ${rule.alertType} to database`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save alert rule');
+    }
+  };
+
   return (
     <SchedulerShell
       activeTab="job-alerts"
@@ -128,50 +162,61 @@ export function JobAlertsScreen() {
       description="Configure real-time notifications and alert rules for job failures, delays, retries, and queue health."
       icon={Bell}
       onReset={() => {
-        setAlerts(INITIAL_JOB_ALERTS);
+        loadAlerts();
         setTypeFilter('All Types');
         setSeverityFilter('All Severities');
         setStatusFilter('All Status');
-        toast.info('Reset job alerts to defaults');
+        toast.info('Reloaded job alerts from database');
       }}
-      onCancel={() => toast.info('Reverted unsaved changes')}
-      onSave={() => toast.success('Job alert settings saved')}
+      onCancel={() => {
+        loadAlerts();
+        toast.info('Reverted unsaved changes');
+      }}
+      onSave={saveAlertRule}
     >
       {/* Top 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex items-center gap-3">
           <Bell className="h-5 w-5 text-[#6222cc]" />
           <div>
-            <p className="text-lg font-bold text-foreground">18</p>
+            <p className="text-lg font-bold text-foreground">{alerts.length}</p>
             <p className="text-xs text-muted-foreground">Total Alerts (7d)</p>
           </div>
         </div>
         <div className="bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <AlertTriangle className="h-5 w-5 text-rose-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">6</p>
+            <p className="text-lg font-bold text-foreground">
+              {alerts.filter((a) => a.alertType.toLowerCase().includes('fail')).length}
+            </p>
             <p className="text-xs text-muted-foreground">Failure Alerts</p>
           </div>
         </div>
         <div className="bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <Clock className="h-5 w-5 text-amber-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">4</p>
+            <p className="text-lg font-bold text-foreground">
+              {alerts.filter((a) => a.alertType.toLowerCase().includes('delay') || a.alertType.toLowerCase().includes('slow')).length}
+            </p>
             <p className="text-xs text-muted-foreground">Delay Alerts</p>
           </div>
         </div>
         <div className="bg-card border border-border rounded-xl p-4 shadow-sm flex items-center gap-3">
           <RotateCw className="h-5 w-5 text-[#6222cc]" />
           <div>
-            <p className="text-lg font-bold text-foreground">3</p>
+            <p className="text-lg font-bold text-foreground">
+              {alerts.filter((a) => a.alertType.toLowerCase().includes('retr')).length}
+            </p>
             <p className="text-xs text-muted-foreground">Retry Alerts</p>
           </div>
         </div>
         <div className="bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200 rounded-xl p-4 shadow-sm flex items-center gap-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600" />
           <div>
-            <p className="text-lg font-bold text-foreground">5</p>
-            <p className="text-xs text-muted-foreground">Queue / Health Alerts</p>
+            <p className="text-lg font-bold text-foreground">
+              {alerts.filter((a) => a.status === 'Open').length}
+            </p>
+            <p className="text-xs text-muted-foreground">Open Alerts</p>
           </div>
         </div>
       </div>
@@ -452,7 +497,7 @@ export function JobAlertsScreen() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => toast.success(`Saved alert rule for ${rule.alertType}`)}
+                onClick={saveAlertRule}
                 className="flex-1 h-9 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold gap-1"
               >
                 <Save className="h-3.5 w-3.5" />
@@ -477,19 +522,32 @@ export function JobAlertsScreen() {
           </div>
 
           <div className="flex items-end justify-between gap-3 h-32 pt-2 px-2 border-b border-border">
-            {['27 Nov', '28 Nov', '29 Nov', '30 Nov', '01 Dec', '02 Dec'].map((d, idx) => (
-              <div key={d} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                <div
-                  className="w-8 flex flex-col rounded-t overflow-hidden"
-                  style={{ height: `${38 + idx * 9}%` }}
-                >
-                  <div className="flex-1 bg-emerald-500" />
-                  <div className="flex-1 bg-amber-400" />
-                  <div className="flex-1 bg-rose-500" />
-                </div>
-                <span className="text-[10px] text-muted-foreground pb-1">{d}</span>
-              </div>
-            ))}
+            {alerts.length === 0 ? (
+              <p className="w-full self-center text-center text-xs text-muted-foreground">
+                No alert trend data for this tenant yet.
+              </p>
+            ) : (
+              Array.from(
+                alerts.reduce((map, a) => {
+                  const key = (a.alertTime || 'Unknown').split(',')[0].trim();
+                  map.set(key, (map.get(key) || 0) + 1);
+                  return map;
+                }, new Map<string, number>())
+              )
+                .slice(0, 7)
+                .map(([d, count]) => (
+                  <div key={d} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+                    <div
+                      className="w-8 flex flex-col rounded-t overflow-hidden"
+                      style={{ height: `${Math.min(100, Math.max(25, count * 25))}%` }}
+                    >
+                      <div className="flex-1 bg-amber-400" />
+                      <div className="flex-1 bg-rose-500" />
+                    </div>
+                    <span className="text-[10px] text-muted-foreground pb-1">{d}</span>
+                  </div>
+                ))
+            )}
           </div>
         </section>
 
@@ -517,7 +575,7 @@ export function JobAlertsScreen() {
                 />
               </svg>
               <div className="absolute text-center">
-                <p className="text-base font-bold text-foreground">18</p>
+                <p className="text-base font-bold text-foreground">{alerts.length}</p>
                 <p className="text-[9px] text-muted-foreground">Total Alerts</p>
               </div>
             </div>
@@ -525,19 +583,27 @@ export function JobAlertsScreen() {
             <div className="flex-1 space-y-1.5 text-xs">
               <div className="flex justify-between">
                 <span className="text-rose-600 font-medium">Failure Alerts</span>
-                <span className="font-semibold">6 (33.3%)</span>
+                <span className="font-semibold">
+                  {alerts.filter((a) => a.alertType.toLowerCase().includes('fail')).length}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-amber-600 font-medium">Delay Alerts</span>
-                <span className="font-semibold">4 (22.2%)</span>
+                <span className="font-semibold">
+                  {alerts.filter((a) => a.alertType.toLowerCase().includes('delay') || a.alertType.toLowerCase().includes('slow')).length}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#6222cc] font-medium">Retry Alerts</span>
-                <span className="font-semibold">3 (16.7%)</span>
+                <span className="font-semibold">
+                  {alerts.filter((a) => a.alertType.toLowerCase().includes('retr')).length}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-emerald-600 font-medium">Queue / Health</span>
-                <span className="font-semibold">5 (27.8%)</span>
+                <span className="text-emerald-600 font-medium">Open Alerts</span>
+                <span className="font-semibold">
+                  {alerts.filter((a) => a.status === 'Open').length}
+                </span>
               </div>
             </div>
           </div>
