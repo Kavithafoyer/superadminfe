@@ -1,5 +1,6 @@
 'use client';
 
+import { useCreateAndSend } from './useCreateAndSend';
 import React, { useState } from 'react';
 import {
   ChevronDown,
@@ -17,7 +18,7 @@ import {
   Download,
   MessageCircle,
   Mail,
-  Linkedin,
+  Linkedin, Youtube,
   Instagram,
   Facebook,
   X,
@@ -68,7 +69,7 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 const CHANNEL_LABELS: Record<string, string> = {
-  whatsapp: 'WhatsApp', email: 'Email', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn',
+  whatsapp: 'WhatsApp', email: 'Email', instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', youtube: 'YouTube',
 };
 
 function channelLabel(channel: string) {
@@ -80,6 +81,7 @@ const CHANNEL_ICON: Record<string, { icon: React.ElementType; tone: string }> = 
   email: { icon: Mail, tone: 'bg-purple-100 text-purple-700' },
   instagram: { icon: Instagram, tone: 'bg-pink-100 text-pink-700' },
   facebook: { icon: Facebook, tone: 'bg-blue-100 text-blue-700' },
+  youtube: { icon: Youtube, tone: 'bg-red-100 text-red-700' },
   linkedin: { icon: Linkedin, tone: 'bg-sky-100 text-sky-700' },
 };
 
@@ -102,7 +104,7 @@ export function CampaignManagementScreen() {
   const statuses = growthLookups?.campaign_statuses ?? STATUSES;
   const objectives = growthLookups?.campaign_objectives ?? ['Lead Generation'];
   const audiences = growthLookups?.campaign_audiences ?? ['Leads', 'Customers', 'Partners', 'All audiences'];
-  const channels = campaignChannels(growthLookups?.campaign_channels ?? Object.keys(CHANNEL_ICON));
+  const channels = campaignChannels([...(growthLookups?.campaign_channels ?? []), ...Object.keys(CHANNEL_ICON)]);
   const products = useGetLeadProductDropdownQuery().data ?? [];
   const all = useAllCampaignsQuery();
   const product = products.find((item) => item.label === productFilter);
@@ -136,7 +138,9 @@ export function CampaignManagementScreen() {
   const kpi = kpiQuery.currentData;
   const createOpen = mode !== null;
   const sidePanelOpen = createOpen || Boolean(emailCampaign);
-  const saving = createState.isLoading || updateState.isLoading;
+  const delivery = useCreateAndSend(mode === 'create', form.channels, form.templateMappings.Email,
+    form.status, form.startDate, form.endDate, form.audience);
+  const saving = delivery.sending || createState.isLoading || updateState.isLoading;
 
   function changeStatus(value: string) {
     setStatus(value);
@@ -175,6 +179,8 @@ export function CampaignManagementScreen() {
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
+    const sendNow = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'send';
+    if (saving || (sendNow && delivery.reason)) return;
     if (!form.name.trim() || !form.audience.trim()) return toast.error('Enter a campaign name and target audience');
     if (!form.channels.length) return toast.error('Select at least one marketing channel');
     if (form.endDate < form.startDate) return toast.error('End date must be on or after start date');
@@ -189,10 +195,13 @@ export function CampaignManagementScreen() {
     };
     try {
       if (mode === 'edit' && selected) await update({ ...payload, id: selected.id }).unwrap();
-      else await create(payload).unwrap();
+      else {
+        const created = await create(payload).unwrap();
+        if (sendNow) await delivery.deliver(created);
+      }
       setMode(null);
       setPage(1);
-      toast.success(mode === 'edit' ? 'Campaign updated' : 'Campaign created');
+      if (!sendNow) toast.success(mode === 'edit' ? 'Campaign updated' : 'Campaign created');
     } catch (error) {
       toast.error(errorMessage(error, 'Could not save campaign'));
     }
@@ -480,7 +489,7 @@ export function CampaignManagementScreen() {
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Objective</label>
+                <label className="font-semibold text-slate-700 block mb-1">Objective *</label>
                 <Input list="campaign-objectives" required value={form.objective} onChange={(event) => setForm({ ...form, objective: event.target.value })} className="h-9 text-xs" />
                 <datalist id="campaign-objectives">{objectives.map((objective) => <option key={objective} value={objective} />)}</datalist>
               </div>
@@ -593,6 +602,7 @@ export function CampaignManagementScreen() {
                   onOverlayChange={setTemplateOverlay}
                 />
               </div>
+              <div className="sm:col-span-2">{delivery.summary}</div>
             </fieldset>
 
             <div>
@@ -613,6 +623,7 @@ export function CampaignManagementScreen() {
               {mode !== 'view' && <Button type="submit" disabled={saving} size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
                 {saving ? 'Saving…' : mode === 'edit' ? 'Save Changes' : 'Create Campaign'}
               </Button>}
+              {delivery.button(saving)}
             </div>
           </form>
         </div>

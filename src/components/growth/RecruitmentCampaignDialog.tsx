@@ -1,5 +1,6 @@
 'use client';
 
+import { useCreateAndSend } from './useCreateAndSend';
 import React, { useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -35,14 +36,19 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
   );
   const [save, saving] = useSaveRecruitmentCampaignMutation();
   const [remove, deleting] = useDeleteRecruitmentCampaignMutation();
-  const busy = saving.isLoading || deleting.isLoading;
+  const delivery = useCreateAndSend(!campaign, form.Channels, templateMappings.Email,
+    form.Status, form.Start_Date, form.End_Date);
+  const busy = delivery.sending || saving.isLoading || deleting.isLoading;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    const sendNow = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'send';
+    if (busy || (sendNow && delivery.reason)) return;
     if (!form.Campaign_Name.trim()) return toast.error('Campaign name is required');
     try {
-      await save({ ...form, template_mappings: templateMappings, id: campaign?.id }).unwrap();
-      toast.success(campaign ? 'Campaign updated' : 'Campaign created');
+      const created = await save({ ...form, template_mappings: templateMappings, id: campaign?.id }).unwrap();
+      if (sendNow) await delivery.deliver(created);
+      else toast.success(campaign ? 'Campaign updated' : 'Campaign created');
       close(true);
     } catch (error) {
       const data = (error as { data?: Record<string, unknown> }).data;
@@ -126,12 +132,14 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
         onChange={setTemplateMappings}
         onOverlayChange={onOverlayChange}
       />
+      {delivery.summary}
       <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
         {campaign && <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={deleteCampaign} className="h-8 text-xs mr-auto">Delete</Button>}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => close()} className="h-8 text-xs">Cancel</Button>
         <Button disabled={busy} size="sm" type="submit" className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white">
           {saving.isLoading ? 'Saving...' : campaign ? 'Save Changes' : 'Create Campaign'}
         </Button>
+        {delivery.button(busy)}
       </div>
     </form>
   );
