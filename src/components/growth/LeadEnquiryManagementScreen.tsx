@@ -116,7 +116,7 @@ function getProductName(lead: LeadRecord) {
   if (lead.Product_Id && typeof lead.Product_Id === 'object' && lead.Product_Id.Product_Name) {
     return lead.Product_Id.Product_Name;
   }
-  return 'Pegatto CRM';
+  return '—';
 }
 
 function getStatusLabel(lead: LeadRecord) {
@@ -139,7 +139,7 @@ const EMPTY_FORM = {
   source: '',
   ownerName: '',
   ownerId: undefined as number | undefined,
-  status: 'open',
+  status: '',
   stage: '',
   followUp: '',
   score: '',
@@ -164,7 +164,7 @@ export function LeadEnquiryManagementScreen() {
 
   // Quick action forms
   const [assignOwner, setAssignOwner] = useState('');
-  const [demoForm, setDemoForm] = useState({ date: '', time: '', mode: 'Online Video Call', notes: '', email: '', phone: '' });
+  const [demoForm, setDemoForm] = useState({ date: '', time: '', mode: '', notes: '', email: '', phone: '' });
   const [dealForm, setDealForm] = useState({ dealName: '', amount: '', stage: '' });
   const [isExporting, setIsExporting] = useState(false);
 
@@ -173,7 +173,6 @@ export function LeadEnquiryManagementScreen() {
   const ownersDropdownQuery = useGetLeadOwnersDropdownQuery();
   const leadsLookupsQuery = useGetLeadsLookupsQuery();
   const growthLookups = leadsLookupsQuery.data?.growth;
-  const lookupDefaults = leadsLookupsQuery.data?.defaults;
   const demoModes = growthLookups?.demo_modes ?? ['Online Video Call', 'On-Site Visit', 'Recorded Walkthrough'];
   const demoSlots = growthLookups?.demo_slots ?? ['10:00 AM', '11:00 AM', '02:00 PM', '03:00 PM', '04:00 PM', '05:00 PM'];
   const openPipelineStages = (growthLookups?.pipeline_stages ?? ['Qualified', 'Proposal', 'Negotiation'])
@@ -215,8 +214,9 @@ export function LeadEnquiryManagementScreen() {
   const useSearchApi = hasSearch && !useFilterApi;
 
   // Backend Queries
-  const kpiQuery = useGetLeadsKPIQuery(dropdownFilterParams);
-  const chartsQuery = useGetLeadsChartsQuery(dropdownFilterParams);
+  const summaryParams = hasSearch ? { ...dropdownFilterParams, search: search.trim() } : dropdownFilterParams;
+  const kpiQuery = useGetLeadsKPIQuery(summaryParams);
+  const chartsQuery = useGetLeadsChartsQuery(summaryParams);
   const paginatedQuery = useGetLeadsPaginatedQuery({ page }, { skip: hasSearch || useFilterApi || usePartnerPaginatedApi });
   const partnerPaginatedQuery = useGetPartnerLeadsPaginatedQuery({ page }, { skip: !usePartnerPaginatedApi });
   const searchQuery = useSearchLeadsQuery({ search: search.trim(), page }, { skip: !useSearchApi });
@@ -312,9 +312,9 @@ export function LeadEnquiryManagementScreen() {
     JSON.stringify([page, activeTab, filterPayload]), bulkLoading || assigning);
   const selectedLead = detailQuery.currentData ?? rawLeads.find((lead) => lead.id === selectedLeadId) ?? null;
 
-  const kpi = kpiQuery.data;
-  const funnelItems = chartsQuery.data?.lead_funnel ?? kpi?.lead_funnel ?? [];
-  const sourceItems = chartsQuery.data?.leads_by_source ?? kpi?.leads_by_source ?? [];
+  const kpi = kpiQuery.currentData;
+  const funnelItems = chartsQuery.currentData?.lead_funnel ?? kpi?.lead_funnel ?? [];
+  const sourceItems = chartsQuery.currentData?.leads_by_source ?? kpi?.leads_by_source ?? [];
 
   const totalSourceCount = sourceItems.reduce((acc, s) => acc + s.count, 0) || kpi?.total_leads || 0;
   const donutGradient = useMemo(() => {
@@ -331,17 +331,7 @@ export function LeadEnquiryManagementScreen() {
   }, [sourceItems]);
 
   const openCapturePanel = () => {
-    setForm({
-      ...EMPTY_FORM,
-      industry: lookupDefaults?.lead_industries ?? industryOptions[0] ?? '',
-      product: productOptions[0]?.label || '',
-      productId: productOptions[0]?.id,
-      source: lookupDefaults?.lead_sources ?? sourceOptions[0] ?? '',
-      ownerName: '',
-      ownerId: undefined,
-      stage: lookupDefaults?.lead_stages ?? stageOptions[0] ?? '',
-      status: lookupDefaults?.lead_statuses ?? statusOptions[0] ?? 'open',
-    });
+    setForm(EMPTY_FORM);
     setPanelMode('capture');
   };
 
@@ -380,17 +370,9 @@ export function LeadEnquiryManagementScreen() {
     const target = lead || selectedLead || filteredLeads[0];
     if (!target) return toast.error('Select or create a lead first');
     setSelectedLeadId(target.id);
-    if (mode === 'demo') {
-      setDemoForm({ date: '', time: lookupDefaults?.demo_slots ?? '', mode: lookupDefaults?.demo_modes ?? demoModes[0] ?? '', notes: '', email: target.EmailId || '', phone: target.Mobile_No || target.PhoneNo || '' });
-    }
-    if (mode === 'assign') setAssignOwner(target.Lead_Owner || ownerOptions[0]?.label || '');
-    if (mode === 'deal') {
-      setDealForm({
-        dealName: `${target.CompanyName || getLeadName(target)} - ${getProductName(target)}`,
-        amount: '',
-        stage: openPipelineStages.find((stage) => stage === lookupDefaults?.pipeline_stages) ?? openPipelineStages[0] ?? 'Qualified',
-      });
-    }
+    if (mode === 'demo') setDemoForm({ date: '', time: '', mode: '', notes: '', email: '', phone: '' });
+    if (mode === 'assign') setAssignOwner('');
+    if (mode === 'deal') setDealForm({ dealName: '', amount: '', stage: '' });
     setPanelMode(mode);
   };
 
@@ -974,23 +956,23 @@ export function LeadEnquiryManagementScreen() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="sm:col-span-2">
                     <label className="font-semibold text-slate-700 block mb-1">Company / Organization *</label>
-                    <Input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} placeholder="e.g. ABC Public School" className="h-9 text-xs" />
+                    <Input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">First Name</label>
-                    <Input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} placeholder="e.g. Priya" className="h-9 text-xs" />
+                    <Input value={form.firstName} onChange={(e) => setForm({ ...form, firstName: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Last Name</label>
-                    <Input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} placeholder="e.g. Sharma" className="h-9 text-xs" />
+                    <Input value={form.lastName} onChange={(e) => setForm({ ...form, lastName: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Email</label>
-                    <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="principal@abcschool.in" className="h-9 text-xs" />
+                    <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Phone / Mobile</label>
-                    <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" className="h-9 text-xs" />
+                    <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Industry</label>
@@ -998,7 +980,6 @@ export function LeadEnquiryManagementScreen() {
                       value={form.industry}
                       onChange={(e) => setForm({ ...form, industry: e.target.value })}
                       list="lead-industry-suggestions"
-                      placeholder="e.g. Education, IT / Software, Retail"
                       className="h-9 text-xs"
                     />
                     <datalist id="lead-industry-suggestions">
@@ -1064,7 +1045,7 @@ export function LeadEnquiryManagementScreen() {
                 </div>
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Enquiry Notes / Description</label>
-                  <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Requirements, team size, timeline..." className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20" />
+                  <textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full rounded-md border border-slate-200 p-2.5 text-xs h-20" />
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button type="button" variant="outline" size="sm" onClick={() => setPanelMode('closed')} className="border-purple-200 text-[#6222cc]">Cancel</Button>
@@ -1113,7 +1094,7 @@ export function LeadEnquiryManagementScreen() {
               <form onSubmit={handleAssignSubmit} className="p-4 space-y-3 text-xs">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Assign Lead Owner *</label>
-                  <select value={assignOwner} onChange={(e) => setAssignOwner(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                  <select required value={assignOwner} onChange={(e) => setAssignOwner(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                     <option value="">{ownersDropdownQuery.isLoading ? 'Loading owners...' : 'Select owner'}</option>
                     {Array.from(new Set([...ownerOptions.map((o) => o.label), assignOwner].filter(Boolean))).map((own) => (
                       <option key={own} value={own}>{own}</option>
@@ -1145,13 +1126,15 @@ export function LeadEnquiryManagementScreen() {
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Time Slot *</label>
                     <select required value={demoForm.time} onChange={(e) => setDemoForm({ ...demoForm, time: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                      <option value="">Select time slot</option>
                       {demoSlots.map((value) => <option key={value} value={value}>{value}</option>)}
 </select>
                   </div>
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Demo Mode</label>
-                  <select value={demoForm.mode} onChange={(e) => setDemoForm({ ...demoForm, mode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                  <label className="font-semibold text-slate-700 block mb-1">Demo Mode *</label>
+                  <select required value={demoForm.mode} onChange={(e) => setDemoForm({ ...demoForm, mode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                    <option value="">Select demo mode</option>
                     {[...new Set([...demoModes, demoForm.mode].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
 </select>
                 </div>
@@ -1178,8 +1161,9 @@ export function LeadEnquiryManagementScreen() {
                     <Input type="number" min={0} value={dealForm.amount} onChange={(e) => setDealForm({ ...dealForm, amount: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Initial Stage</label>
-                    <select value={dealForm.stage} onChange={(e) => setDealForm({ ...dealForm, stage: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                    <label className="font-semibold text-slate-700 block mb-1">Initial Stage *</label>
+                    <select required value={dealForm.stage} onChange={(e) => setDealForm({ ...dealForm, stage: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
+                      <option value="">Select stage</option>
                       {[...new Set([...openPipelineStages, dealForm.stage].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
 </select>
                   </div>

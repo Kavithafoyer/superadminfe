@@ -63,6 +63,7 @@ import {
   useSearchCustomerAccountsPaginatedQuery,
   useGetAccountFullListQuery,
   useGetProductDropdownQuery,
+  useGetPlansListQuery,
   useGetCustomerKpiAnalyticsQuery,
   useGetCustomerAuditHistoryQuery,
   useGetCustomerDocumentListQuery,
@@ -80,6 +81,9 @@ import {
   InvoiceRecord,
   downloadAccountsExportCsv,
 } from '@/service/api/superAdminService';
+import { useGetSLAPoliciesWithoutPaginationQuery } from '@/service/api/slaEscalationsApi';
+import { useGetLeadOwnersDropdownQuery } from '@/service/api/leadsApi';
+import { normalizeApiUrl } from '@/service/baseApi';
 
 interface CustomerMasterScreenProps {
   initialMode?: 'edit_customer' | 'add_customer';
@@ -293,6 +297,31 @@ export function CustomerMasterScreen({
     : paginatedAccountsResponse?.results ?? [];
 
   const { data: accountLookups } = useGetAccountLookupsQuery();
+  const { data: plansList = [] } = useGetPlansListQuery();
+  const { data: slaPolicies = [] } = useGetSLAPoliciesWithoutPaginationQuery();
+  const [selectedSlaPolicyId, setSelectedSlaPolicyId] = useState<number | null>(null);
+  const { data: accountOwners = [] } = useGetLeadOwnersDropdownQuery();
+
+  const currentAccountOwner = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const uid = localStorage.getItem('UserId') || localStorage.getItem('userId');
+    if (uid) {
+      const matched = accountOwners.find((o) => String(o.id) === String(uid));
+      if (matched?.label) return matched.label;
+    }
+    try {
+      const raw = localStorage.getItem('userData');
+      if (raw) {
+        const u = JSON.parse(raw);
+        const full = [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
+        if (full) return full;
+        if (u?.name || u?.username || u?.email) return String(u.name || u.username || u.email);
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+    return localStorage.getItem('username') || localStorage.getItem('UserName') || '';
+  }, [accountOwners]);
   const [accountClassification, setAccountClassification] = useState<string>('');
   const [createAccountMutation, { isLoading: isCreating }] = useCreateAccountMutation();
   const [updateAccountMutation, { isLoading: isUpdating }] = useUpdateAccountMutation();
@@ -489,6 +518,7 @@ export function CustomerMasterScreen({
   const [docSearchQuery, setDocSearchQuery] = useState('');
   const [debouncedDocSearch, setDebouncedDocSearch] = useState('');
   const [docTypeFilter, setDocTypeFilter] = useState<string>('ALL');
+  const [debouncedDocTypeFilter, setDebouncedDocTypeFilter] = useState<string>('ALL');
   const [selectedDocCustomerId, setSelectedDocCustomerId] = useState<string>(documentAccount || 'ALL');
   const [isUploadDocModalOpen, setIsUploadDocModalOpen] = useState(false);
   const [selectedDocDetail, setSelectedDocDetail] = useState<DocumentMasterRecord | null>(null);
@@ -514,6 +544,17 @@ export function CustomerMasterScreen({
     return () => clearTimeout(handler);
   }, [docSearchQuery]);
 
+  useEffect(() => {
+    if (docTypeFilter === 'ALL' || !docTypeFilter.trim()) {
+      setDebouncedDocTypeFilter('ALL');
+      return;
+    }
+    const handler = setTimeout(() => {
+      setDebouncedDocTypeFilter(docTypeFilter.trim());
+    }, 300);
+    return () => clearTimeout(handler);
+  }, [docTypeFilter]);
+
   const {
     data: customerDocumentsData = [],
     isLoading: isDocLoading,
@@ -523,7 +564,7 @@ export function CustomerMasterScreen({
     activeSubTab === 'Documents'
       ? {
           accountId: selectedDocCustomerId !== 'ALL' ? selectedDocCustomerId : undefined,
-          fileType: docTypeFilter !== 'ALL' ? docTypeFilter : undefined,
+          fileType: debouncedDocTypeFilter !== 'ALL' ? debouncedDocTypeFilter : undefined,
           search: debouncedDocSearch.trim() || undefined,
         }
       : undefined,
@@ -562,7 +603,7 @@ export function CustomerMasterScreen({
       await uploadCustomerDoc({
         Account_Id: uploadFormData.accountId,
         FileName: uploadFormData.fileName.trim(),
-        File_Type: uploadFormData.fileType,
+        File_Type: uploadFormData.fileType.trim() || 'Other',
         Description: uploadFormData.description.trim(),
         File: fileBase64,
       }).unwrap();
@@ -1053,8 +1094,12 @@ export function CustomerMasterScreen({
       Licensed_User_Seats: String(formState.users ?? 0),
       Account_Status: formState.status,
       Active_Flag: formState.status === 'Active',
-      Account_Owner: formState.accountOwner?.trim() || '',
+      Account_Owner: formState.accountOwner?.trim() || currentAccountOwner || '',
       SLA_Tier: formState.slaTier || '',
+      SLA_Policy_Id:
+        selectedSlaPolicyId ??
+        slaPolicies.find((p) => p.Policy_Name === formState.slaTier)?.id ??
+        null,
       Description: formState.notes || '',
       ...(drawerMode === 'add_customer' ? { Created_By: currentUserId } : {}),
       Updated_By: currentUserId,
@@ -1813,7 +1858,7 @@ export function CustomerMasterScreen({
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-slate-50/80 p-3 rounded-xl border border-slate-100">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold text-slate-500 mr-1">Category:</span>
-              {(['ALL', 'Contract', 'NDA', 'SLA', 'Compliance', 'Invoice'] as const).map((cat) => (
+              {['ALL', ...(accountLookups?.document_categories || [])].map((cat) => (
                 <button
                   key={cat}
                   type="button"
@@ -1828,6 +1873,32 @@ export function CustomerMasterScreen({
                   {cat === 'ALL' ? 'All Types' : cat}
                 </button>
               ))}
+
+              {/* Custom Category Filter Input */}
+              <div className="relative w-44">
+                <Input
+                  list="filter-doc-category-options"
+                  placeholder="Filter category..."
+                  value={docTypeFilter === 'ALL' ? '' : docTypeFilter}
+                  onChange={(e) => setDocTypeFilter(e.target.value ? e.target.value : 'ALL')}
+                  className="h-7.5 pr-7 text-xs bg-white border-slate-200/90 rounded-lg"
+                />
+                {docTypeFilter !== 'ALL' && (
+                  <button
+                    type="button"
+                    onClick={() => setDocTypeFilter('ALL')}
+                    title="Clear category filter"
+                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <datalist id="filter-doc-category-options">
+                  {(accountLookups?.document_categories || []).map((cat) => (
+                    <option key={cat} value={cat} />
+                  ))}
+                </datalist>
+              </div>
 
               {/* Customer Selector Dropdown */}
               <div className="flex items-center gap-1.5 ml-0 md:ml-3">
@@ -1868,8 +1939,9 @@ export function CustomerMasterScreen({
             </div>
           </div>
 
-          {/* Documents Table */}
-          <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+          {/* Documents Table + Inline Right-Side Upload Panel */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className={cn('overflow-x-auto border border-slate-200/80 rounded-xl', isUploadDocModalOpen ? 'lg:col-span-8' : 'lg:col-span-12')}>
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-50/90 text-slate-500 font-semibold border-b border-slate-200">
                 <tr>
@@ -2009,16 +2081,35 @@ export function CustomerMasterScreen({
                         <td className="py-2.5 px-3 text-center whitespace-nowrap">
                           <div className="flex items-center justify-center gap-1">
                             {doc.File && (
-                              <a
-                                href={doc.File}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                download={doc.FileName}
-                                className="p-1 rounded-md text-[#5046e5] hover:bg-purple-50 transition-colors"
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const raw = String(doc.File || '').trim();
+                                  const resolved = /^https?:\/\//i.test(raw)
+                                    ? raw
+                                    : `${normalizeApiUrl().replace(/\/+$/, '')}/${raw.replace(/^\/+/, '')}`;
+                                  try {
+                                    const proxyUrl = `/api/download-document?url=${encodeURIComponent(resolved)}&name=${encodeURIComponent(doc.FileName || 'document')}`;
+                                    const res = await fetch(proxyUrl);
+                                    if (!res.ok) throw new Error(`Download failed (${res.status})`);
+                                    const blob = await res.blob();
+                                    const url = URL.createObjectURL(blob);
+                                    const link = document.createElement('a');
+                                    link.href = url;
+                                    link.download = doc.FileName || 'document';
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                                  } catch (err) {
+                                    toast.error(err instanceof Error ? err.message : 'Failed to download document');
+                                  }
+                                }}
+                                className="p-1 rounded-md text-[#5046e5] hover:bg-purple-50 transition-colors cursor-pointer"
                                 title="Download File"
                               >
                                 <Download className="h-3.5 w-3.5" />
-                              </a>
+                              </button>
                             )}
                             <button
                               type="button"
@@ -2045,6 +2136,160 @@ export function CustomerMasterScreen({
                 )}
               </tbody>
             </table>
+          </div>
+
+          {isUploadDocModalOpen && (
+            <div className="lg:col-span-4 rounded-xl border border-[#5046e5]/25 bg-[#f3eafa]/60 p-4 space-y-3.5 shadow-xs">
+              <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#5046e5]/15">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <UploadCloud className="h-4 w-4 text-[#5046e5]" />
+                    <span>Upload Customer Document</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Attach agreements, contracts, NDAs, or compliance certificates.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsUploadDocModalOpen(false)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-white/80 cursor-pointer"
+                  title="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleUploadDocumentSubmit} className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Customer Account <span className="text-red-500">*</span>
+                  </label>
+                  <select
+                    value={uploadFormData.accountId}
+                    onChange={(e) => setUploadFormData({ ...uploadFormData, accountId: e.target.value })}
+                    required
+                    className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
+                  >
+                    <option value="">Select Customer Account...</option>
+                    {fullCustomers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.customerId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Document Title / Name <span className="text-red-500">*</span>
+                  </label>
+                  <Input
+                    placeholder="e.g. Master Services Agreement 2026.pdf"
+                    value={uploadFormData.fileName}
+                    onChange={(e) => setUploadFormData({ ...uploadFormData, fileName: e.target.value })}
+                    required
+                    className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700">Document Category / Type</label>
+                  <Input
+                    list="upload-doc-category-options"
+                    placeholder="Type or select category (e.g. Contract, NDA, SLA)..."
+                    value={uploadFormData.fileType}
+                    onChange={(e) => setUploadFormData({ ...uploadFormData, fileType: e.target.value })}
+                    className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
+                  />
+                  <datalist id="upload-doc-category-options">
+                    {(accountLookups?.document_categories || []).map((cat) => (
+                      <option key={cat} value={cat} />
+                    ))}
+                  </datalist>
+                  {(accountLookups?.document_categories || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {(accountLookups?.document_categories || []).map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setUploadFormData({ ...uploadFormData, fileType: cat })}
+                          className={cn(
+                            'px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer',
+                            uploadFormData.fileType === cat
+                              ? 'bg-[#5046e5] text-white border-[#5046e5]'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          )}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">File Attachment</label>
+                  <div className="border-2 border-dashed border-slate-200 hover:border-[#5046e5] bg-white rounded-xl p-3 text-center transition-colors">
+                    <input
+                      type="file"
+                      id="doc-file-upload"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] || null;
+                        if (file) {
+                          setUploadFormData((prev) => ({
+                            ...prev,
+                            file,
+                            fileName: prev.fileName ? prev.fileName : file.name,
+                          }));
+                        }
+                      }}
+                    />
+                    <label htmlFor="doc-file-upload" className="cursor-pointer flex flex-col items-center justify-center gap-1">
+                      <UploadCloud className="h-5 w-5 text-slate-400" />
+                      <span className="text-xs font-semibold text-slate-700 break-all">
+                        {uploadFormData.file ? uploadFormData.file.name : 'Click to select a file'}
+                      </span>
+                      <span className="text-[10px] text-slate-400">PDF, DOCX, XLSX, ZIP, PNG, JPG (up to 25MB)</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Description / Notes</label>
+                  <Textarea
+                    placeholder="Optional notes regarding the document or contract terms..."
+                    value={uploadFormData.description}
+                    onChange={(e) => setUploadFormData({ ...uploadFormData, description: e.target.value })}
+                    rows={2}
+                    className="text-xs bg-white border-slate-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-2 border-t border-[#5046e5]/15">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsUploadDocModalOpen(false)}
+                    className="h-8.5 px-3.5 text-xs font-semibold bg-white border-slate-200 text-slate-700"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={isUploadingDoc}
+                    className="h-8.5 px-4 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {isUploadingDoc ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
+                    <span>{isUploadingDoc ? 'Uploading...' : 'Upload Document'}</span>
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
           </div>
         </div>
       ) : activeSubTab === 'Renewals & Billing' ? (
@@ -3099,29 +3344,40 @@ export function CustomerMasterScreen({
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Primary Product</label>
                       <select
-                        value={formState.product || 'Education'}
+                        value={formState.product || ''}
                         onChange={(e) => setFormState({ ...formState, product: e.target.value })}
                         className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
                       >
-                        <option value="Education">Pegatto Education</option>
-                        <option value="IT">Pegatto IT</option>
-                        <option value="Retail">Pegatto Retail</option>
-                        <option value="CRM">Pegatto CRM</option>
-                        <option value="People">Pegatto People</option>
+                        <option value="">Select Product</option>
+                        {formState.product &&
+                          !Array.from(productLookupMap.values()).includes(formState.product) && (
+                            <option value={formState.product}>{formState.product}</option>
+                          )}
+                        {Array.from(productLookupMap.entries()).map(([pid, pname]) => (
+                          <option key={pid} value={pname}>
+                            {pname}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Subscribed Plan</label>
                       <select
-                        value={formState.plan || 'Professional'}
+                        value={formState.plan || ''}
                         onChange={(e) => setFormState({ ...formState, plan: e.target.value })}
                         className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
                       >
-                        <option value="Starter">Starter</option>
-                        <option value="Standard">Standard</option>
-                        <option value="Professional">Professional</option>
-                        <option value="Enterprise">Enterprise</option>
+                        <option value="">Select Plan</option>
+                        {formState.plan &&
+                          !plansList.some((pl) => pl.name === formState.plan) && (
+                            <option value={formState.plan}>{formState.plan}</option>
+                          )}
+                        {plansList.map((pl) => (
+                          <option key={pl.id} value={pl.name}>
+                            {pl.name}
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -3177,37 +3433,41 @@ export function CustomerMasterScreen({
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Account Owner (VP/Director)</label>
                       <Input
-                        value={formState.accountOwner || ''}
-                        onChange={(e) => setFormState({ ...formState, accountOwner: e.target.value })}
-                        placeholder="e.g. Ananya Sharma (VP Accounts)"
-                        className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
+                        value={
+                          drawerMode === 'add_customer'
+                            ? currentAccountOwner
+                            : formState.accountOwner || currentAccountOwner
+                        }
+                        readOnly
+                        disabled
+                        className="h-8.5 text-xs bg-slate-50 border-slate-200 rounded-lg text-slate-700 cursor-not-allowed"
                       />
                     </div>
 
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">SLA Tier</label>
                       <select
-                        value={formState.slaTier || '24/7 Mission-Critical Gold'}
-                        onChange={(e) => setFormState({ ...formState, slaTier: e.target.value })}
+                        value={formState.slaTier || ''}
+                        onChange={(e) => {
+                          const policyName = e.target.value;
+                          const matched = slaPolicies.find((p) => p.Policy_Name === policyName);
+                          setSelectedSlaPolicyId(matched?.id ?? null);
+                          setFormState({ ...formState, slaTier: policyName });
+                        }}
                         className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
                       >
-                        <option value="24/7 Mission-Critical Gold">24/7 Mission-Critical Gold</option>
-                        <option value="Priority 99.9% Silver">Priority 99.9% Silver</option>
-                        <option value="Standard Business Hours">Standard Business Hours</option>
+                        <option value="">Select SLA Policy</option>
+                        {formState.slaTier &&
+                          !slaPolicies.some((p) => p.Policy_Name === formState.slaTier) && (
+                            <option value={formState.slaTier}>{formState.slaTier}</option>
+                          )}
+                        {slaPolicies.map((policy) => (
+                          <option key={policy.id} value={policy.Policy_Name}>
+                            {policy.Policy_Name} ({policy.Priority} · {policy.Response_Time} {policy.Response_Unit} / {policy.Resolution_Time} {policy.Resolution_Unit})
+                          </option>
+                        ))}
                       </select>
                     </div>
-                  </div>
-
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-100 flex items-center justify-between">
-                    <div>
-                      <span className="font-semibold text-slate-800 block">Slack Connect Channel</span>
-                      <span className="text-[11px] text-slate-400">Direct dedicated engineering support channel</span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      defaultChecked
-                      className="rounded border-slate-300 text-[#5046e5] focus:ring-[#5046e5] h-4 w-4"
-                    />
                   </div>
 
                   <div className="space-y-1">
@@ -3274,7 +3534,7 @@ export function CustomerMasterScreen({
                         setActiveDrawerTab('sla');
                       }
                     }}
-                    className="h-8.5 px-4 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    className="h-8.5 px-4 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <span>Next</span>
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -3284,7 +3544,7 @@ export function CustomerMasterScreen({
                     type="submit"
                     size="sm"
                     disabled={isCreating || isUpdating}
-                    className="h-8.5 px-4 bg-[#6222cc] hover:bg-[#521bb0] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="h-8.5 px-4 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     {isCreating || isUpdating ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -3381,137 +3641,6 @@ export function CustomerMasterScreen({
               </div>
             )}
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Upload Customer Document Modal */}
-      <Dialog open={isUploadDocModalOpen} onOpenChange={setIsUploadDocModalOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <UploadCloud className="h-5 w-5 text-[#5046e5]" />
-              <span>Upload Customer Document</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Upload agreements, contracts, NDAs, or compliance certificates linked directly to a customer account.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleUploadDocumentSubmit} className="space-y-3.5 pt-1">
-            {/* Customer Account Selector */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Customer Account <span className="text-red-500">*</span>
-              </label>
-              <select
-                value={uploadFormData.accountId}
-                onChange={(e) => setUploadFormData({ ...uploadFormData, accountId: e.target.value })}
-                required
-                className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
-              >
-                <option value="">Select Customer Account...</option>
-                {fullCustomers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.customerId})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Document Title / File Name */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">
-                Document Title / Name <span className="text-red-500">*</span>
-              </label>
-              <Input
-                placeholder="e.g. Master Services Agreement 2026.pdf"
-                value={uploadFormData.fileName}
-                onChange={(e) => setUploadFormData({ ...uploadFormData, fileName: e.target.value })}
-                required
-                className="h-8.5 text-xs bg-white border-slate-200 rounded-lg"
-              />
-            </div>
-
-            {/* Document Category / Type */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">Document Category / Type</label>
-              <select
-                value={uploadFormData.fileType}
-                onChange={(e) => setUploadFormData({ ...uploadFormData, fileType: e.target.value })}
-                className="w-full h-8.5 px-2.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 outline-none focus:ring-1 focus:ring-[#5046e5]"
-              >
-                <option value="Contract">Contract / Master Service Agreement</option>
-                <option value="NDA">Non-Disclosure Agreement (NDA)</option>
-                <option value="SLA">Service Level Agreement (SLA)</option>
-                <option value="Compliance">Security & Compliance Certificate</option>
-                <option value="Invoice">Invoice / Billing Statement</option>
-                <option value="Other">Other Supporting Document</option>
-              </select>
-            </div>
-
-            {/* File Chooser */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">File Attachment</label>
-              <div className="border-2 border-dashed border-slate-200 hover:border-[#5046e5] rounded-xl p-4 text-center transition-colors">
-                <input
-                  type="file"
-                  id="doc-file-upload"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] || null;
-                    if (file) {
-                      setUploadFormData((prev) => ({
-                        ...prev,
-                        file,
-                        fileName: prev.fileName ? prev.fileName : file.name,
-                      }));
-                    }
-                  }}
-                />
-                <label htmlFor="doc-file-upload" className="cursor-pointer flex flex-col items-center justify-center gap-1.5">
-                  <UploadCloud className="h-6 w-6 text-slate-400" />
-                  <span className="text-xs font-semibold text-slate-700">
-                    {uploadFormData.file ? uploadFormData.file.name : 'Click to select a file'}
-                  </span>
-                  <span className="text-[10px] text-slate-400">PDF, DOCX, XLSX, ZIP, PNG, JPG (up to 25MB)</span>
-                </label>
-              </div>
-            </div>
-
-            {/* Description Notes */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700">Description / Notes</label>
-              <Textarea
-                placeholder="Optional notes regarding the document or contract terms..."
-                value={uploadFormData.description}
-                onChange={(e) => setUploadFormData({ ...uploadFormData, description: e.target.value })}
-                rows={2}
-                className="text-xs bg-white border-slate-200 rounded-lg"
-              />
-            </div>
-
-            {/* Action Buttons */}
-            <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setIsUploadDocModalOpen(false)}
-                className="h-8.5 px-3.5 text-xs font-semibold border-slate-200 text-slate-700"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="sm"
-                disabled={isUploadingDoc}
-                className="h-8.5 px-4 bg-[#5046e5] hover:bg-[#4338ca] text-white text-xs font-semibold gap-1.5 cursor-pointer disabled:opacity-60"
-              >
-                {isUploadingDoc ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
-                <span>{isUploadingDoc ? 'Uploading...' : 'Upload Document'}</span>
-              </Button>
-            </div>
-          </form>
         </DialogContent>
       </Dialog>
 
@@ -3907,7 +4036,13 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push('/sales/subscriptions')}
+              onClick={() =>
+                router.push(
+                  selectedCustomer?.id
+                    ? `/sales/subscriptions?account=${encodeURIComponent(selectedCustomer.id)}`
+                    : '/sales/subscriptions'
+                )
+              }
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <Users className="h-4 w-4 text-[#5046e5]" />
@@ -3927,7 +4062,13 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push('/customer/overview?tab=usage')}
+              onClick={() =>
+                router.push(
+                  selectedCustomer?.id
+                    ? `/customer/overview?tab=usage&id=${encodeURIComponent(selectedCustomer.id)}`
+                    : '/customer/overview?tab=usage'
+                )
+              }
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <BarChart2 className="h-4 w-4 text-[#5046e5]" />

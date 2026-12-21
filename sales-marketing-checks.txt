@@ -1,0 +1,147 @@
+CHECK Leads create True
+CHECK DemoRequest create True
+CHECK Campaign create True
+CHECK LeadsListwithPagination True
+CHECK LeadsListwithPagination anonymous True
+CHECK Leads page count True
+CHECK LeadsListWithoutPagination True
+CHECK LeadsListWithoutPagination anonymous True
+CHECK Leads page excludes account credential fields True
+CHECK Leads all excludes account credential fields True
+CHECK Leads detail excludes account credential fields True
+CHECK LeadsSearch True
+CHECK LeadsSearch anonymous True
+CHECK Leads search True
+CHECK LeadsFilter True
+CHECK LeadsFilter anonymous True
+CHECK LeadsKPI True
+CHECK LeadsKPI anonymous True
+CHECK Leads KPI reconciliation True
+CHECK LeadsExport True
+CHECK LeadsExport anonymous True
+CHECK LeadsExport content True
+CHECK Leads CSV record count True
+CHECK Leads CSV column alignment True
+CHECK Leads CSV fixture True
+CHECK Leads detail True
+CHECK Leads anonymous detail True
+CHECK Leads invalid id True
+CHECK Leads unmatched search total True
+CHECK Leads other organization KPI True
+CHECK Leads other organization search True
+CHECK Leads other organization filter True
+CHECK Leads other organization export True
+CHECK Leads other organization edit True
+CHECK Leads other organization delete True
+CHECK Leads server sets organization True
+CHECK Leads other organization list True
+CHECK Leads other organization detail True
+CHECK Leads empty create True
+CHECK Leads update True
+CHECK Leads persistence True
+CHECK Leads delete True
+CHECK Leads deleted hidden True
+CHECK DemoRequestListwithPagination True
+CHECK DemoRequestListwithPagination anonymous True
+CHECK DemoRequest page count True
+CHECK DemoRequestListWithoutPagination True
+CHECK DemoRequestListWithoutPagination anonymous True
+CHECK DemoRequest page excludes account credential fields True
+CHECK DemoRequest all excludes account credential fields True
+CHECK DemoRequest detail excludes account credential fields True
+CHECK DemoRequestSearch True
+CHECK DemoRequestSearch anonymous True
+CHECK DemoRequest search True
+CHECK DemoRequestFilter True
+CHECK DemoRequestFilter anonymous True
+CHECK DemoRequestKPI True
+CHECK DemoRequestKPI anonymous True
+CHECK DemoRequest KPI reconciliation True
+CHECK DemoRequestExport True
+CHECK DemoRequestExport anonymous True
+CHECK DemoRequestExport content True
+CHECK DemoRequest CSV record count True
+CHECK DemoRequest CSV column alignment True
+CHECK DemoRequest CSV fixture True
+CHECK DemoRequest detail True
+CHECK DemoRequest anonymous detail True
+CHECK DemoRequest invalid id True
+CHECK DemoRequest unmatched search total True
+CHECK DemoRequest other organization KPI True
+CHECK DemoRequest other organization search True
+CHECK DemoRequest other organization filter True
+CHECK DemoRequest other organization export True
+CHECK DemoRequest other organization edit True
+CHECK DemoRequest other organization delete True
+CHECK DemoRequest server sets organization True
+CHECK DemoRequest other organization list True
+CHECK DemoRequest other organization detail True
+CHECK DemoRequest empty create True
+CHECK DemoRequest update True
+CHECK DemoRequest persistence True
+CHECK DemoRequest delete True
+CHECK DemoRequest deleted hidden True
+CHECK CampaignListwithPagination True
+CHECK CampaignListwithPagination anonymous True
+CHECK Campaign page count True
+CHECK CampaignListWithoutPagination True
+CHECK CampaignListWithoutPagination anonymous True
+CHECK Campaign page excludes account credential fields True
+CHECK Campaign all excludes account credential fields True
+CHECK Campaign detail excludes account credential fields True
+CHECK CampaignSearch True
+CHECK CampaignSearch anonymous True
+CHECK Campaign search True
+CHECK CampaignFilter True
+CHECK CampaignFilter anonymous True
+CHECK CampaignKPI True
+CHECK CampaignKPI anonymous True
+CHECK Campaign KPI reconciliation True
+CHECK CampaignExport True
+CHECK CampaignExport anonymous True
+CHECK CampaignExport content True
+CHECK Campaign CSV record count True
+CHECK Campaign CSV column alignment True
+CHECK Campaign CSV fixture True
+CHECK Campaign detail True
+CHECK Campaign anonymous detail True
+CHECK Campaign invalid id True
+CHECK Campaign unmatched search total True
+CHECK Campaign other organization KPI True
+CHECK Campaign other organization search True
+CHECK Campaign other organization filter True
+CHECK Campaign other organization export True
+CHECK Campaign other organization edit True
+CHECK Campaign other organization delete True
+CHECK Campaign server sets organization True
+CHECK Campaign other organization list True
+CHECK Campaign other organization detail True
+CHECK Campaign empty create True
+CHECK Campaign update True
+CHECK Campaign persistence True
+CHECK Campaign delete True
+CHECK Campaign deleted hidden True
+CHECK LeadsCharts True
+CHECK LeadsCharts anonymous True
+CHECK leads overview True
+CHECK leads comparison current True
+CHECK leads comparison prior True
+CHECK leads breakdown sum True
+CHECK Leads invalid {'EmailId': 'invalid'} True
+CHECK Campaign invalid {'Budget': -1} True
+CHECK Campaign invalid {'End_Date': '2025-01-01'} True
+CHECK DemoRequest invalid {'Contact_Email': 'invalid'} True
+CHECK ScheduleDemo True
+CHECK ScheduleDemo repeat True
+CHECK ConvertDeal True
+CHECK ConvertDeal repeat True
+CHECK leads unprivileged assignment True
+CHECK leads missing selection True
+CHECK leads rejected assignment unchanged True
+CHECK leads assignment True
+CHECK leads persisted assignment True
+CHECK demo-requests unprivileged assignment True
+CHECK demo-requests missing selection True
+CHECK demo-requests rejected assignment unchanged True
+CHECK demo-requests assignment True
+CHECK demo-requests persisted assignment True

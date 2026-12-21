@@ -128,6 +128,7 @@ export interface GrowthLookupValues {
   demo_modes: string[];
   demo_statuses: string[];
   demo_slots: string[];
+  campaign_audiences: string[];
   campaign_channels: string[];
   campaign_objectives: string[];
   campaign_statuses: string[];
@@ -159,6 +160,7 @@ const lookupNames: Record<GrowthLookupKey, string[]> = {
   demo_modes: ['Demo Mode', 'Demo Modes'],
   demo_statuses: ['Demo Request Status', 'Demo Status'],
   demo_slots: ['Demo Time Slot', 'Preferred Time Slot', 'Demo Time Slots'],
+  campaign_audiences: ['Campaign Target Audience', 'Campaign Target Audiences', 'Target Audience', 'Target Audiences', 'Campaign Audience', 'Campaign Audiences'],
   campaign_channels: ['Campaign Channel', 'Campaign Channels', 'Marketing Channel'],
   campaign_objectives: ['Campaign Objective', 'Campaign Objectives'],
   campaign_statuses: ['Campaign Status', 'Campaign Statuses'],

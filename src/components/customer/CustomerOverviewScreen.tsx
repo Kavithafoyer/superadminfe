@@ -45,6 +45,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { CustomerRecord } from '@/components/customer/customerData';
+import { normalizeApiUrl } from '@/service/baseApi';
 import {
   useGetAccountFullListQuery,
   useGetSubscriptionsListQuery,
@@ -64,6 +65,40 @@ import {
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+
+function resolveDocumentUrl(fileUrl: string): string {
+  const trimmed = String(fileUrl || '').trim();
+  if (!trimmed || trimmed === '#') return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  const host = normalizeApiUrl().replace(/\/+$/, '');
+  return `${host}/${trimmed.replace(/^\/+/, '')}`;
+}
+
+async function triggerDocumentDownload(fileUrl: string, fileName: string) {
+  const resolved = resolveDocumentUrl(fileUrl);
+  if (!resolved) {
+    toast.error('No downloadable file URL available');
+    return;
+  }
+  try {
+    const proxyUrl = `/api/download-document?url=${encodeURIComponent(resolved)}&name=${encodeURIComponent(fileName || 'document')}`;
+    const res = await fetch(proxyUrl);
+    if (!res.ok) {
+      throw new Error(`Download failed (${res.status})`);
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fileName || 'document';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : 'Failed to download document');
+  }
+}
 
 function buildUsageHealthFilterParams(
   customerPk: number | undefined,
@@ -1378,6 +1413,21 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     />
                   </div>
                 </div>
+
+                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                  <span>
+                    {activeUsersVal === 0 && loginsVal === 0 && modulesUsedVal === 0
+                      ? `No telemetry activity recorded in the last ${usageHealth?.period_days ?? usageHealthParams?.days ?? 30} days`
+                      : `${customerSubscriptions.length} subscription(s) • ${trendGrowthLabel}`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('usage')}
+                    className="font-semibold text-[#6222cc] hover:underline cursor-pointer"
+                  >
+                    View Details →
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1842,52 +1892,124 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       )}
 
       {activeTab === 'usage' && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BarChart2 className="h-5 w-5 text-[#6222cc]" />
-              Detailed System Telemetry &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
-            </h3>
-            <span className="text-xs font-semibold text-slate-500">
-              {trendDirection === 'up' ? '↑' : trendDirection === 'down' ? '↓' : '→'} {trendGrowthLabel}
-            </span>
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <BarChart2 className="h-5 w-5 text-[#6222cc]" />
+                Detailed System Telemetry &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
+              </h3>
+              <span className="text-xs font-semibold text-slate-500">
+                {trendDirection === 'up' ? '↑' : trendDirection === 'down' ? '↓' : '→'} {trendGrowthLabel}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                <div className="text-xs text-slate-500">{activeUsersMetric?.label || 'Active Users'}</div>
+                <div className="text-2xl font-bold text-slate-900">
+                  {activeUsersVal.toLocaleString()} / {activeUsersTotal.toLocaleString()}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, activeUsersPct))}%` }} />
+                </div>
+                <div className="text-xs text-[#6222cc] font-semibold">
+                  {activeUsersPct}% seat utilization ({activeUsersTotal} licensed)
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                <div className="text-xs text-slate-500">{loginsLabel}</div>
+                <div className="text-2xl font-bold text-slate-900">
+                  {loginsVal.toLocaleString()} / {loginsTotal.toLocaleString()}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, loginsPct))}%` }} />
+                </div>
+                <div className="text-xs text-[#6222cc] font-semibold">
+                  {loginsPct}% of {usageHealth?.period_days ?? usageHealthParams?.days ?? 30}-day target
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                <div className="text-xs text-slate-500">{keyModulesMetric?.label || 'Key Modules Used'}</div>
+                <div className="text-2xl font-bold text-slate-900">
+                  {modulesUsedVal.toLocaleString()} / {modulesUsedTotal.toLocaleString()}
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                  <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, modulesUsedPct))}%` }} />
+                </div>
+                <div className="text-xs text-[#6222cc] font-semibold">
+                  {modulesUsedPct}% module adoption across {modulesUsedTotal} available
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                <div className="text-xs text-slate-500">Health &amp; Open Critical Tickets</div>
+                <div className="text-2xl font-bold text-slate-900">
+                  {healthScore !== null ? `${healthScore}% (${healthStatus})` : healthStatus}
+                </div>
+                <div className="text-xs text-slate-500 font-medium">
+                  {openCriticalTickets} open critical tickets • {customer.industry}
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
-              <div className="text-xs text-slate-500">{activeUsersMetric?.label || 'Active Users'}</div>
-              <div className="text-2xl font-bold text-slate-900 mt-1">
-                {activeUsersVal.toLocaleString()} / {activeUsersTotal.toLocaleString()}
-              </div>
-              <div className="text-xs text-[#6222cc] font-semibold mt-0.5">
-                {activeUsersPct}% seat utilization
-              </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
+              <h4 className="text-sm font-bold text-slate-900 mb-3">Monthly Active Users Trend</h4>
+              {usageTrendData.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-400">
+                  No monthly usage trend recorded for this period.
+                </p>
+              ) : (
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                    <AreaChart data={usageTrendData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="activeUsers" name="Active Users" stroke="#6222cc" strokeWidth={2} fill="#6222cc" fillOpacity={0.12} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </div>
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
-              <div className="text-xs text-slate-500">{loginsLabel}</div>
-              <div className="text-2xl font-bold text-slate-900 mt-1">
-                {loginsVal.toLocaleString()} / {loginsTotal.toLocaleString()}
-              </div>
-              <div className="text-xs text-[#6222cc] font-semibold mt-0.5">
-                {loginsPct}% of period target
-              </div>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
-              <div className="text-xs text-slate-500">{keyModulesMetric?.label || 'Key Modules Used'}</div>
-              <div className="text-2xl font-bold text-slate-900 mt-1">
-                {modulesUsedVal.toLocaleString()} / {modulesUsedTotal.toLocaleString()}
-              </div>
-              <div className="text-xs text-[#6222cc] font-semibold mt-0.5">
-                {modulesUsedPct}% module adoption
-              </div>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
-              <div className="text-xs text-slate-500">Health &amp; Open Critical Tickets</div>
-              <div className="text-2xl font-bold text-slate-900 mt-1">
-                {healthScore !== null ? `${healthScore}% (${healthStatus})` : healthStatus}
-              </div>
-              <div className="text-xs text-slate-500 font-medium mt-0.5">
-                {openCriticalTickets} open critical tickets • {customer.industry}
-              </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
+              <h4 className="text-sm font-bold text-slate-900 mb-3">
+                Product &amp; License Adoption ({customerSubscriptions.length})
+              </h4>
+              {customerSubscriptions.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-400">
+                  No active subscriptions found for this customer.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead>
+                      <tr className="border-b border-slate-100 text-slate-500">
+                        <th className="pb-2">Subscription</th>
+                        <th className="pb-2">Plan</th>
+                        <th className="pb-2">Seats</th>
+                        <th className="pb-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {customerSubscriptions.map((sub: any) => (
+                        <tr key={sub.id}>
+                          <td className="py-2 font-semibold text-slate-800">{sub.Subscription_Name || sub.Product_Name || '—'}</td>
+                          <td className="py-2 text-slate-600">{sub.Plan_Name || '—'}</td>
+                          <td className="py-2 text-slate-700">{sub.No_Of_Users ?? sub.Base_Users ?? '—'}</td>
+                          <td className="py-2 font-medium text-[#6222cc]">{sub.status || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -2005,34 +2127,6 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isRenewalsFetching || isInvoicesFetching) && 'animate-spin')} />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
-            </div>
-          </div>
-
-          {/* Metric summary cards */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Active Contracts</div>
-              <div className="text-xl font-bold text-slate-900 mt-1">
-                {renewalsData.length > 0 ? `${renewalsData.length} accounts` : '1 account'}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/70">
-              <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Expiring Soon (30 Days)</div>
-              <div className="text-xl font-bold text-amber-900 mt-1">
-                {renewalsData.filter((r: any) => String(r.Renewal_Status || r.status || '').toLowerCase() === 'expiring').length} renewal required
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-rose-50/60 border border-rose-200/70">
-              <div className="text-[11px] font-semibold text-rose-700 uppercase tracking-wider">Overdue Renewals</div>
-              <div className="text-xl font-bold text-rose-900 mt-1">
-                {renewalsData.filter((r: any) => String(r.Renewal_Status || r.status || '').toLowerCase() === 'overdue').length} action required
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-purple-50/60 border border-purple-200/70">
-              <div className="text-[11px] font-semibold text-[#6222cc] uppercase tracking-wider">Renewal Pipeline (ARR)</div>
-              <div className="text-xl font-bold text-[#6222cc] mt-1">
-                ₹{customer.arr}
-              </div>
             </div>
           </div>
 
@@ -2235,31 +2329,6 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/70">
-              <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Documents</div>
-              <div className="text-xl font-bold text-slate-900 mt-1">{documentsData.length}</div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200/70">
-              <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider">Contracts &amp; MSAs</div>
-              <div className="text-xl font-bold text-blue-900 mt-1">
-                {documentsData.filter((d: any) => String(d.File_Type || '').toLowerCase().includes('contract') || String(d.FileName || '').toLowerCase().includes('msa')).length || (documentsData.length > 0 ? 1 : 0)}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
-              <div className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">NDAs &amp; Compliance</div>
-              <div className="text-xl font-bold text-emerald-900 mt-1">
-                {documentsData.filter((d: any) => String(d.File_Type || '').toLowerCase().includes('nda') || String(d.File_Type || '').toLowerCase().includes('compliance')).length || (documentsData.length > 0 ? 1 : 0)}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/70">
-              <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Invoices &amp; Statements</div>
-              <div className="text-xl font-bold text-amber-900 mt-1">
-                {documentsData.filter((d: any) => String(d.File_Type || '').toLowerCase().includes('invoice')).length}
-              </div>
-            </div>
-          </div>
-
           <div className="space-y-2 pt-1">
             {isDocumentsLoading || isDocumentsFetching ? (
               <div className="p-8 text-center text-slate-400 text-xs font-medium flex items-center justify-center gap-2">
@@ -2299,15 +2368,14 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       </div>
                     </div>
                     {fileUrl && fileUrl !== '#' ? (
-                      <a
-                        href={fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => void triggerDocumentDownload(fileUrl, fileName)}
                         className="text-xs text-[#6222cc] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
                       >
                         <Download className="h-3.5 w-3.5" />
                         Download
-                      </a>
+                      </button>
                     ) : (
                       <span className="text-[11px] text-slate-400 font-medium">On File</span>
                     )}
