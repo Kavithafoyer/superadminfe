@@ -31,7 +31,7 @@ function idleQueryResult() {
 }
 
 describe('Navigation Website CMS menu group', () => {
-  it('contains Website CMS -> Foyertech Website with the 4 grouped sub-item routes', () => {
+  it('contains Website CMS -> Foyertech Website with the 5 grouped sub-item routes', () => {
     const groups = getMenuGroups();
     const cmsGroup = groups.find((group) => group.title === 'Website CMS');
 
@@ -43,6 +43,7 @@ describe('Navigation Website CMS menu group', () => {
     expect(foyertechItem?.path).toBe('/website-cms/foyertech/pages');
     expect(foyertechItem?.subItems).toEqual([
       { label: 'Content & Pages', path: '/website-cms/foyertech/pages' },
+      { label: 'Blog & Articles', path: '/website-cms/foyertech/blog' },
       { label: 'Media Library', path: '/website-cms/foyertech/media' },
       { label: 'Site Settings', path: '/website-cms/foyertech/site-settings' },
       { label: 'Email & SMTP', path: '/website-cms/foyertech/email-configs' },
