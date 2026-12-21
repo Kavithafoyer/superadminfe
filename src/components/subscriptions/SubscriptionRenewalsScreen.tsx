@@ -3,13 +3,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  useGetSubscriptionsListQuery,
-  useGetRenewalDueListQuery,
-  useGetRenewalDashboardAnalyticsQuery,
+  useFilterRenewalsQuery,
+  useGetRenewalKPIQuery,
+  downloadRenewalExportCsv,
   useGetProductMasterLookupsQuery,
   useFilterPlansQuery,
   useUpdateSubscriptionAutoRenewalMutation,
-  useGetSubscriptionUsageOverviewQuery,
   useStartTenantTrialMutation,
   useExtendTenantTrialMutation,
   useConvertTenantTrialMutation,
@@ -70,7 +69,7 @@ export interface RenewalItem {
   productColor: string;
   plan: string;
   planId?: string | number;
-  cycle: 'Monthly' | 'Annual';
+  cycle: 'Monthly' | 'Quarterly' | 'Half Yearly' | 'Annual';
   expiryDate: string;
   daysRemaining: number;
   amountValue: number;
@@ -80,20 +79,42 @@ export interface RenewalItem {
   autoRenew: boolean;
   isTrial: boolean;
   rawStatus: string;
-  status: 'Upcoming' | 'Due Soon' | 'Overdue' | 'Processing' | 'Grace Period';
+  renewalStatusCode: string;
+  status:
+  | 'Upcoming'
+  | 'Due Soon'
+  | 'Due This Week'
+  | 'Overdue'
+  | 'Processing'
+  | 'Grace Period'
+  | 'Expired'
+  | 'Trial'
+  | 'Pending Payment'
+  | 'Suspended';
   paymentMethod: string;
   billingEmail: string;
   lastReminderSent?: string;
 }
 
 const PAYMENT_MODE_OPTIONS = [
-  'Online',
-  'Auto-Debit',
-  'Razorpay (UPI)',
+  'Dummy / Test Paid',
   'Bank Transfer',
+  'UPI',
   'Card',
   'Cheque',
   'Cash',
+  'Online',
+  'Auto-Debit',
+];
+
+const REMINDER_TYPE_OPTIONS = [
+  { value: 'manual', label: 'Manual Reminder' },
+  { value: '30_days', label: '30 Days Before Expiry' },
+  { value: '15_days', label: '15 Days Before Expiry' },
+  { value: '7_days', label: '7 Days Before Expiry' },
+  { value: '3_days', label: '3 Days Before Expiry' },
+  { value: '1_day', label: '1 Day Before Expiry' },
+  { value: 'overdue', label: 'Overdue / Grace Period' },
 ];
 
 function extractApiError(err: any, fallback: string): string {
@@ -127,6 +148,8 @@ export function SubscriptionRenewalsScreen() {
   const [filterCycle, setFilterCycle] = useState('All Cycles');
   const [filterStatus, setFilterStatus] = useState('All Status');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
   const [showColumnsMenu, setShowColumnsMenu] = useState(false);
   const [visibleCols, setVisibleCols] = useState({
     productPlan: true,
@@ -148,10 +171,15 @@ export function SubscriptionRenewalsScreen() {
   const [extensionRemarks, setExtensionRemarks] = useState('');
   const [convertPaymentId, setConvertPaymentId] = useState('');
 
-  // Manual / Scheduled Renewal Modal State
+  // Manual / Scheduled Renewal Modal State (Review -> Temporary Mark as Paid -> Completed)
   const [renewModalItem, setRenewModalItem] = useState<RenewalItem | null>(null);
-  const [renewPaymentMode, setRenewPaymentMode] = useState('Online');
+  const [renewStep, setRenewStep] = useState<'review' | 'payment' | 'completed'>('review');
+  const [renewPaymentMode, setRenewPaymentMode] = useState('Dummy / Test Paid');
+  const [renewPaidAmount, setRenewPaidAmount] = useState('');
+  const [renewTxnNo, setRenewTxnNo] = useState('');
+  const [renewPayDate, setRenewPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [renewRemarks, setRenewRemarks] = useState('');
+  const [renewCompletedResult, setRenewCompletedResult] = useState<any>(null);
 
   // Batch Renewal Modal State
   const [batchModalOpen, setBatchModalOpen] = useState(false);
@@ -169,11 +197,13 @@ export function SubscriptionRenewalsScreen() {
   const [termsRemarks, setTermsRemarks] = useState('');
 
   // Quote Sub-Tab State
-  const [quoteDiscount, setQuoteDiscount] = useState('0');
-  const [quoteTax, setQuoteTax] = useState('0');
+  const [quoteDiscount, setQuoteDiscount] = useState('');
+  const [quoteTax, setQuoteTax] = useState('');
+  const [quoteTaxTouched, setQuoteTaxTouched] = useState(false);
   const [quoteValidDays, setQuoteValidDays] = useState('15');
   const [quoteNotes, setQuoteNotes] = useState('');
   const [quoteSendEmail, setQuoteSendEmail] = useState(false);
+  const [quoteRecipientEmail, setQuoteRecipientEmail] = useState('');
   const [lastGeneratedQuote, setLastGeneratedQuote] = useState<any>(null);
 
   // Payment Sub-Tab State
@@ -185,23 +215,58 @@ export function SubscriptionRenewalsScreen() {
 
   // Reminders Sub-Tab State
   const [reminderChannel, setReminderChannel] = useState<'both' | 'email' | 'in_app'>('both');
+  const [reminderType, setReminderType] = useState<string>('manual');
+  const [reminderRecipientEmail, setReminderRecipientEmail] = useState('');
   const [reminderSubject, setReminderSubject] = useState('');
   const [reminderMessage, setReminderMessage] = useState('');
 
-  // Live APIs
-  const {
-    data: subscriptionsRaw,
-    isLoading: isSubsLoading,
-    isFetching: isSubsFetching,
-    refetch: refetchSubscriptions,
-  } = useGetSubscriptionsListQuery(undefined, { refetchOnMountOrArgChange: true });
+  // Live APIs (fast dedicated RenewalFilter & RenewalKPI endpoints)
+  const tabParamMap: Record<string, string> = {
+    all: 'all',
+    upcoming: 'upcoming',
+    'due-soon': 'due_this_week',
+    'auto-renew': 'auto_renew',
+    manual: 'manual',
+    overdue: 'grace_overdue',
+  };
 
-  const { refetch: refetchRenewalDues } = useGetRenewalDueListQuery(undefined, {
-    refetchOnMountOrArgChange: true,
-  });
-  const { refetch: refetchRenewalAnalytics } = useGetRenewalDashboardAnalyticsQuery(undefined, {
-    refetchOnMountOrArgChange: true,
-  });
+  const renewalFilterParams = useMemo(
+    () => ({
+      tab: tabParamMap[activeTab] || 'all',
+      Product: filterProduct !== 'All Products' ? filterProduct : undefined,
+      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
+      Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
+      Renewal_Status:
+        activeTab === 'all' && filterStatus !== 'All Status' ? filterStatus : undefined,
+      search: searchQuery.trim() || undefined,
+      page: currentPage,
+      page_size: rowsPerPage,
+    }),
+    [activeTab, filterProduct, filterPlan, filterCycle, filterStatus, searchQuery, currentPage, rowsPerPage]
+  );
+
+  const renewalKpiParams = useMemo(
+    () => ({
+      Product: filterProduct !== 'All Products' ? filterProduct : undefined,
+      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
+      Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
+      search: searchQuery.trim() || undefined,
+    }),
+    [filterProduct, filterPlan, filterCycle, searchQuery]
+  );
+
+  const {
+    data: renewalsRes,
+    isLoading: isListLoading,
+    isFetching: isListFetching,
+    refetch: refetchRenewals,
+  } = useFilterRenewalsQuery(renewalFilterParams);
+
+  const {
+    data: renewalKpiRes,
+    isLoading: isKpiLoading,
+    refetch: refetchRenewalKpi,
+  } = useGetRenewalKPIQuery(renewalKpiParams);
 
   const { data: productLookups = [] } = useGetProductMasterLookupsQuery();
   const { data: plansRaw } = useFilterPlansQuery({});
@@ -234,43 +299,67 @@ export function SubscriptionRenewalsScreen() {
   const [convertTenantTrial, { isLoading: isConvertingTrial }] = useConvertTenantTrialMutation();
 
   const renewals: RenewalItem[] = useMemo(() => {
-    const rawList = Array.isArray(subscriptionsRaw) ? subscriptionsRaw : [];
+    const rawList = Array.isArray(renewalsRes?.results)
+      ? renewalsRes.results
+      : Array.isArray(renewalsRes)
+        ? renewalsRes
+        : [];
     return rawList.map((row: any, idx: number) => {
-      const endDate = row.End_Date || row.end_date || '-';
-      const daysRemaining = computeDaysRemaining(endDate);
+      const endDate =
+        row.Effective_Renewal_Date ||
+        row.Next_Renewal_Date ||
+        row.End_Date ||
+        row.end_date ||
+        '-';
+      const daysRemaining =
+        typeof row.Days_Remaining === 'number'
+          ? row.Days_Remaining
+          : computeDaysRemaining(endDate);
       const rawStatus = String(row.Status || row.status || '').toLowerCase();
-      const isTrial = Boolean(row.is_trial) || rawStatus === 'trial';
-      const statusNorm: RenewalItem['status'] =
-        daysRemaining < 0 || rawStatus === 'expired'
-          ? 'Overdue'
-          : daysRemaining <= 7
-            ? 'Due Soon'
-            : rawStatus === 'pending_payment'
-              ? 'Processing'
-              : 'Upcoming';
-      const amountNum = Number(row.SuscriptionAmount ?? row.Amount ?? row.UnitPrice ?? 0);
-      const cycle: 'Monthly' | 'Annual' = String(
-        row.SubscriptionPeriod || row.Plantype || ''
-      )
-        .toLowerCase()
-        .includes('month')
+      const renCode = String(row.Renewal_Status || '').toLowerCase();
+      const isTrial = Boolean(row.is_trial) || rawStatus === 'trial' || renCode === 'trial';
+
+      let statusNorm: RenewalItem['status'] = 'Upcoming';
+      if (renCode === 'grace_period') statusNorm = 'Grace Period';
+      else if (renCode === 'overdue') statusNorm = 'Overdue';
+      else if (renCode === 'expired' || rawStatus === 'expired') statusNorm = 'Expired';
+      else if (renCode === 'due_this_week') statusNorm = 'Due This Week';
+      else if (renCode === 'pending_payment' || rawStatus === 'pending_payment') statusNorm = 'Pending Payment';
+      else if (renCode === 'suspended' || rawStatus === 'suspended') statusNorm = 'Suspended';
+      else if (renCode === 'trial') statusNorm = 'Trial';
+      else if (daysRemaining < 0) statusNorm = 'Overdue';
+      else if (daysRemaining <= 7) statusNorm = 'Due This Week';
+
+      const amountNum = Number(row.Renewal_Amount ?? row.SuscriptionAmount ?? row.Amount ?? row.UnitPrice ?? 0);
+      const rawCycle = String(row.SubscriptionPeriod || row.Plantype || '').toLowerCase();
+      const cycle: RenewalItem['cycle'] = rawCycle.includes('month')
         ? 'Monthly'
-        : 'Annual';
-      const prevSub = row.previous_subscription ?? row.Previous_Subscription ?? null;
-      const prevSubLabel =
-        prevSub && typeof prevSub === 'object'
-          ? prevSub.Subscription_Id || (prevSub.id ? `SUB-${prevSub.id}` : null)
-          : prevSub
-            ? String(prevSub)
+        : rawCycle.includes('quarter')
+          ? 'Quarterly'
+          : rawCycle.includes('half') || rawCycle.includes('semi')
+            ? 'Half Yearly'
+            : 'Annual';
+
+      const prevSubNo =
+        row.previous_subscription_no ||
+        (typeof row.previous_subscription === 'object'
+          ? row.previous_subscription?.Subscription_Id
+          : null);
+      const prevSubFallback =
+        row.previous_subscription_id && /^\d+$/.test(String(row.previous_subscription_id))
+          ? `SUB-${row.previous_subscription_id}`
+          : row.previous_subscription_id
+            ? String(row.previous_subscription_id)
             : null;
+      const prevSubLabel = prevSubNo || prevSubFallback || null;
 
       return {
         id: String(row.id ?? idx),
         subscriptionNo: row.Subscription_Id || `SUB-${row.id}`,
         previousSubscription: prevSubLabel,
         tenantName: row.Customer_Name || 'Valued Customer',
-        tenantCode: `TEN-${row.Customer_Id || row.id}`,
-        product: row.Product_Name || 'Global',
+        tenantCode: row.Tenant_Code || `TEN-${row.Customer_Id || row.id}`,
+        product: row.Product_Name || '—',
         productColor: 'bg-purple-100 text-purple-800',
         plan: row.Plan_Name || 'Standard',
         planId: typeof row.Plan_Id === 'object' ? row.Plan_Id?.id : row.Plan_Id,
@@ -279,48 +368,27 @@ export function SubscriptionRenewalsScreen() {
         daysRemaining,
         amountValue: amountNum,
         amount: `₹${amountNum.toLocaleString('en-IN')}`,
-        noOfUsers: Number(row.No_Of_Users ?? row.Base_Users ?? 0) || undefined,
-        storageSize: Number(row.Basestorage_Size ?? row.Storage_Limit_GB ?? 0) || undefined,
+        noOfUsers: Number(row.Total_Licensed_Users ?? row.No_Of_Users ?? row.Base_Users ?? 0) || undefined,
+        storageSize: Number(row.Total_Storage_GB ?? row.Basestorage_Size ?? row.Storage_Limit_GB ?? 0) || undefined,
         autoRenew:
           row.Auto_Renewal_Flag !== undefined
             ? Boolean(row.Auto_Renewal_Flag)
             : row.auto_renew !== false,
         isTrial,
         rawStatus,
+        renewalStatusCode: renCode,
         status: statusNorm,
         paymentMethod: row.Payment_Method || 'Configured Gateway',
         billingEmail: row.Customer_Email || row.Mail || '—',
         lastReminderSent: row.Last_Reminder_Date || 'Not Sent',
       };
     });
-  }, [subscriptionsRaw]);
+  }, [renewalsRes]);
 
-  const filteredRenewals = useMemo(() => {
-    return renewals.filter((item) => {
-      if (activeTab === 'upcoming' && item.status !== 'Upcoming') return false;
-      if (activeTab === 'due-soon' && item.status !== 'Due Soon') return false;
-      if (activeTab === 'auto-renew' && !item.autoRenew) return false;
-      if (activeTab === 'manual' && item.autoRenew) return false;
-      if (activeTab === 'overdue' && item.status !== 'Overdue') return false;
-
-      if (filterProduct !== 'All Products' && item.product !== filterProduct) return false;
-      if (filterPlan !== 'All Plans' && item.plan !== filterPlan) return false;
-      if (filterCycle !== 'All Cycles' && item.cycle !== filterCycle) return false;
-      if (filterStatus !== 'All Status' && item.status !== filterStatus) return false;
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        if (
-          !item.subscriptionNo.toLowerCase().includes(q) &&
-          !item.tenantName.toLowerCase().includes(q) &&
-          !item.product.toLowerCase().includes(q)
-        ) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [renewals, activeTab, filterProduct, filterPlan, filterCycle, filterStatus, searchQuery]);
+  // Server-side filtered list directly from RenewalFilterAPI
+  const filteredRenewals = renewals;
+  const totalRenewalsCount = Number(renewalsRes?.count ?? renewals.length);
+  const totalPages = Math.max(1, Math.ceil(totalRenewalsCount / rowsPerPage));
 
   const selectedRenewal =
     filteredRenewals.find((r) => r.id === selectedRenewalId) ||
@@ -331,31 +399,40 @@ export function SubscriptionRenewalsScreen() {
     selectedRenewal?.id && /^\d+$/.test(selectedRenewal.id) ? Number(selectedRenewal.id) : 0;
 
   const {
-    data: usageOverviewData,
-    isLoading: isUsageLoading,
-    isFetching: isUsageFetching,
-    refetch: refetchUsageOverview,
-  } = useGetSubscriptionUsageOverviewQuery(
-    { Subscription_Id: selectedNumericId },
-    { skip: !selectedNumericId, refetchOnMountOrArgChange: true }
-  );
-
-  const {
     data: renewalDetail,
     isLoading: isDetailLoading,
     isFetching: isDetailFetching,
     refetch: refetchRenewalDetail,
   } = useGetRenewalDetailQuery(
     { id: selectedNumericId },
-    { skip: !selectedNumericId, refetchOnMountOrArgChange: true }
+    { skip: !selectedNumericId }
   );
 
   useEffect(() => {
     setLastGeneratedQuote(null);
+    setQuoteDiscount('');
+    setQuoteTax('');
+    setQuoteTaxTouched(false);
+    setQuoteNotes('');
     if (selectedRenewal) {
-      setPaymentAmount(String(selectedRenewal.amountValue || ''));
+      const matchesDetail =
+        renewalDetail?.subscription?.id &&
+        String(renewalDetail.subscription.id) === selectedRenewal.id;
+      const calcNet = matchesDetail ? renewalDetail?.calculation?.net_amount : undefined;
+      setPaymentAmount(String(calcNet ?? selectedRenewal.amountValue ?? ''));
+      const defaultEmail =
+        (matchesDetail ? renewalDetail?.reminders?.billing_email : '') ||
+        (selectedRenewal.billingEmail !== '—' ? selectedRenewal.billingEmail : '') ||
+        '';
+      setQuoteRecipientEmail(defaultEmail);
+      setReminderRecipientEmail(defaultEmail);
     }
-  }, [selectedRenewal?.id]);
+  }, [
+    selectedRenewal?.id,
+    renewalDetail?.subscription?.id,
+    renewalDetail?.calculation?.net_amount,
+    renewalDetail?.reminders?.billing_email,
+  ]);
 
   const reminderLogs: any[] = useMemo(() => {
     const raw =
@@ -365,21 +442,79 @@ export function SubscriptionRenewalsScreen() {
     return Array.isArray(raw) ? raw : [];
   }, [renewalDetail]);
 
+  const quotePreview = useMemo(() => {
+    const matchesDetail =
+      selectedRenewal &&
+      renewalDetail?.subscription?.id &&
+      String(renewalDetail.subscription.id) === selectedRenewal.id;
+    const calc = matchesDetail
+      ? renewalDetail?.quote?.preview || renewalDetail?.calculation || {}
+      : {};
+    const planBase = Number(calc.plan_base_amount ?? selectedRenewal?.amountValue ?? 0);
+    const addons = Number(calc.addons_amount ?? 0);
+    const users = Number(calc.users_amount ?? 0);
+    const storage = Number(calc.storage_amount ?? 0);
+    const serverCost = Number(calc.server_cost ?? 0);
+    const operationCost = Number(calc.operation_cost ?? 0);
+    const subtotal =
+      calc.subtotal !== undefined
+        ? Number(calc.subtotal)
+        : planBase + addons + users + storage + serverCost + operationCost;
+    const discountAmt =
+      quoteDiscount.trim() !== ''
+        ? Math.min(subtotal, Math.max(0, Number(quoteDiscount) || 0))
+        : Number(calc.discount_amount ?? 0);
+    const taxable = Math.max(0, subtotal - discountAmt);
+    const taxPct = Number(calc.tax_percentage ?? 0);
+    const taxAmt = quoteTaxTouched
+      ? Math.max(0, Number(quoteTax) || 0)
+      : calc.tax_amount !== undefined && quoteDiscount.trim() === ''
+        ? Number(calc.tax_amount)
+        : Math.round(((taxable * taxPct) / 100 + Number.EPSILON) * 100) / 100;
+    const totalAmt = Math.round((Math.max(0, taxable + taxAmt) + Number.EPSILON) * 100) / 100;
+    const vDays = Math.max(1, Number(quoteValidDays) || 15);
+    const validDt = new Date();
+    validDt.setDate(validDt.getDate() + vDays);
+    return {
+      planName: calc.target_plan_name || selectedRenewal?.plan || '',
+      billingCycle: calc.billing_cycle || selectedRenewal?.cycle || '',
+      proposedStart: calc.proposed_start_date || '',
+      proposedEnd: calc.proposed_end_date || '',
+      planBase,
+      addons,
+      users,
+      storage,
+      serverCost,
+      operationCost,
+      subtotal,
+      discountAmt,
+      taxable,
+      taxPct,
+      taxAmt,
+      totalAmt,
+      validUntil: validDt.toISOString().slice(0, 10),
+    };
+  }, [renewalDetail, selectedRenewal, quoteDiscount, quoteTax, quoteTaxTouched, quoteValidDays]);
+
+  const quoteHistory: any[] = useMemo(() => {
+    const matchesDetail =
+      selectedRenewal &&
+      renewalDetail?.subscription?.id &&
+      String(renewalDetail.subscription.id) === selectedRenewal.id;
+    const hist = matchesDetail ? renewalDetail?.quote?.history : [];
+    return Array.isArray(hist) ? hist : [];
+  }, [renewalDetail, selectedRenewal]);
+
   const activeQuote = useMemo(() => {
-    return (
-      lastGeneratedQuote ||
-      renewalDetail?.quote ||
-      renewalDetail?.Data?.quote ||
-      renewalDetail?.invoice ||
-      null
-    );
-  }, [lastGeneratedQuote, renewalDetail]);
+    if (lastGeneratedQuote) return lastGeneratedQuote;
+    return quoteHistory[0] || null;
+  }, [lastGeneratedQuote, quoteHistory]);
 
   const usageSummary = useMemo(() => {
-    const root = usageOverviewData?.Data ?? usageOverviewData?.data ?? usageOverviewData ?? {};
     const detailUsage = renewalDetail?.usage ?? renewalDetail?.Data?.usage ?? {};
-    const userUsage = root?.User_Usage ?? detailUsage?.User_Usage ?? {};
-    const storageUsage = root?.Storage_Usage ?? detailUsage?.Storage_Usage ?? {};
+    const root = detailUsage;
+    const userUsage = detailUsage?.User_Usage ?? {};
+    const storageUsage = detailUsage?.Storage_Usage ?? {};
 
     const hasUserData =
       Object.keys(userUsage).length > 0 ||
@@ -448,7 +583,7 @@ export function SubscriptionRenewalsScreen() {
       availableStorage,
       storageUsagePct,
     };
-  }, [usageOverviewData, renewalDetail]);
+  }, [renewalDetail]);
 
   const paymentRecords: any[] = useMemo(() => {
     const raw =
@@ -460,24 +595,34 @@ export function SubscriptionRenewalsScreen() {
   }, [renewalDetail]);
 
   const refreshAllRenewalData = () => {
-    refetchSubscriptions();
-    refetchRenewalDues();
-    refetchRenewalAnalytics();
+    refetchRenewals();
+    refetchRenewalKpi();
     if (selectedNumericId) {
       refetchRenewalDetail();
-      refetchUsageOverview();
     }
   };
 
   const kpi = useMemo(() => {
+    if (renewalKpiRes && typeof renewalKpiRes.tracked_subscriptions === 'number') {
+      return {
+        total: renewalKpiRes.tracked_subscriptions,
+        pipeline: Number(renewalKpiRes.pipeline_amount ?? 0),
+        autoCount: Number(renewalKpiRes.auto_renew_enabled_count ?? 0),
+        autoPct: String(renewalKpiRes.auto_renew_pct ?? '0.0'),
+        dueSoon: Number(renewalKpiRes.due_in_7_days_count ?? 0),
+        overdue: Number(renewalKpiRes.overdue_expired_count ?? 0),
+      };
+    }
     const total = renewals.length;
     const pipeline = renewals.reduce((acc, r) => acc + r.amountValue, 0);
     const autoCount = renewals.filter((r) => r.autoRenew).length;
     const autoPct = total > 0 ? ((autoCount / total) * 100).toFixed(1) : '0.0';
     const dueSoon = renewals.filter((r) => r.daysRemaining >= 0 && r.daysRemaining <= 7).length;
-    const overdue = renewals.filter((r) => r.status === 'Overdue').length;
+    const overdue = renewals.filter((r) =>
+      ['Overdue', 'Grace Period', 'Expired'].includes(r.status)
+    ).length;
     return { total, pipeline, autoCount, autoPct, dueSoon, overdue };
-  }, [renewals]);
+  }, [renewalKpiRes, renewals]);
 
   const handleSelectAll = (checked: boolean) => {
     setSelectedRowIds(checked ? filteredRenewals.map((r) => r.id) : []);
@@ -498,7 +643,8 @@ export function SubscriptionRenewalsScreen() {
         Auto_Renewal_Flag: !item.autoRenew,
       }).unwrap();
       toast.success(`Auto-renewal ${!item.autoRenew ? 'enabled' : 'disabled'} for ${item.subscriptionNo}`);
-      refetchSubscriptions();
+      refetchRenewals();
+      refetchRenewalKpi();
     } catch (err: any) {
       toast.error(err?.data?.detail || err?.data?.Error || 'Failed to update auto-renewal');
     }
@@ -506,11 +652,17 @@ export function SubscriptionRenewalsScreen() {
 
   const openRenewModal = (item: RenewalItem) => {
     setSelectedRenewalId(item.id);
-    setRenewPaymentMode(
-      item.paymentMethod && item.paymentMethod !== 'Configured Gateway'
-        ? item.paymentMethod
-        : 'Online'
-    );
+    setRenewStep('review');
+    setRenewCompletedResult(null);
+    const matchesCurrentDetail =
+      renewalDetail?.subscription?.id && String(renewalDetail.subscription.id) === item.id;
+    const calcNet = matchesCurrentDetail
+      ? renewalDetail?.calculation?.net_amount
+      : undefined;
+    setRenewPaidAmount(String(calcNet ?? item.amountValue ?? ''));
+    setRenewPaymentMode('Dummy / Test Paid');
+    setRenewTxnNo(`DEMO-PAY-${item.subscriptionNo}-${Date.now().toString().slice(-4)}`);
+    setRenewPayDate(new Date().toISOString().slice(0, 10));
     setRenewRemarks('');
     setRenewModalItem(item);
   };
@@ -519,27 +671,48 @@ export function SubscriptionRenewalsScreen() {
     if (!renewModalItem) return;
     const numericId = /^\d+$/.test(renewModalItem.id) ? Number(renewModalItem.id) : 0;
     if (!numericId) return;
+    const paidAmt = Number(renewPaidAmount);
+    if (Number.isNaN(paidAmt) || paidAmt < 0) {
+      toast.error('Please enter a valid payment amount');
+      return;
+    }
+    const txRef =
+      renewTxnNo.trim() || `DEMO-PAY-${renewModalItem.subscriptionNo}-${Date.now().toString().slice(-4)}`;
     try {
       const res: any = await processRenewal({
         Subscription_Id: numericId,
         id: numericId,
+        Paid_Amount: paidAmt,
+        Amount: paidAmt,
         Payment_Mode: renewPaymentMode,
-        Remarks: renewRemarks.trim() || undefined,
+        Transaction_No: txRef,
+        Payment_Date: renewPayDate || undefined,
+        Remarks:
+          renewRemarks.trim() ||
+          `Manual renewal marked as Paid (${renewPaymentMode}) — Ref: ${txRef}`,
       }).unwrap();
       const payload = res?.Data ?? res?.data ?? res;
       const newSub = payload?.new_subscription ?? payload?.subscription ?? payload;
       const newSubNo = newSub?.Subscription_Id || newSub?.subscription_no || '';
-      const newSubId = newSub?.id ? String(newSub.id) : '';
       toast.success(
         newSubNo
-          ? `Renewed ${renewModalItem.subscriptionNo} → ${newSubNo}`
+          ? `Payment marked Paid! Renewed ${renewModalItem.subscriptionNo} → ${newSubNo}`
           : res?.Message || res?.message || `Renewal processed for ${renewModalItem.subscriptionNo}`
       );
-      setRenewModalItem(null);
-      setRenewRemarks('');
-      if (newSubId) {
-        setSelectedRenewalId(newSubId);
-      }
+      setRenewCompletedResult({
+        oldSubNo: renewModalItem.subscriptionNo,
+        newSubId: newSub?.id ? String(newSub.id) : '',
+        newSubNo,
+        startDate: newSub?.start_date || payload?.calculation?.proposed_start_date || '',
+        endDate: newSub?.end_date || payload?.calculation?.proposed_end_date || '',
+        nextRenewal: newSub?.Next_Renewal_Date || payload?.calculation?.proposed_next_renewal_date || '',
+        invoiceNo: payload?.invoice?.Invoice_Id || '',
+        paymentId: payload?.payment?.Payment_Id || '',
+        txRef,
+        amountPaid: paidAmt,
+        paymentMode: renewPaymentMode,
+      });
+      setRenewStep('completed');
       refreshAllRenewalData();
     } catch (err: any) {
       toast.error(extractApiError(err, 'Failed to process renewal'));
@@ -553,8 +726,8 @@ export function SubscriptionRenewalsScreen() {
       const res: any = await scheduleSubscriptionRenewal({ id: numericId }).unwrap();
       toast.success(
         res?.Message ||
-          res?.message ||
-          `Renewal scheduled for ${item.subscriptionNo} on ${item.expiryDate}`
+        res?.message ||
+        `Renewal scheduled for ${item.subscriptionNo} on ${item.expiryDate}`
       );
       setRenewModalItem(null);
       refreshAllRenewalData();
@@ -590,8 +763,8 @@ export function SubscriptionRenewalsScreen() {
         (Array.isArray(payload?.renewed) ? payload.renewed.length : ids.length);
       toast.success(
         res?.Message ||
-          res?.message ||
-          `Processed batch renewal for ${okCount} of ${ids.length} subscription(s)`
+        res?.message ||
+        `Processed batch renewal for ${okCount} of ${ids.length} subscription(s)`
       );
       setBatchModalOpen(false);
       setBatchRemarks('');
@@ -653,21 +826,36 @@ export function SubscriptionRenewalsScreen() {
 
   const handleGenerateQuote = async () => {
     if (!selectedNumericId || !selectedRenewal) return;
+    if (quoteSendEmail && !quoteRecipientEmail.trim()) {
+      toast.error('Please enter a recipient email address to email the quote');
+      return;
+    }
     try {
       const res: any = await generateRenewalQuote({
         Subscription_Id: selectedNumericId,
         id: selectedNumericId,
-        Discount_Amount: Number(quoteDiscount) || 0,
-        Tax_Amount: Number(quoteTax) || 0,
+        Discount_Amount: quoteDiscount.trim() !== '' ? Math.max(0, Number(quoteDiscount) || 0) : undefined,
+        Tax_Amount: quoteTaxTouched && quoteTax.trim() !== '' ? Math.max(0, Number(quoteTax) || 0) : undefined,
         Valid_Days: Math.max(1, Number(quoteValidDays) || 15),
         Remarks: quoteNotes.trim() || undefined,
         Send_Email: quoteSendEmail,
+        Recipient_Email: quoteSendEmail ? quoteRecipientEmail.trim() : undefined,
       }).unwrap();
       const payload = res?.Data ?? res?.data ?? res;
       setLastGeneratedQuote(payload?.quote ?? payload);
-      toast.success(
-        res?.Message || res?.message || `Renewal quote generated for ${selectedRenewal.subscriptionNo}`
-      );
+      if (quoteSendEmail && payload?.Email_Sent === false) {
+        toast.warning(
+          payload?.Email_Error
+            ? `Quote ${payload?.Quote_No || ''} saved, but email failed: ${payload.Email_Error}`
+            : `Quote ${payload?.Quote_No || ''} saved, but email delivery failed.`
+        );
+      } else {
+        toast.success(
+          payload?.Email_Sent
+            ? `Quote ${payload?.Quote_No || ''} generated & emailed!`
+            : `Quote ${payload?.Quote_No || ''} generated for ${selectedRenewal.subscriptionNo}`
+        );
+      }
       refreshAllRenewalData();
     } catch (err: any) {
       toast.error(extractApiError(err, 'Failed to generate renewal quote'));
@@ -677,22 +865,34 @@ export function SubscriptionRenewalsScreen() {
   const handleRecordPayment = async () => {
     if (!selectedNumericId || !selectedRenewal) return;
     const amt = Number(paymentAmount);
-    if (!amt || amt <= 0) {
+    if (Number.isNaN(amt) || amt < 0) {
       toast.error('Please enter a valid payment amount');
       return;
     }
+    const txRef =
+      paymentTxnNo.trim() || `DEMO-PAY-${selectedRenewal.subscriptionNo}-${Date.now().toString().slice(-4)}`;
     try {
       const res: any = await recordRenewalPayment({
         Subscription_Id: selectedNumericId,
         id: selectedNumericId,
+        Paid_Amount: amt,
         Amount: amt,
         Payment_Mode: paymentMode,
-        Transaction_No: paymentTxnNo.trim() || undefined,
+        Transaction_No: txRef,
         Payment_Date: paymentDate || undefined,
-        Remarks: paymentNotes.trim() || undefined,
+        Remarks:
+          paymentNotes.trim() ||
+          `Temporary manual payment marked Paid (${paymentMode}) — Ref: ${txRef}`,
       }).unwrap();
+      const payload = res?.Data ?? res?.data ?? res;
+      const newSub = payload?.new_subscription;
+      if (newSub?.id) {
+        setSelectedRenewalId(String(newSub.id));
+      }
       toast.success(
-        res?.Message || res?.message || `Renewal payment recorded for ${selectedRenewal.subscriptionNo}`
+        newSub?.Subscription_Id
+          ? `Marked Paid! Renewed ${selectedRenewal.subscriptionNo} → ${newSub.Subscription_Id}`
+          : res?.Message || res?.message || `Renewal payment recorded for ${selectedRenewal.subscriptionNo}`
       );
       setPaymentTxnNo('');
       setPaymentNotes('');
@@ -709,22 +909,34 @@ export function SubscriptionRenewalsScreen() {
         Subscription_Id: selectedNumericId,
         id: selectedNumericId,
         Channel: reminderChannel,
+        Reminder_Type: reminderType,
+        Recipient_Email: reminderRecipientEmail.trim() || undefined,
         Subject: reminderSubject.trim() || undefined,
         Message: reminderMessage.trim() || undefined,
       }).unwrap();
       const delivery = res?.Data?.Status;
-      if (delivery !== 'sent') {
-        toast.error(delivery === 'partial'
-          ? 'Reminder delivered on one channel only. Check the reminder log.'
-          : 'Reminder delivery could not be confirmed. Check the reminder log.');
-        refetchRenewalDetail();
-        return;
+      const errDetail = res?.Data?.Error_Message;
+      if (delivery === 'sent') {
+        toast.success(`Reminder sent for ${selectedRenewal.subscriptionNo}`);
+        setReminderSubject('');
+        setReminderMessage('');
+      } else if (delivery === 'partial') {
+        toast.warning(
+          errDetail
+            ? `Partial delivery (in-app sent, email issue: ${errDetail})`
+            : 'Reminder delivered on one channel only. Check the reminder log.'
+        );
+        setReminderSubject('');
+        setReminderMessage('');
+      } else {
+        toast.error(
+          errDetail
+            ? `Reminder failed: ${errDetail}`
+            : 'Reminder delivery could not be confirmed. Check the reminder log.'
+        );
       }
-      toast.success('Reminder sent for ' + selectedRenewal.subscriptionNo);
-      setReminderSubject('');
-      setReminderMessage('');
       refetchRenewalDetail();
-      refetchSubscriptions();
+      refetchRenewals();
     } catch (err: any) {
       toast.error(extractApiError(err, 'Failed to send renewal reminder'));
     }
@@ -736,7 +948,7 @@ export function SubscriptionRenewalsScreen() {
     try {
       const res: any = await startTenantTrial({ Subscription_Id: numericId }).unwrap();
       toast.success(res?.Message || `Trial started for ${item.subscriptionNo}`);
-      refetchSubscriptions();
+      refreshAllRenewalData();
     } catch (err: any) {
       toast.error(err?.data?.Error || err?.data?.detail || 'Failed to start trial');
     }
@@ -771,35 +983,23 @@ export function SubscriptionRenewalsScreen() {
       setTrialModal(null);
       setExtensionRemarks('');
       setConvertPaymentId('');
-      refetchSubscriptions();
+      refreshAllRenewalData();
     } catch (err: any) {
       toast.error(err?.data?.Error || err?.data?.detail || 'Trial action failed');
     }
   };
 
-  const handleExportSchedule = () => {
-    if (filteredRenewals.length === 0) {
-      toast.info('No renewal records to export');
-      return;
-    }
-    const headers = ['Subscription No', 'Tenant / Customer', 'Product', 'Plan', 'Cycle', 'Renewal Date', 'Amount', 'Auto-Renew', 'Status'];
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = filteredRenewals.map((r) =>
-      [r.subscriptionNo, r.tenantName, r.product, r.plan, r.cycle, r.expiryDate, r.amount, r.autoRenew ? 'Yes' : 'No', r.status]
-        .map(esc)
-        .join(',')
-    );
-    const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `renewals-schedule-${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    toast.success(`Exported ${filteredRenewals.length} renewal record(s) to CSV`);
+  const handleExportSchedule = async () => {
+    const ok = await downloadRenewalExportCsv({
+      tab: tabParamMap[activeTab] || 'all',
+      Product: filterProduct !== 'All Products' ? filterProduct : undefined,
+      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
+      Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
+      Renewal_Status:
+        activeTab === 'all' && filterStatus !== 'All Status' ? filterStatus : undefined,
+      search: searchQuery.trim() || undefined,
+    });
+    if (ok) toast.success('Renewal schedule exported to CSV');
   };
 
   const handleResetFilters = () => {
@@ -808,10 +1008,13 @@ export function SubscriptionRenewalsScreen() {
     setFilterCycle('All Cycles');
     setFilterStatus('All Status');
     setSearchQuery('');
+    setCurrentPage(1);
     setActiveTab('all');
   };
 
-  const isBusy = isSubsLoading || isSubsFetching;
+  // Show blocking spinner ONLY on initial load with no data (keep cached data visible on background refetch)
+  const isInitialLoading = isListLoading && renewals.length === 0;
+  const isKpiInitialLoading = isKpiLoading && !renewalKpiRes;
 
   return (
     <div className="w-full space-y-5 pb-12 font-sans text-slate-800 antialiased">
@@ -865,7 +1068,7 @@ export function SubscriptionRenewalsScreen() {
           </div>
           <div>
             <div className="text-xs font-medium text-slate-500">Tracked Subscriptions</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isBusy ? '...' : kpi.total}</div>
+            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isKpiInitialLoading ? '...' : kpi.total}</div>
             <div className="text-[11px] font-medium text-slate-400 mt-0.5">
               Pipeline: ₹{kpi.pipeline.toLocaleString('en-IN')}
             </div>
@@ -878,7 +1081,7 @@ export function SubscriptionRenewalsScreen() {
           </div>
           <div>
             <div className="text-xs font-medium text-slate-500">Auto-Renew Enabled</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isBusy ? '...' : `${kpi.autoPct}%`}</div>
+            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isKpiInitialLoading ? '...' : `${kpi.autoPct}%`}</div>
             <div className="text-[11px] font-medium text-emerald-600 mt-0.5">{kpi.autoCount} Subscriptions</div>
           </div>
         </div>
@@ -889,7 +1092,7 @@ export function SubscriptionRenewalsScreen() {
           </div>
           <div>
             <div className="text-xs font-medium text-slate-500">Due in &lt; 7 Days</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isBusy ? '...' : kpi.dueSoon}</div>
+            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isKpiInitialLoading ? '...' : kpi.dueSoon}</div>
             <div className="text-[11px] font-medium text-amber-600 mt-0.5">Expiring soon</div>
           </div>
         </div>
@@ -900,7 +1103,7 @@ export function SubscriptionRenewalsScreen() {
           </div>
           <div>
             <div className="text-xs font-medium text-slate-500">Overdue / Expired</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isBusy ? '...' : kpi.overdue}</div>
+            <div className="text-2xl font-bold text-slate-900 mt-0.5">{isKpiInitialLoading ? '...' : kpi.overdue}</div>
             <div className="text-[11px] font-medium text-rose-600 mt-0.5">Action required</div>
           </div>
         </div>
@@ -921,7 +1124,10 @@ export function SubscriptionRenewalsScreen() {
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => {
+                  setActiveTab(tab.id as any);
+                  setCurrentPage(1);
+                }}
                 className={cn(
                   'pb-3 text-sm font-medium transition-colors relative whitespace-nowrap cursor-pointer',
                   isActive ? 'text-[#6222cc] font-semibold' : 'text-slate-500 hover:text-slate-800'
@@ -943,7 +1149,10 @@ export function SubscriptionRenewalsScreen() {
             <div className="relative">
               <select
                 value={filterProduct}
-                onChange={(e) => setFilterProduct(e.target.value)}
+                onChange={(e) => {
+                  setFilterProduct(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
               >
                 <option value="All Products">All Products</option>
@@ -962,7 +1171,10 @@ export function SubscriptionRenewalsScreen() {
             <div className="relative">
               <select
                 value={filterPlan}
-                onChange={(e) => setFilterPlan(e.target.value)}
+                onChange={(e) => {
+                  setFilterPlan(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
               >
                 <option value="All Plans">All Plans</option>
@@ -981,12 +1193,17 @@ export function SubscriptionRenewalsScreen() {
             <div className="relative">
               <select
                 value={filterCycle}
-                onChange={(e) => setFilterCycle(e.target.value)}
+                onChange={(e) => {
+                  setFilterCycle(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
               >
                 <option>All Cycles</option>
                 <option>Monthly</option>
-                <option>Annual</option>
+                <option>Quarterly</option>
+                <option>Half Yearly</option>
+                <option>Yearly</option>
               </select>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>
@@ -997,14 +1214,20 @@ export function SubscriptionRenewalsScreen() {
             <div className="relative">
               <select
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
+                onChange={(e) => {
+                  setFilterStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#6222cc] cursor-pointer"
               >
                 <option>All Status</option>
                 <option>Upcoming</option>
-                <option>Due Soon</option>
+                <option>Due This Week</option>
+                <option>Grace Period</option>
                 <option>Overdue</option>
-                <option>Processing</option>
+                <option>Expired</option>
+                <option>Pending Payment</option>
+                <option>Trial</option>
               </select>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>
@@ -1023,8 +1246,9 @@ export function SubscriptionRenewalsScreen() {
           <Button
             size="sm"
             onClick={() => {
-              refetchSubscriptions();
-              refetchRenewalDues();
+              setCurrentPage(1);
+              refetchRenewals();
+              refetchRenewalKpi();
               toast.success('Renewal list refreshed');
             }}
             className="h-8 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold px-4 rounded-lg shadow-xs cursor-pointer"
@@ -1043,7 +1267,10 @@ export function SubscriptionRenewalsScreen() {
               <Input
                 placeholder="Search subscription no, tenant or customer..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="h-8 pl-8 text-xs bg-white border-slate-200 rounded-lg"
               />
             </div>
@@ -1114,7 +1341,7 @@ export function SubscriptionRenewalsScreen() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {isBusy ? (
+                  {isInitialLoading ? (
                     <tr>
                       <td colSpan={10} className="py-12 text-center text-slate-500">
                         <div className="inline-flex items-center gap-2">
@@ -1147,7 +1374,7 @@ export function SubscriptionRenewalsScreen() {
                             <input
                               type="checkbox"
                               checked={isChecked}
-                              onChange={() => {}}
+                              onChange={() => { }}
                               className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5 cursor-pointer"
                             />
                           </td>
@@ -1211,9 +1438,12 @@ export function SubscriptionRenewalsScreen() {
                                 className={cn(
                                   'px-2 py-0.5 rounded-full text-[10px] font-semibold',
                                   item.status === 'Upcoming' && 'bg-emerald-50 text-emerald-700',
-                                  item.status === 'Due Soon' && 'bg-amber-50 text-amber-700',
-                                  item.status === 'Processing' && 'bg-blue-50 text-[#6222cc]',
-                                  item.status === 'Overdue' && 'bg-rose-50 text-rose-700'
+                                  (item.status === 'Due Soon' || item.status === 'Due This Week') && 'bg-amber-50 text-amber-700',
+                                  (item.status === 'Processing' || item.status === 'Pending Payment') && 'bg-blue-50 text-[#6222cc]',
+                                  item.status === 'Grace Period' && 'bg-orange-50 text-orange-700',
+                                  item.status === 'Trial' && 'bg-purple-50 text-purple-700',
+                                  item.status === 'Suspended' && 'bg-slate-200 text-slate-700',
+                                  (item.status === 'Overdue' || item.status === 'Expired') && 'bg-rose-50 text-rose-700'
                                 )}
                               >
                                 {item.status}
@@ -1251,8 +1481,67 @@ export function SubscriptionRenewalsScreen() {
               </table>
             </div>
 
-            <div className="bg-slate-50/75 border-t border-slate-200 px-4 py-2.5 flex items-center justify-between text-xs text-slate-500">
-              <div>Showing {filteredRenewals.length} of {renewals.length} renewal records</div>
+            <div className="bg-slate-50/75 border-t border-slate-200 px-4 py-2.5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+              <div className="flex items-center gap-2">
+                <span>Showing {filteredRenewals.length} of {totalRenewalsCount} renewal records</span>
+                {isListFetching && !isInitialLoading && (
+                  <Loader2 className="h-3 w-3 animate-spin text-[#6222cc]" />
+                )}
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-1.5">
+                  <span>Rows:</span>
+                  <select
+                    value={rowsPerPage}
+                    onChange={(e) => {
+                      setRowsPerPage(Number(e.target.value));
+                      setCurrentPage(1);
+                    }}
+                    className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-700 font-medium cursor-pointer"
+                  >
+                    <option value={10}>10</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                  </select>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setCurrentPage(1)}
+                    className="px-1.5 py-0.5 rounded hover:bg-slate-200/70 disabled:opacity-40 cursor-pointer"
+                  >
+                    «
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="px-1.5 py-0.5 rounded hover:bg-slate-200/70 disabled:opacity-40 cursor-pointer"
+                  >
+                    &lt;
+                  </button>
+                  <span className="h-5 px-2 rounded bg-[#6222cc] text-white font-semibold text-[11px] flex items-center justify-center">
+                    {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="px-1.5 py-0.5 rounded hover:bg-slate-200/70 disabled:opacity-40 cursor-pointer"
+                  >
+                    &gt;
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setCurrentPage(totalPages)}
+                    className="px-1.5 py-0.5 rounded hover:bg-slate-200/70 disabled:opacity-40 cursor-pointer"
+                  >
+                    »
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -1261,7 +1550,7 @@ export function SubscriptionRenewalsScreen() {
         <div className="w-full lg:w-[400px] xl:w-[440px] bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5 shrink-0">
           {!selectedRenewal ? (
             <div className="py-12 text-center text-sm text-slate-500">
-              {isBusy ? 'Loading renewal details...' : 'Select a subscription to inspect renewal, usage, and trial controls.'}
+              {isInitialLoading ? 'Loading renewal details...' : 'Select a subscription to inspect renewal, usage, and trial controls.'}
             </div>
           ) : (
             <>
@@ -1275,9 +1564,12 @@ export function SubscriptionRenewalsScreen() {
                       className={cn(
                         'px-2.5 py-0.5 rounded-full text-[11px] font-semibold normal-case',
                         selectedRenewal.status === 'Upcoming' && 'bg-emerald-50 text-emerald-700',
-                        selectedRenewal.status === 'Due Soon' && 'bg-amber-50 text-amber-700',
-                        selectedRenewal.status === 'Processing' && 'bg-blue-50 text-[#6222cc]',
-                        selectedRenewal.status === 'Overdue' && 'bg-rose-50 text-rose-700'
+                        (selectedRenewal.status === 'Due Soon' || selectedRenewal.status === 'Due This Week') && 'bg-amber-50 text-amber-700',
+                        (selectedRenewal.status === 'Processing' || selectedRenewal.status === 'Pending Payment') && 'bg-blue-50 text-[#6222cc]',
+                        selectedRenewal.status === 'Grace Period' && 'bg-orange-50 text-orange-700',
+                        selectedRenewal.status === 'Trial' && 'bg-purple-50 text-purple-700',
+                        selectedRenewal.status === 'Suspended' && 'bg-slate-200 text-slate-700',
+                        (selectedRenewal.status === 'Overdue' || selectedRenewal.status === 'Expired') && 'bg-rose-50 text-rose-700'
                       )}
                     >
                       {selectedRenewal.status}
@@ -1328,9 +1620,7 @@ export function SubscriptionRenewalsScreen() {
                     <div>
                       <span className="text-slate-500 block text-xs">Renewal Date</span>
                       <span className="font-semibold text-slate-900 text-sm mt-0.5 block">
-                        {renewalDetail?.overview?.end_date ||
-                          renewalDetail?.subscription?.end_date ||
-                          selectedRenewal.expiryDate}
+                        {selectedRenewal.expiryDate}
                       </span>
                     </div>
                     <div>
@@ -1350,12 +1640,11 @@ export function SubscriptionRenewalsScreen() {
                         {selectedRenewal.daysRemaining >= 0 ? `${selectedRenewal.daysRemaining} Days` : 'Overdue'}
                       </span>
                     </div>
-                    {(selectedRenewal.previousSubscription || renewalDetail?.overview?.previous_subscription) && (
+                    {selectedRenewal.previousSubscription && (
                       <div className="col-span-2 pt-2.5 border-t border-slate-200/80 flex items-center justify-between text-xs">
                         <span className="text-slate-500">Previous Subscription</span>
                         <span className="font-semibold text-[#6222cc]">
-                          {selectedRenewal.previousSubscription ||
-                            String(renewalDetail?.overview?.previous_subscription)}
+                          {selectedRenewal.previousSubscription}
                         </span>
                       </div>
                     )}
@@ -1440,7 +1729,7 @@ export function SubscriptionRenewalsScreen() {
               {/* Usage Tab Content */}
               {detailTab === 'usage' && (
                 <div className="space-y-3">
-                  {isUsageLoading || isUsageFetching ? (
+                  {isDetailLoading && !renewalDetail ? (
                     <div className="py-10 flex items-center justify-center gap-2 text-sm text-slate-500">
                       <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
                       <span>Loading usage overview...</span>
@@ -1492,50 +1781,90 @@ export function SubscriptionRenewalsScreen() {
 
               {detailTab === 'invoice' && (
                 <div className="space-y-4">
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2 text-sm">
-                    {activeQuote && (
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                        <span className="font-semibold text-slate-800 text-xs">
-                          {activeQuote.quote_no || activeQuote.Quote_No || activeQuote.Invoice_Id || 'Latest Quote'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-purple-100 text-[#6222cc] text-[11px] font-semibold">
-                          {activeQuote.status || activeQuote.Status || 'Generated'}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between text-xs text-slate-600">
-                      <span>Base Plan Fee ({selectedRenewal.plan})</span>
-                      <span className="font-semibold text-slate-900">
-                        {activeQuote?.base_amount !== undefined
-                          ? `₹${Number(activeQuote.base_amount).toLocaleString('en-IN')}`
-                          : selectedRenewal.amount}
+                  {/* Live Real-Time Quote Preview */}
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2 text-xs">
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                      <span className="font-semibold text-slate-800">
+                        {activeQuote?.Quote_No || 'Live Quote Preview'}
+                      </span>
+                      <span
+                        className={cn(
+                          'px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize',
+                          activeQuote?.Status === 'sent'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-purple-100 text-[#6222cc]'
+                        )}
+                      >
+                        {activeQuote?.Status || 'Preview'}
                       </span>
                     </div>
-                    {Number(activeQuote?.discount_amount ?? activeQuote?.Discount_Amount ?? 0) > 0 && (
-                      <div className="flex justify-between text-xs text-emerald-600">
-                        <span>Discount</span>
-                        <span>-₹{Number(activeQuote?.discount_amount ?? activeQuote?.Discount_Amount).toLocaleString('en-IN')}</span>
+
+                    {quotePreview.proposedStart && (
+                      <div className="flex justify-between text-[11px] text-slate-500">
+                        <span>Proposed Period</span>
+                        <span className="font-mono text-slate-700">
+                          {quotePreview.proposedStart} → {quotePreview.proposedEnd}
+                        </span>
                       </div>
                     )}
-                    {Number(activeQuote?.tax_amount ?? activeQuote?.Tax_Amount ?? 0) > 0 && (
-                      <div className="flex justify-between text-xs text-slate-600">
-                        <span>Tax</span>
-                        <span>₹{Number(activeQuote?.tax_amount ?? activeQuote?.Tax_Amount).toLocaleString('en-IN')}</span>
+
+                    <div className="flex justify-between text-slate-600">
+                      <span>Plan Base ({quotePreview.planName})</span>
+                      <span className="font-semibold text-slate-900">
+                        ₹{quotePreview.planBase.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    {quotePreview.addons > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>+ Add-ons</span>
+                        <span>₹{quotePreview.addons.toLocaleString('en-IN')}</span>
                       </div>
                     )}
-                    <div className="border-t border-slate-200 pt-2 flex justify-between font-bold text-slate-900">
+                    {quotePreview.users > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>+ Extra Users</span>
+                        <span>₹{quotePreview.users.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {quotePreview.storage > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>+ Extra Storage</span>
+                        <span>₹{quotePreview.storage.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {quotePreview.serverCost > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>+ Server Cost</span>
+                        <span>₹{quotePreview.serverCost.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {quotePreview.operationCost > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>+ Operation Cost</span>
+                        <span>₹{quotePreview.operationCost.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {quotePreview.discountAmt > 0 && (
+                      <div className="flex justify-between text-emerald-700">
+                        <span>− Discount</span>
+                        <span>−₹{quotePreview.discountAmt.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between text-slate-600">
+                      <span>
+                        + Tax{!quoteTaxTouched && quotePreview.taxPct > 0 ? ` (${quotePreview.taxPct}%)` : ''}
+                      </span>
+                      <span>₹{quotePreview.taxAmt.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="border-t border-slate-200 pt-2 flex justify-between font-bold text-slate-900 text-sm">
                       <span>Total Renewal</span>
                       <span className="text-[#6222cc]">
-                        {activeQuote?.total_amount !== undefined || activeQuote?.NetAmount !== undefined
-                          ? `₹${Number(activeQuote.total_amount ?? activeQuote.NetAmount).toLocaleString('en-IN')}`
-                          : selectedRenewal.amount}
+                        ₹{quotePreview.totalAmt.toLocaleString('en-IN')}
                       </span>
                     </div>
-                    {(activeQuote?.valid_until || activeQuote?.Valid_Until) && (
-                      <div className="text-xs text-slate-500">
-                        Valid until: {activeQuote.valid_until || activeQuote.Valid_Until}
-                      </div>
-                    )}
+                    <div className="text-[11px] text-slate-500">
+                      Valid until: <span className="font-mono">{activeQuote?.Valid_Until || quotePreview.validUntil}</span>
+                    </div>
                   </div>
 
                   {/* Generate Quote Form */}
@@ -1549,6 +1878,7 @@ export function SubscriptionRenewalsScreen() {
                           min={0}
                           value={quoteDiscount}
                           onChange={(e) => setQuoteDiscount(e.target.value)}
+                          placeholder="0"
                           className="h-9 text-xs"
                         />
                       </div>
@@ -1557,8 +1887,12 @@ export function SubscriptionRenewalsScreen() {
                         <Input
                           type="number"
                           min={0}
-                          value={quoteTax}
-                          onChange={(e) => setQuoteTax(e.target.value)}
+                          value={quoteTaxTouched ? quoteTax : (quotePreview.taxAmt > 0 ? String(quotePreview.taxAmt) : '')}
+                          onChange={(e) => {
+                            setQuoteTax(e.target.value);
+                            setQuoteTaxTouched(true);
+                          }}
+                          placeholder="Auto"
                           className="h-9 text-xs"
                         />
                       </div>
@@ -1591,6 +1925,18 @@ export function SubscriptionRenewalsScreen() {
                       />
                       <span>Email quote to billing contact</span>
                     </label>
+                    {quoteSendEmail && (
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-600 block">Recipient Email *</label>
+                        <Input
+                          type="email"
+                          value={quoteRecipientEmail}
+                          onChange={(e) => setQuoteRecipientEmail(e.target.value)}
+                          placeholder="customer@company.com"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    )}
                     <Button
                       type="button"
                       disabled={isGeneratingQuote}
@@ -1598,8 +1944,69 @@ export function SubscriptionRenewalsScreen() {
                       className="w-full h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold gap-1.5 cursor-pointer"
                     >
                       <FileText className="h-3.5 w-3.5" />
-                      {isGeneratingQuote ? 'Generating Quote...' : 'Generate Quote'}
+                      {isGeneratingQuote ? 'Generating Quote...' : `Generate Quote (₹${quotePreview.totalAmt.toLocaleString('en-IN')})`}
                     </Button>
+                  </div>
+
+                  {/* Real-Time Saved Quote History */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-800 text-xs">
+                        Quote History ({quoteHistory.length})
+                      </span>
+                      {(isDetailLoading || isDetailFetching) && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
+                      )}
+                    </div>
+                    {quoteHistory.length === 0 ? (
+                      <div className="py-4 px-3 rounded-xl bg-slate-50 border border-slate-200/70 text-center text-xs text-slate-500">
+                        No quotes generated yet for {selectedRenewal.subscriptionNo}.
+                      </div>
+                    ) : (
+                      <div className="max-h-48 overflow-y-auto space-y-2 pr-0.5">
+                        {quoteHistory.map((q: any, idx: number) => (
+                          <div
+                            key={q.id ?? idx}
+                            className="p-3 rounded-xl border border-slate-200/70 bg-slate-50 space-y-1.5 text-xs"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-[#6222cc]">{q.Quote_No}</span>
+                              <span
+                                className={cn(
+                                  'px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize',
+                                  q.Status === 'sent'
+                                    ? 'bg-emerald-50 text-emerald-700'
+                                    : 'bg-purple-100 text-[#6222cc]'
+                                )}
+                              >
+                                {q.Status || 'generated'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-900">
+                                ₹{Number(q.NetAmount ?? 0).toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {q.Date ? String(q.Date).slice(0, 10) : '—'}
+                                {q.Valid_Until ? ` · exp ${q.Valid_Until}` : ''}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between pt-1">
+                              <span className="text-[10px] text-slate-500">
+                                {q.Email_Sent ? 'Emailed to customer' : 'Saved (not emailed)'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openRenewModal(selectedRenewal)}
+                                className="text-[11px] font-semibold text-[#6222cc] hover:underline cursor-pointer"
+                              >
+                                Proceed to Renew →
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <Button
@@ -1627,12 +2034,20 @@ export function SubscriptionRenewalsScreen() {
                     </span>
                   </div>
 
-                  {/* Record Renewal Payment Form */}
+                  {/* Record Renewal Payment Form (Temporary Manual Paid Flow) */}
                   <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
-                    <div className="font-semibold text-slate-900 text-sm flex items-center gap-1.5">
-                      <CreditCard className="h-4 w-4 text-[#6222cc]" />
-                      Record Renewal Payment
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold text-slate-900 text-sm flex items-center gap-1.5">
+                        <CreditCard className="h-4 w-4 text-[#6222cc]" />
+                        Mark Renewal as Paid
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold">
+                        Temp / Manual
+                      </span>
                     </div>
+                    <p className="text-[11px] text-slate-500 -mt-1.5">
+                      Payment gateway integration is on hold. Recording here marks the renewal as Paid and activates the next subscription period.
+                    </p>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div className="space-y-1">
                         <label className="text-xs font-medium text-slate-600 block">Amount (₹) *</label>
@@ -1693,10 +2108,10 @@ export function SubscriptionRenewalsScreen() {
                       type="button"
                       disabled={isRecordingPayment}
                       onClick={handleRecordPayment}
-                      className="w-full h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold gap-1.5 cursor-pointer"
+                      className="w-full h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold gap-1.5 cursor-pointer"
                     >
-                      <CreditCard className="h-3.5 w-3.5" />
-                      {isRecordingPayment ? 'Recording...' : 'Record Payment'}
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {isRecordingPayment ? 'Completing Renewal...' : 'Mark as Paid & Complete Renewal'}
                     </Button>
                   </div>
 
@@ -1788,6 +2203,34 @@ export function SubscriptionRenewalsScreen() {
                     </div>
 
                     <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-600 block">Reminder Type</label>
+                      <select
+                        value={reminderType}
+                        onChange={(e) => setReminderType(e.target.value)}
+                        className="w-full h-9 px-2.5 bg-white border border-slate-200 rounded-md text-xs text-slate-800"
+                      >
+                        {REMINDER_TYPE_OPTIONS.map((rt) => (
+                          <option key={rt.value} value={rt.value}>
+                            {rt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {reminderChannel !== 'in_app' && (
+                      <div className="space-y-1">
+                        <label className="text-xs font-medium text-slate-600 block">Recipient Email</label>
+                        <Input
+                          type="email"
+                          value={reminderRecipientEmail}
+                          onChange={(e) => setReminderRecipientEmail(e.target.value)}
+                          placeholder="customer@company.com"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-600 block">Subject</label>
                       <Input
                         value={reminderSubject}
@@ -1799,11 +2242,12 @@ export function SubscriptionRenewalsScreen() {
 
                     <div className="space-y-1">
                       <label className="text-xs font-medium text-slate-600 block">Message</label>
-                      <Input
+                      <textarea
+                        rows={4}
                         value={reminderMessage}
                         onChange={(e) => setReminderMessage(e.target.value)}
                         placeholder="Optional message for the customer"
-                        className="h-9 text-xs"
+                        className="w-full min-h-[96px] rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#6222cc] resize-y"
                       />
                     </div>
 
@@ -1824,9 +2268,12 @@ export function SubscriptionRenewalsScreen() {
                       <span className="font-semibold text-slate-800 text-xs">
                         Reminder History ({reminderLogs.length})
                       </span>
-                      {(isDetailLoading || isDetailFetching) && (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
-                      )}
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] text-slate-400">Milestones: 30d, 15d, 7d, 3d, 1d</span>
+                        {(isDetailLoading || isDetailFetching) && (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
+                        )}
+                      </div>
                     </div>
                     {reminderLogs.length === 0 ? (
                       <div className="py-5 px-3 rounded-xl bg-slate-50 border border-slate-200/70 text-center text-xs text-slate-500">
@@ -1835,25 +2282,25 @@ export function SubscriptionRenewalsScreen() {
                     ) : (
                       <div className="max-h-56 overflow-y-auto space-y-2 pr-0.5">
                         {reminderLogs.map((log: any, idx: number) => {
-                          const sourceStr = String(
-                            log.source || log.trigger_type || log.reminder_type || ''
+                          const rType = String(
+                            log.Reminder_Type || log.reminder_type || log.trigger_type || 'manual'
                           ).toLowerCase();
-                          const isAuto =
-                            Boolean(log.is_automated) ||
-                            sourceStr.includes('celery') ||
-                            sourceStr.includes('auto') ||
-                            sourceStr.includes('scheduled') ||
-                            (log.days_before !== undefined && log.days_before !== null);
-                          const channel = String(log.channel || log.Channel || 'email');
-                          const statusText = String(log.status || log.Status || 'sent');
+                          const rTypeLabelMap: Record<string, string> = {
+                            manual: 'Manual',
+                            '30_days': '30d Before',
+                            '15_days': '15d Before',
+                            '7_days': '7d Before',
+                            '3_days': '3d Before',
+                            '1_day': '1d Before',
+                            overdue: 'Overdue',
+                          };
+                          const rTypeLabel = rTypeLabelMap[rType] || rType.replace(/_/g, ' ');
+                          const isAuto = rType !== 'manual';
+                          const channel = String(log.Channel || log.channel || 'email');
+                          const recipient = String(log.Recipient_Email || log.recipient_email || '');
+                          const statusText = String(log.Status || log.status || 'sent');
                           const timestamp =
-                            log.sent_at || log.created_at || log.Created_Date || log.timestamp || '';
-                          const daysBadge =
-                            log.days_before !== undefined && log.days_before !== null
-                              ? Number(log.days_before) < 0
-                                ? `${Math.abs(Number(log.days_before))}d overdue`
-                                : `${log.days_before}d before`
-                              : null;
+                            log.Sent_At || log.sent_at || log.created_at || log.Created_Date || log.timestamp || '';
 
                           return (
                             <div
@@ -1863,7 +2310,7 @@ export function SubscriptionRenewalsScreen() {
                               <div className="flex items-center justify-between gap-2">
                                 <span
                                   className={cn(
-                                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold',
+                                    'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize',
                                     isAuto
                                       ? 'bg-purple-100 text-[#6222cc]'
                                       : 'bg-blue-50 text-blue-700'
@@ -1874,10 +2321,17 @@ export function SubscriptionRenewalsScreen() {
                                   ) : (
                                     <User className="h-3 w-3" />
                                   )}
-                                  {isAuto ? 'Scheduled' : 'Manual'}
-                                  {daysBadge ? ` • ${daysBadge}` : ''}
+                                  {rTypeLabel}
                                 </span>
-                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold capitalize">
+                                <span
+                                  className={cn(
+                                    'px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize',
+                                    statusText.toLowerCase() === 'sent' && 'bg-emerald-50 text-emerald-700',
+                                    statusText.toLowerCase() === 'partial' && 'bg-amber-50 text-amber-700',
+                                    statusText.toLowerCase() === 'failed' && 'bg-rose-50 text-rose-700',
+                                    !['sent', 'partial', 'failed'].includes(statusText.toLowerCase()) && 'bg-slate-100 text-slate-700'
+                                  )}
+                                >
                                   {statusText}
                                 </span>
                               </div>
@@ -1886,9 +2340,17 @@ export function SubscriptionRenewalsScreen() {
                                   {log.subject || log.Subject || log.message || log.Message}
                                 </div>
                               )}
-                              <div className="flex items-center justify-between text-[11px] text-slate-500">
-                                <span className="uppercase font-medium">{channel}</span>
-                                <span>{timestamp ? String(timestamp).slice(0, 19).replace('T', ' ') : '—'}</span>
+                              {(log.Error_Message || log.error_message) && (
+                                <div className="text-[11px] text-amber-700 bg-amber-50/80 border border-amber-200/70 rounded px-2 py-1">
+                                  {log.Error_Message || log.error_message}
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between text-[11px] text-slate-500 gap-2">
+                                <span className="truncate">
+                                  <span className="uppercase font-medium">{channel}</span>
+                                  {recipient ? ` · ${recipient}` : ''}
+                                </span>
+                                <span className="shrink-0">{timestamp ? String(timestamp).slice(0, 19).replace('T', ' ') : '—'}</span>
                               </div>
                             </div>
                           );
@@ -2002,81 +2464,361 @@ export function SubscriptionRenewalsScreen() {
         </DialogContent>
       </Dialog>
 
-      {/* PROCESS / SCHEDULE RENEWAL DIALOG (RenewalProcess / ScheduleSubscriptionRenewal) */}
-      <Dialog open={Boolean(renewModalItem)} onOpenChange={(open) => !open && setRenewModalItem(null)}>
+      {/* PROCESS / SCHEDULE RENEWAL DIALOG (Step 1: Review -> Step 2: Dummy Mark as Paid -> Step 3: Done) */}
+      <Dialog
+        open={Boolean(renewModalItem)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRenewModalItem(null);
+            setRenewStep('review');
+            setRenewCompletedResult(null);
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Process Subscription Renewal</DialogTitle>
-            <DialogDescription>
-              {renewModalItem
-                ? `${renewModalItem.subscriptionNo} — ${renewModalItem.tenantName} (${renewModalItem.amount})`
-                : ''}
-            </DialogDescription>
-          </DialogHeader>
+          {(() => {
+            const calcMatches =
+              renewModalItem &&
+              renewalDetail?.subscription?.id &&
+              String(renewalDetail.subscription.id) === renewModalItem.id;
+            const calc = calcMatches ? renewalDetail?.calculation : null;
+            const displayPayable = Number(calc?.net_amount ?? renewModalItem?.amountValue ?? 0);
 
-          <div className="space-y-3 py-2 text-xs">
-            {renewModalItem && (
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 grid grid-cols-2 gap-2">
-                <div>
-                  <span className="text-[10px] text-slate-400 block">Plan / Cycle</span>
-                  <span className="font-semibold text-slate-800">
-                    {renewModalItem.plan} ({renewModalItem.cycle})
-                  </span>
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2">
+                    <span>
+                      {renewStep === 'review'
+                        ? 'Manual Renewal — Review'
+                        : renewStep === 'payment'
+                          ? 'Temporary Payment Confirmation'
+                          : 'Renewal Completed'}
+                    </span>
+                    {renewStep === 'payment' && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-semibold border border-amber-200">
+                        Dummy / Paid
+                      </span>
+                    )}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {renewModalItem
+                      ? `${renewModalItem.subscriptionNo} — ${renewModalItem.tenantName}`
+                      : ''}
+                  </DialogDescription>
+                </DialogHeader>
+
+                {/* Stepper indicator */}
+                <div className="flex items-center gap-2 text-[11px] font-semibold pt-0.5">
+                  {[
+                    { id: 'review', label: '1. Review' },
+                    { id: 'payment', label: '2. Mark Paid' },
+                    { id: 'completed', label: '3. Done' },
+                  ].map((s, idx) => {
+                    const order = ['review', 'payment', 'completed'];
+                    const activeIdx = order.indexOf(renewStep);
+                    const done = idx < activeIdx;
+                    const active = idx === activeIdx;
+                    return (
+                      <React.Fragment key={s.id}>
+                        <span
+                          className={cn(
+                            'px-2 py-0.5 rounded-full',
+                            active && 'bg-[#6222cc] text-white',
+                            done && 'bg-emerald-100 text-emerald-700',
+                            !active && !done && 'bg-slate-100 text-slate-500'
+                          )}
+                        >
+                          {s.label}
+                        </span>
+                        {idx < 2 && <span className="text-slate-300">→</span>}
+                      </React.Fragment>
+                    );
+                  })}
                 </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block">Current Expiry</span>
-                  <span className="font-semibold text-slate-800">{renewModalItem.expiryDate}</span>
-                </div>
-              </div>
-            )}
 
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Payment Mode</label>
-              <select
-                value={renewPaymentMode}
-                onChange={(e) => setRenewPaymentMode(e.target.value)}
-                className="w-full h-8 px-2.5 bg-white border border-slate-200 rounded-md text-xs text-slate-700"
-              >
-                {PAYMENT_MODE_OPTIONS.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {mode}
-                  </option>
-                ))}
-              </select>
-            </div>
+                {/* STEP 1: REVIEW SUMMARY & BREAKDOWN */}
+                {renewStep === 'review' && renewModalItem && (
+                  <div className="space-y-3 py-2 text-xs">
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70 grid grid-cols-2 gap-2.5">
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Plan / Cycle</span>
+                        <span className="font-semibold text-slate-800">
+                          {calc?.target_plan_name || renewModalItem.plan} ({calc?.billing_cycle || renewModalItem.cycle})
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 block">Current Renewal Date</span>
+                        <span className="font-semibold text-slate-800">{renewModalItem.expiryDate}</span>
+                      </div>
+                      {calc?.proposed_start_date && (
+                        <>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">New Start Date</span>
+                            <span className="font-mono font-semibold text-slate-800">
+                              {calc.proposed_start_date}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 block">New End Date</span>
+                            <span className="font-mono font-semibold text-slate-800">
+                              {calc.proposed_end_date || '—'}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
 
-            <div className="space-y-1">
-              <label className="font-semibold text-slate-700">Remarks (Optional)</label>
-              <Input
-                value={renewRemarks}
-                onChange={(e) => setRenewRemarks(e.target.value)}
-                placeholder="Manual renewal notes or payment reference..."
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
+                    <div className="p-3 rounded-lg border border-slate-200/80 bg-white space-y-1.5">
+                      <div className="text-[11px] font-bold text-slate-700 pb-1 border-b border-slate-100">
+                        Renewal Amount Breakdown
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Plan Base</span>
+                        <span>₹{Number(calc?.plan_base_amount ?? renewModalItem.amountValue).toLocaleString('en-IN')}</span>
+                      </div>
+                      {Number(calc?.addons_amount ?? 0) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>+ Add-ons</span>
+                          <span>₹{Number(calc.addons_amount).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {Number(calc?.users_amount ?? 0) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>+ Extra Users</span>
+                          <span>₹{Number(calc.users_amount).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {Number(calc?.storage_amount ?? 0) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>+ Extra Storage</span>
+                          <span>₹{Number(calc.storage_amount).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {Number(calc?.server_cost ?? 0) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>+ Server Cost</span>
+                          <span>₹{Number(calc.server_cost).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {Number(calc?.operation_cost ?? 0) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>+ Operation Cost</span>
+                          <span>₹{Number(calc.operation_cost).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {Number(calc?.discount_amount ?? 0) > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>− Discount</span>
+                          <span>−₹{Number(calc.discount_amount).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {Number(calc?.tax_amount ?? 0) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>+ Tax ({calc?.tax_percentage ?? 0}%)</span>
+                          <span>₹{Number(calc.tax_amount).toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between font-bold text-slate-900 pt-1.5 border-t border-slate-200">
+                        <span>Total Payable</span>
+                        <span className="text-[#6222cc] text-sm">
+                          ₹{displayPayable.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-          <DialogFooter className="flex-col sm:flex-row gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSchedulingRenewal || isProcessingRenewal || !renewModalItem}
-              onClick={() => renewModalItem && handleScheduleRenewal(renewModalItem)}
-              className="text-xs h-8 gap-1 cursor-pointer"
-            >
-              <CalendarCheck className="h-3.5 w-3.5 text-[#6222cc]" />
-              {isSchedulingRenewal ? 'Scheduling...' : 'Schedule for Expiry Date'}
-            </Button>
-            <Button
-              type="button"
-              disabled={isProcessingRenewal || isSchedulingRenewal}
-              onClick={handleConfirmRenewNow}
-              className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8 gap-1 cursor-pointer"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', isProcessingRenewal && 'animate-spin')} />
-              {isProcessingRenewal ? 'Renewing...' : `Renew Now (${renewModalItem?.amount ?? ''})`}
-            </Button>
-          </DialogFooter>
+                {/* STEP 2: TEMPORARY PAYMENT CONFIRMATION (DUMMY MARK AS PAID) */}
+                {renewStep === 'payment' && renewModalItem && (
+                  <div className="space-y-3 py-2 text-xs">
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                      <strong>Temporary manual flow:</strong> Payment gateway integration is currently on hold. Confirm below to mark this renewal as <strong>Paid</strong> and activate the next subscription period.
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="font-semibold text-slate-700">Amount Paid (₹) *</label>
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={renewPaidAmount}
+                          onChange={(e) => setRenewPaidAmount(e.target.value)}
+                          className="h-8 text-xs font-bold"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-semibold text-slate-700">Payment Mode *</label>
+                        <select
+                          value={renewPaymentMode}
+                          onChange={(e) => setRenewPaymentMode(e.target.value)}
+                          className="w-full h-8 px-2.5 bg-white border border-slate-200 rounded-md text-xs text-slate-700"
+                        >
+                          {PAYMENT_MODE_OPTIONS.map((mode) => (
+                            <option key={mode} value={mode}>
+                              {mode}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="font-semibold text-slate-700">Reference / TXN No.</label>
+                        <Input
+                          value={renewTxnNo}
+                          onChange={(e) => setRenewTxnNo(e.target.value)}
+                          placeholder="DEMO-PAY-..."
+                          className="h-8 text-xs font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-semibold text-slate-700">Payment Date</label>
+                        <Input
+                          type="date"
+                          value={renewPayDate}
+                          onChange={(e) => setRenewPayDate(e.target.value)}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-semibold text-slate-700">Remarks (Optional)</label>
+                      <Input
+                        value={renewRemarks}
+                        onChange={(e) => setRenewRemarks(e.target.value)}
+                        placeholder="Manual renewal notes..."
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 3: COMPLETED CONFIRMATION */}
+                {renewStep === 'completed' && renewCompletedResult && (
+                  <div className="space-y-3 py-2 text-xs">
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5">
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                      <div>
+                        <div className="font-bold text-emerald-900 text-sm">
+                          Payment Marked as Paid!
+                        </div>
+                        <div className="text-emerald-800 mt-0.5">
+                          {renewCompletedResult.oldSubNo} has been renewed to{' '}
+                          <span className="font-mono font-bold">{renewCompletedResult.newSubNo || 'new subscription'}</span>.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/70 space-y-1.5">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">New Subscription</span>
+                        <span className="font-mono font-bold text-[#6222cc]">
+                          {renewCompletedResult.newSubNo || '—'}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Invoice No.</span>
+                        <span className="font-mono font-semibold text-slate-800">
+                          {renewCompletedResult.invoiceNo || '—'} (Paid)
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Payment Ref</span>
+                        <span className="font-mono font-semibold text-slate-800">
+                          {renewCompletedResult.txRef}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Amount Paid</span>
+                        <span className="font-bold text-emerald-700">
+                          ₹{Number(renewCompletedResult.amountPaid || 0).toLocaleString('en-IN')} ({renewCompletedResult.paymentMode})
+                        </span>
+                      </div>
+                      {renewCompletedResult.startDate && (
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">New Validity</span>
+                          <span className="font-mono font-semibold text-slate-800">
+                            {renewCompletedResult.startDate} → {renewCompletedResult.endDate || '—'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <DialogFooter className="flex-col sm:flex-row gap-2">
+                  {renewStep === 'review' && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isSchedulingRenewal || isProcessingRenewal || !renewModalItem}
+                        onClick={() => renewModalItem && handleScheduleRenewal(renewModalItem)}
+                        className="text-xs h-8 gap-1 cursor-pointer"
+                      >
+                        <CalendarCheck className="h-3.5 w-3.5 text-[#6222cc]" />
+                        {isSchedulingRenewal ? 'Scheduling...' : 'Schedule for Expiry Date'}
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setRenewPaidAmount(String(displayPayable));
+                          setRenewStep('payment');
+                        }}
+                        className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8 gap-1 cursor-pointer"
+                      >
+                        Proceed to Payment →
+                      </Button>
+                    </>
+                  )}
+                  {renewStep === 'payment' && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isProcessingRenewal}
+                        onClick={() => setRenewStep('review')}
+                        className="text-xs h-8 cursor-pointer"
+                      >
+                        ← Back
+                      </Button>
+                      <Button
+                        type="button"
+                        disabled={isProcessingRenewal}
+                        onClick={handleConfirmRenewNow}
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8 gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {isProcessingRenewal
+                          ? 'Processing...'
+                          : `Mark as Paid & Complete (₹${Number(renewPaidAmount || 0).toLocaleString('en-IN')})`}
+                      </Button>
+                    </>
+                  )}
+                  {renewStep === 'completed' && (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        if (renewCompletedResult?.newSubId) {
+                          setSelectedRenewalId(renewCompletedResult.newSubId);
+                        }
+                        setRenewModalItem(null);
+                        setRenewStep('review');
+                        setRenewCompletedResult(null);
+                      }}
+                      className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8 cursor-pointer"
+                    >
+                      Done &amp; View New Subscription
+                    </Button>
+                  )}
+                </DialogFooter>
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 

@@ -16,6 +16,7 @@ import {
   User,
   Building2,
   FileText,
+  History,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -92,6 +93,8 @@ export const TICKET_STATUS_OPTIONS = [
   'Pending',
   'Testing',
   'Fixed',
+  'Closed',
+  'Escalated',
   'Reopen',
 ] as const;
 
@@ -119,6 +122,8 @@ interface Props {
   onSave: (e: React.FormEvent) => void;
   onClose: () => void;
   onSwitchToEdit: (ticket: TicketManagementRecord) => void;
+  onOpenHistory?: (ticket: TicketManagementRecord) => void;
+  hideEditButton?: boolean;
   getPriorityBadgeClass: (priority: string) => string;
   getStatusBadgeClass: (status: string) => string;
 }
@@ -156,6 +161,8 @@ export function CustomerSupportSidePanel({
   onSave,
   onClose,
   onSwitchToEdit,
+  onOpenHistory,
+  hideEditButton = false,
   getPriorityBadgeClass,
   getStatusBadgeClass,
 }: Props) {
@@ -413,6 +420,7 @@ export function CustomerSupportSidePanel({
               <p className="text-slate-500">Team</p>
               <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
                 {ticket.Team || '—'}
+                {ticket.Workflow_Name ? ` (${ticket.Workflow_Name})` : ''}
               </p>
             </div>
             <div>
@@ -425,10 +433,12 @@ export function CustomerSupportSidePanel({
             </div>
             <div>
               <p className="text-slate-500 flex items-center gap-1">
-                <Calendar className="h-3 w-3" /> Due Date
+                <Calendar className="h-3 w-3" /> SLA / Due Date
               </p>
               <p className="font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                {ticket.Due_Date || '—'}
+                {ticket.SLA_Due_Date
+                  ? formatDisplayDateTime(ticket.SLA_Due_Date)
+                  : ticket.Due_Date || '—'}
               </p>
             </div>
             <div>
@@ -520,7 +530,18 @@ export function CustomerSupportSidePanel({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
+            {onOpenHistory && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenHistory(ticket)}
+                className="text-xs h-9 gap-1.5 border-[#6222cc]/40 text-[#6222cc] hover:bg-purple-50 cursor-pointer mr-auto"
+              >
+                <History className="h-3.5 w-3.5" />
+                Assignment History
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -529,14 +550,16 @@ export function CustomerSupportSidePanel({
             >
               Close
             </Button>
-            <Button
-              type="button"
-              onClick={() => onSwitchToEdit(ticket)}
-              className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 gap-1.5 cursor-pointer"
-            >
-              <SquarePen className="h-3.5 w-3.5" />
-              Edit Ticket
-            </Button>
+            {!hideEditButton && (
+              <Button
+                type="button"
+                onClick={() => onSwitchToEdit(ticket)}
+                className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 gap-1.5 cursor-pointer"
+              >
+                <SquarePen className="h-3.5 w-3.5" />
+                Edit Ticket
+              </Button>
+            )}
           </div>
         </div>
       </div>

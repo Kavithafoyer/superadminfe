@@ -3162,7 +3162,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "POST",
         body: payload,
       }),
-      invalidatesTags: ["Subscriptions"],
+      invalidatesTags: ["Subscriptions", "SubscriptionCoupons"],
     }),
     updateSubscription: builder.mutation<any, Partial<SubscriptionRecord>>({
       query: (payload) => ({
@@ -3170,7 +3170,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: "PUT",
         body: payload,
       }),
-      invalidatesTags: ["Subscriptions"],
+      invalidatesTags: ["Subscriptions", "SubscriptionCoupons"],
     }),
     deleteSubscription: builder.mutation<any, { id: string | number }>({
       query: ({ id }) => ({
@@ -3284,6 +3284,64 @@ export const superAdminApi = baseApi.injectEndpoints({
         return Array.isArray(raw) ? raw : [];
       },
       providesTags: ["SubscriptionCoupons"],
+    }),
+    getApplicableSubscriptionCoupons: builder.query<
+      {
+        status: boolean;
+        check_date: string;
+        applicable_coupons: any[];
+        best_coupon: any | null;
+        selected_validation: { valid: boolean; reason: string | null; coupon: any } | null;
+      },
+      {
+        Plan_Id?: number;
+        Product_Id?: number;
+        Customer_Id?: number;
+        Organization_Id?: number;
+        Start_Date?: string;
+        Subtotal?: number;
+        Coupon_Code?: string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionCouponApplicable/",
+        method: "POST",
+        body,
+      }),
+      providesTags: ["SubscriptionCoupons"],
+    }),
+    getSubscriptionTaxResolve: builder.query<
+      {
+        status: boolean;
+        check_date: string;
+        found: boolean;
+        source: "tax_mapping" | "plan_fallback" | "none";
+        tax_percentage: number;
+        tax_amount: number;
+        tax_name: string | null;
+        tax_code: string | null;
+        tax_type: string | null;
+        calculation_method: string;
+        rule_name: string | null;
+        mapping_name: string | null;
+        mapping_type: string | null;
+        effective_from: string | null;
+        effective_to: string | null;
+        exemption: string | null;
+      },
+      {
+        Plan_Id?: number;
+        Product_Id?: number;
+        Customer_Id?: number;
+        Start_Date?: string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionTaxResolve/",
+        method: "POST",
+        body,
+      }),
+      providesTags: ["Subscriptions"],
     }),
     filterSubscriptionCoupon: builder.query<any, Record<string, any>>({
       query: (body) => ({
@@ -5898,6 +5956,31 @@ export const superAdminApi = baseApi.injectEndpoints({
     // =========================================================================
     // Subscription Renewal Workflow Endpoints
     // =========================================================================
+    filterRenewals: builder.query<
+      { count: number; page: number; page_size: number; results: any[] },
+      Record<string, any> | void
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalFilter/",
+        method: "POST",
+        body: body || {},
+      }),
+      providesTags: ["Subscriptions", "RenewalDues"],
+    }),
+    getRenewalKPI: builder.query<any, Record<string, any> | void>({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === "object") {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== "")
+              qs.set(k, String(v));
+          });
+        }
+        const s = qs.toString();
+        return s ? `superadmin/RenewalKPI/?${s}` : "superadmin/RenewalKPI/";
+      },
+      providesTags: ["Subscriptions", "RenewalDues"],
+    }),
     getRenewalDetail: builder.query<any, { id: number | string }>({
       query: ({ id }) => `superadmin/RenewalDetail/${id}/`,
       transformResponse: (res: any) => res?.Data ?? res?.data ?? res,
@@ -6124,6 +6207,8 @@ export const {
   useGetSubscriptionCouponPaginatedQuery,
   useSearchSubscriptionCouponQuery,
   useGetSubscriptionCouponListWithoutPaginationQuery,
+  useGetApplicableSubscriptionCouponsQuery,
+  useGetSubscriptionTaxResolveQuery,
   useFilterSubscriptionCouponQuery,
   useGetSubscriptionCouponRedemptionPaginatedQuery,
   useGetSubscriptionCouponRedemptionListWithoutPaginationQuery,
@@ -6323,6 +6408,8 @@ export const {
   useFilterSubscriptionLifecycleQuery,
   useGetSubscriptionLifecycleKPIQuery,
   useGetSubscriptionLifecycleDetailQuery,
+  useFilterRenewalsQuery,
+  useGetRenewalKPIQuery,
   useGetRenewalDetailQuery,
   useProcessRenewalMutation,
   useScheduleSubscriptionRenewalMutation,
@@ -6604,6 +6691,15 @@ export const downloadSubscriptionLifecycleExportCsv = (
     endpoint: "SubscriptionLifecycleExport/",
     query: params,
     defaultFilename: `subscription_lifecycle_export_${new Date().toISOString().split("T")[0]}.csv`,
+  });
+
+export const downloadRenewalExportCsv = (
+  params?: Record<string, any>,
+): Promise<boolean> =>
+  downloadSuperAdminExportCsv({
+    endpoint: "RenewalExport/",
+    query: params,
+    defaultFilename: `subscription_renewals_export_${new Date().toISOString().split("T")[0]}.csv`,
   });
 
 // Re-export Add-on Price Template API hooks and types

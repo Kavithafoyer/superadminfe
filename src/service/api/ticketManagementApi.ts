@@ -19,6 +19,8 @@ export type TicketManagementStatus =
   | 'Pending'
   | 'Testing'
   | 'Fixed'
+  | 'Closed'
+  | 'Escalated'
   | 'Reopen'
   | string;
 
@@ -71,6 +73,16 @@ export interface TicketManagementRecord {
   Assigned_Person?: string | null;
   Assigned_To?: number | ExpandedUserRef | null;
   Backup_Assigned_To?: number | ExpandedUserRef | null;
+  Current_WorkflowStep?: number | Record<string, any> | null;
+  Workflow_Id?: number | null;
+  Workflow_Name?: string | null;
+  Team_Id?: number | null;
+  Team_Lead?: number | Record<string, any> | null;
+  Allocated_Date?: string | null;
+  WorkflowStep_Entered_Date?: string | null;
+  Last_Activity_Date?: string | null;
+  SLA_Due_Date?: string | null;
+  Assigned_History?: Record<string, any> | null;
   Created_By?: number | ExpandedUserRef | null;
   Updated_By?: number | ExpandedUserRef | null;
   Partner_Id?: number | Record<string, any> | null;
@@ -222,6 +234,8 @@ export interface TicketUserOption {
   name: string;
   username?: string;
   email?: string;
+  is_active?: boolean;
+  organizationId?: number | null;
 }
 
 export interface TicketAccountOption {
@@ -706,6 +720,10 @@ export const ticketManagementApi = baseApi.injectEndpoints({
               name: fullName,
               username: u.username,
               email: u.email,
+              ...(typeof u.is_active === 'boolean' ? { is_active: u.is_active } : {}),
+              ...(u.Organization_Id !== undefined && u.Organization_Id !== null
+                ? { organizationId: resolveFkId(u.Organization_Id) }
+                : {}),
             };
           })
           .filter(Boolean) as TicketUserOption[];
