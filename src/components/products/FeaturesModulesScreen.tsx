@@ -31,6 +31,13 @@ function moduleFeaturesHref(productId: number, moduleId?: number, create = false
     + (moduleId ? '&module=' + moduleId : '') + (create ? '&mode=add' : '');
 }
 
+function toId(value: unknown): number | undefined {
+  if (value == null || value === '') return undefined;
+  const raw = typeof value === 'object' && 'id' in value ? (value as { id?: unknown }).id : value;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : undefined;
+}
+
 const blank: Draft = { name: '', description: '', active: true };
 const outline = 'border-[#d9d7f7] bg-[#f4f2ff] text-[#16105c] hover:bg-[#ece7ff]';
 const control = 'h-9 w-full rounded-md border border-[#d7def0] bg-[#fcfdff] px-3 text-sm text-[#101433]';
@@ -134,8 +141,8 @@ function Modules({ selection, showFeatures }: { selection: ProductWorkspaceSelec
   const featureQuery = useGetProductModulesQuery(showFeatures ? productId : skipToken);
   const [save] = useSaveProductModuleMutation();
   const [remove] = useDeleteProductModuleMutation();
-  const toRows = (data: typeof query.currentData) => data?.filter(row => row.Product_Id != null).map(row => ({
-    id: row.id, productId: row.Product_Id, name: row.Module_name ?? '', code: row.Module_Code, type: row.Module_Type ?? '',
+  const toRows = (data: typeof query.currentData) => data?.filter(row => toId(row.Product_Id) != null).map(row => ({
+    id: row.id, productId: toId(row.Product_Id), name: row.Module_name ?? '', code: row.Module_Code, type: row.Module_Type ?? '',
     description: row.Description ?? '', active: row.Is_active,
     featureCount: row.feature_count, editionCount: row.edition_count,
   }));
@@ -203,14 +210,15 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
   const requestedModule = useSearchParams().get('module');
   const [draft, setDraft] = useState<Draft | null>(initialCreate ? blank : null);
   const productLookups = useGetProductMasterLookupsQuery(
-    !isModule || !draft || draft.id || showFeatures ? skipToken : categoryId ? { Category_id: Number(categoryId) } : undefined,
+    !isModule || showFeatures ? skipToken : categoryId && !draft?.id ? { Category_id: Number(categoryId) } : undefined,
   );
   const availableProducts = productLookups.currentData ?? [];
   const canSaveModule = !!draft?.productId && (
     !!draft.id || (!productLookups.isFetching && !productLookups.isError && availableProducts.some(item => item.id === draft.productId))
   );
-  const editorProduct = products.currentData?.find(item => item.id === draft?.productId);
-  const editorCategory = categories.currentData?.find(item => item.id === editorProduct?.Category_id)?.Category_Name || editorProduct?.Category;
+  const editorProduct = availableProducts.find(item => item.id === draft?.productId) ?? products.currentData?.find(item => item.id === draft?.productId);
+  const editorCategoryId = editorProduct && 'Category_id' in editorProduct ? editorProduct.Category_id : undefined;
+  const editorCategory = categories.currentData?.find(item => item.id === editorCategoryId)?.Category_Name || (editorProduct && 'Category' in editorProduct ? editorProduct.Category : undefined);
   const [busy, setBusy] = useState(false);
   const [editorTab, setEditorTab] = useState<Tab>('details');
   const [featureEditor, setFeatureEditor] = useState<{ index?: number; value: FeatureDraft } | null>(null);
@@ -357,36 +365,43 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
   const form = draft && <form onSubmit={event => { event.preventDefault(); void saveDraft(); }}>
     {(!isModule || active === 'details') && <fieldset disabled={busy} className="space-y-3">
       {isModule && <div className="grid gap-3 sm:grid-cols-2">
-        {draft.id ? <>
-          <Field label="Product Category"><Input readOnly value={editorCategory || 'No category'} /></Field>
-          <Field label="Product"><Input readOnly value={editorProduct?.Product_Name || editorProduct?.Product_Code || `Product ${draft.productId}`} /></Field>
-        </> : <>
-          <Field label="Product Category">
-            <select className={control} value={categoryId} disabled={categories.isLoading} onChange={event => {
-              setCategoryId(event.target.value);
-              updateFeatureDraft({ editionIds: undefined });
-              setDraft({ ...draft, productId: undefined, features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })) });
-            }}>
+        <Field label="Product Category">
+          <select className={control} value={draft.id ? String(editorCategoryId ?? '') : categoryId} disabled={categories.isLoading || !!draft.id} onChange={event => {
+            setCategoryId(event.target.value);
+            updateFeatureDraft({ editionIds: undefined });
+            setDraft({ ...draft, productId: undefined, features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })) });
+          }}>
+            {draft.id ? (
+              !categories.currentData?.some(item => String(item.id) === String(editorCategoryId ?? '')) && (
+                <option value={String(editorCategoryId ?? '')}>{editorCategory || 'No category'}</option>
+              )
+            ) : (
               <option value="">{categories.isLoading ? 'Loading categories...' : 'All categories'}</option>
-              {categories.currentData?.map(item => <option key={item.id} value={item.id}>{item.Category_Name || item.Category_Code || item.id}</option>)}
-            </select>
-          </Field>
-          <Field label="Product">
-            <select className={control} required value={draft.productId ?? ''} disabled={productLookups.isFetching || productLookups.isError || !availableProducts.length}
-              onChange={event => {
-                updateFeatureDraft({ editionIds: undefined });
-                setDraft({
-                  ...draft, productId: Number(event.target.value) || undefined,
-                  features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })),
-                });
-              }}>
+            )}
+            {categories.currentData?.map(item => <option key={item.id} value={item.id}>{item.Category_Name || item.Category_Code || item.id}</option>)}
+          </select>
+        </Field>
+        <Field label="Product">
+          <select className={control} required value={draft.productId ?? ''} disabled={!!draft.id || productLookups.isFetching || productLookups.isError || !availableProducts.length}
+            onChange={event => {
+              updateFeatureDraft({ editionIds: undefined });
+              setDraft({
+                ...draft, productId: Number(event.target.value) || undefined,
+                features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })),
+              });
+            }}>
+            {draft.id ? (
+              !availableProducts.some(item => item.id === draft.productId) && (
+                <option value={draft.productId}>{editorProduct?.Product_Name || editorProduct?.Product_Code || `Product ${draft.productId}`}</option>
+              )
+            ) : (
               <option value="">{productLookups.isFetching ? 'Loading products...' : productLookups.isError ? 'Could not load products' : availableProducts.length ? 'Select product' : 'No products available'}</option>
-              {availableProducts.map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
-            </select>
-          </Field>
-          {categories.isError && <Button type="button" variant="outline" onClick={() => void categories.refetch()}>Retry loading categories</Button>}
-          {productLookups.isError && <Button type="button" variant="outline" onClick={() => void productLookups.refetch()}>Retry loading products</Button>}
-        </>}
+            )}
+            {availableProducts.map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
+          </select>
+        </Field>
+        {!draft.id && categories.isError && <Button type="button" variant="outline" onClick={() => void categories.refetch()}>Retry loading categories</Button>}
+        {!draft.id && productLookups.isError && <Button type="button" variant="outline" onClick={() => void productLookups.refetch()}>Retry loading products</Button>}
       </div>}
       <div className="grid items-end gap-3 sm:grid-cols-2">
         <Field label={label + ' Name *'}><Input className={control} required maxLength={250} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
@@ -503,7 +518,7 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
         {isModule && <select aria-label="Filter by product" className="h-9 w-36 sm:w-44 shrink-0 rounded-md border border-input bg-background px-2 text-sm" value={filterProduct ?? ''}
           onChange={event => { setFilterProduct?.(Number(event.target.value) || undefined); setPage(0); }}>
           <option value="">All Products</option>
-          {products.currentData?.map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
+          {(availableProducts.length ? availableProducts : products.currentData ?? []).map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
         </select>}
         <Button className={productPrimary + ' shrink-0 whitespace-nowrap'} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
       </div>
@@ -610,12 +625,13 @@ function ModuleFeatureTable({ productId, moduleId, busy, drafts, onAddDraft, onE
   onSavedEditionsChange: (featureId: number, ids: number[]) => void;
   mappingOnly?: boolean;
 }) {
-  const editions = useGetProductEditionsQuery(productId ?? skipToken);
+  const numericProductId = toId(productId);
+  const editions = useGetProductEditionsQuery(numericProductId ?? skipToken);
   const { data: statusOptions = [
     { label: 'Active', value: 'Active' },
     { label: 'Inactive', value: 'Inactive' },
   ] } = useGetStatusLookupQuery();
-  const features = useGetProductFeaturesQuery(moduleId && productId ? { Product_Id: productId, Module_Id: moduleId } : skipToken);
+  const features = useGetProductFeaturesQuery(moduleId && numericProductId ? { Product_Id: numericProductId, Module_Id: moduleId } : skipToken);
   const selectedEditionIds = mappingOnly && !moduleId ? new Set(drafts.flatMap(draft => draft.editionIds ?? [])) : undefined;
   const columns = (editions.currentData ?? []).filter(edition => !selectedEditionIds || selectedEditionIds.has(edition.id));
   const rows = features.currentData ?? [];

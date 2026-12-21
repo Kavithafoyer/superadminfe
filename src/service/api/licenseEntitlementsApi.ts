@@ -71,6 +71,15 @@ export interface LicenseMasterRecord {
 
 export type LicenseItem = LicenseMasterRecord;
 
+export interface NestedAssignmentPayload {
+  id?: number | string;
+  Assignee_Name: string;
+  Assignee_Email?: string;
+  Role_Name?: string;
+  Seats_Allocated: number;
+  Status?: string;
+}
+
 export interface CreateLicenseMasterPayload {
   Customer_Id: number | string;
   Product_Id: number | string;
@@ -89,6 +98,7 @@ export interface CreateLicenseMasterPayload {
   Organization_Id?: number;
   Created_By?: number;
   entitlements?: NestedEntitlementPayload[];
+  assignments?: NestedAssignmentPayload[];
   [key: string]: any;
 }
 
@@ -102,11 +112,14 @@ export interface UpdateLicenseMasterPayload {
   ProductEdition_id?: number | string;
   Entitled_Users?: number;
   Assigned_Users?: number;
+  Valid_From?: string;
   Valid_To?: string;
   Status?: LicenseStatus;
   Auto_Renew?: boolean;
   Notes?: string;
   Updated_By?: number;
+  entitlements?: NestedEntitlementPayload[];
+  assignments?: NestedAssignmentPayload[];
   [key: string]: any;
 }
 

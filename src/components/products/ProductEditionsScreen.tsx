@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { skipToken } from '@reduxjs/toolkit/query';
 import { useSearchParams } from 'next/navigation';
@@ -57,8 +57,12 @@ function EditionEditor({
   const [save, saving] = useSaveProductEditionMutation();
   const [remove, deleting] = useDeleteProductEditionMutation();
   const [draft, setEditing] = useState<Draft | null>(blank);
-  const [createProductId, setCreateProductId] = useState<number>();
+  const [createProductId, setCreateProductId] = useState<number | undefined>(product.id);
   const [categoryId, setCategoryId] = useState('');
+  useEffect(() => {
+    setFilterProduct(product.id);
+    setPaging(0);
+  }, [product.id, setFilterProduct, setPaging]);
   const categories = useGetEditionProductCategoriesQuery();
   const { data: statusOptions = [
     { label: 'Active', value: 'Active' },
@@ -96,12 +100,19 @@ function EditionEditor({
     setError('');
     try {
       const latest = await loadEdition({ id: row.id, Product_Id: row.Product_Id }).unwrap();
-      if (latest.Product_Id !== row.Product_Id || latest.Is_Deleted) {
+      const latestProductId = latest.Product_Id != null ? Number(latest.Product_Id) : row.Product_Id;
+      if (latestProductId !== Number(row.Product_Id) || latest.Is_Deleted) {
         setError('This edition is no longer available for this product.');
         void list.refetch();
         return;
       }
-      open(toDraft(latest));
+      open(toDraft({
+        ...latest,
+        Product_Id: latestProductId,
+        Category_id: latest.Category_id ?? row.Category_id,
+        Category_Name: latest.Category_Name ?? row.Category_Name,
+        product_name: latest.product_name ?? row.product_name,
+      }));
     } catch (failure) {
       setError(apiError(failure));
     }
@@ -113,9 +124,9 @@ function EditionEditor({
     setError('');
   }
 
-  function startCreate(value: Draft = blank) {
+  function startCreate(value: Draft = blank, targetProductId: number | undefined = filterProduct ?? product.id) {
     setCategoryId('');
-    setCreateProductId(undefined);
+    setCreateProductId(targetProductId);
     open(value);
   }
 
@@ -145,7 +156,13 @@ function EditionEditor({
         ...details, id: draft.id,
       }).unwrap();
       if (draft.id) {
-        open(toDraft(saved));
+        open(toDraft({
+          ...saved,
+          Product_Id: saved.Product_Id != null ? Number(saved.Product_Id) : editorProductId,
+          Category_id: saved.Category_id ?? draft.categoryId,
+          Category_Name: saved.Category_Name ?? draft.categoryName,
+          product_name: saved.product_name ?? draft.productName,
+        }));
         toast.success('Edition updated successfully.');
       } else {
         startCreate();
@@ -260,7 +277,7 @@ function EditionEditor({
                   <td className="p-2">{row.Description}</td><td className="p-2"><Status active={row.Is_Active} /></td>
                   <td className="p-2"><div className="flex">
                     <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Edit ' + row.Edition_Name} className="text-[#6222cc] hover:bg-purple-50" onClick={() => void edit(row)}><Pencil /></Button>
-                    <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Duplicate ' + row.Edition_Name} className="text-[#6222cc] hover:bg-purple-50" onClick={() => startCreate({ ...toDraft(row), id: undefined, productId: undefined, name: (row.Edition_Name ?? '') + ' (Copy)', code: '' })}><Copy /></Button>
+                    <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Duplicate ' + row.Edition_Name} className="text-[#6222cc] hover:bg-purple-50" onClick={() => startCreate({ ...toDraft(row), id: undefined, productId: undefined, name: (row.Edition_Name ?? '') + ' (Copy)', code: '' }, row.Product_Id)}><Copy /></Button>
                     <Button type="button" size="icon-sm" variant="ghost" disabled={busy} aria-label={'Delete ' + row.Edition_Name} className="text-destructive" onClick={() => void deleteEdition(row)}><Trash2 /></Button>
                   </div></td>
                 </tr>)}
@@ -280,41 +297,55 @@ function EditionEditor({
           <ProductTabs product={editorProduct} active="editions" />
         </div>
         <form className="space-y-4 border-t border-indigo-100 p-4" onSubmit={submit}>
-          {draft.id && <h3 className="text-lg font-bold">Edition Details - {draft.name}</h3>}
           <fieldset className="space-y-3" disabled={busy}>
-            {draft.id ? <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Product Category"><Input readOnly value={editCategory || 'No category'} /></Field>
-              <Field label="Product"><Input readOnly value={editorProduct?.Product_Name || draft.productName || editorProduct?.Product_Code || `Product ${draft.productId}`} /></Field>
-            </div> : <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Product Category">
-                <select className={field} disabled={categories.isLoading} value={categoryId} onChange={event => changeCategory(event.target.value)}>
-                  <option value="">{categories.isLoading ? 'Loading categories...' : 'All categories'}</option>
+                <select className={field} disabled={categories.isLoading || !!draft.id}
+                  value={draft.id ? String(editCategoryId ?? '') : categoryId}
+                  onChange={event => changeCategory(event.target.value)}>
+                  {draft.id ? (
+                    !categories.currentData?.some(item => String(item.id) === String(editCategoryId ?? '')) && (
+                      <option value={String(editCategoryId ?? '')}>{editCategory || 'No category'}</option>
+                    )
+                  ) : (
+                    <option value="">{categories.isLoading ? 'Loading categories...' : 'All categories'}</option>
+                  )}
                   {categories.currentData?.map(item => <option key={item.id} value={item.id}>
                     {item.Category_Name || item.Category_Code || `Category ${item.id}`}
                   </option>)}
                 </select>
               </Field>
               <Field label="Product">
-                <select className={field} required disabled={productLookups.isFetching || productLookups.isError || !createProducts.length} value={createProductId ?? ''}
+                <select className={field} required
+                  disabled={!!draft.id || productLookups.isFetching || productLookups.isError || !createProducts.length}
+                  value={draft.id ? String(draft.productId) : (createProductId ?? '')}
                   onChange={event => setCreateProductId(event.target.value ? Number(event.target.value) : undefined)}>
-                  <option value="">
-                    {productLookups.isFetching ? 'Loading products...' : productLookups.isError ? 'Could not load products' : createProducts.length ? 'Select product' : 'No products available'}
-                  </option>
+                  {draft.id ? (
+                    !createProducts.some(item => item.id === draft.productId) && (
+                      <option value={draft.productId}>
+                        {editorProduct?.Product_Name || draft.productName || editorProduct?.Product_Code || `Product ${draft.productId}`}
+                      </option>
+                    )
+                  ) : (
+                    <option value="">
+                      {productLookups.isFetching ? 'Loading products...' : productLookups.isError ? 'Could not load products' : createProducts.length ? 'Select product' : 'No products available'}
+                    </option>
+                  )}
                   {createProducts.map(item => <option key={item.id} value={item.id}>
                     {item.Product_Name || item.Product_Code || `Product ${item.id}`}{item.Product_Name && item.Product_Code ? ` (${item.Product_Code})` : ''}
                   </option>)}
                 </select>
               </Field>
-              {categories.isError && <p role="alert" className="text-xs text-destructive">Could not load categories. <button type="button" className="underline" onClick={() => void categories.refetch()}>Retry</button></p>}
-              {productLookups.isError && <p role="alert" className="text-xs text-destructive">Could not load products. <button type="button" className="underline" onClick={() => void productLookups.refetch()}>Retry</button></p>}
-            </div>}
+              {!draft.id && categories.isError && <p role="alert" className="text-xs text-destructive">Could not load categories. <button type="button" className="underline" onClick={() => void categories.refetch()}>Retry</button></p>}
+              {!draft.id && productLookups.isError && <p role="alert" className="text-xs text-destructive">Could not load products. <button type="button" className="underline" onClick={() => void productLookups.refetch()}>Retry</button></p>}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Edition Code"><Input required maxLength={100} value={draft.code} onChange={event => open({ ...draft, code: event.target.value })} /></Field>
               <Field label="Edition Name"><Input required maxLength={250} value={draft.name} onChange={event => open({ ...draft, name: event.target.value })} /></Field>
             </div>
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <Field label="Description"><Textarea rows={2} value={draft.description} onChange={event => open({ ...draft, description: event.target.value })} /></Field>
-              <Field label="Status"><select className={field} value={draft.active ? 'Active' : 'Inactive'} onChange={event => open({ ...draft, active: event.target.value === 'Active' })}>{statusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></Field>
+              <Field label="Status"><select className={field} value={draft.active ? (statusOptions.find(opt => opt.value.toLowerCase() === 'active' || opt.label.toLowerCase() === 'active')?.value ?? 'Active') : (statusOptions.find(opt => opt.value.toLowerCase() === 'inactive' || opt.label.toLowerCase() === 'inactive')?.value ?? 'Inactive')} onChange={event => open({ ...draft, active: event.target.value.toLowerCase() === 'active' })}>{statusOptions.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></Field>
             </div>
           </fieldset>
           <section className="space-y-2">
