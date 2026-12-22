@@ -78,7 +78,7 @@ export interface TicketManagementRecord {
   Workflow_Id?: number | null;
   Workflow_Name?: string | null;
   Team_Id?: number | null;
-  Team_Lead?: number | Record<string, any> | null;
+  Team_Lead?: number | ExpandedUserRef | null;
   Allocated_Date?: string | null;
   WorkflowStep_Entered_Date?: string | null;
   Last_Activity_Date?: string | null;
