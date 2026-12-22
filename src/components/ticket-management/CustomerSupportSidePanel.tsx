@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import {
   Headphones,
   X,
@@ -17,6 +18,11 @@ import {
   Building2,
   FileText,
   History,
+  UserPlus,
+  UserCog,
+  ArrowUpRight,
+  CheckCircle2,
+  Info,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -30,14 +36,18 @@ import {
   TicketUserOption,
   extractTicketFileName,
   fileToBase64Payload,
+  resolveFkId,
   resolveOrganizationDisplayName,
   resolveTicketFileUrl,
   resolveUserDisplayName,
 } from '@/service/api/ticketManagementApi';
+import { useGetTenantLifecycleListQuery } from '@/service/api/superAdminService';
+import { useGetTicketAssignmentHistoryQuery } from '@/service/api/ticketAssignmentApi';
 import { toast } from 'sonner';
 
 export interface CustomerTicketFormState {
   Organization_Id: string;
+  Tenant_Id: string;
   Product_Id: string;
   Product_Name: string;
   Partner_Id: string;
@@ -99,12 +109,17 @@ export const TICKET_STATUS_OPTIONS = [
 ] as const;
 
 export const TICKET_LEVEL_OPTIONS = ['L1', 'L2', 'L3'] as const;
+export const TICKET_IMPACT_OPTIONS = ['Multiple Users', 'Single User', 'Department', 'Organization-Wide', 'Critical', 'High', 'Medium', 'Low'] as const;
+export const TICKET_URGENCY_OPTIONS = ['Critical', 'High', 'Medium', 'Low'] as const;
 export const TICKET_IMPACT_URGENCY_OPTIONS = ['Critical', 'High', 'Medium', 'Low'] as const;
-export const TICKET_SOURCE_OPTIONS = ['Portal', 'Email', 'Phone', 'Chat', 'Internal'] as const;
+export const TICKET_SOURCE_OPTIONS = ['Manual', 'Portal', 'Email', 'Phone', 'Chat', 'API'] as const;
 export const TICKET_TYPE_OPTIONS = ['Customer', 'Partner'] as const;
 
 interface Props {
   mode: 'create' | 'edit' | 'view';
+  customerSupportMode?: boolean;
+  currentUserId?: number | null;
+  isSuperAdmin?: boolean;
   entityLabel?: string;
   showTypeSelector?: boolean;
   formState: CustomerTicketFormState;
@@ -123,6 +138,10 @@ interface Props {
   onClose: () => void;
   onSwitchToEdit: (ticket: TicketManagementRecord) => void;
   onOpenHistory?: (ticket: TicketManagementRecord) => void;
+  onAssignTicket?: (ticket: TicketManagementRecord) => void;
+  onAllocateTicket?: (ticket: TicketManagementRecord) => void;
+  onEscalateTicket?: (ticket: TicketManagementRecord) => void;
+  onQuickStatusChange?: (ticket: TicketManagementRecord, status: string) => void;
   hideEditButton?: boolean;
   getPriorityBadgeClass: (priority: string) => string;
   getStatusBadgeClass: (status: string) => string;
@@ -144,6 +163,9 @@ function formatDisplayDateTime(value?: string | null): string {
 
 export function CustomerSupportSidePanel({
   mode,
+  customerSupportMode = false,
+  currentUserId = null,
+  isSuperAdmin = false,
   entityLabel = 'Customer',
   showTypeSelector = false,
   formState,
@@ -162,6 +184,10 @@ export function CustomerSupportSidePanel({
   onClose,
   onSwitchToEdit,
   onOpenHistory,
+  onAssignTicket,
+  onAllocateTicket,
+  onEscalateTicket,
+  onQuickStatusChange,
   hideEditButton = false,
   getPriorityBadgeClass,
   getStatusBadgeClass,
@@ -170,6 +196,38 @@ export function CustomerSupportSidePanel({
   const [showRequesterSection, setShowRequesterSection] = useState(true);
   const [showAssignmentSection, setShowAssignmentSection] = useState(true);
   const [showScheduleSection, setShowScheduleSection] = useState(false);
+  const [detailSection, setDetailSection] = useState<
+    'overview' | 'assignment' | 'history' | 'attachments' | 'resolution'
+  >('overview');
+
+  const selectedProductObj = useMemo(
+    () => modules.find((m) => String(m.id) === String(formState.Product_Id)),
+    [modules, formState.Product_Id]
+  );
+
+  const tenantLifecycleQuery = useGetTenantLifecycleListQuery(
+    customerSupportMode && mode !== 'view' && formState.Product_Id
+      ? { product: selectedProductObj?.name || '' }
+      : skipToken
+  );
+
+  const productTenants = useMemo(() => {
+    const raw = tenantLifecycleQuery.data?.data;
+    const list = Array.isArray(raw) ? raw : [];
+    if (!formState.Product_Id) return [];
+    const pid = Number(formState.Product_Id);
+    return list.filter((t: any) => {
+      const tProdId = Number(t.product_id ?? t.product?.id ?? t.product);
+      if (Number.isFinite(tProdId) && tProdId > 0) return tProdId === pid;
+      return true;
+    });
+  }, [tenantLifecycleQuery.data, formState.Product_Id]);
+
+  const assignmentHistoryQuery = useGetTicketAssignmentHistoryQuery(
+    customerSupportMode && mode === 'view' && viewingTicket?.id
+      ? { Ticket_Id: viewingTicket.id }
+      : skipToken
+  );
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -219,14 +277,58 @@ export function CustomerSupportSidePanel({
     }));
   };
 
+  const handleSelectOrganization = (orgIdStr: string) => {
+    setFormState((prev) => ({
+      ...prev,
+      Organization_Id: orgIdStr,
+      ...(customerSupportMode
+        ? {
+          Product_Id: '',
+          Product_Name: '',
+          Tenant_Id: '',
+          Customer_Name: '',
+          Name: '',
+          Mail_Id: '',
+          Requester_Phone: '',
+        }
+        : {}),
+    }));
+  };
+
   const handleSelectProduct = (productIdStr: string) => {
     const matched = modules.find((m) => String(m.id) === productIdStr);
     setFormState((prev) => ({
       ...prev,
       Product_Id: productIdStr,
       Product_Name: matched ? matched.name : '',
-      Related_Module:
-        matched && !prev.Related_Module.trim() ? matched.name : prev.Related_Module,
+      ...(customerSupportMode
+        ? {
+          Tenant_Id: '',
+          Customer_Name: '',
+          Name: '',
+          Mail_Id: '',
+          Requester_Phone: '',
+        }
+        : {
+          Related_Module:
+            matched && !prev.Related_Module.trim() ? matched.name : prev.Related_Module,
+        }),
+    }));
+  };
+
+  const handleSelectTenant = (tenantIdStr: string) => {
+    const matched = productTenants.find((t: any) => String(t.id) === tenantIdStr);
+    setFormState((prev) => ({
+      ...prev,
+      Tenant_Id: tenantIdStr,
+      Customer_Name: matched
+        ? String(matched.account_name || matched.tenant_name || '')
+        : '',
+      Name: matched
+        ? String(matched.primary_contact_name || matched.tenant_name || '')
+        : '',
+      Mail_Id: matched ? String(matched.primary_contact_email || '') : '',
+      Requester_Phone: matched ? String(matched.primary_contact_phone || '') : '',
     }));
   };
 
@@ -250,6 +352,405 @@ export function CustomerSupportSidePanel({
       : '—';
     const customerName =
       ticket.Name || resolveOrganizationDisplayName(ticket.Organization_Id);
+
+    if (customerSupportMode) {
+      const assignedToId = resolveFkId(ticket.Assigned_To);
+      const teamLeadId = resolveFkId(ticket.Team_Lead);
+      const isAssigned = Boolean(ticket.Current_WorkflowStep || assignedToId);
+      const isTeamLead = Boolean(currentUserId && teamLeadId && currentUserId === teamLeadId);
+      const isAssignee = Boolean(currentUserId && assignedToId && currentUserId === assignedToId);
+      const canAssign = isSuperAdmin && !isAssigned;
+      const canAllocate = isAssigned && (isTeamLead || isSuperAdmin);
+      const canEscalate = isAssigned && (isTeamLead || isSuperAdmin);
+      const canUpdateWork = isAssignee || isSuperAdmin;
+      const canClose = (isTeamLead || isSuperAdmin) && ticket.Ticket_Status === 'Fixed';
+      const historyRows = Array.isArray(assignmentHistoryQuery.data)
+        ? assignmentHistoryQuery.data
+        : [];
+      const tenantObj =
+        ticket.Tenant_Id && typeof ticket.Tenant_Id === 'object'
+          ? (ticket.Tenant_Id as Record<string, any>)
+          : null;
+      const tenantDisplay =
+        tenantObj?.tenant_name ||
+        tenantObj?.Organization_Name ||
+        ticket.Customer_Name ||
+        customerName;
+      const productDisplay =
+        ticket.Product_Name ||
+        (typeof ticket.Product_Id === 'object' && ticket.Product_Id
+          ? ticket.Product_Id.Product_Name || ticket.Product_Id.name || '—'
+          : ticket.Product_Id
+            ? `#${ticket.Product_Id}`
+            : '—');
+
+      return (
+        <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xs border border-slate-200/90 dark:border-slate-800 w-full overflow-hidden">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 bg-[#f3e8ff] dark:bg-purple-950/50 text-[#6222cc] rounded-lg shrink-0">
+                <Eye className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm truncate">
+                  {ticket.TicketManagement_Id || `#${ticket.id}`}
+                </h3>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {tenantDisplay} • {productDisplay}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close panel"
+              className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="px-4 pt-2 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1 overflow-x-auto bg-slate-50/60">
+            {[
+              { id: 'overview', label: 'Overview' },
+              { id: 'assignment', label: 'Assignment' },
+              { id: 'history', label: 'History' },
+              { id: 'attachments', label: 'Attachments' },
+              { id: 'resolution', label: 'Resolution' },
+            ].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setDetailSection(s.id as any)}
+                className={cn(
+                  'px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer',
+                  detailSection === s.id
+                    ? 'border-[#6222cc] text-[#6222cc]'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                )}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="p-5 space-y-4 text-xs max-h-[70vh] overflow-y-auto">
+            {isLoadingDetail && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-purple-50/70 text-[#6222cc] text-[11px] font-medium">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Refreshing latest ticket details...</span>
+              </div>
+            )}
+
+            {detailError && (
+              <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-rose-50 text-rose-700 text-[11px]">
+                <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                <span>{detailError}</span>
+              </div>
+            )}
+
+            {detailSection === 'overview' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold', getStatusBadgeClass(ticket.Ticket_Status || 'New'))}>
+                    {ticket.Ticket_Status || 'New'}
+                  </span>
+                  <span className={cn('px-2.5 py-0.5 rounded-full text-[11px] font-semibold', getPriorityBadgeClass(ticket.Priority || 'P2-Medium'))}>
+                    {ticket.Priority || 'P2-Medium'}
+                  </span>
+                </div>
+
+                <div>
+                  <p className="font-semibold text-slate-500 mb-1">Subject</p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {ticket.Subject || 'No Subject'}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="font-semibold text-slate-500 mb-1">Description</p>
+                  <p className="text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 rounded-lg p-3 leading-relaxed whitespace-pre-wrap">
+                    {ticket.Ticket_Description || 'No description provided.'}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                  <div>
+                    <p className="text-slate-500">Customer / Tenant</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{tenantDisplay}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Product</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{productDisplay}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Requester</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Name || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Email / Phone</p>
+                    <p className="font-semibold text-slate-800 mt-0.5 break-all">
+                      {[ticket.Mail_Id, ticket.Requester_Phone].filter(Boolean).join(' • ') || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Category</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Category || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Related Module</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Related_Module || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Impact / Urgency</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">
+                      {[ticket.Impact, ticket.Urgency].filter(Boolean).join(' • ') || '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Source</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Source || '—'}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {detailSection === 'assignment' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-slate-500">Current Workflow</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Workflow_Name || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Current Support Team</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Team || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Current Team Lead</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">
+                      {ticket.Team_Lead ? resolveUserDisplayName(ticket.Team_Lead) : '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Current Assignee</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{assignedName}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Escalation Level</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Ticket_Level || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Allocated Date</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{formatDisplayDateTime(ticket.Allocated_Date)}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Last Activity Date</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{formatDisplayDateTime(ticket.Last_Activity_Date)}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">SLA Due Date</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">
+                      {ticket.SLA_Due_Date ? formatDisplayDateTime(ticket.SLA_Due_Date) : 'Not Configured'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
+                  {canAssign && onAssignTicket && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => onAssignTicket(ticket)}
+                      className="h-8 bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs gap-1.5 cursor-pointer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Assign Ticket
+                    </Button>
+                  )}
+                  {canAllocate && onAllocateTicket && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onAllocateTicket(ticket)}
+                      className="h-8 text-xs border-blue-200 text-blue-700 hover:bg-blue-50 gap-1.5 cursor-pointer"
+                    >
+                      <UserCog className="h-3.5 w-3.5" />
+                      {assignedToId ? 'Reassign Member' : 'Allocate Member'}
+                    </Button>
+                  )}
+                  {canEscalate && onEscalateTicket && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onEscalateTicket(ticket)}
+                      className="h-8 text-xs border-rose-200 text-rose-600 hover:bg-rose-50 gap-1.5 cursor-pointer"
+                    >
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                      Escalate Ticket
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {detailSection === 'history' && (
+              <div className="space-y-2.5">
+                {assignmentHistoryQuery.isLoading ? (
+                  <div className="py-6 flex items-center justify-center gap-2 text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                    <span>Loading assignment history...</span>
+                  </div>
+                ) : historyRows.length === 0 ? (
+                  <div className="py-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-100">
+                    No assignment or escalation history recorded yet.
+                  </div>
+                ) : (
+                  historyRows.map((h: any, idx: number) => (
+                    <div key={String(h.id ?? idx)} className="p-3 rounded-xl border border-slate-200/80 bg-slate-50/70 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#6222cc] capitalize">{h.Action || 'Updated'}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {formatDisplayDateTime(h.Action_Date || h.Created_Date)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-700">
+                        {h.Previous_Assignee_Name || 'Unassigned'} → <strong>{h.New_Assignee_Name || 'Unassigned'}</strong>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {[h.Team_Name, h.Ticket_Level].filter(Boolean).join(' • ') || '—'}
+                        {h.Performed_By_Name ? ` • By ${h.Performed_By_Name}` : ''}
+                      </div>
+                      {h.Remarks && <p className="text-[11px] text-slate-600 pt-0.5">{h.Remarks}</p>}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {detailSection === 'attachments' && (
+              <div className="space-y-2">
+                {ticket.File && (
+                  <div className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <span className="truncate font-medium text-slate-700">
+                      {extractTicketFileName(ticket.File)}
+                    </span>
+                    {resolveTicketFileUrl(ticket.File) && (
+                      <a
+                        href={resolveTicketFileUrl(ticket.File) || undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] font-semibold text-[#6222cc] hover:underline shrink-0"
+                      >
+                        Preview / Download
+                      </a>
+                    )}
+                  </div>
+                )}
+                {Array.isArray(ticket.Attachment) &&
+                  ticket.Attachment.map((att: any, idx: number) => {
+                    const attPath = typeof att === 'object' ? att?.File || att?.Urls : null;
+                    const attName =
+                      typeof att === 'object'
+                        ? att?.FileName || extractTicketFileName(attPath)
+                        : `File #${att}`;
+                    const attUrl = resolveTicketFileUrl(attPath);
+                    return (
+                      <div key={String(att?.id ?? idx)} className="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                        <span className="truncate font-medium text-slate-700">{attName}</span>
+                        {attUrl && (
+                          <a href={attUrl} target="_blank" rel="noreferrer" className="text-[11px] font-semibold text-[#6222cc] hover:underline shrink-0">
+                            Preview / Download
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+                {!ticket.File && (!Array.isArray(ticket.Attachment) || ticket.Attachment.length === 0) && (
+                  <div className="py-6 text-center text-slate-400 bg-slate-50 rounded-xl border border-slate-100">
+                    No attachments uploaded for this ticket.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {detailSection === 'resolution' && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-slate-500">Current Status</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Ticket_Status || 'New'}</p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Completion Date</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">
+                      {ticket.Completion_Date ? formatDisplayDateTime(ticket.Completion_Date) : '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Est. / Comp. / Closed Hrs</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">
+                      {[ticket.Estimation_Hours ?? '—', ticket.Completion_Hours ?? '—', ticket.Closed_Hours ?? '—'].join(' / ')}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Remarks</p>
+                    <p className="font-semibold text-slate-800 mt-0.5">{ticket.Remarks || '—'}</p>
+                  </div>
+                </div>
+
+                {onQuickStatusChange && (canUpdateWork || canClose) && (
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <p className="text-[11px] font-semibold text-slate-500">Permitted Status Actions</p>
+                    <div className="flex flex-wrap gap-2">
+                      {canUpdateWork &&
+                        ['In Progress', 'Pending', 'Testing', 'Fixed'].map((st) => (
+                          <Button
+                            key={st}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={ticket.Ticket_Status === st}
+                            onClick={() => onQuickStatusChange(ticket, st)}
+                            className="h-8 text-xs cursor-pointer"
+                          >
+                            {st}
+                          </Button>
+                        ))}
+                      {canClose && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => onQuickStatusChange(ticket, 'Closed')}
+                          className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Close Ticket
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              <Button type="button" variant="outline" onClick={onClose} className="text-xs h-9 cursor-pointer">
+                Close
+              </Button>
+              {!hideEditButton && (
+                <Button type="button" onClick={() => onSwitchToEdit(ticket)} className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs h-9 gap-1.5 cursor-pointer">
+                  <SquarePen className="h-3.5 w-3.5" />
+                  Edit Ticket
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
 
     return (
       <div className="bg-white dark:bg-slate-900 rounded-xl shadow-xs border border-slate-200/90 dark:border-slate-800 w-full overflow-hidden">
@@ -604,322 +1105,132 @@ export function CustomerSupportSidePanel({
           </div>
         )}
 
-        {/* Section 1: Core Ticket Fields */}
-        <div className="space-y-3">
-          {showTypeSelector && (
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Ticket Type
-              </label>
-              <select
-                value={formState.Type_Name}
-                onChange={(e) =>
-                  setFormState((s) => ({
-                    ...s,
-                    Type_Name: e.target.value,
-                    Partner_Id: e.target.value === 'Partner' ? s.Partner_Id : '',
-                  }))
-                }
-                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-              >
-                {TICKET_TYPE_OPTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Subject
-            </label>
-            <Input
-              value={formState.Subject}
-              onChange={(e) => setFormState((s) => ({ ...s, Subject: e.target.value }))}
-              placeholder="e.g. Unable to export invoice PDF"
-              className="h-9 text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Priority <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={formState.Priority}
-                onChange={(e) => setFormState((s) => ({ ...s, Priority: e.target.value }))}
-                required
-                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-              >
-                {TICKET_PRIORITY_OPTIONS.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+        {customerSupportMode && !editingTicket ? (
+          <>
+            <div className="flex items-start gap-2 rounded-xl border border-purple-200/80 bg-purple-50/60 px-3.5 py-2.5 text-[11px] text-[#4c1d95]">
+              <Info className="h-4 w-4 text-[#6222cc] shrink-0 mt-0.5" />
+              <span>
+                Tickets will be created with <strong>New</strong> status. Support team and assignee will be determined through the ticket assignment workflow.
+              </span>
             </div>
 
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Ticket Status
-              </label>
-              <select
-                value={formState.Ticket_Status}
-                onChange={(e) => setFormState((s) => ({ ...s, Ticket_Status: e.target.value }))}
-                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-              >
-                {TICKET_STATUS_OPTIONS.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Ticket Description <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              rows={3}
-              required
-              value={formState.Ticket_Description}
-              onChange={(e) =>
-                setFormState((s) => ({ ...s, Ticket_Description: e.target.value }))
-              }
-              placeholder="Describe the customer issue in detail..."
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Organization <span className="text-rose-500">*</span>
-              </label>
-              {organizations.length > 0 ? (
-                <select
-                  value={formState.Organization_Id}
-                  onChange={(e) =>
-                    setFormState((s) => ({ ...s, Organization_Id: e.target.value }))
-                  }
-                  required
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-                >
-                  <option value="">Select Organization</option>
-                  {organizations.map((org) => (
-                    <option key={org.id} value={String(org.id)}>
-                      {org.name}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <Input
-                  type="number"
-                  min={1}
-                  required
-                  value={formState.Organization_Id}
-                  onChange={(e) =>
-                    setFormState((s) => ({ ...s, Organization_Id: e.target.value }))
-                  }
-                  placeholder="Organization ID"
-                  className="h-9 text-xs"
-                />
-              )}
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Product
-              </label>
-              <select
-                value={formState.Product_Id}
-                onChange={(e) => handleSelectProduct(e.target.value)}
-                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-              >
-                <option value="">Select Product</option>
-                {modules.map((m) => (
-                  <option key={String(m.id)} value={String(m.id)}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Category
-              </label>
-              <Input
-                list="ticket-categories-list"
-                value={formState.Category}
-                onChange={(e) => setFormState((s) => ({ ...s, Category: e.target.value }))}
-                placeholder="e.g. Technical Issue, Billing"
-                className="h-9 text-xs"
-              />
-              <datalist id="ticket-categories-list">
-                <option value="Technical Issue" />
-                <option value="Billing" />
-                <option value="Account Access" />
-                <option value="Integration" />
-                <option value="Feature Request" />
-              </datalist>
-            </div>
-
-            <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                Related Module
-              </label>
-              <Input
-                list="ticket-related-modules-list"
-                value={formState.Related_Module}
-                onChange={(e) =>
-                  setFormState((s) => ({ ...s, Related_Module: e.target.value }))
-                }
-                placeholder="e.g. Billing / Invoices"
-                className="h-9 text-xs"
-              />
-              <datalist id="ticket-related-modules-list">
-                {modules.map((m) => (
-                  <option key={String(m.id)} value={m.name} />
-                ))}
-              </datalist>
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Attachment (Optional)
-            </label>
-            <input
-              ref={fileInputRef}
-              type="file"
-              onChange={handleFileChange}
-              className="hidden"
-            />
-            {editingTicket && formState.existingFileUrl && !formState.File && (
-              <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-purple-100 dark:border-purple-900 bg-purple-50/40 dark:bg-purple-950/20 px-3 py-1.5 text-[11px]">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <FileText className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
-                  <span className="truncate text-slate-700 dark:text-slate-200 font-medium">
-                    Current: {extractTicketFileName(formState.existingFileUrl)}
-                  </span>
-                </div>
-                {resolveTicketFileUrl(formState.existingFileUrl) && (
-                  <a
-                    href={resolveTicketFileUrl(formState.existingFileUrl) || undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="font-semibold text-[#6222cc] hover:underline shrink-0"
-                  >
-                    Open
-                  </a>
-                )}
-              </div>
-            )}
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => fileInputRef.current?.click()}
-                className="h-9 text-xs gap-1.5 cursor-pointer"
-              >
-                <Paperclip className="h-3.5 w-3.5" />
-                <span>
-                  {formState.File_Name
-                    ? 'Change File'
-                    : formState.existingFileUrl
-                      ? 'Replace File'
-                      : 'Attach File'}
-                </span>
-              </Button>
-              {formState.File_Name && (
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 truncate flex-1">
-                  <span className="truncate font-medium text-[#6222cc]">
-                    {formState.File_Name}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFormState((s) => ({ ...s, File: '', File_Name: '' }));
-                      if (fileInputRef.current) fileInputRef.current.value = '';
-                    }}
-                    className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
-                    title="Remove selected file"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Section 2: Customer & Requester Info */}
-        <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-          <button
-            type="button"
-            onClick={() => setShowRequesterSection((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 py-1 cursor-pointer"
-          >
-            <span>Customer &amp; Requester Details</span>
-            {showRequesterSection ? (
-              <ChevronUp className="h-4 w-4 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            )}
-          </button>
-
-          {showRequesterSection && (
-            <div className="mt-2.5 space-y-3">
-              <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {isPartnerContext ? 'Partner Name' : `${entityLabel} Name`}
-                </label>
-                <Input
-                  list={isPartnerContext ? 'ticket-partners-list' : 'ticket-customer-accounts-list'}
-                  value={formState.Name}
-                  onChange={(e) => handleSelectEntityName(e.target.value)}
-                  placeholder={
-                    isPartnerContext
-                      ? 'Select or enter partner name'
-                      : `Select or enter ${entityLabel.toLowerCase()} name`
-                  }
-                  className="h-9 text-xs"
-                />
-                <datalist id="ticket-customer-accounts-list">
-                  {accounts.map((acc) => (
-                    <option key={acc.id} value={acc.Organization_Name} />
-                  ))}
-                </datalist>
-                <datalist id="ticket-partners-list">
-                  {partners.map((p) => (
-                    <option key={p.id} value={p.name} />
-                  ))}
-                </datalist>
+            {/* Section 1 — Customer & Requester Details */}
+            <div className="space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                1. Customer &amp; Requester Details
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Mail ID
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Organization <span className="text-rose-500">*</span>
+                  </label>
+                  {organizations.length > 0 ? (
+                    <select
+                      value={formState.Organization_Id}
+                      onChange={(e) => handleSelectOrganization(e.target.value)}
+                      required
+                      className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                    >
+                      <option value="">Select Organization</option>
+                      {organizations.map((org) => (
+                        <option key={org.id} value={String(org.id)}>
+                          {org.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      type="number"
+                      min={1}
+                      required
+                      value={formState.Organization_Id}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, Organization_Id: e.target.value }))
+                      }
+                      placeholder="Organization ID"
+                      className="h-9 text-xs"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Product <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={formState.Product_Id}
+                    onChange={(e) => handleSelectProduct(e.target.value)}
+                    required
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                  >
+                    <option value="">Select Product</option>
+                    {modules.map((m) => (
+                      <option key={String(m.id)} value={String(m.id)}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Customer / Tenant <span className="text-rose-500">*</span>
+                </label>
+                <select
+                  value={formState.Tenant_Id}
+                  onChange={(e) => handleSelectTenant(e.target.value)}
+                  required
+                  disabled={!formState.Product_Id || tenantLifecycleQuery.isFetching}
+                  className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                >
+                  <option value="">
+                    {!formState.Product_Id
+                      ? 'Select a Product first'
+                      : tenantLifecycleQuery.isFetching
+                        ? 'Loading product tenants...'
+                        : productTenants.length === 0
+                          ? 'No tenants found for this product'
+                          : 'Select Customer / Tenant'}
+                  </option>
+                  {productTenants.map((t: any) => (
+                    <option key={String(t.id)} value={String(t.id)}>
+                      {t.tenant_name || t.account_name}
+                      {t.tenant_code ? ` (${t.tenant_code})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Requester Name <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  required
+                  value={formState.Name}
+                  onChange={(e) => setFormState((s) => ({ ...s, Name: e.target.value }))}
+                  placeholder="Enter requester full name"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Email
                   </label>
                   <Input
                     type="email"
                     value={formState.Mail_Id}
                     onChange={(e) => setFormState((s) => ({ ...s, Mail_Id: e.target.value }))}
-                    placeholder="support@company.com"
+                    placeholder="requester@company.com"
                     className="h-9 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block font-semibold text-slate-700 mb-1">
                     Requester Phone
                   </label>
                   <Input
@@ -933,118 +1244,105 @@ export function CustomerSupportSidePanel({
                 </div>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Section 3: Assignment, Severity & SLA */}
-        <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
-          <button
-            type="button"
-            onClick={() => setShowAssignmentSection((v) => !v)}
-            className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 py-1 cursor-pointer"
-          >
-            <span>Assignment, Severity &amp; SLA</span>
-            {showAssignmentSection ? (
-              <ChevronUp className="h-4 w-4 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            )}
-          </button>
+            {/* Section 2 — Issue Details */}
+            <div className="border-t border-slate-100 pt-3 space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                2. Issue Details
+              </div>
 
-          {showAssignmentSection && (
-            <div className="mt-2.5 space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Assigned To
-                  </label>
-                  <select
-                    value={formState.Assigned_To}
-                    onChange={(e) => handleSelectAssignee(e.target.value)}
-                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="">Unassigned</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={String(u.id)}>
-                        {u.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Subject <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  required
+                  value={formState.Subject}
+                  onChange={(e) => setFormState((s) => ({ ...s, Subject: e.target.value }))}
+                  placeholder="e.g. Unable to submit student attendance"
+                  className="h-9 text-xs"
+                />
+              </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Backup Assignee
-                  </label>
-                  <select
-                    value={formState.Backup_Assigned_To}
-                    onChange={(e) =>
-                      setFormState((s) => ({ ...s, Backup_Assigned_To: e.target.value }))
-                    }
-                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
-                  >
-                    <option value="">None</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={String(u.id)}>
-                        {u.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Ticket Description <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={formState.Ticket_Description}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, Ticket_Description: e.target.value }))
+                  }
+                  placeholder="Describe the customer issue in detail..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs outline-hidden focus:ring-2 focus:ring-[#6222cc]"
+                />
+              </div>
+            </div>
+
+            {/* Section 3 — Issue Classification & Attachment */}
+            <div className="border-t border-slate-100 pt-3 space-y-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                3. Issue Classification &amp; Attachment
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Team
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Category <span className="text-rose-500">*</span>
                   </label>
                   <Input
-                    value={formState.Team}
-                    onChange={(e) => setFormState((s) => ({ ...s, Team: e.target.value }))}
-                    placeholder="e.g. Backend Support"
+                    required
+                    value={formState.Category}
+                    onChange={(e) => setFormState((s) => ({ ...s, Category: e.target.value }))}
+                    placeholder="e.g. Technical Issue, Billing"
                     className="h-9 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    SLA Target
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Related Module
                   </label>
                   <Input
-                    value={formState.SLA}
-                    onChange={(e) => setFormState((s) => ({ ...s, SLA: e.target.value }))}
-                    placeholder="e.g. 4 Hours"
+                    value={formState.Related_Module}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, Related_Module: e.target.value }))
+                    }
+                    placeholder="e.g. Attendance Management"
                     className="h-9 text-xs"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Level
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Priority <span className="text-rose-500">*</span>
                   </label>
                   <select
-                    value={formState.Ticket_Level}
-                    onChange={(e) =>
-                      setFormState((s) => ({ ...s, Ticket_Level: e.target.value }))
-                    }
-                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs text-slate-800 dark:text-slate-200"
+                    value={formState.Priority}
+                    onChange={(e) => setFormState((s) => ({ ...s, Priority: e.target.value }))}
+                    required
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
                   >
-                    {TICKET_LEVEL_OPTIONS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        {lvl}
+                    {TICKET_PRIORITY_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
                       </option>
                     ))}
                   </select>
                 </div>
+
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Source
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Source <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formState.Source}
                     onChange={(e) => setFormState((s) => ({ ...s, Source: e.target.value }))}
-                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs text-slate-800 dark:text-slate-200"
+                    required
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
                   >
                     {TICKET_SOURCE_OPTIONS.map((src) => (
                       <option key={src} value={src}>
@@ -1053,107 +1351,631 @@ export function CustomerSupportSidePanel({
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Impact
+                  </label>
+                  <select
+                    value={formState.Impact}
+                    onChange={(e) => setFormState((s) => ({ ...s, Impact: e.target.value }))}
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                  >
+                    <option value="">Select Impact</option>
+                    {TICKET_IMPACT_OPTIONS.map((imp) => (
+                      <option key={imp} value={imp}>
+                        {imp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Urgency
+                  </label>
+                  <select
+                    value={formState.Urgency}
+                    onChange={(e) => setFormState((s) => ({ ...s, Urgency: e.target.value }))}
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                  >
+                    <option value="">Select Urgency</option>
+                    {TICKET_URGENCY_OPTIONS.map((urg) => (
+                      <option key={urg} value={urg}>
+                        {urg}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Attachment (Optional)
+                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-9 text-xs gap-1.5 cursor-pointer"
+                  >
+                    <Paperclip className="h-3.5 w-3.5" />
+                    <span>{formState.File_Name ? 'Change File' : 'Attach File'}</span>
+                  </Button>
+                  {formState.File_Name && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-600 truncate flex-1">
+                      <span className="truncate font-medium text-[#6222cc]">
+                        {formState.File_Name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormState((s) => ({ ...s, File: '', File_Name: '' }));
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                        className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                        title="Remove selected file"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Section 1: Context & Requester (Dependency-first: Type -> Org & Product -> Customer/Partner -> Contact) */}
+            <div className="space-y-3">
+              {showTypeSelector && (
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Due Date
+                    Ticket Type
+                  </label>
+                  <select
+                    value={formState.Type_Name}
+                    onChange={(e) =>
+                      setFormState((s) => ({
+                        ...s,
+                        Type_Name: e.target.value,
+                        Partner_Id: e.target.value === 'Partner' ? s.Partner_Id : '',
+                      }))
+                    }
+                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                  >
+                    {TICKET_TYPE_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Organization <span className="text-rose-500">*</span>
+                  </label>
+                  {organizations.length > 0 ? (
+                    <select
+                      value={formState.Organization_Id}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, Organization_Id: e.target.value }))
+                      }
+                      required
+                      className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                    >
+                      <option value="">Select Organization</option>
+                      {organizations.map((org) => (
+                        <option key={org.id} value={String(org.id)}>
+                          {org.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <Input
+                      type="number"
+                      min={1}
+                      required
+                      value={formState.Organization_Id}
+                      onChange={(e) =>
+                        setFormState((s) => ({ ...s, Organization_Id: e.target.value }))
+                      }
+                      placeholder="Organization ID"
+                      className="h-9 text-xs"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Product
+                  </label>
+                  <select
+                    value={formState.Product_Id}
+                    onChange={(e) => handleSelectProduct(e.target.value)}
+                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                  >
+                    <option value="">Select Product</option>
+                    {modules.map((m) => (
+                      <option key={String(m.id)} value={String(m.id)}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Customer / Partner & Auto-filled Contact Details */}
+              <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowRequesterSection((v) => !v)}
+                  className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 py-1 cursor-pointer"
+                >
+                  <span>{isPartnerContext ? 'Partner' : entityLabel} &amp; Requester Details</span>
+                  {showRequesterSection ? (
+                    <ChevronUp className="h-4 w-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showRequesterSection && (
+                  <div className="mt-2.5 space-y-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        {isPartnerContext ? 'Partner Name' : `${entityLabel} Name`}
+                      </label>
+                      <Input
+                        list={isPartnerContext ? 'ticket-partners-list' : 'ticket-customer-accounts-list'}
+                        value={formState.Name}
+                        onChange={(e) => handleSelectEntityName(e.target.value)}
+                        placeholder={
+                          isPartnerContext
+                            ? 'Select or enter partner name'
+                            : `Select or enter ${entityLabel.toLowerCase()} name`
+                        }
+                        className="h-9 text-xs"
+                      />
+                      <datalist id="ticket-customer-accounts-list">
+                        {accounts.map((acc) => (
+                          <option key={acc.id} value={acc.Organization_Name} />
+                        ))}
+                      </datalist>
+                      <datalist id="ticket-partners-list">
+                        {partners.map((p) => (
+                          <option key={p.id} value={p.name} />
+                        ))}
+                      </datalist>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Mail ID
+                        </label>
+                        <Input
+                          type="email"
+                          value={formState.Mail_Id}
+                          onChange={(e) => setFormState((s) => ({ ...s, Mail_Id: e.target.value }))}
+                          placeholder="support@company.com"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Requester Phone
+                        </label>
+                        <Input
+                          value={formState.Requester_Phone}
+                          onChange={(e) =>
+                            setFormState((s) => ({ ...s, Requester_Phone: e.target.value }))
+                          }
+                          placeholder="+91-9876543210"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Section 2: Ticket Details */}
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-3">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Subject
+                </label>
+                <Input
+                  value={formState.Subject}
+                  onChange={(e) => setFormState((s) => ({ ...s, Subject: e.target.value }))}
+                  placeholder="e.g. Unable to export invoice PDF"
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Category
                   </label>
                   <Input
-                    type="date"
-                    value={formState.Due_Date}
-                    onChange={(e) => setFormState((s) => ({ ...s, Due_Date: e.target.value }))}
+                    value={formState.Category}
+                    onChange={(e) => setFormState((s) => ({ ...s, Category: e.target.value }))}
+                    placeholder="e.g. Technical Issue, Billing"
+                    className="h-9 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Related Module
+                  </label>
+                  <Input
+                    value={formState.Related_Module}
+                    onChange={(e) =>
+                      setFormState((s) => ({ ...s, Related_Module: e.target.value }))
+                    }
+                    placeholder="e.g. Billing / Invoices"
                     className="h-9 text-xs"
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Priority <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={formState.Priority}
+                    onChange={(e) => setFormState((s) => ({ ...s, Priority: e.target.value }))}
+                    required
+                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                  >
+                    {TICKET_PRIORITY_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Ticket Status
+                  </label>
+                  <select
+                    value={formState.Ticket_Status}
+                    onChange={(e) => setFormState((s) => ({ ...s, Ticket_Status: e.target.value }))}
+                    className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                  >
+                    {TICKET_STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Ticket Description <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={formState.Ticket_Description}
+                  onChange={(e) =>
+                    setFormState((s) => ({ ...s, Ticket_Description: e.target.value }))
+                  }
+                  placeholder="Describe the customer issue in detail..."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs outline-hidden focus:ring-2 focus:ring-[#6222cc]"
+                />
+              </div>
             </div>
-          )}
-        </div>
 
-        {/* Section 4: Remarks & Optional Edit Effort Hours */}
-        <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-3">
-          <div>
-            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Remarks
-            </label>
-            <textarea
-              rows={2}
-              value={formState.Remarks}
-              onChange={(e) => setFormState((s) => ({ ...s, Remarks: e.target.value }))}
-              placeholder="Optional notes or escalation remarks..."
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs outline-hidden focus:ring-2 focus:ring-[#6222cc]"
-            />
-          </div>
-
-          {editingTicket && (
-            <>
+            {/* Section 3: Assignment, Severity & SLA */}
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
               <button
                 type="button"
-                onClick={() => setShowScheduleSection((v) => !v)}
+                onClick={() => setShowAssignmentSection((v) => !v)}
                 className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 py-1 cursor-pointer"
               >
-                <span>Effort Hours</span>
-                {showScheduleSection ? (
+                <span>Assignment, Severity &amp; SLA</span>
+                {showAssignmentSection ? (
                   <ChevronUp className="h-4 w-4 text-slate-400" />
                 ) : (
                   <ChevronDown className="h-4 w-4 text-slate-400" />
                 )}
               </button>
 
-              {showScheduleSection && (
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Est. Hrs
-                    </label>
-                    <Input
-                      type="number"
-                      step="0.25"
-                      min="0"
-                      value={formState.Estimation_Hours}
-                      onChange={(e) =>
-                        setFormState((s) => ({ ...s, Estimation_Hours: e.target.value }))
-                      }
-                      placeholder="0.00"
-                      className="h-9 text-xs"
-                    />
+              {showAssignmentSection && (
+                <div className="mt-2.5 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Assigned To
+                      </label>
+                      <select
+                        value={formState.Assigned_To}
+                        onChange={(e) => handleSelectAssignee(e.target.value)}
+                        className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                      >
+                        <option value="">Unassigned</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={String(u.id)}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Backup Assignee
+                      </label>
+                      <select
+                        value={formState.Backup_Assigned_To}
+                        onChange={(e) =>
+                          setFormState((s) => ({ ...s, Backup_Assigned_To: e.target.value }))
+                        }
+                        className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-800 dark:text-slate-200"
+                      >
+                        <option value="">None</option>
+                        {users.map((u) => (
+                          <option key={u.id} value={String(u.id)}>
+                            {u.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Comp. Hrs
-                    </label>
-                    <Input
-                      type="number"
-                      step="0.25"
-                      min="0"
-                      value={formState.Completion_Hours}
-                      onChange={(e) =>
-                        setFormState((s) => ({ ...s, Completion_Hours: e.target.value }))
-                      }
-                      placeholder="0.00"
-                      className="h-9 text-xs"
-                    />
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Team
+                      </label>
+                      <Input
+                        value={formState.Team}
+                        onChange={(e) => setFormState((s) => ({ ...s, Team: e.target.value }))}
+                        placeholder="e.g. Backend Support"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        SLA Target
+                      </label>
+                      <Input
+                        value={formState.SLA}
+                        onChange={(e) => setFormState((s) => ({ ...s, SLA: e.target.value }))}
+                        placeholder="e.g. 4 Hours"
+                        className="h-9 text-xs"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Closed Hrs
-                    </label>
-                    <Input
-                      type="number"
-                      step="0.25"
-                      min="0"
-                      value={formState.Closed_Hours}
-                      onChange={(e) =>
-                        setFormState((s) => ({ ...s, Closed_Hours: e.target.value }))
-                      }
-                      placeholder="0.00"
-                      className="h-9 text-xs"
-                    />
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Level
+                      </label>
+                      <select
+                        value={formState.Ticket_Level}
+                        onChange={(e) =>
+                          setFormState((s) => ({ ...s, Ticket_Level: e.target.value }))
+                        }
+                        className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs text-slate-800 dark:text-slate-200"
+                      >
+                        {TICKET_LEVEL_OPTIONS.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            {lvl}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Source
+                      </label>
+                      <select
+                        value={formState.Source}
+                        onChange={(e) => setFormState((s) => ({ ...s, Source: e.target.value }))}
+                        className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 text-xs text-slate-800 dark:text-slate-200"
+                      >
+                        {TICKET_SOURCE_OPTIONS.map((src) => (
+                          <option key={src} value={src}>
+                            {src}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                        Due Date
+                      </label>
+                      <Input
+                        type="date"
+                        value={formState.Due_Date}
+                        onChange={(e) => setFormState((s) => ({ ...s, Due_Date: e.target.value }))}
+                        className="h-9 text-xs"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
-            </>
-          )}
-        </div>
+            </div>
+
+            {/* Section 4: Remarks, Effort Hours & Attachment (At Last) */}
+            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-3">
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Remarks
+                </label>
+                <textarea
+                  rows={2}
+                  value={formState.Remarks}
+                  onChange={(e) => setFormState((s) => ({ ...s, Remarks: e.target.value }))}
+                  placeholder="Optional notes or escalation remarks..."
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs outline-hidden focus:ring-2 focus:ring-[#6222cc]"
+                />
+              </div>
+
+              {editingTicket && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowScheduleSection((v) => !v)}
+                    className="w-full flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200 py-1 cursor-pointer"
+                  >
+                    <span>Effort Hours</span>
+                    {showScheduleSection ? (
+                      <ChevronUp className="h-4 w-4 text-slate-400" />
+                    ) : (
+                      <ChevronDown className="h-4 w-4 text-slate-400" />
+                    )}
+                  </button>
+
+                  {showScheduleSection && (
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Est. Hrs
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          value={formState.Estimation_Hours}
+                          onChange={(e) =>
+                            setFormState((s) => ({ ...s, Estimation_Hours: e.target.value }))
+                          }
+                          placeholder="0.00"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Comp. Hrs
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          value={formState.Completion_Hours}
+                          onChange={(e) =>
+                            setFormState((s) => ({ ...s, Completion_Hours: e.target.value }))
+                          }
+                          placeholder="0.00"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                          Closed Hrs
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.25"
+                          min="0"
+                          value={formState.Closed_Hours}
+                          onChange={(e) =>
+                            setFormState((s) => ({ ...s, Closed_Hours: e.target.value }))
+                          }
+                          placeholder="0.00"
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Attachment (Optional)
+                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+                {editingTicket && formState.existingFileUrl && !formState.File && (
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-purple-100 dark:border-purple-900 bg-purple-50/40 dark:bg-purple-950/20 px-3 py-1.5 text-[11px]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <FileText className="h-3.5 w-3.5 text-[#6222cc] shrink-0" />
+                      <span className="truncate text-slate-700 dark:text-slate-200 font-medium">
+                        Current: {extractTicketFileName(formState.existingFileUrl)}
+                      </span>
+                    </div>
+                    {resolveTicketFileUrl(formState.existingFileUrl) && (
+                      <a
+                        href={resolveTicketFileUrl(formState.existingFileUrl) || undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold text-[#6222cc] hover:underline shrink-0"
+                      >
+                        Open
+                      </a>
+                    )}
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-9 text-xs gap-1.5 cursor-pointer"
+                  >
+                    <Paperclip className="h-3.5 w-3.5" />
+                    <span>
+                      {formState.File_Name
+                        ? 'Change File'
+                        : formState.existingFileUrl
+                          ? 'Replace File'
+                          : 'Attach File'}
+                    </span>
+                  </Button>
+                  {formState.File_Name && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 truncate flex-1">
+                      <span className="truncate font-medium text-[#6222cc]">
+                        {formState.File_Name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormState((s) => ({ ...s, File: '', File_Name: '' }));
+                          if (fileInputRef.current) fileInputRef.current.value = '';
+                        }}
+                        className="text-rose-500 hover:text-rose-700 cursor-pointer shrink-0"
+                        title="Remove selected file"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         <div className="flex items-center justify-end gap-2.5 pt-4 border-t border-slate-200 dark:border-slate-800">
           <Button

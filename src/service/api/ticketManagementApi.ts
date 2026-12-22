@@ -1,4 +1,5 @@
 import { baseApi, normalizeApiUrl } from '../baseApi';
+import { downloadSuperAdminExportCsv } from './exportCsvHelper';
 
 // ============================================================================
 // TICKET MANAGEMENT API — EXACT BACKEND CONTRACT
@@ -819,8 +820,50 @@ export const ticketManagementApi = baseApi.injectEndpoints({
           .filter(Boolean) as TicketPartnerOption[];
       },
     }),
+
+    getTicketManagementDashboard: builder.query<
+      {
+        Total_Tickets: number;
+        My_Tickets: number;
+        Assigned_To_Me: number;
+        Open: number;
+        In_Progress: number;
+        On_Hold: number;
+        Resolved: number;
+        Closed: number;
+        Testing: number;
+        Escalated: number;
+      },
+      Record<string, any> | void
+    >({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === 'object') {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== '') {
+              qs.set(k, String(v));
+            }
+          });
+        }
+        const s = qs.toString();
+        return s
+          ? `superadmin/TicketManagementDashboard/?${s}`
+          : 'superadmin/TicketManagementDashboard/';
+      },
+      providesTags: ['Tickets'],
+    }),
   }),
 });
+
+export const downloadTicketManagementExportCsv = (
+  params?: Record<string, any>,
+  filenamePrefix = 'ticket_management_export',
+): Promise<boolean> =>
+  downloadSuperAdminExportCsv({
+    endpoint: 'TicketManagementExport/',
+    query: params,
+    defaultFilename: `${filenamePrefix}-${new Date().toISOString().split('T')[0]}.csv`,
+  });
 
 export const {
   useCreateTicketManagementMutation,
@@ -840,4 +883,5 @@ export const {
   useGetTicketModulesDropdownQuery,
   useGetTicketOrganizationsQuery,
   useGetTicketPartnersQuery,
+  useGetTicketManagementDashboardQuery,
 } = ticketManagementApi;

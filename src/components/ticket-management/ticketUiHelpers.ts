@@ -14,11 +14,13 @@ export function useTicketIdentity() {
   const [identityReady, setIdentityReady] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<number | null>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let detailsUserId: unknown = null;
     let detailsOrgId: unknown = null;
+    let roleVal = '';
     for (const storageKey of ['UserDetails', 'user', 'authUser']) {
       try {
         const rawDetails = localStorage.getItem(storageKey);
@@ -35,6 +37,14 @@ export function useTicketIdentity() {
             parsed?.Organization_Id ??
             parsed?.OrganizationId ??
             parsed?.organization_id;
+          roleVal =
+            roleVal ||
+            String(
+              parsed?.role ||
+                parsed?.UserType ||
+                parsed?.Designation ||
+                (parsed?.is_superuser ? 'SuperAdmin' : '')
+            );
         }
       } catch {
         // Ignore malformed JSON in storage
@@ -52,14 +62,19 @@ export function useTicketIdentity() {
       localStorage.getItem('organization_id') ||
       detailsOrgId ||
       '';
+    const storedRole =
+      localStorage.getItem('role') ||
+      localStorage.getItem('UserType') ||
+      roleVal;
     const u = Number(rawUser);
     const o = Number(rawOrg);
     if (Number.isFinite(u) && u > 0) setCurrentUserId(u);
     if (Number.isFinite(o) && o > 0) setCurrentOrgId(o);
+    setIsSuperAdmin(/superadmin|admin/i.test(String(storedRole || '')));
     setIdentityReady(true);
   }, []);
 
-  return { identityReady, currentUserId, currentOrgId };
+  return { identityReady, currentUserId, currentOrgId, isSuperAdmin };
 }
 
 export function createEmptyTicketFormState(
@@ -68,6 +83,7 @@ export function createEmptyTicketFormState(
 ): CustomerTicketFormState {
   return {
     Organization_Id: orgId ? String(orgId) : '',
+    Tenant_Id: '',
     Product_Id: '',
     Product_Name: '',
     Partner_Id: '',
@@ -116,6 +132,7 @@ export function mapTicketRecordToFormState(
   defaultTypeName = 'Customer'
 ): CustomerTicketFormState {
   const orgId = resolveFkId(rec.Organization_Id) ?? fallbackOrgId;
+  const tenantId = resolveFkId(rec.Tenant_Id);
   const productId = resolveFkId(rec.Product_Id);
   const productObj =
     rec.Product_Id && typeof rec.Product_Id === 'object'
@@ -134,6 +151,7 @@ export function mapTicketRecordToFormState(
 
   return {
     Organization_Id: orgId ? String(orgId) : '',
+    Tenant_Id: tenantId ? String(tenantId) : '',
     Product_Id: productId ? String(productId) : '',
     Product_Name: productName || '',
     Partner_Id: partnerId ? String(partnerId) : '',
@@ -189,9 +207,11 @@ export function buildCreateTicketPayload(
   formState: CustomerTicketFormState,
   orgIdNum: number,
   currentUserId: number | null,
-  defaultTypeName = 'Customer'
+  defaultTypeName = 'Customer',
+  customerSupportMode = false
 ): CreateTicketManagementPayload {
   const productId = formState.Product_Id ? Number(formState.Product_Id) : null;
+  const tenantId = formState.Tenant_Id ? Number(formState.Tenant_Id) : null;
   const assignedToId = formState.Assigned_To ? Number(formState.Assigned_To) : null;
   const backupToId = formState.Backup_Assigned_To
     ? Number(formState.Backup_Assigned_To)
@@ -201,9 +221,34 @@ export function buildCreateTicketPayload(
   const entityName = formState.Name.trim();
   const isPartner = typeName === 'Partner' || Boolean(partnerId);
 
+  if (customerSupportMode) {
+    return {
+      Organization_Id: orgIdNum,
+      Product_Id: productId,
+      ...(tenantId ? { Tenant_Id: tenantId } : {}),
+      Type_Name: 'Customer',
+      Name: entityName || undefined,
+      Mail_Id: formState.Mail_Id.trim() || undefined,
+      Requester_Phone: formState.Requester_Phone.trim() || undefined,
+      Subject: formState.Subject.trim() || undefined,
+      Category: formState.Category.trim() || undefined,
+      Related_Module: formState.Related_Module.trim() || undefined,
+      Priority: formState.Priority,
+      Impact: formState.Impact || undefined,
+      Urgency: formState.Urgency || undefined,
+      Source: formState.Source || 'Manual',
+      Ticket_Description: formState.Ticket_Description.trim(),
+      ...(currentUserId ? { Created_By: currentUserId } : {}),
+      ...(formState.File && formState.File_Name
+        ? { File: formState.File, File_Name: formState.File_Name }
+        : {}),
+    };
+  }
+
   return {
     Organization_Id: orgIdNum,
     Product_Id: productId,
+    ...(tenantId ? { Tenant_Id: tenantId } : {}),
     Product_Name: formState.Product_Name.trim() || null,
     Partner_Id: partnerId,
     Partner_Name: isPartner ? formState.Partner_Name.trim() || entityName || null : null,

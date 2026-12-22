@@ -14,8 +14,6 @@ import {
   useSendRenewalReminderMutation,
   useUpdateSubscriptionAutoRenewalMutation,
   useGetProductMasterLookupsQuery,
-  useFilterPlansQuery,
-  useGetAccountsListQuery,
 } from '@/service/api/superAdminService';
 import {
   Activity,
@@ -23,6 +21,7 @@ import {
   Bell,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   CreditCard,
@@ -38,6 +37,7 @@ import {
   ShieldAlert,
   Tag,
   Wallet,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -156,14 +156,10 @@ export function SubscriptionRenewalsScreen() {
   // Navigation & filter state
   const [activeTab, setActiveTab] = useState<string>('all');
   const [filterProduct, setFilterProduct] = useState('All Products');
-  const [filterPlan, setFilterPlan] = useState('All Plans');
-  const [filterCustomer, setFilterCustomer] = useState('All Customers');
   const [filterCycle, setFilterCycle] = useState('All Cycles');
   const [filterMode, setFilterMode] = useState('All Modes');
   const [filterRenewalStatus, setFilterRenewalStatus] = useState('All Status');
   const [filterPaymentStatus, setFilterPaymentStatus] = useState('All Status');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('renewal_date');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -191,7 +187,6 @@ export function SubscriptionRenewalsScreen() {
   const [graceReason, setGraceReason] = useState('');
 
   // Reminder form state
-  const [reminderChannel, setReminderChannel] = useState<'both' | 'email' | 'in_app'>('both');
   const [reminderType, setReminderType] = useState('manual');
   const [reminderEmail, setReminderEmail] = useState('');
   const [reminderSubject, setReminderSubject] = useState('');
@@ -199,40 +194,16 @@ export function SubscriptionRenewalsScreen() {
 
   // Lookups
   const { data: productLookups = [] } = useGetProductMasterLookupsQuery();
-  const { data: plansRaw } = useFilterPlansQuery({});
-  const { data: customersRaw = [] } = useGetAccountsListQuery();
-
-  const planNames = useMemo(() => {
-    const raw = Array.isArray(plansRaw)
-      ? plansRaw
-      : (plansRaw as any)?.results || (plansRaw as any)?.data || [];
-    return Array.from(
-      new Set(
-        (Array.isArray(raw) ? raw : [])
-          .map((p: any) => String(p.Plan_Name || p.name || '').trim())
-          .filter(Boolean)
-      )
-    );
-  }, [plansRaw]);
-
-  const customers = useMemo(
-    () => (Array.isArray(customersRaw) ? customersRaw : []),
-    [customersRaw]
-  );
 
   // Shared filter payload (keeps KPI & table consistent!)
   const sharedFilters = useMemo(
     () => ({
       Product: filterProduct !== 'All Products' ? filterProduct : undefined,
-      Plan: filterPlan !== 'All Plans' ? filterPlan : undefined,
-      Customer: filterCustomer !== 'All Customers' ? filterCustomer : undefined,
       Billing_Cycle: filterCycle !== 'All Cycles' ? filterCycle : undefined,
       Renewal_Mode: filterMode !== 'All Modes' ? filterMode : undefined,
-      Renewal_Date_From: dateFrom || undefined,
-      Renewal_Date_To: dateTo || undefined,
       search: searchQuery.trim() || undefined,
     }),
-    [filterProduct, filterPlan, filterCustomer, filterCycle, filterMode, dateFrom, dateTo, searchQuery]
+    [filterProduct, filterCycle, filterMode, searchQuery]
   );
 
   const listParams = useMemo(
@@ -323,14 +294,10 @@ export function SubscriptionRenewalsScreen() {
 
   const handleReset = () => {
     setFilterProduct('All Products');
-    setFilterPlan('All Plans');
-    setFilterCustomer('All Customers');
     setFilterCycle('All Cycles');
     setFilterMode('All Modes');
     setFilterRenewalStatus('All Status');
     setFilterPaymentStatus('All Status');
-    setDateFrom('');
-    setDateTo('');
     setSearchQuery('');
     setActiveTab('all');
     setPage(1);
@@ -450,7 +417,7 @@ export function SubscriptionRenewalsScreen() {
     try {
       const res: any = await sendReminder({
         Subscription_Id: Number(selectedRow.id),
-        Channel: reminderChannel,
+        Channel: 'email',
         Reminder_Type: customType || reminderType,
         Recipient_Email: reminderEmail.trim() || undefined,
         Subject: customSubject || reminderSubject.trim() || undefined,
@@ -478,61 +445,43 @@ export function SubscriptionRenewalsScreen() {
     {
       label: 'Active Subscriptions',
       value: kpiRes?.active_subscriptions ?? 0,
-      sub: 'Live access',
       icon: Activity,
-      tone: 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100',
-      accent: 'border-t-emerald-500 hover:border-emerald-300',
-      valueTone: 'text-emerald-700',
+      tone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
       onClick: () => { setActiveTab('all'); setFilterRenewalStatus('All Status'); setFilterPaymentStatus('All Status'); setPage(1); },
     },
     {
       label: 'Due in Next 7 Days',
       value: kpiRes?.due_next_7_days ?? 0,
-      sub: 'Action soon',
       icon: Clock,
-      tone: 'bg-amber-50 text-amber-600 ring-1 ring-amber-100',
-      accent: 'border-t-amber-500 hover:border-amber-300',
-      valueTone: 'text-amber-700',
+      tone: 'bg-amber-50 text-amber-600 border-amber-100/70',
       onClick: () => { setActiveTab('all'); setFilterRenewalStatus('due_next_7_days'); setPage(1); },
     },
     {
       label: 'Payment Pending',
       value: kpiRes?.payment_pending ?? 0,
-      sub: 'Awaiting payment',
       icon: Wallet,
-      tone: 'bg-blue-50 text-blue-600 ring-1 ring-blue-100',
-      accent: 'border-t-blue-500 hover:border-blue-300',
-      valueTone: 'text-blue-700',
+      tone: 'bg-blue-50 text-blue-600 border-blue-100/70',
       onClick: () => { setActiveTab('payment_pending'); setFilterRenewalStatus('All Status'); setPage(1); },
     },
     {
       label: 'Grace Period',
       value: kpiRes?.grace_period ?? 0,
-      sub: 'Soft-restricted window',
       icon: ShieldAlert,
-      tone: 'bg-orange-50 text-orange-600 ring-1 ring-orange-100',
-      accent: 'border-t-orange-500 hover:border-orange-300',
-      valueTone: 'text-orange-700',
+      tone: 'bg-orange-50 text-orange-600 border-orange-100/70',
       onClick: () => { setActiveTab('grace_period'); setFilterRenewalStatus('All Status'); setPage(1); },
     },
     {
       label: 'Expired',
       value: kpiRes?.expired ?? 0,
-      sub: 'Access restricted',
       icon: AlertTriangle,
-      tone: 'bg-rose-50 text-rose-600 ring-1 ring-rose-100',
-      accent: 'border-t-rose-500 hover:border-rose-300',
-      valueTone: 'text-rose-700',
+      tone: 'bg-rose-50 text-rose-600 border-rose-100/70',
       onClick: () => { setActiveTab('expired'); setFilterRenewalStatus('All Status'); setPage(1); },
     },
     {
       label: 'Renewed This Month',
       value: kpiRes?.renewed_this_month ?? 0,
-      sub: 'Completed cycles',
       icon: CheckCircle2,
-      tone: 'bg-purple-50 text-[#6222cc] ring-1 ring-purple-100',
-      accent: 'border-t-[#6222cc] hover:border-purple-300',
-      valueTone: 'text-[#6222cc]',
+      tone: 'bg-purple-50 text-purple-600 border-purple-100/70',
       onClick: () => { setActiveTab('renewed'); setFilterRenewalStatus('All Status'); setPage(1); },
     },
   ];
@@ -597,7 +546,7 @@ export function SubscriptionRenewalsScreen() {
       </div>
 
       {/* 6 Dynamic Clickable KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         {kpiCards.map((card) => {
           const Icon = card.icon;
           return (
@@ -605,20 +554,18 @@ export function SubscriptionRenewalsScreen() {
               key={card.label}
               type="button"
               onClick={card.onClick}
-              className={cn(
-                'text-left bg-white rounded-xl border border-slate-200/80 border-t-[3px] p-4 flex items-start gap-3 shadow-xs hover:shadow-md transition-all cursor-pointer',
-                card.accent
-              )}
+              className="text-left bg-white rounded-2xl border border-slate-200/90 p-4 flex items-center gap-3.5 shadow-2xs hover:border-slate-300 hover:shadow-xs transition-all cursor-pointer"
             >
-              <div className={cn('h-10 w-10 rounded-xl flex items-center justify-center shrink-0', card.tone)}>
-                <Icon className="h-5 w-5" />
+              <div className={cn('p-2.5 rounded-xl border shrink-0', card.tone)}>
+                <Icon className="h-5 w-5 stroke-[1.9]" />
               </div>
               <div className="min-w-0">
-                <div className="text-[11px] font-semibold text-slate-500 truncate">{card.label}</div>
-                <div className={cn('text-2xl font-bold mt-0.5 leading-tight tabular-nums', card.valueTone)}>
-                  {isKpiLoading && !kpiRes ? '...' : card.value}
-                </div>
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">{card.sub}</div>
+                <span className="block text-xs font-semibold text-slate-500 leading-snug">
+                  {card.label}
+                </span>
+                <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+                  {isKpiLoading && !kpiRes ? '...' : card.value.toLocaleString()}
+                </h3>
               </div>
             </button>
           );
@@ -649,95 +596,102 @@ export function SubscriptionRenewalsScreen() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 shadow-xs space-y-3 text-xs">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2.5">
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Product</label>
-            <select value={filterProduct} onChange={(e) => { setFilterProduct(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option>All Products</option>
-              {(Array.isArray(productLookups) ? productLookups : []).map((p: any) => (
-                <option key={p.id} value={p.Product_Name}>{p.Product_Name}</option>
-              ))}
-            </select>
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs space-y-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {/* 1. Product */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-500 block">Product</label>
+            <div className="relative">
+              <select
+                value={filterProduct}
+                onChange={(e) => { setFilterProduct(e.target.value); setPage(1); }}
+                className="w-full h-9 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+              >
+                <option value="All Products">All Products</option>
+                {(Array.isArray(productLookups) ? productLookups : []).map((p: any) => (
+                  <option key={p.id} value={p.Product_Name}>{p.Product_Name}</option>
+                ))}
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Plan</label>
-            <select value={filterPlan} onChange={(e) => { setFilterPlan(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option>All Plans</option>
-              {planNames.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+
+          {/* 2. Billing Cycle */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-500 block">Billing Cycle</label>
+            <div className="relative">
+              <select
+                value={filterCycle}
+                onChange={(e) => { setFilterCycle(e.target.value); setPage(1); }}
+                className="w-full h-9 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+              >
+                <option value="All Cycles">All Cycles</option>
+                <option value="Monthly">Monthly</option>
+                <option value="Quarterly">Quarterly</option>
+                <option value="Half-Yearly">Half-Yearly</option>
+                <option value="Yearly">Yearly</option>
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Customer</label>
-            <select value={filterCustomer} onChange={(e) => { setFilterCustomer(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option value="All Customers">All Customers</option>
-              {customers.map((c: any) => {
-                const label = c.Organization_Name || c.Contact_Name || c.name || `Customer #${c.id}`;
-                return <option key={c.id} value={String(c.id)}>{label}</option>;
-              })}
-            </select>
+
+          {/* 3. Renewal Mode */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-500 block">Renewal Mode</label>
+            <div className="relative">
+              <select
+                value={filterMode}
+                onChange={(e) => { setFilterMode(e.target.value); setPage(1); }}
+                className="w-full h-9 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+              >
+                <option value="All Modes">All Modes</option>
+                <option value="automatic">Automatic</option>
+                <option value="manual">Manual</option>
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Billing Cycle</label>
-            <select value={filterCycle} onChange={(e) => { setFilterCycle(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option>All Cycles</option>
-              <option>Monthly</option>
-              <option>Quarterly</option>
-              <option>Half-Yearly</option>
-              <option>Yearly</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Renewal Mode</label>
-            <select value={filterMode} onChange={(e) => { setFilterMode(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option>All Modes</option>
-              <option value="automatic">Automatic</option>
-              <option value="manual">Manual</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Renewal Status</label>
-            <select value={filterRenewalStatus} onChange={(e) => { setFilterRenewalStatus(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option>All Status</option>
-              <option value="upcoming">Upcoming</option>
-              <option value="due_soon">Due Soon</option>
-              <option value="due_next_7_days">Due Next 7 Days</option>
-              <option value="due_today">Due Today</option>
-              <option value="payment_pending">Payment Pending</option>
-              <option value="payment_failed">Payment Failed</option>
-              <option value="grace_period">Grace Period</option>
-              <option value="renewed">Renewed</option>
-              <option value="expired">Expired</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Payment Status</label>
-            <select value={filterPaymentStatus} onChange={(e) => { setFilterPaymentStatus(e.target.value); setPage(1); }} className="w-full h-8 px-2 bg-white border border-slate-200 rounded-lg text-xs">
-              <option>All Status</option>
-              <option>Pending</option>
-              <option>Paid</option>
-              <option>Failed</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Date From</label>
-            <Input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="h-8 text-xs" />
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-slate-500 block mb-1">Date To</label>
-            <Input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="h-8 text-xs" />
+
+          {/* 4. Payment Status */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-slate-500 block">Payment Status</label>
+            <div className="relative">
+              <select
+                value={filterPaymentStatus}
+                onChange={(e) => { setFilterPaymentStatus(e.target.value); setPage(1); }}
+                className="w-full h-9 appearance-none bg-slate-50/70 border border-slate-200 rounded-lg pl-3 pr-8 text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+              >
+                <option value="All Status">All Status</option>
+                <option value="Pending">Pending</option>
+                <option value="Paid">Paid</option>
+                <option value="Failed">Failed</option>
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
-              placeholder="Search subscription ID, name, customer, tenant code, product, plan, invoice..."
-              className="h-8 pl-8 text-xs"
-            />
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+            <div className="relative flex-1 min-w-[220px] max-w-md">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+                placeholder="Search subscription ID, customer, tenant code, product, plan..."
+                className="h-9 pl-8 text-xs bg-slate-50/70 border-slate-200 rounded-lg"
+              />
+            </div>
+            {activeTab === 'all' && filterRenewalStatus !== 'All Status' && (
+              <button
+                type="button"
+                onClick={() => { setFilterRenewalStatus('All Status'); setPage(1); }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[11px] font-semibold hover:bg-amber-100 transition-colors cursor-pointer"
+              >
+                <span>Due in Next 7 Days</span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
@@ -762,10 +716,10 @@ export function SubscriptionRenewalsScreen() {
                 All Columns
               </button>
             </div>
-            <Button variant="ghost" size="sm" onClick={handleReset} className="h-8 text-xs text-slate-500 cursor-pointer">
+            <Button variant="ghost" size="sm" onClick={handleReset} className="h-9 text-xs text-slate-500 hover:text-slate-800 cursor-pointer">
               Reset
             </Button>
-            <Button size="sm" onClick={() => { setPage(1); refreshAll(); }} className="h-8 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold px-4 cursor-pointer">
+            <Button size="sm" onClick={() => { setPage(1); refreshAll(); }} className="h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold px-4 rounded-lg cursor-pointer">
               Apply
             </Button>
           </div>
@@ -1242,8 +1196,8 @@ export function SubscriptionRenewalsScreen() {
                   {detailTab === 'orders' && (
                     <div className="space-y-3 text-xs">
                       {orders.length === 0 ? (
-                        <div className="py-8 text-center text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
-                          No renewal purchase orders yet. Click <strong>Renew Now</strong> to generate a PO &amp; Invoice.
+                        <div className="py-8 px-4 text-center text-slate-500 bg-slate-50 rounded-xl border border-slate-200/70">
+                          No renewal purchase orders yet. Use <strong>Overview → Renew Now</strong> to generate a PO &amp; Invoice.
                         </div>
                       ) : (
                         <div className="space-y-2.5 max-h-80 overflow-y-auto pr-0.5">
@@ -1295,37 +1249,20 @@ export function SubscriptionRenewalsScreen() {
                   {detailTab === 'reminders' && (
                     <div className="space-y-3 text-xs">
                       <div className="p-3.5 rounded-xl border border-purple-100 bg-purple-50/30 space-y-2.5">
-                        <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                          <Bell className="h-3.5 w-3.5 text-[#6222cc]" />
-                          Send Reminder
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {[
-                            { id: 'both', label: 'Email & In-App' },
-                            { id: 'email', label: 'Email' },
-                            { id: 'in_app', label: 'In-App' },
-                          ].map((ch) => (
-                            <button
-                              key={ch.id}
-                              type="button"
-                              onClick={() => setReminderChannel(ch.id as any)}
-                              className={cn(
-                                'h-8 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors',
-                                reminderChannel === ch.id
-                                  ? 'bg-[#6222cc] text-white border-[#6222cc]'
-                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                              )}
-                            >
-                              {ch.label}
-                            </button>
-                          ))}
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                            <Bell className="h-3.5 w-3.5 text-[#6222cc]" />
+                            Send Reminder
+                          </div>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-100/80 text-[#6222cc] text-[10px] font-semibold">
+                            <Mail className="h-3 w-3" />
+                            Email
+                          </span>
                         </div>
                         <select value={reminderType} onChange={(e) => setReminderType(e.target.value)} className="w-full h-8 px-2.5 bg-white border border-slate-200 rounded-lg text-xs">
                           {REMINDER_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                         </select>
-                        {reminderChannel !== 'in_app' && (
-                          <Input type="email" value={reminderEmail} onChange={(e) => setReminderEmail(e.target.value)} placeholder="recipient@company.com" className="h-8 text-xs bg-white" />
-                        )}
+                        <Input type="email" value={reminderEmail} onChange={(e) => setReminderEmail(e.target.value)} placeholder="recipient@company.com" className="h-8 text-xs bg-white" />
                         <Input value={reminderSubject} onChange={(e) => setReminderSubject(e.target.value)} placeholder={`Renewal Reminder: ${selectedRow.Subscription_Id}`} className="h-8 text-xs bg-white" />
                         <textarea
                           rows={4}
@@ -1411,180 +1348,356 @@ export function SubscriptionRenewalsScreen() {
                 </>
               )}
 
-              {/* Dynamic Backend-Driven Action Bar */}
-              <div className="pt-3.5 border-t border-slate-200 flex flex-wrap gap-2">
-                {(allowedActions.includes('renew_now') || allowedActions.includes('renew_reactivate') || allowedActions.includes('complete_payment') || allowedActions.includes('retry_payment')) && (
-                  <Button
-                    type="button"
-                    onClick={() => openCheckout(selectedRow)}
-                    className="flex-1 h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold cursor-pointer shadow-xs"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
-                    {allowedActions.includes('renew_reactivate')
-                      ? 'Renew & Reactivate'
-                      : allowedActions.includes('complete_payment')
-                        ? 'Complete Payment'
-                        : allowedActions.includes('retry_payment')
-                          ? 'Retry Payment'
-                          : 'Renew Now'}
-                  </Button>
-                )}
-                {allowedActions.includes('send_payment_link') && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isSendingLink}
-                    onClick={() => handleSendCheckoutLink(Number(selectedRow.id), true)}
-                    className="h-9 text-xs font-semibold border-blue-200 text-blue-700 hover:bg-blue-50 cursor-pointer"
-                  >
-                    <Send className="h-3.5 w-3.5 mr-1" />
-                    Send Payment Link
-                  </Button>
-                )}
-                {allowedActions.includes('extend_grace_period') && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => { setGraceModalSub(selectedRow); setGraceDays('7'); setGraceReason(''); }}
-                    className="h-9 text-xs font-semibold border-amber-200 text-amber-800 hover:bg-amber-50 cursor-pointer"
-                  >
-                    <Clock className="h-3.5 w-3.5 mr-1" />
-                    Extend Grace Period
-                  </Button>
-                )}
-                {allowedActions.includes('send_reminder') && detailTab !== 'reminders' && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setDetailTab('reminders')}
-                    className="h-9 text-xs font-semibold border-purple-200 text-[#6222cc] hover:bg-purple-50 cursor-pointer"
-                  >
-                    <Mail className="h-3.5 w-3.5 mr-1" />
-                    Send Reminder
-                  </Button>
-                )}
-                {allowedActions.includes('view_invoice') && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => router.push('/purchase-activation/invoices')}
-                    className="h-9 text-xs font-semibold cursor-pointer"
-                  >
-                    <FileText className="h-3.5 w-3.5 mr-1" />
-                    View Invoice
-                  </Button>
-                )}
-                {allowedActions.includes('view_renewal_history') && detailTab !== 'history' && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setDetailTab('history')}
-                    className="h-9 text-xs font-semibold cursor-pointer"
-                  >
-                    <History className="h-3.5 w-3.5 mr-1" />
-                    View History
-                  </Button>
-                )}
-              </div>
+              {/* Dynamic Backend-Driven Action Bar (Overview tab only) */}
+              {detailTab === 'overview' && (
+                <div className="pt-3.5 border-t border-slate-200 flex flex-wrap gap-2">
+                  {(allowedActions.includes('renew_now') || allowedActions.includes('renew_reactivate') || allowedActions.includes('complete_payment') || allowedActions.includes('retry_payment')) && (
+                    <Button
+                      type="button"
+                      onClick={() => openCheckout(selectedRow)}
+                      className="flex-1 h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold cursor-pointer shadow-xs"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 mr-1.5" />
+                      {allowedActions.includes('renew_reactivate')
+                        ? 'Renew & Reactivate'
+                        : allowedActions.includes('complete_payment')
+                          ? 'Complete Payment'
+                          : allowedActions.includes('retry_payment')
+                            ? 'Retry Payment'
+                            : 'Renew Now'}
+                    </Button>
+                  )}
+                  {allowedActions.includes('send_payment_link') && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isSendingLink}
+                      onClick={() => handleSendCheckoutLink(Number(selectedRow.id), true)}
+                      className="h-9 text-xs font-semibold border-blue-200 text-blue-700 hover:bg-blue-50 cursor-pointer"
+                    >
+                      <Send className="h-3.5 w-3.5 mr-1" />
+                      Send Payment Link
+                    </Button>
+                  )}
+                  {allowedActions.includes('extend_grace_period') && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => { setGraceModalSub(selectedRow); setGraceDays('7'); setGraceReason(''); }}
+                      className="h-9 text-xs font-semibold border-amber-200 text-amber-800 hover:bg-amber-50 cursor-pointer"
+                    >
+                      <Clock className="h-3.5 w-3.5 mr-1" />
+                      Extend Grace Period
+                    </Button>
+                  )}
+                  {allowedActions.includes('send_reminder') && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDetailTab('reminders')}
+                      className="h-9 text-xs font-semibold border-purple-200 text-[#6222cc] hover:bg-purple-50 cursor-pointer"
+                    >
+                      <Mail className="h-3.5 w-3.5 mr-1" />
+                      Send Reminder
+                    </Button>
+                  )}
+                  {allowedActions.includes('view_invoice') && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => router.push('/purchase-activation/invoices')}
+                      className="h-9 text-xs font-semibold cursor-pointer"
+                    >
+                      <FileText className="h-3.5 w-3.5 mr-1" />
+                      View Invoice
+                    </Button>
+                  )}
+                  {allowedActions.includes('view_renewal_history') && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setDetailTab('history')}
+                      className="h-9 text-xs font-semibold cursor-pointer"
+                    >
+                      <History className="h-3.5 w-3.5 mr-1" />
+                      View History
+                    </Button>
+                  )}
+                </div>
+              )}
               </div>
             </>
           )}
         </div>
       </div>
 
-      {/* RENEWAL CHECKOUT MODAL (Backend-Calculated Pricing + PO/Invoice Initiation + Signed Payment Link) */}
+      {/* RENEWAL CHECKOUT MODAL (Split Checkout Receipt + PO/Invoice Initiation + Payment Link) */}
       <Dialog open={Boolean(checkoutSub)} onOpenChange={(o) => !o && setCheckoutSub(null)}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Renewal Checkout</DialogTitle>
-            <DialogDescription>
-              {checkoutSub ? `${checkoutSub.Subscription_Id} — ${checkoutSub.Customer_Name}` : ''}
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent className="sm:max-w-2xl p-0 overflow-hidden rounded-2xl border-0 shadow-2xl [&>button]:text-white/80 [&>button]:hover:text-white">
+          {/* Branded Top Banner */}
+          <div className="bg-gradient-to-r from-[#1a0b38] via-[#2f1463] to-[#6222cc] px-6 py-4 text-white">
+            <DialogHeader className="space-y-1 text-left">
+              <div className="flex items-center justify-between pr-6">
+                <DialogTitle className="text-base font-bold text-white tracking-tight">
+                  Renewal Checkout
+                </DialogTitle>
+                <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white/15 text-white/95 border border-white/15">
+                  {!initiatedOrder ? 'Step 1 of 2 · Review' : 'Step 2 of 2 · Order Ready'}
+                </span>
+              </div>
+              {checkoutSub && (
+                <DialogDescription className="flex items-center gap-2 text-xs text-purple-100/90">
+                  <span className="font-mono font-semibold bg-white/15 text-white px-2 py-0.5 rounded-md">
+                    {checkoutSub.Subscription_Id}
+                  </span>
+                  <span className="truncate font-medium text-white/95">
+                    {checkoutSub.Customer_Name}
+                  </span>
+                </DialogDescription>
+              )}
+            </DialogHeader>
+          </div>
 
           {!initiatedOrder ? (
-            <div className="space-y-4 text-xs">
-              {/* Section 1: Subscription Details */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 grid grid-cols-2 gap-2">
-                <div><span className="text-slate-400">Product / Plan:</span> <strong>{checkoutSub?.Product_Name} · {checkoutSub?.Plan_Name}</strong></div>
-                <div><span className="text-slate-400">Billing Cycle:</span> <strong>{checkoutPreview?.billing_cycle || checkoutSub?.SubscriptionPeriod}</strong></div>
-                <div><span className="text-slate-400">Current Expiry:</span> <span className="font-mono">{checkoutSub?.end_date || '—'}</span></div>
-                <div><span className="text-slate-400">Renewal Start:</span> <span className="font-mono font-semibold text-[#6222cc]">{checkoutPreview?.proposed_start_date || '—'}</span></div>
-                <div><span className="text-slate-400">Renewal End:</span> <span className="font-mono">{checkoutPreview?.proposed_end_date || '—'}</span></div>
-                <div><span className="text-slate-400">Next Renewal:</span> <span className="font-mono">{checkoutPreview?.proposed_next_renewal_date || '—'}</span></div>
-              </div>
-
-              {/* Section 2: Pricing Details & Coupon */}
-              <div className="p-3.5 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Tag className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                    <Input value={checkoutCoupon} onChange={(e) => setCheckoutCoupon(e.target.value.toUpperCase())} placeholder="Enter eligible renewal coupon" className="h-8 pl-8 text-xs font-mono" />
-                  </div>
-                  <Button type="button" variant="outline" disabled={isPreviewing} onClick={handleApplyCoupon} className="h-8 text-xs font-semibold cursor-pointer">
-                    Apply Coupon
-                  </Button>
-                </div>
-
-                {isPreviewing && !checkoutPreview ? (
-                  <div className="py-4 text-center text-slate-500">Calculating centralized pricing...</div>
-                ) : checkoutPreview && (
-                  <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                    <div className="flex justify-between"><span>Plan Amount</span><span className="font-semibold">{fmtMoney(checkoutPreview.plan_base_amount, checkoutPreview.currency_code)}</span></div>
-                    <div className="flex justify-between"><span>Recurring Add-on Amount</span><span className="font-semibold">{fmtMoney(checkoutPreview.recurring_addon_amount, checkoutPreview.currency_code)}</span></div>
-                    {checkoutPreview.discount_amount > 0 && <div className="flex justify-between text-emerald-700"><span>Discount</span><span>−{fmtMoney(checkoutPreview.discount_amount, checkoutPreview.currency_code)}</span></div>}
-                    {checkoutPreview.coupon_discount > 0 && <div className="flex justify-between text-emerald-700"><span>Coupon ({checkoutPreview.coupon_code})</span><span>−{fmtMoney(checkoutPreview.coupon_discount, checkoutPreview.currency_code)}</span></div>}
-                    <div className="flex justify-between"><span>Taxable Amount</span><span className="font-semibold">{fmtMoney(checkoutPreview.taxable_amount, checkoutPreview.currency_code)}</span></div>
-                    <div className="flex justify-between"><span>Tax ({checkoutPreview.tax_percentage}%)</span><span className="font-semibold">{fmtMoney(checkoutPreview.tax_amount, checkoutPreview.currency_code)}</span></div>
-                    <div className="flex justify-between pt-2 border-t border-slate-200 text-sm font-bold">
-                      <span>Total Payable</span>
-                      <span className="text-[#6222cc]">{fmtMoney(checkoutPreview.net_amount, checkoutPreview.currency_code)}</span>
+            <div className="grid grid-cols-1 md:grid-cols-12 text-xs">
+              {/* Left Column: Plan, Renewal Timeline & Coupon */}
+              <div className="md:col-span-7 p-5 space-y-4 bg-white">
+                {/* Plan Card */}
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Subscription Plan
+                    </div>
+                    <div className="font-bold text-slate-900 text-sm mt-0.5 truncate">
+                      {checkoutSub?.Product_Name}
+                    </div>
+                    <div className="text-slate-600 font-medium truncate">
+                      {checkoutSub?.Plan_Name}
                     </div>
                   </div>
-                )}
+                  <span className="shrink-0 px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200/70 text-[11px] font-bold text-[#6222cc]">
+                    {checkoutPreview?.billing_cycle || checkoutSub?.SubscriptionPeriod || '—'}
+                  </span>
+                </div>
+
+                {/* Renewal Cycle Timeline */}
+                <div className="space-y-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Renewal Cycle Window
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-2.5 rounded-xl border border-slate-200/80 bg-white">
+                      <div className="text-[11px] text-slate-400">Current Expiry</div>
+                      <div className="font-mono font-semibold text-slate-700 mt-0.5 tabular-nums">
+                        {checkoutSub?.end_date || '—'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl border border-purple-200/80 bg-purple-50/50">
+                      <div className="text-[11px] text-[#6222cc] font-medium">Renewal Start</div>
+                      <div className="font-mono font-bold text-[#6222cc] mt-0.5 tabular-nums">
+                        {checkoutPreview?.proposed_start_date || '—'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl border border-slate-200/80 bg-white">
+                      <div className="text-[11px] text-slate-400">Renewal End</div>
+                      <div className="font-mono font-semibold text-slate-700 mt-0.5 tabular-nums">
+                        {checkoutPreview?.proposed_end_date || '—'}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl border border-slate-200/80 bg-white">
+                      <div className="text-[11px] text-slate-400">Next Renewal</div>
+                      <div className="font-mono font-semibold text-slate-700 mt-0.5 tabular-nums">
+                        {checkoutPreview?.proposed_next_renewal_date || '—'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Coupon Input */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Promo / Renewal Coupon
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Tag className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Input
+                        value={checkoutCoupon}
+                        onChange={(e) => setCheckoutCoupon(e.target.value.toUpperCase())}
+                        placeholder="Enter coupon code"
+                        className="h-9 pl-8 text-xs font-mono bg-slate-50/70 border-slate-200 rounded-lg"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={isPreviewing}
+                      onClick={handleApplyCoupon}
+                      className="h-9 px-3.5 text-xs font-semibold border-slate-200 rounded-lg cursor-pointer"
+                    >
+                      Apply
+                    </Button>
+                  </div>
+                </div>
               </div>
 
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setCheckoutSub(null)} className="h-8 text-xs cursor-pointer">Cancel</Button>
-                <Button disabled={isInitiating || !checkoutPreview} onClick={handleProceedToPayment} className="h-8 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold cursor-pointer">
-                  {isInitiating ? 'Creating Order...' : 'Proceed to Payment'}
-                </Button>
-              </DialogFooter>
+              {/* Right Column: Order Summary Receipt & CTA */}
+              <div className="md:col-span-5 p-5 bg-slate-50/90 border-t md:border-t-0 md:border-l border-slate-200/80 flex flex-col justify-between gap-4">
+                <div className="space-y-3">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Order Summary
+                  </div>
+
+                  {isPreviewing && !checkoutPreview ? (
+                    <div className="py-8 flex flex-col items-center justify-center gap-2 text-slate-500">
+                      <Loader2 className="h-5 w-5 animate-spin text-[#6222cc]" />
+                      <span>Calculating pricing...</span>
+                    </div>
+                  ) : checkoutPreview && (
+                    <div className="space-y-2 tabular-nums">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Plan Amount</span>
+                        <span className="font-semibold text-slate-900">
+                          {fmtMoney(checkoutPreview.plan_base_amount, checkoutPreview.currency_code)}
+                        </span>
+                      </div>
+                      {Number(checkoutPreview.recurring_addon_amount) > 0 && (
+                        <div className="flex justify-between text-slate-600">
+                          <span>Recurring Add-on</span>
+                          <span className="font-semibold text-slate-900">
+                            {fmtMoney(checkoutPreview.recurring_addon_amount, checkoutPreview.currency_code)}
+                          </span>
+                        </div>
+                      )}
+                      {Number(checkoutPreview.discount_amount) > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>Discount</span>
+                          <span className="font-semibold">
+                            −{fmtMoney(checkoutPreview.discount_amount, checkoutPreview.currency_code)}
+                          </span>
+                        </div>
+                      )}
+                      {Number(checkoutPreview.coupon_discount) > 0 && (
+                        <div className="flex justify-between text-emerald-700">
+                          <span>Coupon ({checkoutPreview.coupon_code})</span>
+                          <span className="font-semibold">
+                            −{fmtMoney(checkoutPreview.coupon_discount, checkoutPreview.currency_code)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex justify-between text-slate-600">
+                        <span>Tax ({checkoutPreview.tax_percentage ?? 0}%)</span>
+                        <span className="font-semibold text-slate-900">
+                          {fmtMoney(checkoutPreview.tax_amount, checkoutPreview.currency_code)}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 p-3.5 rounded-xl bg-white border border-purple-200/80 shadow-2xs flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-700">Total Payable</span>
+                        <span className="text-lg font-extrabold text-[#6222cc]">
+                          {fmtMoney(checkoutPreview.net_amount, checkoutPreview.currency_code)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-2">
+                  <Button
+                    disabled={isInitiating || !checkoutPreview}
+                    onClick={handleProceedToPayment}
+                    className="w-full h-10 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold rounded-xl gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    {isInitiating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
+                    {isInitiating ? 'Creating Order...' : 'Proceed to Payment'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setCheckoutSub(null)}
+                    className="w-full h-8 text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
             </div>
           ) : (
-            <div className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 space-y-1">
-                <div className="font-bold text-sm">Renewal Order &amp; Invoice Ready (Payment Pending)</div>
-                <p>Subscription dates will extend automatically only after payment is verified via webhook/checkout.</p>
+            <div className="p-5 space-y-4 text-xs bg-white">
+              <div className="p-3.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-emerald-900 flex items-start gap-2.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="font-bold text-xs">Renewal Order &amp; Invoice Ready</div>
+                  <p className="text-[11px] text-emerald-800/90 leading-relaxed">
+                    Subscription dates will extend automatically once payment is verified.
+                  </p>
+                </div>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-                <div className="flex justify-between"><span>Purchase Order</span><span className="font-mono font-bold text-[#6222cc]">{initiatedOrder.purchase_order?.Purchase_Id}</span></div>
-                <div className="flex justify-between"><span>Invoice Number</span><span className="font-mono font-bold">{initiatedOrder.purchase_invoice?.Invoice_No}</span></div>
-                <div className="flex justify-between"><span>Amount Payable</span><span className="font-bold">{fmtMoney(initiatedOrder.purchase_invoice?.Total_Amount)}</span></div>
+
+              <div className="grid grid-cols-3 gap-3 tabular-nums">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="text-[11px] text-slate-400">Purchase Order</div>
+                  <div className="font-mono font-bold text-[#6222cc] mt-0.5 truncate">
+                    {initiatedOrder.purchase_order?.Purchase_Id}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                  <div className="text-[11px] text-slate-400">Invoice Number</div>
+                  <div className="font-mono font-semibold text-slate-900 mt-0.5 truncate">
+                    {initiatedOrder.purchase_invoice?.Invoice_No}
+                  </div>
+                </div>
+                <div className="p-3 rounded-xl bg-purple-50/60 border border-purple-200/70">
+                  <div className="text-[11px] text-[#6222cc] font-medium">Amount Payable</div>
+                  <div className="font-bold text-[#6222cc] text-sm mt-0.5">
+                    {fmtMoney(initiatedOrder.purchase_invoice?.Total_Amount)}
+                  </div>
+                </div>
               </div>
 
               {paymentLinkResult?.payment_url && (
-                <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 space-y-2">
-                  <div className="font-semibold text-emerald-900">Customer Checkout Link (No Superadmin Login Required)</div>
-                  <div className="flex items-center gap-2">
-                    <Input readOnly value={paymentLinkResult.payment_url} className="h-8 text-[11px] font-mono bg-white" />
-                    <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(paymentLinkResult.payment_url); toast.success('Link copied'); }} className="h-8 px-2 cursor-pointer">
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2">
+                  <div className="font-semibold text-slate-700 text-[11px]">
+                    Customer Payment Link
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Input readOnly value={paymentLinkResult.payment_url} className="h-9 text-[11px] font-mono bg-white" />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => { navigator.clipboard.writeText(paymentLinkResult.payment_url); toast.success('Link copied'); }}
+                      className="h-9 px-3 cursor-pointer"
+                    >
                       <Copy className="h-3.5 w-3.5" />
                     </Button>
-                    <a href={paymentLinkResult.payment_url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center px-2.5 rounded-md bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700">
+                    <a
+                      href={paymentLinkResult.payment_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex h-9 items-center px-3 rounded-md bg-[#6222cc] text-white text-xs font-semibold hover:bg-[#521cb0]"
+                    >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
                   </div>
                 </div>
               )}
 
-              <DialogFooter>
-                <Button variant="outline" onClick={() => setCheckoutSub(null)} className="h-8 text-xs cursor-pointer">Close</Button>
-                <Button disabled={isSendingLink} onClick={() => handleSendCheckoutLink(Number(checkoutSub.id), true)} className="h-8 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold gap-1.5 cursor-pointer">
-                  <Send className="h-3.5 w-3.5" />
-                  {isSendingLink ? 'Generating...' : 'Generate & Email Payment Link'}
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <Button
+                  variant="outline"
+                  onClick={() => setCheckoutSub(null)}
+                  className="h-9 text-xs font-semibold border-slate-200 rounded-lg cursor-pointer"
+                >
+                  Close
                 </Button>
-              </DialogFooter>
+                <Button
+                  disabled={isSendingLink}
+                  onClick={() => handleSendCheckoutLink(Number(checkoutSub.id), true)}
+                  className="h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold rounded-lg gap-1.5 cursor-pointer"
+                >
+                  {isSendingLink ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  {isSendingLink ? 'Generating...' : 'Generate & Email Link'}
+                </Button>
+              </div>
             </div>
           )}
         </DialogContent>

@@ -248,33 +248,6 @@ export const getMenuGroups = (): MenuSection[] => [
     title: 'Customer Management',
     items: [
       {
-        icon: CreditCard,
-        label: 'Purchase & Activation',
-        path: '/purchase-activation/purchases',
-        subItems: [
-          {
-            label: 'Purchases',
-            path: '/purchase-activation/purchases',
-          },
-          {
-            label: 'Invoices',
-            path: '/purchase-activation/invoices',
-          },
-          {
-            label: 'Payment Transactions',
-            path: '/purchase-activation/payment-transactions',
-          },
-          {
-            label: 'Activation Queue',
-            path: '/purchase-activation/activation-queue',
-          },
-          {
-            label: 'Activations',
-            path: '/purchase-activation/activations',
-          },
-        ],
-      },
-      {
         icon: Users,
         label: 'Customer Management',
         path: '/customer/master',
@@ -1007,14 +980,8 @@ export const getMenuGroups = (): MenuSection[] => [
       },
       {
         icon: Settings,
-        label: 'Settings',
+        label: 'Team Configuration',
         path: '/ticket-management/settings/team-configuration',
-        subItems: [
-          {
-            label: 'Team Configuration',
-            path: '/ticket-management/settings/team-configuration',
-          },
-        ],
       },
     ],
   },

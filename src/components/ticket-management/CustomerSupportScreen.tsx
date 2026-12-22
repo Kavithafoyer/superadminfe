@@ -39,8 +39,17 @@ import {
   RefreshCw,
   Paperclip,
   History,
+  ChevronDown,
+  ArrowUpRight,
+  UserCog,
+  UserPlus,
+  ShieldAlert,
+  Ticket,
 } from 'lucide-react';
 import { TicketAssignmentHistoryModal } from './TicketAssignmentHistoryModal';
+import { TicketAssignModal } from './TicketAssignModal';
+import { TicketAllocateModal } from './TicketAllocateModal';
+import { TicketEscalateModal } from './TicketEscalateModal';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -66,6 +75,7 @@ import {
   useGetTicketManagementAssignedToListQuery,
   useGetTicketManagementByIdQuery,
   useGetTicketManagementCreatedByListQuery,
+  useGetTicketManagementDashboardQuery,
   useGetTicketModulesDropdownQuery,
   useGetTicketOrganizationsQuery,
   useGetTicketPartnersQuery,
@@ -74,6 +84,7 @@ import {
   useSearchTicketManagementAssignedToQuery,
   useSearchTicketManagementCreatedByQuery,
   useUpdateTicketManagementMutation,
+  downloadTicketManagementExportCsv,
 } from '@/service/api/ticketManagementApi';
 
 type SupportTabKey =
@@ -83,9 +94,12 @@ type SupportTabKey =
   | 'New'
   | 'Open'
   | 'In Progress'
+  | 'On Hold'
   | 'Pending'
   | 'Testing'
   | 'Fixed'
+  | 'Resolved'
+  | 'Closed'
   | 'Reopen';
 
 const STATUS_TABS: SupportTabKey[] = [
@@ -101,6 +115,7 @@ const STATUS_TABS: SupportTabKey[] = [
 const PAGE_SIZE = 10;
 
 export interface CustomerSupportScreenProps {
+  customerSupportMode?: boolean;
   title?: string;
   subtitle?: string;
   entityLabel?: string;
@@ -124,6 +139,7 @@ const getStatusBadgeClass = getTicketStatusBadgeClass;
 const formatDateCell = formatTicketDateCell;
 
 export function CustomerSupportScreen({
+  customerSupportMode = false,
   title = 'Customer Support',
   subtitle = 'Manage customer queries, incidents, service requests and resolutions.',
   entityLabel = 'Customer',
@@ -148,7 +164,7 @@ export function CustomerSupportScreen({
   const router = useRouter();
 
   // Client-resolved logged-in identity (no hardcoded fallback IDs)
-  const { identityReady, currentUserId, currentOrgId } = useTicketIdentity();
+  const { identityReady, currentUserId, currentOrgId, isSuperAdmin } = useTicketIdentity();
 
   // Navigation / table state
   const [activeTab, setActiveTab] = useState<SupportTabKey>('All Tickets');
@@ -188,6 +204,7 @@ export function CustomerSupportScreen({
 
   // Row dropdown action menu state
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const [openSubmenu, setOpenSubmenu] = useState<'priority' | 'status' | null>(null);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
@@ -211,9 +228,31 @@ export function CustomerSupportScreen({
   const [deleteTarget, setDeleteTarget] = useState<TicketManagementRecord | null>(null);
   const [historyModalTicket, setHistoryModalTicket] =
     useState<TicketManagementRecord | null>(null);
+  const [assignModalTicket, setAssignModalTicket] =
+    useState<TicketManagementRecord | null>(null);
+  const [allocateModalTicket, setAllocateModalTicket] =
+    useState<TicketManagementRecord | null>(null);
+  const [escalateModalTicket, setEscalateModalTicket] =
+    useState<TicketManagementRecord | null>(null);
   const [formState, setFormState] = useState<CustomerTicketFormState>(() =>
     createEmptyFormState(null, defaultTypeName)
   );
+
+  // Live Dashboard KPI Counts
+  const dashboardParams = useMemo(() => {
+    const p: Record<string, any> = {};
+    if (typeFilter) p.Type_Name = typeFilter;
+    if (appliedFilters.productId !== 'All') p.Product_Id = appliedFilters.productId;
+    if (appliedFilters.category) p.Category = appliedFilters.category;
+    if (appliedFilters.priority !== 'All') p.Priority = appliedFilters.priority;
+    if (appliedFilters.assigneeId !== 'All') p.Assigned_To = appliedFilters.assigneeId;
+    return p;
+  }, [typeFilter, appliedFilters]);
+
+  const { data: dashboardCounts, refetch: refetchDashboard } =
+    useGetTicketManagementDashboardQuery(
+      identityReady ? dashboardParams : skipToken
+    );
 
   // Live Lookup Queries (Zero static/mock data)
   const { data: usersList = [] } = useGetTicketSupportUsersQuery();
@@ -251,7 +290,9 @@ export function CustomerSupportScreen({
       ? 'my_tickets'
       : isAssignedToMeTab
         ? resolvedAssignedTabParam
-        : 'all'
+        : customerSupportMode && activeTab !== 'All Tickets'
+          ? activeTab.toLowerCase()
+          : 'all'
     : undefined;
   const useCreatedByFamily =
     isMyTicketsTab || (allTicketsEndpoint === 'createdBy' && !isAssignedToMeTab);
@@ -261,21 +302,21 @@ export function CustomerSupportScreen({
 
   const hasStructuredFilters = isUnifiedMode
     ? Boolean(
-        appliedFilters.productId !== 'All' ||
-          appliedFilters.category.trim() ||
-          appliedFilters.priority !== 'All' ||
-          effectiveStatusFilter ||
-          (resolvedShowAssigneeFilter &&
-            !isAssignedToMeTab &&
-            appliedFilters.assigneeId !== 'All')
-      )
+      appliedFilters.productId !== 'All' ||
+      appliedFilters.category.trim() ||
+      appliedFilters.priority !== 'All' ||
+      effectiveStatusFilter ||
+      (resolvedShowAssigneeFilter &&
+        !isAssignedToMeTab &&
+        appliedFilters.assigneeId !== 'All')
+    )
     : Boolean(
-        appliedFilters.ticketId.trim() ||
-          appliedFilters.customer.trim() ||
-          appliedFilters.module !== 'All' ||
-          appliedFilters.priority !== 'All' ||
-          effectiveStatusFilter
-      );
+      appliedFilters.ticketId.trim() ||
+      appliedFilters.customer.trim() ||
+      appliedFilters.module !== 'All' ||
+      appliedFilters.priority !== 'All' ||
+      effectiveStatusFilter
+    );
 
   const hasSearch = Boolean(debouncedSearch.trim());
 
@@ -303,11 +344,11 @@ export function CustomerSupportScreen({
   const assignedListQuery = useGetTicketManagementAssignedToListQuery(
     identityReady && queryMode === 'list_assigned'
       ? {
-          ...(currentUserId ? { Assigned_To: currentUserId } : {}),
-          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-          page: currentPage,
-          page_size: PAGE_SIZE,
-        }
+        ...(currentUserId ? { Assigned_To: currentUserId } : {}),
+        ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+        page: currentPage,
+        page_size: PAGE_SIZE,
+      }
       : skipToken
   );
 
@@ -317,21 +358,21 @@ export function CustomerSupportScreen({
   const createdListQuery = useGetTicketManagementCreatedByListQuery(
     identityReady && queryMode === 'list_created'
       ? {
-          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-          ...(includeUserScopeParams && isMyTicketsTab && currentUserId
-            ? { Created_By: currentUserId }
+        ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+        ...(includeUserScopeParams && isMyTicketsTab && currentUserId
+          ? { Created_By: currentUserId }
+          : {}),
+        ...(includeUserScopeParams && isAssignedToMeTab && currentUserId
+          ? { Assigned_To: currentUserId }
+          : {}),
+        ...(unifiedTabParam
+          ? { tab: unifiedTabParam }
+          : isMyTicketsTab
+            ? { tab: 'my_tickets' }
             : {}),
-          ...(includeUserScopeParams && isAssignedToMeTab && currentUserId
-            ? { Assigned_To: currentUserId }
-            : {}),
-          ...(unifiedTabParam
-            ? { tab: unifiedTabParam }
-            : isMyTicketsTab
-              ? { tab: 'my_tickets' }
-              : {}),
-          page: currentPage,
-          page_size: PAGE_SIZE,
-        }
+        page: currentPage,
+        page_size: PAGE_SIZE,
+      }
       : skipToken
   );
 
@@ -339,19 +380,19 @@ export function CustomerSupportScreen({
   const assignedSearchQuery = useSearchTicketManagementAssignedToQuery(
     identityReady && queryMode === 'search_assigned'
       ? {
-          search: debouncedSearch,
-          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-          ...(isUnifiedMode
-            ? {
-                tab: resolvedAssignedTabParam,
-                ...(includeUserScopeParams && currentUserId ? { Assigned_To: currentUserId } : {}),
-              }
-            : currentUserId
-              ? { Assigned_To: currentUserId }
-              : {}),
-          page: currentPage,
-          page_size: PAGE_SIZE,
-        }
+        search: debouncedSearch,
+        ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+        ...(isUnifiedMode
+          ? {
+            tab: resolvedAssignedTabParam,
+            ...(includeUserScopeParams && currentUserId ? { Assigned_To: currentUserId } : {}),
+          }
+          : currentUserId
+            ? { Assigned_To: currentUserId }
+            : {}),
+        page: currentPage,
+        page_size: PAGE_SIZE,
+      }
       : skipToken
   );
 
@@ -359,19 +400,19 @@ export function CustomerSupportScreen({
   const createdSearchQuery = useSearchTicketManagementCreatedByQuery(
     identityReady && queryMode === 'search_created'
       ? {
-          search: debouncedSearch,
-          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-          ...(includeUserScopeParams && isMyTicketsTab && currentUserId
-            ? { Created_By: currentUserId }
+        search: debouncedSearch,
+        ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+        ...(includeUserScopeParams && isMyTicketsTab && currentUserId
+          ? { Created_By: currentUserId }
+          : {}),
+        ...(unifiedTabParam
+          ? { tab: unifiedTabParam }
+          : isMyTicketsTab
+            ? { tab: 'my_tickets' }
             : {}),
-          ...(unifiedTabParam
-            ? { tab: unifiedTabParam }
-            : isMyTicketsTab
-              ? { tab: 'my_tickets' }
-              : {}),
-          page: currentPage,
-          page_size: PAGE_SIZE,
-        }
+        page: currentPage,
+        page_size: PAGE_SIZE,
+      }
       : skipToken
   );
 
@@ -380,41 +421,41 @@ export function CustomerSupportScreen({
     identityReady && queryMode === 'filter_assigned'
       ? isUnifiedMode
         ? {
-            ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-            tab: resolvedAssignedTabParam,
-            ...(includeUserScopeParams && currentUserId ? { Assigned_To: currentUserId } : {}),
-            ...(appliedFilters.productId !== 'All'
-              ? { Product_Id: Number(appliedFilters.productId) }
-              : {}),
-            ...(appliedFilters.category.trim()
-              ? { Category: appliedFilters.category.trim() }
-              : {}),
-            ...(appliedFilters.priority !== 'All'
-              ? { Priority: appliedFilters.priority }
-              : {}),
-            ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
-            page: currentPage,
-          }
+          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+          tab: resolvedAssignedTabParam,
+          ...(includeUserScopeParams && currentUserId ? { Assigned_To: currentUserId } : {}),
+          ...(appliedFilters.productId !== 'All'
+            ? { Product_Id: Number(appliedFilters.productId) }
+            : {}),
+          ...(appliedFilters.category.trim()
+            ? { Category: appliedFilters.category.trim() }
+            : {}),
+          ...(appliedFilters.priority !== 'All'
+            ? { Priority: appliedFilters.priority }
+            : {}),
+          ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
+          page: currentPage,
+        }
         : {
-            page: currentPage,
-            ...(currentUserId ? { Assigned_To: currentUserId } : {}),
-            ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-            ...(appliedFilters.ticketId.trim()
-              ? { TicketManagement_Id: appliedFilters.ticketId.trim() }
+          page: currentPage,
+          ...(currentUserId ? { Assigned_To: currentUserId } : {}),
+          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+          ...(appliedFilters.ticketId.trim()
+            ? { TicketManagement_Id: appliedFilters.ticketId.trim() }
+            : {}),
+          ...(appliedFilters.module !== 'All'
+            ? { Related_Module: appliedFilters.module }
+            : {}),
+          ...(appliedFilters.customer.trim()
+            ? { Name: appliedFilters.customer.trim() }
+            : debouncedSearch.trim()
+              ? { Name: debouncedSearch.trim() }
               : {}),
-            ...(appliedFilters.module !== 'All'
-              ? { Related_Module: appliedFilters.module }
-              : {}),
-            ...(appliedFilters.customer.trim()
-              ? { Name: appliedFilters.customer.trim() }
-              : debouncedSearch.trim()
-                ? { Name: debouncedSearch.trim() }
-                : {}),
-            ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
-            ...(appliedFilters.priority !== 'All'
-              ? { Priority: appliedFilters.priority }
-              : {}),
-          }
+          ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
+          ...(appliedFilters.priority !== 'All'
+            ? { Priority: appliedFilters.priority }
+            : {}),
+        }
       : skipToken
   );
 
@@ -423,48 +464,48 @@ export function CustomerSupportScreen({
     identityReady && queryMode === 'filter_created'
       ? isUnifiedMode
         ? {
-            ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-            tab: unifiedTabParam || 'all',
-            ...(includeUserScopeParams && isMyTicketsTab && currentUserId
-              ? { Created_By: currentUserId }
-              : {}),
-            ...(appliedFilters.productId !== 'All'
-              ? { Product_Id: Number(appliedFilters.productId) }
-              : {}),
-            ...(appliedFilters.category.trim()
-              ? { Category: appliedFilters.category.trim() }
-              : {}),
-            ...(appliedFilters.priority !== 'All'
-              ? { Priority: appliedFilters.priority }
-              : {}),
-            ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
-            ...(resolvedShowAssigneeFilter &&
+          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+          tab: unifiedTabParam || 'all',
+          ...(includeUserScopeParams && isMyTicketsTab && currentUserId
+            ? { Created_By: currentUserId }
+            : {}),
+          ...(appliedFilters.productId !== 'All'
+            ? { Product_Id: Number(appliedFilters.productId) }
+            : {}),
+          ...(appliedFilters.category.trim()
+            ? { Category: appliedFilters.category.trim() }
+            : {}),
+          ...(appliedFilters.priority !== 'All'
+            ? { Priority: appliedFilters.priority }
+            : {}),
+          ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
+          ...(resolvedShowAssigneeFilter &&
             !isAssignedToMeTab &&
             appliedFilters.assigneeId !== 'All'
-              ? { Assigned_To: Number(appliedFilters.assigneeId) }
-              : {}),
-            page: currentPage,
-          }
+            ? { Assigned_To: Number(appliedFilters.assigneeId) }
+            : {}),
+          page: currentPage,
+        }
         : {
-            page: currentPage,
-            ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
-            ...(isMyTicketsTab ? { tab: 'my_tickets' } : {}),
-            ...(appliedFilters.ticketId.trim()
-              ? { TicketManagement_Id: appliedFilters.ticketId.trim() }
+          page: currentPage,
+          ...(resolvedTypeFilter ? { Type_Name: resolvedTypeFilter } : {}),
+          ...(isMyTicketsTab ? { tab: 'my_tickets' } : {}),
+          ...(appliedFilters.ticketId.trim()
+            ? { TicketManagement_Id: appliedFilters.ticketId.trim() }
+            : {}),
+          ...(appliedFilters.module !== 'All'
+            ? { Related_Module: appliedFilters.module }
+            : {}),
+          ...(appliedFilters.customer.trim()
+            ? { Name: appliedFilters.customer.trim() }
+            : debouncedSearch.trim()
+              ? { Name: debouncedSearch.trim() }
               : {}),
-            ...(appliedFilters.module !== 'All'
-              ? { Related_Module: appliedFilters.module }
-              : {}),
-            ...(appliedFilters.customer.trim()
-              ? { Name: appliedFilters.customer.trim() }
-              : debouncedSearch.trim()
-                ? { Name: debouncedSearch.trim() }
-                : {}),
-            ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
-            ...(appliedFilters.priority !== 'All'
-              ? { Priority: appliedFilters.priority }
-              : {}),
-          }
+          ...(effectiveStatusFilter ? { Ticket_Status: effectiveStatusFilter } : {}),
+          ...(appliedFilters.priority !== 'All'
+            ? { Priority: appliedFilters.priority }
+            : {}),
+        }
       : skipToken
   );
 
@@ -680,6 +721,33 @@ export function CustomerSupportScreen({
       return;
     }
 
+    if (customerSupportMode && panelMode === 'create') {
+      if (!formState.Product_Id) {
+        toast.error('Product is required');
+        return;
+      }
+      if (!formState.Tenant_Id) {
+        toast.error('Customer / Tenant is required');
+        return;
+      }
+      if (!formState.Name.trim()) {
+        toast.error('Requester Name is required');
+        return;
+      }
+      if (!formState.Category.trim()) {
+        toast.error('Category is required');
+        return;
+      }
+      if (!formState.Subject.trim()) {
+        toast.error('Subject is required');
+        return;
+      }
+      if (!formState.Source.trim()) {
+        toast.error('Source is required');
+        return;
+      }
+    }
+
     const effectiveFormState = showTypeSelector
       ? formState
       : { ...formState, Type_Name: defaultTypeName };
@@ -710,7 +778,8 @@ export function CustomerSupportScreen({
       effectiveFormState,
       orgIdNum,
       currentUserId,
-      defaultTypeName
+      defaultTypeName,
+      customerSupportMode
     );
 
     try {
@@ -740,8 +809,30 @@ export function CustomerSupportScreen({
       toast.success(
         `${ticket.TicketManagement_Id || `Ticket #${ticket.id}`} marked as ${nextStatus}`
       );
+      refetchDashboard();
     } catch (err: any) {
       toast.error(extractTicketApiError(err, 'Failed to update ticket status'));
+    }
+  };
+
+  const handleQuickPriorityChange = async (
+    ticket: TicketManagementRecord,
+    nextPriority: string
+  ) => {
+    setOpenMenuId(null);
+    setMenuPos(null);
+    try {
+      await patchTicket({
+        id: ticket.id,
+        Priority: nextPriority,
+        ...(currentUserId ? { Updated_By: currentUserId } : {}),
+      }).unwrap();
+      toast.success(
+        `${ticket.TicketManagement_Id || `Ticket #${ticket.id}`} priority set to ${nextPriority}`
+      );
+      refetchDashboard();
+    } catch (err: any) {
+      toast.error(extractTicketApiError(err, 'Failed to update ticket priority'));
     }
   };
 
@@ -762,7 +853,22 @@ export function CustomerSupportScreen({
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    const exportParams: Record<string, any> = {};
+    if (typeFilter) exportParams.Type_Name = typeFilter;
+    if (appliedFilters.productId !== 'All') exportParams.Product_Id = appliedFilters.productId;
+    if (appliedFilters.category) exportParams.Category = appliedFilters.category;
+    if (appliedFilters.priority !== 'All') exportParams.Priority = appliedFilters.priority;
+    if (appliedFilters.status !== 'All') exportParams.Ticket_Status = appliedFilters.status;
+    if (appliedFilters.assigneeId !== 'All') exportParams.Assigned_To = appliedFilters.assigneeId;
+    if (debouncedSearch) exportParams.search = debouncedSearch;
+
+    const ok = await downloadTicketManagementExportCsv(exportParams, exportFilePrefix);
+    if (ok) {
+      toast.success('Tickets exported to CSV');
+      return;
+    }
+
     if (tickets.length === 0) {
       toast.info('No tickets available to export');
       return;
@@ -821,66 +927,83 @@ export function CustomerSupportScreen({
     label: string;
     icon: React.ReactNode;
   }> = [
-    {
-      key: 'All Tickets',
-      label: 'All Tickets',
-      icon: <LayoutList className="h-4 w-4 text-[#6222cc]" />,
-    },
-    {
-      key: 'My Tickets',
-      label: 'My Tickets',
-      icon: <UserCheck className="h-4 w-4 text-[#6222cc]" />,
-    },
-    {
-      key: 'Assigned to Me',
-      label: resolvedAssignedTabLabel,
-      icon: <Users className="h-4 w-4 text-[#6222cc]" />,
-    },
-  ];
+      {
+        key: 'All Tickets',
+        label: 'All Tickets',
+        icon: <LayoutList className="h-4 w-4 text-[#6222cc]" />,
+      },
+      {
+        key: 'My Tickets',
+        label: 'My Tickets',
+        icon: <UserCheck className="h-4 w-4 text-[#6222cc]" />,
+      },
+      {
+        key: 'Assigned to Me',
+        label: resolvedAssignedTabLabel,
+        icon: <Users className="h-4 w-4 text-[#6222cc]" />,
+      },
+    ];
 
   const statusTabs: Array<{
     key: SupportTabKey;
     label: string;
     icon: React.ReactNode;
   }> = [
-    {
-      key: 'New',
-      label: 'New',
-      icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
-    },
-    {
-      key: 'Open',
-      label: 'Open',
-      icon: <AlertCircle className="h-4 w-4 text-rose-500" />,
-    },
-    {
-      key: 'In Progress',
-      label: 'In Progress',
-      icon: <Clock className="h-4 w-4 text-amber-500" />,
-    },
-    {
-      key: 'Pending',
-      label: 'Pending',
-      icon: <PauseCircle className="h-4 w-4 text-[#6222cc]" />,
-    },
-    {
-      key: 'Testing',
-      label: 'Testing',
-      icon: <FlaskConical className="h-4 w-4 text-amber-600" />,
-    },
-    {
-      key: 'Fixed',
-      label: 'Fixed',
-      icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
-    },
-    {
-      key: 'Reopen',
-      label: 'Reopen',
-      icon: <RotateCcw className="h-4 w-4 text-orange-600" />,
-    },
+      {
+        key: 'New',
+        label: 'New',
+        icon: <Sparkles className="h-4 w-4 text-indigo-500" />,
+      },
+      {
+        key: 'Open',
+        label: 'Open',
+        icon: <AlertCircle className="h-4 w-4 text-rose-500" />,
+      },
+      {
+        key: 'In Progress',
+        label: 'In Progress',
+        icon: <Clock className="h-4 w-4 text-amber-500" />,
+      },
+      {
+        key: 'Pending',
+        label: 'Pending',
+        icon: <PauseCircle className="h-4 w-4 text-[#6222cc]" />,
+      },
+      {
+        key: 'Testing',
+        label: 'Testing',
+        icon: <FlaskConical className="h-4 w-4 text-amber-600" />,
+      },
+      {
+        key: 'Fixed',
+        label: 'Fixed',
+        icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
+      },
+      {
+        key: 'Reopen',
+        label: 'Reopen',
+        icon: <RotateCcw className="h-4 w-4 text-orange-600" />,
+      },
+    ];
+
+  const customerSupportTabs: Array<{
+    key: SupportTabKey;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    ...baseTabs,
+    { key: 'Open', label: 'Open', icon: <Sparkles className="h-4 w-4 text-sky-500" /> },
+    { key: 'In Progress', label: 'In Progress', icon: <Clock className="h-4 w-4 text-amber-500" /> },
+    { key: 'On Hold', label: 'On Hold', icon: <PauseCircle className="h-4 w-4 text-orange-500" /> },
+    { key: 'Resolved', label: 'Resolved', icon: <CheckCircle2 className="h-4 w-4 text-emerald-500" /> },
+    { key: 'Closed', label: 'Closed', icon: <CheckCircle2 className="h-4 w-4 text-slate-500" /> },
   ];
 
-  const tabs = showStatusTabs ? [...baseTabs, ...statusTabs] : baseTabs;
+  const tabs = customerSupportMode
+    ? customerSupportTabs
+    : showStatusTabs
+      ? [...baseTabs, ...statusTabs]
+      : baseTabs;
 
   const startIndex = totalCount === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const endIndex = Math.min(safePage * PAGE_SIZE, totalCount);
@@ -950,10 +1073,179 @@ export function CustomerSupportScreen({
         </div>
       </div>
 
-      {/* 2. Tabs Strip */}
+      {/* 2. Dashboard KPI Cards (matches Subscription Lifecycle clean card UI) */}
+      <div
+        className={cn(
+          'grid gap-3.5',
+          customerSupportMode
+            ? 'grid-cols-2 sm:grid-cols-4'
+            : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+        )}
+      >
+        {(customerSupportMode
+          ? [
+              {
+                label: 'Total Tickets',
+                value: dashboardCounts?.Total_Tickets ?? totalCount,
+                icon: Ticket,
+                iconTone: 'bg-purple-50 text-purple-600 border-purple-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('All');
+                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'Open Tickets',
+                value: dashboardCounts?.Open ?? 0,
+                icon: Sparkles,
+                iconTone: 'bg-sky-50 text-sky-600 border-sky-100/70',
+                onClick: () => {
+                  setActiveTab('Open');
+                  setStatusInput('All');
+                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'In Progress',
+                value: dashboardCounts?.In_Progress ?? 0,
+                icon: Clock,
+                iconTone: 'bg-amber-50 text-amber-600 border-amber-100/70',
+                onClick: () => {
+                  setActiveTab('In Progress');
+                  setStatusInput('All');
+                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'Closed Tickets',
+                value: dashboardCounts?.Closed ?? 0,
+                icon: CheckCircle2,
+                iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
+                onClick: () => {
+                  setActiveTab('Closed');
+                  setStatusInput('All');
+                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                  setCurrentPage(1);
+                },
+              },
+            ]
+          : [
+              {
+                label: 'Total Tickets',
+                value: dashboardCounts?.Total_Tickets ?? totalCount,
+                icon: Ticket,
+                iconTone: 'bg-purple-50 text-purple-600 border-purple-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('All');
+                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'Open / New',
+                value: dashboardCounts?.Open ?? 0,
+                icon: Sparkles,
+                iconTone: 'bg-sky-50 text-sky-600 border-sky-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('Open');
+                  setAppliedFilters((p) => ({ ...p, status: 'Open' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'In Progress',
+                value: dashboardCounts?.In_Progress ?? 0,
+                icon: Clock,
+                iconTone: 'bg-amber-50 text-amber-600 border-amber-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('In Progress');
+                  setAppliedFilters((p) => ({ ...p, status: 'In Progress' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'On Hold',
+                value: dashboardCounts?.On_Hold ?? 0,
+                icon: PauseCircle,
+                iconTone: 'bg-orange-50 text-orange-600 border-orange-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('Pending');
+                  setAppliedFilters((p) => ({ ...p, status: 'Pending' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'Resolved',
+                value: dashboardCounts?.Resolved ?? 0,
+                icon: CheckCircle2,
+                iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('Fixed');
+                  setAppliedFilters((p) => ({ ...p, status: 'Fixed' }));
+                  setCurrentPage(1);
+                },
+              },
+              {
+                label: 'Escalated',
+                value: dashboardCounts?.Escalated ?? 0,
+                icon: ShieldAlert,
+                iconTone: 'bg-rose-50 text-rose-600 border-rose-100/70',
+                onClick: () => {
+                  setActiveTab('All Tickets');
+                  setStatusInput('Escalated');
+                  setAppliedFilters((p) => ({ ...p, status: 'Escalated' }));
+                  setCurrentPage(1);
+                },
+              },
+            ]
+        ).map((card) => {
+          const Icon = card.icon;
+          return (
+            <button
+              key={card.label}
+              type="button"
+              onClick={card.onClick}
+              className="text-left bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-4 flex items-center gap-3.5 shadow-2xs hover:border-slate-300 hover:shadow-xs transition-all cursor-pointer"
+            >
+              <div className={cn('p-2.5 rounded-xl border shrink-0', card.iconTone)}>
+                <Icon className="h-5 w-5 stroke-[1.9]" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-xs font-semibold text-slate-500 leading-snug">
+                  {card.label}
+                </span>
+                <h3 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 mt-0.5 tabular-nums">
+                  {Number(card.value).toLocaleString()}
+                </h3>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 3. Tabs Strip */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-0">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.key;
+          const tabBadgeCount =
+            tab.key === 'All Tickets'
+              ? dashboardCounts?.Total_Tickets ?? (isActive ? totalCount : undefined)
+              : tab.key === 'My Tickets'
+                ? dashboardCounts?.My_Tickets ?? (isActive ? totalCount : undefined)
+                : tab.key === 'Assigned to Me'
+                  ? dashboardCounts?.Assigned_To_Me ?? (isActive ? totalCount : undefined)
+                  : isActive
+                    ? totalCount
+                    : undefined;
           return (
             <button
               key={tab.key}
@@ -968,9 +1260,9 @@ export function CustomerSupportScreen({
             >
               <span className="shrink-0">{tab.icon}</span>
               <span>{tab.label}</span>
-              {isActive && !isTableLoading && (
+              {tabBadgeCount !== undefined && !isTableLoading && (
                 <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-purple-100 dark:bg-purple-950/60 text-[#6222cc] text-[11px] font-bold leading-none tabular-nums">
-                  {totalCount}
+                  {tabBadgeCount}
                 </span>
               )}
             </button>
@@ -991,8 +1283,167 @@ export function CustomerSupportScreen({
           )}
         >
           {/* Search & Structured Filters */}
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="p-4 border-b border-slate-100 dark:border-slate-800 space-y-3 bg-slate-50/40 dark:bg-slate-900/40">
+            <div
+              className={cn(
+                'grid grid-cols-2 gap-2.5',
+                resolvedShowAssigneeFilter && !isAssignedToMeTab
+                  ? 'sm:grid-cols-3 lg:grid-cols-5'
+                  : 'sm:grid-cols-4'
+              )}
+            >
+              {isUnifiedMode ? (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500 block">Product</label>
+                    <div className="relative">
+                      <select
+                        value={productIdInput}
+                        onChange={(e) => setProductIdInput(e.target.value)}
+                        aria-label="Filter by Product"
+                        className="w-full h-9 appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                      >
+                        <option value="All">All Products</option>
+                        {modulesDropdown.map((mod) => (
+                          <option key={mod.id} value={String(mod.id)}>
+                            {mod.name}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500 block">Category</label>
+                    <Input
+                      value={categoryInput}
+                      onChange={(e) => setCategoryInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleApplyFilters();
+                      }}
+                      placeholder="e.g. Technical, Billing"
+                      aria-label="Filter by Category"
+                      className="w-full h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+
+                  {resolvedShowAssigneeFilter && !isAssignedToMeTab && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-slate-500 block">Assigned To</label>
+                      <div className="relative">
+                        <select
+                          value={assigneeIdInput}
+                          onChange={(e) => setAssigneeIdInput(e.target.value)}
+                          aria-label="Filter by Assigned To"
+                          className="w-full h-9 appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                        >
+                          <option value="All">All Assignees</option>
+                          {usersList.map((u) => (
+                            <option key={u.id} value={String(u.id)}>
+                              {u.name}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500 block">Ticket ID</label>
+                    <Input
+                      value={ticketIdInput}
+                      onChange={(e) => setTicketIdInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleApplyFilters();
+                      }}
+                      placeholder="TKM..."
+                      aria-label="Filter by Ticket ID"
+                      className="w-full h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500 block">{entityLabel}</label>
+                    <Input
+                      value={customerInput}
+                      onChange={(e) => setCustomerInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleApplyFilters();
+                      }}
+                      placeholder={`${entityLabel} Name`}
+                      aria-label={`Filter by ${entityLabel} Name`}
+                      className="w-full h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-slate-500 block">Module</label>
+                    <div className="relative">
+                      <select
+                        value={moduleInput}
+                        onChange={(e) => setModuleInput(e.target.value)}
+                        aria-label="Filter by Related Module"
+                        className="w-full h-9 appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                      >
+                        <option value="All">All Modules</option>
+                        {moduleFilterOptions.map((mod) => (
+                          <option key={mod} value={mod}>
+                            {mod}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-500 block">Priority</label>
+                <div className="relative">
+                  <select
+                    value={priorityInput}
+                    onChange={(e) => setPriorityInput(e.target.value)}
+                    aria-label="Filter by Priority"
+                    className="w-full h-9 appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                  >
+                    <option value="All">All Priorities</option>
+                    {TICKET_PRIORITY_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-500 block">Status</label>
+                <div className="relative">
+                  <select
+                    value={statusInput}
+                    onChange={(e) => setStatusInput(e.target.value)}
+                    aria-label="Filter by Status"
+                    className="w-full h-9 appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                  >
+                    <option value="All">All Statuses</option>
+                    {TICKET_STATUS_OPTIONS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="relative flex-1 min-w-[220px]">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                 <Input
@@ -1006,142 +1457,25 @@ export function CustomerSupportScreen({
                 />
               </div>
 
-              {isUnifiedMode ? (
-                <>
-                  <select
-                    value={productIdInput}
-                    onChange={(e) => setProductIdInput(e.target.value)}
-                    aria-label="Filter by Product"
-                    className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer max-w-[180px]"
-                  >
-                    <option value="All">Product: All</option>
-                    {modulesDropdown.map((mod) => (
-                      <option key={mod.id} value={String(mod.id)}>
-                        Product: {mod.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <Input
-                    value={categoryInput}
-                    onChange={(e) => setCategoryInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleApplyFilters();
-                    }}
-                    list="central-ticket-categories"
-                    placeholder="Category (e.g. Technical Issue)"
-                    aria-label="Filter by Category"
-                    className="w-44 h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
-                  <datalist id="central-ticket-categories">
-                    {categorySuggestions.map((cat) => (
-                      <option key={cat} value={cat} />
-                    ))}
-                  </datalist>
-
-                  {resolvedShowAssigneeFilter && !isAssignedToMeTab && (
-                    <select
-                      value={assigneeIdInput}
-                      onChange={(e) => setAssigneeIdInput(e.target.value)}
-                      aria-label="Filter by Assigned To"
-                      className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer max-w-[180px]"
-                    >
-                      <option value="All">Assigned To: All</option>
-                      {usersList.map((u) => (
-                        <option key={u.id} value={String(u.id)}>
-                          Assignee: {u.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Input
-                    value={ticketIdInput}
-                    onChange={(e) => setTicketIdInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleApplyFilters();
-                    }}
-                    placeholder="Ticket ID (TKM...)"
-                    aria-label="Filter by Ticket ID"
-                    className="w-32 h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
-
-                  <Input
-                    value={customerInput}
-                    onChange={(e) => setCustomerInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleApplyFilters();
-                    }}
-                    placeholder={`${entityLabel} Name`}
-                    aria-label={`Filter by ${entityLabel} Name`}
-                    className="w-36 h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
-
-                  <select
-                    value={moduleInput}
-                    onChange={(e) => setModuleInput(e.target.value)}
-                    aria-label="Filter by Related Module"
-                    className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer max-w-[170px]"
-                  >
-                    <option value="All">Module: All</option>
-                    {moduleFilterOptions.map((mod) => (
-                      <option key={mod} value={mod}>
-                        Module: {mod}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
-
-              <select
-                value={priorityInput}
-                onChange={(e) => setPriorityInput(e.target.value)}
-                aria-label="Filter by Priority"
-                className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
-              >
-                <option value="All">Priority: All</option>
-                {TICKET_PRIORITY_OPTIONS.map((p) => (
-                  <option key={p} value={p}>
-                    Priority: {p}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={statusInput}
-                onChange={(e) => setStatusInput(e.target.value)}
-                aria-label="Filter by Status"
-                className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
-              >
-                <option value="All">Status: All</option>
-                {TICKET_STATUS_OPTIONS.map((s) => (
-                  <option key={s} value={s}>
-                    Status: {s}
-                  </option>
-                ))}
-              </select>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleApplyFilters}
-                className="h-9 px-3.5 text-xs font-semibold border-[#6222cc]/40 text-[#6222cc] bg-purple-50/40 hover:bg-purple-50 dark:bg-purple-950/30 dark:hover:bg-purple-950/50 rounded-lg flex items-center gap-1.5 cursor-pointer"
-              >
-                <Search className="h-3.5 w-3.5" />
-                <span>Apply</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleResetFilters}
-                className="h-9 px-3.5 text-xs font-medium border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 rounded-lg flex items-center gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
-                <span>Reset</span>
-              </Button>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={handleResetFilters}
+                  className="h-9 px-3 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 rounded-lg flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 text-slate-500" />
+                  <span>Reset</span>
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleApplyFilters}
+                  className="h-9 px-4 text-xs font-semibold bg-[#6222cc] hover:bg-[#5219b0] text-white rounded-lg flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>Apply</span>
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -1167,19 +1501,32 @@ export function CustomerSupportScreen({
           {/* Table */}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 font-bold">
+              <thead className="bg-gradient-to-r from-purple-50/90 via-slate-50 to-indigo-50/80 dark:from-slate-900 dark:to-slate-900 border-b border-purple-100 dark:border-slate-800 text-[#3b0764] dark:text-slate-100 font-bold">
                 <tr>
-                  <th className="px-2.5 py-3 font-bold w-8">#</th>
+                  <th className="px-2.5 py-3 font-bold w-8">{customerSupportMode ? 'S.No' : '#'}</th>
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">Ticket ID</th>
                   <th className="px-2.5 py-3 font-bold min-w-[170px]">Subject</th>
-                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">{entityLabel}</th>
-                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">Module</th>
+                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">
+                    {customerSupportMode ? 'Customer / Tenant' : entityLabel}
+                  </th>
+                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">
+                    {customerSupportMode ? 'Product' : 'Module'}
+                  </th>
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">Category</th>
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">Priority</th>
+                  {customerSupportMode && (
+                    <th className="px-2.5 py-3 font-bold whitespace-nowrap">Support Team</th>
+                  )}
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">Assigned To</th>
-                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">Status</th>
-                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">SLA / Due</th>
-                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">Created On</th>
+                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">
+                    {customerSupportMode ? 'Ticket Status' : 'Status'}
+                  </th>
+                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">
+                    {customerSupportMode ? 'SLA Due' : 'SLA / Due'}
+                  </th>
+                  <th className="px-2.5 py-3 font-bold whitespace-nowrap">
+                    {customerSupportMode ? 'Created Date' : 'Created On'}
+                  </th>
                   <th className="px-2.5 py-3 font-bold text-center whitespace-nowrap min-w-[108px]">
                     Actions
                   </th>
@@ -1188,7 +1535,7 @@ export function CustomerSupportScreen({
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {isTableLoading && tickets.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="p-10 text-center text-slate-500">
+                    <td colSpan={customerSupportMode ? 13 : 12} className="p-10 text-center text-slate-500">
                       <div className="inline-flex items-center gap-2">
                         <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
                         <span>Loading tickets...</span>
@@ -1197,7 +1544,7 @@ export function CustomerSupportScreen({
                   </tr>
                 ) : tickets.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="p-10 text-center text-slate-400">
+                    <td colSpan={customerSupportMode ? 13 : 12} className="p-10 text-center text-slate-400">
                       {tableErrorMessage
                         ? 'Unable to display tickets due to a server error.'
                         : 'No support tickets found matching your criteria.'}
@@ -1215,14 +1562,32 @@ export function CustomerSupportScreen({
                       (typeof partnerObj?.Trade_Name === 'string' && partnerObj.Trade_Name) ||
                       (typeof partnerObj?.Legal_Name === 'string' && partnerObj.Legal_Name) ||
                       '';
-                    const customerName =
-                      ticket.Name ||
-                      partnerDisplay ||
-                      resolveOrganizationDisplayName(ticket.Organization_Id);
-                    const assigneeName = resolveUserDisplayName(
-                      ticket.Assigned_To,
-                      ticket.Assigned_Person
-                    );
+                    const tenantObj =
+                      ticket.Tenant_Id && typeof ticket.Tenant_Id === 'object'
+                        ? (ticket.Tenant_Id as Record<string, unknown>)
+                        : null;
+                    const tenantDisplay =
+                      (typeof tenantObj?.tenant_name === 'string' && tenantObj.tenant_name) ||
+                      (typeof tenantObj?.Organization_Name === 'string' && tenantObj.Organization_Name) ||
+                      '';
+                    const customerName = customerSupportMode
+                      ? tenantDisplay || ticket.Customer_Name || ticket.Name || resolveOrganizationDisplayName(ticket.Organization_Id)
+                      : ticket.Name ||
+                        partnerDisplay ||
+                        resolveOrganizationDisplayName(ticket.Organization_Id);
+                    const productDisplay =
+                      ticket.Product_Name ||
+                      (typeof ticket.Product_Id === 'object' && ticket.Product_Id
+                        ? String((ticket.Product_Id as any).Product_Name || (ticket.Product_Id as any).name || '')
+                        : '');
+                    const assignedToId = resolveFkId(ticket.Assigned_To);
+                    const teamLeadId = resolveFkId(ticket.Team_Lead);
+                    const isAssignedRow = Boolean(ticket.Current_WorkflowStep || assignedToId);
+                    const isTeamLeadRow = Boolean(currentUserId && teamLeadId && currentUserId === teamLeadId);
+                    const isAssigneeRow = Boolean(currentUserId && assignedToId && currentUserId === assignedToId);
+                    const assigneeName = assignedToId
+                      ? resolveUserDisplayName(ticket.Assigned_To, ticket.Assigned_Person)
+                      : 'Unassigned';
                     const createdParts = formatDateCell(
                       ticket.Created_Date || ticket.created_at
                     );
@@ -1233,8 +1598,8 @@ export function CustomerSupportScreen({
                         className={cn(
                           'hover:bg-purple-50/25 dark:hover:bg-purple-950/20 transition-colors',
                           selectedTicketSummary?.id === ticket.id &&
-                            panelMode !== 'closed' &&
-                            'bg-purple-50/60 dark:bg-purple-950/40'
+                          panelMode !== 'closed' &&
+                          'bg-purple-50/60 dark:bg-purple-950/40'
                         )}
                       >
                         <td className="px-2.5 py-3 text-slate-800 dark:text-slate-200 font-semibold">
@@ -1259,21 +1624,41 @@ export function CustomerSupportScreen({
                             </span>
                             {(ticket.File ||
                               (Array.isArray(ticket.Attachment) && ticket.Attachment.length > 0)) && (
-                              <Paperclip
-                                className="h-3 w-3 text-[#6222cc] shrink-0"
-                                aria-label="Has attachment"
-                              />
-                            )}
+                                <Paperclip
+                                  className="h-3 w-3 text-[#6222cc] shrink-0"
+                                  aria-label="Has attachment"
+                                />
+                              )}
                           </div>
                         </td>
                         <td className="px-2.5 py-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {customerName}
                         </td>
-                        <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                          {ticket.Related_Module || '—'}
+                        <td className="px-2.5 py-3 whitespace-nowrap">
+                          {customerSupportMode ? (
+                            productDisplay ? (
+                              <span className="inline-block px-2 py-0.5 rounded-md bg-purple-50 text-[#6222cc] border border-purple-100 text-[11px] font-semibold">
+                                {productDisplay}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )
+                          ) : ticket.Related_Module ? (
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-purple-50 text-[#6222cc] border border-purple-100 text-[11px] font-semibold">
+                              {ticket.Related_Module}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
-                        <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                          {ticket.Category || '—'}
+                        <td className="px-2.5 py-3 whitespace-nowrap">
+                          {ticket.Category ? (
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100 text-[11px] font-semibold">
+                              {ticket.Category}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
                         <td className="px-2.5 py-3 whitespace-nowrap">
                           <span
@@ -1285,9 +1670,19 @@ export function CustomerSupportScreen({
                             {ticket.Priority || 'P2-Medium'}
                           </span>
                         </td>
+                        {customerSupportMode && (
+                          <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                            <div>{ticket.Team || '—'}</div>
+                            {ticket.Ticket_Level && (
+                              <div className="text-[11px] text-[#6222cc] font-semibold">
+                                {ticket.Ticket_Level}
+                              </div>
+                            )}
+                          </td>
+                        )}
                         <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                          <div>{assigneeName}</div>
-                          {(ticket.Team || ticket.Ticket_Level) && (
+                          <div className={cn(!assignedToId && 'text-slate-400 italic')}>{assigneeName}</div>
+                          {!customerSupportMode && (ticket.Team || ticket.Ticket_Level) && (
                             <div className="text-[11px] text-slate-500">
                               {[ticket.Team, ticket.Ticket_Level].filter(Boolean).join(' • ')}
                             </div>
@@ -1304,14 +1699,24 @@ export function CustomerSupportScreen({
                           </span>
                         </td>
                         <td className="px-2.5 py-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
-                          <div>{ticket.SLA || '—'}</div>
-                          {(ticket.SLA_Due_Date || ticket.Due_Date) && (
-                            <div className="text-[11px] text-slate-500">
-                              Due:{' '}
-                              {ticket.SLA_Due_Date
-                                ? formatDateCell(ticket.SLA_Due_Date).date
-                                : ticket.Due_Date}
-                            </div>
+                          {customerSupportMode ? (
+                            ticket.SLA_Due_Date ? (
+                              <div>{formatDateCell(ticket.SLA_Due_Date).date}</div>
+                            ) : (
+                              <span className="text-slate-400">Not Configured</span>
+                            )
+                          ) : (
+                            <>
+                              <div>{ticket.SLA || '—'}</div>
+                              {(ticket.SLA_Due_Date || ticket.Due_Date) && (
+                                <div className="text-[11px] text-slate-500">
+                                  Due:{' '}
+                                  {ticket.SLA_Due_Date
+                                    ? formatDateCell(ticket.SLA_Due_Date).date
+                                    : ticket.Due_Date}
+                                </div>
+                              )}
+                            </>
                           )}
                         </td>
                         <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
@@ -1331,7 +1736,7 @@ export function CustomerSupportScreen({
                               type="button"
                               onClick={() => openViewPanel(ticket)}
                               title="View Ticket"
-                              className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                              className="p-1.5 rounded-md text-sky-600 hover:text-sky-700 hover:bg-sky-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                             >
                               <Eye className="h-4 w-4 stroke-[2.2] shrink-0" />
                             </button>
@@ -1339,7 +1744,7 @@ export function CustomerSupportScreen({
                               type="button"
                               onClick={() => openEditPanel(ticket)}
                               title="Edit Ticket"
-                              className="p-1.5 rounded-md text-slate-900 dark:text-slate-100 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                              className="p-1.5 rounded-md text-[#6222cc] hover:text-[#5219b0] hover:bg-purple-50 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                             >
                               <SquarePen className="h-4 w-4 stroke-[2.2] shrink-0" />
                             </button>
@@ -1349,14 +1754,16 @@ export function CustomerSupportScreen({
                                 const rect = e.currentTarget.getBoundingClientRect();
                                 if (openMenuId === ticket.id) {
                                   setOpenMenuId(null);
+                                  setOpenSubmenu(null);
                                   setMenuPos(null);
                                 } else {
-                                  const menuHeight = 250;
+                                  const menuHeight = 290;
                                   const openUp = rect.bottom + menuHeight > window.innerHeight;
                                   setOpenMenuId(ticket.id);
+                                  setOpenSubmenu(null);
                                   setMenuPos({
                                     top: openUp ? rect.top - menuHeight - 4 : rect.bottom + 4,
-                                    left: Math.max(8, rect.right - 176),
+                                    left: Math.max(8, rect.right - 192),
                                   });
                                 }
                               }}
@@ -1371,70 +1778,202 @@ export function CustomerSupportScreen({
                             <div
                               onClick={(e) => e.stopPropagation()}
                               style={{ top: menuPos.top, left: menuPos.left }}
-                              className="fixed w-44 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-50 flex flex-col text-left text-xs"
+                              className="fixed w-48 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1.5 z-50 flex flex-col text-left text-xs"
                             >
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(ticket, 'In Progress')}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
-                              >
-                                Mark In Progress
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(ticket, 'Pending')}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
-                              >
-                                Mark Pending
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(ticket, 'Testing')}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-amber-50 dark:hover:bg-slate-800 text-amber-700 cursor-pointer"
-                              >
-                                Move to Testing
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(ticket, 'Fixed')}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-emerald-50 dark:hover:bg-slate-800 text-emerald-700 cursor-pointer"
-                              >
-                                Mark Fixed
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(ticket, 'Closed')}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 cursor-pointer"
-                              >
-                                Mark Closed
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleQuickStatusChange(ticket, 'Reopen')}
-                                className="block w-full text-left px-3 py-1.5 hover:bg-orange-50 dark:hover:bg-slate-800 text-orange-700 cursor-pointer"
-                              >
-                                Reopen Ticket
-                              </button>
+                              <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                Ticket Menu
+                              </div>
+
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
+                                  setOpenSubmenu(null);
+                                  setMenuPos(null);
+                                  openViewPanel(ticket);
+                                }}
+                                className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
+                              >
+                                <Eye className="h-3.5 w-3.5 text-slate-500" />
+                                <span>View Details</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setOpenSubmenu(null);
                                   setMenuPos(null);
                                   setHistoryModalTicket(ticket);
                                 }}
-                                className="w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-[#6222cc] flex items-center gap-1.5 cursor-pointer"
+                                className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center gap-2 cursor-pointer"
                               >
-                                <History className="h-3.5 w-3.5" />
+                                <History className="h-3.5 w-3.5 text-slate-500" />
                                 <span>Assignment History</span>
                               </button>
+
+                              {(!customerSupportMode || (isSuperAdmin && !isAssignedRow)) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setOpenSubmenu(null);
+                                    setMenuPos(null);
+                                    setAssignModalTicket(ticket);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-[#6222cc] font-medium flex items-center gap-2 cursor-pointer"
+                                >
+                                  <UserPlus className="h-3.5 w-3.5" />
+                                  <span>{customerSupportMode ? 'Assign Ticket' : 'Assign to Team'}</span>
+                                </button>
+                              )}
+
+                              {(!customerSupportMode || (isAssignedRow && (isTeamLeadRow || isSuperAdmin))) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setOpenSubmenu(null);
+                                    setMenuPos(null);
+                                    setAllocateModalTicket(ticket);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 text-blue-700 font-medium flex items-center gap-2 cursor-pointer"
+                                >
+                                  <UserCog className="h-3.5 w-3.5" />
+                                  <span>
+                                    {customerSupportMode
+                                      ? assignedToId
+                                        ? 'Reassign Ticket'
+                                        : 'Allocate Ticket'
+                                      : 'Allocate Member'}
+                                  </span>
+                                </button>
+                              )}
+
+                              {(!customerSupportMode || (isAssignedRow && (isTeamLeadRow || isSuperAdmin))) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    setOpenSubmenu(null);
+                                    setMenuPos(null);
+                                    setEscalateModalTicket(ticket);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-slate-800 text-rose-600 font-medium flex items-center gap-2 cursor-pointer"
+                                >
+                                  <ArrowUpRight className="h-3.5 w-3.5" />
+                                  <span>Escalate Ticket</span>
+                                </button>
+                              )}
+
+                              {/* Change Priority Flyout Submenu */}
+                              <div
+                                className="relative"
+                                onMouseEnter={() => setOpenSubmenu('priority')}
+                                onMouseLeave={() => setOpenSubmenu((cur) => (cur === 'priority' ? null : cur))}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setOpenSubmenu((cur) => (cur === 'priority' ? null : 'priority'))}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-between cursor-pointer"
+                                >
+                                  <span>Change Priority</span>
+                                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                </button>
+                                {openSubmenu === 'priority' && (
+                                  <div className="absolute right-full top-0 mr-1 w-36 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 z-50">
+                                    {TICKET_PRIORITY_OPTIONS.map((p) => (
+                                      <button
+                                        key={p}
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenSubmenu(null);
+                                          handleQuickPriorityChange(ticket, p);
+                                        }}
+                                        className={cn(
+                                          'w-full text-left px-3 py-1.5 text-xs hover:bg-purple-50 dark:hover:bg-slate-800 cursor-pointer flex items-center justify-between',
+                                          ticket.Priority === p ? 'font-bold text-[#6222cc] bg-purple-50/50' : 'text-slate-700 dark:text-slate-200'
+                                        )}
+                                      >
+                                        <span>{p}</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Change Status Flyout Submenu */}
+                              {(!customerSupportMode || isAssigneeRow || isTeamLeadRow || isSuperAdmin) && (
+                                <div
+                                  className="relative"
+                                  onMouseEnter={() => setOpenSubmenu('status')}
+                                  onMouseLeave={() => setOpenSubmenu((cur) => (cur === 'status' ? null : cur))}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => setOpenSubmenu((cur) => (cur === 'status' ? null : 'status'))}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 flex items-center justify-between cursor-pointer"
+                                  >
+                                    <span>Change Status</span>
+                                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                                  </button>
+                                  {openSubmenu === 'status' && (
+                                    <div className="absolute right-full top-0 mr-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 z-50">
+                                      {(!customerSupportMode || isAssigneeRow || isSuperAdmin) &&
+                                        (['In Progress', 'Pending', 'Testing', 'Fixed'] as const).map((st) => (
+                                          <button
+                                            key={st}
+                                            type="button"
+                                            onClick={() => {
+                                              setOpenSubmenu(null);
+                                              handleQuickStatusChange(ticket, st);
+                                            }}
+                                            className={cn(
+                                              'w-full text-left px-3 py-1.5 text-xs hover:bg-purple-50 dark:hover:bg-slate-800 cursor-pointer',
+                                              ticket.Ticket_Status === st ? 'font-bold text-[#6222cc] bg-purple-50/50' : 'text-slate-700 dark:text-slate-200'
+                                            )}
+                                          >
+                                            {st === 'Pending' ? 'On Hold (Pending)' : st}
+                                          </button>
+                                        ))}
+                                      {(!customerSupportMode || (ticket.Ticket_Status === 'Fixed' && (isTeamLeadRow || isSuperAdmin))) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenSubmenu(null);
+                                            handleQuickStatusChange(ticket, 'Closed');
+                                          }}
+                                          className="w-full text-left px-3 py-1.5 text-xs hover:bg-emerald-50 text-emerald-700 font-medium cursor-pointer"
+                                        >
+                                          Closed
+                                        </button>
+                                      )}
+                                      {(!customerSupportMode || (ticket.Ticket_Status === 'Closed' && (isTeamLeadRow || isSuperAdmin))) && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenSubmenu(null);
+                                            handleQuickStatusChange(ticket, 'Reopen');
+                                          }}
+                                          className="w-full text-left px-3 py-1.5 text-xs hover:bg-orange-50 text-orange-700 font-medium cursor-pointer"
+                                        >
+                                          Reopen
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
+                                  setOpenSubmenu(null);
                                   setMenuPos(null);
                                   setDeleteTarget(ticket);
                                 }}
-                                className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 border-t border-slate-100 dark:border-slate-800 mt-1 pt-1.5 flex items-center gap-1.5 cursor-pointer"
+                                className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 border-t border-slate-100 dark:border-slate-800 mt-1 pt-1.5 flex items-center gap-2 cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 <span>Delete Ticket</span>
@@ -1508,6 +2047,9 @@ export function CustomerSupportScreen({
           <div className="lg:col-span-4">
             <CustomerSupportSidePanel
               mode={panelMode}
+              customerSupportMode={customerSupportMode}
+              currentUserId={currentUserId}
+              isSuperAdmin={isSuperAdmin}
               entityLabel={entityLabel}
               showTypeSelector={showTypeSelector}
               formState={formState}
@@ -1526,6 +2068,10 @@ export function CustomerSupportScreen({
               onClose={closePanel}
               onSwitchToEdit={openEditPanel}
               onOpenHistory={(t) => setHistoryModalTicket(t)}
+              onAssignTicket={(t) => setAssignModalTicket(t)}
+              onAllocateTicket={(t) => setAllocateModalTicket(t)}
+              onEscalateTicket={(t) => setEscalateModalTicket(t)}
+              onQuickStatusChange={handleQuickStatusChange}
               getPriorityBadgeClass={getPriorityBadgeClass}
               getStatusBadgeClass={getStatusBadgeClass}
             />
@@ -1547,6 +2093,36 @@ export function CustomerSupportScreen({
         ticket={historyModalTicket}
         open={Boolean(historyModalTicket)}
         onClose={() => setHistoryModalTicket(null)}
+      />
+
+      <TicketAssignModal
+        ticket={assignModalTicket}
+        open={Boolean(assignModalTicket)}
+        onClose={() => setAssignModalTicket(null)}
+        onSuccess={() => {
+          activeQuery.refetch();
+          refetchDashboard();
+        }}
+      />
+
+      <TicketAllocateModal
+        ticket={allocateModalTicket}
+        open={Boolean(allocateModalTicket)}
+        onClose={() => setAllocateModalTicket(null)}
+        onSuccess={() => {
+          activeQuery.refetch();
+          refetchDashboard();
+        }}
+      />
+
+      <TicketEscalateModal
+        ticket={escalateModalTicket}
+        open={Boolean(escalateModalTicket)}
+        onClose={() => setEscalateModalTicket(null)}
+        onSuccess={() => {
+          activeQuery.refetch();
+          refetchDashboard();
+        }}
       />
     </div>
   );
