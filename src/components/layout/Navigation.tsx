@@ -592,11 +592,6 @@ export const getMenuGroups = (): MenuSection[] => [
         path: '/approvals',
       },
       {
-        icon: User,
-        label: 'Profile',
-        path: '/profile',
-      },
-      {
         icon: Settings,
         label: 'Platform Configuration',
         path: '/platform-configuration',

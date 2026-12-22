@@ -570,7 +570,7 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
 
     // 10. Plan & Edition Lookup (POST /superadmin/ProductPlanEditionListWithoutPagination/)
     getProductPlanEditions: builder.query<
-      any[],
+      { plans: any[]; editions: any[]; selected_plan?: any },
       { Product_Id: number | string; Plan_Id?: number | string }
     >({
       query: ({ Product_Id, Plan_Id }) => ({
@@ -581,11 +581,67 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
           ...(Plan_Id ? { Plan_Id: Number(Plan_Id) } : {}),
         },
       }),
-      transformResponse: (res: any): any[] => {
-        const raw = res?.results || res?.data || res?.plans || res?.editions || res;
-        return Array.isArray(raw) ? raw : [];
+      transformResponse: (res: any): { plans: any[]; editions: any[]; selected_plan?: any } => {
+        const data = res?.data ?? res;
+        return {
+          plans: Array.isArray(data?.plans) ? data.plans : Array.isArray(data) ? data : [],
+          editions: Array.isArray(data?.editions) ? data.editions : [],
+          selected_plan: data?.selected_plan ?? null,
+        };
       },
       providesTags: ['Plans', 'ProductEditions'],
+    }),
+
+    // 11. Customer Products Lookup (POST or GET /superadmin/CustomerProductListWithoutPagination/)
+    getCustomerProducts: builder.query<
+      Array<{ id: number; name: string }>,
+      { Customer_Id: number | string }
+    >({
+      async queryFn({ Customer_Id }, _queryApi, _extraOptions, fetchWithBQ) {
+        const cid = Number(Customer_Id);
+        let result = await fetchWithBQ({
+          url: 'superadmin/CustomerProductListWithoutPagination/',
+          method: 'POST',
+          body: { Customer_Id: cid },
+        });
+        if (result.error && (result.error as any).status === 405) {
+          result = await fetchWithBQ({
+            url: 'superadmin/CustomerProductListWithoutPagination/',
+            method: 'GET',
+            params: { Customer_Id: cid },
+          });
+        }
+        if (result.error) return { error: result.error };
+        const res: any = result.data;
+        const raw = res?.results || res?.data || res?.products || res;
+        const list = Array.isArray(raw) ? raw : [];
+        const seen = new Set<string>();
+        const normalized: Array<{ id: number; name: string }> = [];
+        for (const item of list) {
+          const numericId = Number(
+            Number.isFinite(Number(item?.Product_Id)) && Number(item?.Product_Id) > 0
+              ? item.Product_Id
+              : Number.isFinite(Number(item?.product_id)) && Number(item?.product_id) > 0
+                ? item.product_id
+                : item?.id
+          );
+          if (!Number.isFinite(numericId) || numericId <= 0) continue;
+          const key = String(numericId);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          normalized.push({
+            id: numericId,
+            name:
+              item?.Product_Name ||
+              item?.product_name ||
+              item?.name ||
+              item?.Product_Code ||
+              `Product #${numericId}`,
+          });
+        }
+        return { data: normalized };
+      },
+      providesTags: ['LicenseEntitlements'],
     }),
 
     // ------------------------------------------------------------------------
@@ -925,6 +981,7 @@ export const {
 
   // Lookups, Actions, Compliance, Assignments, Renewals
   useGetProductPlanEditionsQuery,
+  useGetCustomerProductsQuery,
   useGetLicenseLookupsQuery,
   useLicenseActionMutation,
   useGetLicenseUsageComplianceQuery,
