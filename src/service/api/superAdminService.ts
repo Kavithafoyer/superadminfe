@@ -5986,6 +5986,76 @@ export const superAdminApi = baseApi.injectEndpoints({
       transformResponse: (res: any) => res?.Data ?? res?.data ?? res,
       providesTags: ["Subscriptions", "RenewalDues"],
     }),
+    previewRenewal: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Coupon_Code?: string;
+        Billing_Cycle?: string;
+        New_Plan_Id?: number | string;
+        Discount_Amount?: number;
+        Payment_Date?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalPreview/",
+        method: "POST",
+        body,
+      }),
+    }),
+    initiateRenewal: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Coupon_Code?: string;
+        Billing_Cycle?: string;
+        New_Plan_Id?: number | string;
+        Discount_Amount?: number;
+        Renewal_Mode?: "manual" | "automatic";
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalInitiate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "SuperAdmin", "Invoices"],
+    }),
+    sendRenewalPaymentLink: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Coupon_Code?: string;
+        Send_Email?: boolean;
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalPaymentLink/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "Invoices"],
+    }),
+    extendGracePeriod: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Extension_Days: number;
+        Reason: string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionGracePeriodExtend/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues"],
+    }),
     processRenewal: builder.mutation<
       any,
       {
@@ -6411,6 +6481,10 @@ export const {
   useFilterRenewalsQuery,
   useGetRenewalKPIQuery,
   useGetRenewalDetailQuery,
+  usePreviewRenewalMutation,
+  useInitiateRenewalMutation,
+  useSendRenewalPaymentLinkMutation,
+  useExtendGracePeriodMutation,
   useProcessRenewalMutation,
   useScheduleSubscriptionRenewalMutation,
   useBatchProcessRenewalsMutation,

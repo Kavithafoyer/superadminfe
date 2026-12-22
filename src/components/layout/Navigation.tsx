@@ -235,10 +235,11 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Discounts & Coupons',
             path: '/subscriptions/discounts-coupons',
           },
-          {
-            label: 'Tenant Trials',
-            path: '/subscriptions/trials',
-          },
+          // Temporarily hidden from Subscriptions sidebar
+          // {
+          //   label: 'Tenant Trials',
+          //   path: '/subscriptions/trials',
+          // },
         ],
       },
     ],
