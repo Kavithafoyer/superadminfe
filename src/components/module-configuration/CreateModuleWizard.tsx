@@ -46,6 +46,30 @@ const STEPS = [
 
 const ACCENT_SWATCHES = ["#6222cc", "#ddd6fe", "#7dd3fc", "#86efac", "#fdba74", "#f9a8d4"];
 
+function generateProductModuleCode(product: any, modules: any[]): string {
+  const rawCode = String(product?.Product_Code || product?.product_code || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const rawName = String(product?.Product_Name || product?.product_name || product?.name || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const prefix = rawCode || rawName.slice(0, 4) || "MOD";
+  const prodId = String(product?.id ?? "");
+  const matching = Array.isArray(modules)
+    ? modules.filter((m: any) => {
+        const mProdId = typeof m?.Product_Id === "object" && m.Product_Id !== null ? m.Product_Id.id : m?.Product_Id;
+        return String(mProdId ?? "") === prodId;
+      })
+    : [];
+  let maxNum = 0;
+  for (const m of matching) {
+    const code = String(m?.Module_Code || m?.ModuleMasterId || "").toUpperCase();
+    const match = code.match(/(\d+)$/);
+    if (match) {
+      const n = Number(match[1]);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  const nextNum = Math.max(maxNum + 1, matching.length + 1);
+  return `${prefix}${String(nextNum).padStart(5, "0")}`;
+}
+
 export function CreateModuleWizard() {
   const router = useRouter();
   const { tenants: tenantList, selectedTenant, setSelectedTenant } = usePlatformTenants();
@@ -58,6 +82,8 @@ export function CreateModuleWizard() {
   const [availableFeatures, setAvailableFeatures] = useState<string[]>([]);
   const [roleOptions, setRoleOptions] = useState<string[]>([]);
   const [parentModuleOptions, setParentModuleOptions] = useState<string[]>([]);
+  const [allModules, setAllModules] = useState<any[]>([]);
+  const [isCodeManuallyEdited, setIsCodeManuallyEdited] = useState(false);
 
   const [form, setForm] = useState<ModuleItem>({
     id: `mod-${Date.now()}`,
@@ -128,6 +154,7 @@ export function CreateModuleWizard() {
         }
 
         const rawMods = Array.isArray(modsRes) ? modsRes : (modsRes?.results || modsRes?.data || []);
+        setAllModules(rawMods);
         const mappedModNames = Array.from(
           new Set(
             rawMods
@@ -143,6 +170,14 @@ export function CreateModuleWizard() {
     })();
     return () => { active = false; };
   }, [userAdminRoles]);
+
+  useEffect(() => {
+    if (!form.productId || isCodeManuallyEdited || !Array.isArray(productMasterList)) return;
+    const matched = productMasterList.find((p: any) => String(p.id) === String(form.productId));
+    if (!matched) return;
+    const autoCode = generateProductModuleCode(matched, allModules);
+    setForm((prev) => (prev.code === autoCode ? prev : { ...prev, code: autoCode }));
+  }, [form.productId, productMasterList, allModules, isCodeManuallyEdited]);
 
   useEffect(() => {
     let active = true;
@@ -372,10 +407,13 @@ export function CreateModuleWizard() {
                     const matched: any = Array.isArray(productMasterList)
                       ? productMasterList.find((p: any) => String(p.id) === val)
                       : undefined;
+                    setIsCodeManuallyEdited(false);
+                    const autoCode = matched ? generateProductModuleCode(matched, allModules) : "";
                     setForm({
                       ...form,
                       productId: val,
                       productName: String(matched?.Product_Name || matched?.product_name || matched?.name || ""),
+                      code: autoCode,
                     });
                   }}
                   className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
@@ -408,13 +446,22 @@ export function CreateModuleWizard() {
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium">
-                  Module Code <span className="text-rose-500">*</span>
+                <label className="mb-1 flex items-center justify-between text-xs font-medium">
+                  <span>
+                    Module Code <span className="text-rose-500">*</span>
+                  </span>
+                  <span className="text-[10px] font-normal text-muted-foreground">
+                    Auto-generated product wise
+                  </span>
                 </label>
                 <input
                   type="text"
+                  placeholder="Auto-generated from product"
                   value={form.code}
-                  onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
+                  onChange={(e) => {
+                    setIsCodeManuallyEdited(true);
+                    setForm({ ...form, code: e.target.value.toUpperCase() });
+                  }}
                   className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs focus:border-[#6222cc] focus:outline-none"
                 />
               </div>
