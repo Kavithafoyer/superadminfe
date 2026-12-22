@@ -327,6 +327,7 @@ export interface PlanRecord {
   isYearly?: boolean;
   is_active?: boolean;
   features?: string[];
+  Product_Feature?: Array<number | { id: number; Feature_Name?: string | null; Feature_Code?: string | null; [key: string]: any }>;
   AllocatedAddons?: any[];
   Created_Date?: string;
   [key: string]: any;
@@ -2908,12 +2909,13 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
     getProductFeaturesList: builder.query<
       any[],
-      { product?: string | number } | void
+      { product?: string | number; Product_Id?: string | number } | void
     >({
       query: (params) => {
+        const pid = params?.Product_Id ?? params?.product;
         const q =
-          params?.product && String(params.product) !== "ALL"
-            ? `?product=${encodeURIComponent(String(params.product))}`
+          pid != null && String(pid) !== "" && String(pid) !== "ALL"
+            ? `?Product_Id=${encodeURIComponent(String(pid))}`
             : "";
         return `superadmin/ProductFeaturelistwithoutpaginaton/${q}`;
       },

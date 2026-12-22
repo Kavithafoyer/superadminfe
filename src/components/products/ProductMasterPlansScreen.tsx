@@ -71,6 +71,38 @@ export interface ProductPlanRecord {
   targetSegment: string;
   status: string;
   features: string[];
+  productFeatureIds: number[];
+}
+
+export interface ProductFeatureChoice {
+  id: number;
+  name: string;
+  code?: string;
+}
+
+function toFeatureId(value: unknown): number | null {
+  if (value == null || value === '') return null;
+  const raw = typeof value === 'object' && 'id' in value ? (value as { id?: unknown }).id : value;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function extractProductFeatureIds(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<number>();
+  const ids: number[] = [];
+  for (const item of value) {
+    const id = toFeatureId(item);
+    if (id != null && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function extractFeatureLabel(item: any): string {
+  return String(item?.Feature_Name || item?.feature_name || item?.name || item?.Feature_Code || (item?.id ? `Feature ${item.id}` : '')).trim();
 }
 
 function getCurrencySymbol(cur?: string): string {
@@ -90,7 +122,7 @@ function inferIcon(plan: PlanRecord): ProductPlanRecord['icon'] {
   return 'graduation';
 }
 
-function mapPlanToCard(p: PlanRecord): ProductPlanRecord {
+function mapPlanToCard(p: PlanRecord, featureNameById?: Map<number, string>): ProductPlanRecord {
   const cur = (p.Currency_Type || p.currency || 'INR').toUpperCase();
   const monthly = Number(p.Planmonth_price ?? p.monthly_price ?? p.UnitPrice ?? p.price ?? 0);
   const yearly = Number(p.Planyear_price ?? p.yearly_price ?? (monthly > 0 ? Math.round(monthly * 10) : 0));
@@ -101,14 +133,31 @@ function mapPlanToCard(p: PlanRecord): ProductPlanRecord {
   const isPopular = /pro|popular/i.test(name);
   const isFree = String(p.Plantype || p.plantype || '').toLowerCase() === 'free' || (monthly === 0 && yearly === 0);
   const status = p.Is_Active_Flg === false || p.is_active === false ? 'Inactive' : 'Active';
+  const rawProductFeatures = Array.isArray(p.Product_Feature) ? p.Product_Feature : [];
+  const productFeatureIds = extractProductFeatureIds(rawProductFeatures);
+  const mappedFeatureNames = rawProductFeatures
+    .map((item) => {
+      if (item && typeof item === 'object') {
+        const label = extractFeatureLabel(item);
+        if (label) return label;
+      }
+      const id = toFeatureId(item);
+      return id != null ? featureNameById?.get(id) || '' : '';
+    })
+    .filter(Boolean);
+  const features = mappedFeatureNames.length > 0
+    ? mappedFeatureNames
+    : Array.isArray(p.features)
+      ? p.features
+      : [];
 
   return {
     id: String(p.id),
     backendId: Number(p.id),
     name,
     code: p.Plan_Id || p.Plan_Code || p.code || `PLA-${p.id}`,
-    productId: p.Product_id ? String(p.Product_id) : '',
-    productName: p.Product_name || p.Product || 'Global',
+    productId: p.Product_id ? String(p.Product_id) : p.Product != null && typeof p.Product !== 'object' ? String(p.Product) : p.Product?.id ? String(p.Product.id) : '',
+    productName: p.Product_name || (typeof p.Product === 'string' ? p.Product : p.Product?.Product_Name) || 'Global',
     planType: p.Plantype || p.plantype || (isFree ? 'Free' : 'Paid'),
     currency: cur,
     billingCycle: String(p.billing_cycle || 'monthly'),
@@ -125,7 +174,8 @@ function mapPlanToCard(p: PlanRecord): ProductPlanRecord {
     trialDays: trial,
     targetSegment: p.Product_name || 'All Tenants',
     status,
-    features: Array.isArray(p.features) ? p.features : [],
+    features,
+    productFeatureIds,
   };
 }
 
@@ -155,8 +205,8 @@ export function ProductMasterPlansScreen() {
   const [formTrial, setFormTrial] = useState('14');
   const [formDescription, setFormDescription] = useState('');
   const [formStatus, setFormStatus] = useState<string>('Active');
-  const [formFeatures, setFormFeatures] = useState<string[]>([]);
-  const [customFeature, setCustomFeature] = useState('');
+  const [formProductFeatureIds, setFormProductFeatureIds] = useState<number[]>([]);
+  const [featureSearch, setFeatureSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ProductPlanRecord | null>(null);
 
   // Live APIs
@@ -168,8 +218,19 @@ export function ProductMasterPlansScreen() {
   const { data: editionLookups = [] } = useGetProductEditionsListQuery(
     selectedProductId !== 'ALL' ? { product: selectedProductId } : undefined
   );
-  const { data: productFeatures = [] } = useGetProductFeaturesListQuery(
-    formProductId ? { product: formProductId } : selectedProductId !== 'ALL' ? { product: selectedProductId } : undefined
+  const { data: allProductFeatures = [] } = useGetProductFeaturesListQuery(
+    undefined,
+    { refetchOnMountOrArgChange: true }
+  );
+  const {
+    data: scopedProductFeatures = [],
+    isLoading: isScopedFeaturesLoading,
+    isFetching: isScopedFeaturesFetching,
+    isError: isScopedFeaturesError,
+    refetch: refetchScopedFeatures,
+  } = useGetProductFeaturesListQuery(
+    { Product_Id: formProductId },
+    { skip: !isModalOpen || !formProductId, refetchOnMountOrArgChange: true }
   );
 
   const planQueryParams = useMemo(
@@ -212,8 +273,18 @@ export function ProductMasterPlansScreen() {
   const [updatePlan, { isLoading: isUpdating }] = useUpdatePlanMutation();
   const [deletePlan, { isLoading: isDeleting }] = useDeletePlanMutation();
 
+  const featureNameById = useMemo(() => {
+    const map = new Map<number, string>();
+    allProductFeatures.forEach((pf: any) => {
+      const id = toFeatureId(pf?.id);
+      const label = extractFeatureLabel(pf);
+      if (id != null && label) map.set(id, label);
+    });
+    return map;
+  }, [allProductFeatures]);
+
   const plans = useMemo(() => {
-    const mapped = backendPlans.map(mapPlanToCard);
+    const mapped = backendPlans.map((p) => mapPlanToCard(p, featureNameById));
     return mapped.filter((p) => {
       if (selectedProductId !== 'ALL') {
         if (p.productId !== selectedProductId) return false;
@@ -227,27 +298,50 @@ export function ProductMasterPlansScreen() {
       }
       return true;
     });
-  }, [backendPlans, selectedProductId, currency, billingCycle]);
+  }, [backendPlans, featureNameById, selectedProductId, currency, billingCycle]);
 
   const activeProduct = useMemo(
     () => productLookups.find((p) => String(p.id) === selectedProductId) || null,
     [productLookups, selectedProductId]
   );
 
-  const featureChoices = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    const add = (val: string) => {
-      const clean = val.trim();
-      if (clean && !seen.has(clean.toLowerCase())) {
-        seen.add(clean.toLowerCase());
-        list.push(clean);
-      }
+  const featureChoices = useMemo<ProductFeatureChoice[]>(() => {
+    const source = formProductId ? scopedProductFeatures : allProductFeatures;
+    const byId = new Map<number, ProductFeatureChoice>();
+    const add = (pf: any) => {
+      if (!pf || pf.Is_Deleted === true) return;
+      const id = toFeatureId(pf.id);
+      if (id == null || byId.has(id)) return;
+      const itemProductId = toFeatureId(pf.Product_Id);
+      if (formProductId && itemProductId != null && String(itemProductId) !== formProductId) return;
+      const name = extractFeatureLabel(pf);
+      if (!name) return;
+      byId.set(id, {
+        id,
+        name,
+        code: pf.Feature_Code ? String(pf.Feature_Code) : undefined,
+      });
     };
-    productFeatures.forEach((pf: any) => add(String(pf.Feature_Name || '')));
-    formFeatures.forEach(add);
-    return list;
-  }, [productFeatures, formFeatures]);
+    source.forEach(add);
+    formProductFeatureIds.forEach((id) => {
+      if (!byId.has(id)) {
+        byId.set(id, { id, name: featureNameById.get(id) || `Feature ${id}` });
+      }
+    });
+    return Array.from(byId.values());
+  }, [formProductId, scopedProductFeatures, allProductFeatures, formProductFeatureIds, featureNameById]);
+
+  const filteredFeatureChoices = useMemo(() => {
+    const q = featureSearch.trim().toLowerCase();
+    if (!q) return featureChoices;
+    return featureChoices.filter(
+      (feat) =>
+        feat.name.toLowerCase().includes(q) ||
+        (feat.code ? feat.code.toLowerCase().includes(q) : false)
+    );
+  }, [featureChoices, featureSearch]);
+
+  const isFeaturesBusy = Boolean(formProductId) && (isScopedFeaturesLoading || isScopedFeaturesFetching);
 
   const openCreateModal = (copyFrom?: ProductPlanRecord) => {
     setModalMode('create');
@@ -266,7 +360,7 @@ export function ProductMasterPlansScreen() {
       setFormTrial(String(copyFrom.trialDays || 14));
       setFormDescription(copyFrom.description || '');
       setFormStatus('Inactive');
-      setFormFeatures([...copyFrom.features]);
+      setFormProductFeatureIds([...copyFrom.productFeatureIds]);
     } else {
       setFormName('');
       setFormProductId(selectedProductId !== 'ALL' ? selectedProductId : String(productLookups[0]?.id || ''));
@@ -280,8 +374,9 @@ export function ProductMasterPlansScreen() {
       setFormTrial('14');
       setFormDescription('');
       setFormStatus('Active');
-      setFormFeatures([]);
+      setFormProductFeatureIds([]);
     }
+    setFeatureSearch('');
     setIsModalOpen(true);
   };
 
@@ -301,7 +396,8 @@ export function ProductMasterPlansScreen() {
     setFormTrial(String(plan.trialDays || 0));
     setFormDescription(plan.description || '');
     setFormStatus(plan.status);
-    setFormFeatures([...plan.features]);
+    setFormProductFeatureIds([...plan.productFeatureIds]);
+    setFeatureSearch('');
     setIsModalOpen(true);
   };
 
@@ -342,7 +438,7 @@ export function ProductMasterPlansScreen() {
       Trialperiod: Math.max(0, Math.round(Number(formTrial) || 0)),
       Description: formDescription.trim(),
       Is_Active_Flg: formStatus === 'Active',
-      features: formFeatures,
+      Product_Feature: formProductFeatureIds,
     };
 
     try {
@@ -926,7 +1022,14 @@ export function ProductMasterPlansScreen() {
                   <label className="font-semibold text-slate-700">Product</label>
                   <select
                     value={formProductId}
-                    onChange={(e) => setFormProductId(e.target.value)}
+                    onChange={(e) => {
+                      const nextProductId = e.target.value;
+                      if (nextProductId !== formProductId) {
+                        setFormProductFeatureIds([]);
+                        setFeatureSearch('');
+                      }
+                      setFormProductId(nextProductId);
+                    }}
                     className="w-full h-8.5 rounded-lg border border-slate-200 px-2 text-xs bg-white"
                   >
                     <option value="">Select Product</option>
@@ -1035,51 +1138,68 @@ export function ProductMasterPlansScreen() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="font-semibold text-slate-700">Features</label>
-                {featureChoices.length > 0 && (
-                  <div className="grid grid-cols-2 gap-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200 max-h-28 overflow-y-auto">
-                    {featureChoices.map((feat) => (
-                      <label key={feat} className="flex items-center gap-1.5 text-[11px] cursor-pointer">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">Features</label>
+                  <span className="text-[11px] font-medium text-[#6222cc]">
+                    {formProductFeatureIds.length} selected
+                  </span>
+                </div>
+                <Input
+                  value={featureSearch}
+                  onChange={(e) => setFeatureSearch(e.target.value)}
+                  placeholder="Search product features..."
+                  aria-label="Search product features"
+                  className="h-8 text-xs"
+                />
+                {isFeaturesBusy ? (
+                  <div className="flex items-center gap-2 p-2.5 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-500">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
+                    <span>Loading product features...</span>
+                  </div>
+                ) : isScopedFeaturesError && formProductId ? (
+                  <div className="flex items-center justify-between gap-2 p-2.5 bg-rose-50 rounded-xl border border-rose-200 text-[11px] text-rose-700">
+                    <span>Could not load product features.</span>
+                    <button
+                      type="button"
+                      onClick={() => void refetchScopedFeatures()}
+                      className="font-semibold underline cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                ) : filteredFeatureChoices.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
+                    {filteredFeatureChoices.map((feat) => (
+                      <label
+                        key={feat.id}
+                        title={feat.code ? `${feat.name} (${feat.code})` : feat.name}
+                        className="flex items-center gap-1.5 text-[11px] cursor-pointer"
+                      >
                         <input
                           type="checkbox"
-                          checked={formFeatures.some((f) => f.toLowerCase() === feat.toLowerCase())}
+                          checked={formProductFeatureIds.includes(feat.id)}
                           onChange={(e) =>
-                            setFormFeatures((prev) =>
+                            setFormProductFeatureIds((prev) =>
                               e.target.checked
-                                ? [...prev, feat]
-                                : prev.filter((f) => f.toLowerCase() !== feat.toLowerCase())
+                                ? (prev.includes(feat.id) ? prev : [...prev, feat.id])
+                                : prev.filter((id) => id !== feat.id)
                             )
                           }
                           className="accent-[#6222cc]"
                         />
-                        <span className="truncate">{feat}</span>
+                        <span className="truncate">{feat.name}</span>
                       </label>
                     ))}
                   </div>
+                ) : (
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-[11px] text-slate-500">
+                    {featureSearch.trim()
+                      ? 'No features match your search.'
+                      : formProductId
+                        ? 'No product features available for this product.'
+                        : 'No product features available.'}
+                  </div>
                 )}
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={customFeature}
-                    onChange={(e) => setCustomFeature(e.target.value)}
-                    placeholder="Add feature..."
-                    className="h-8 text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      const clean = customFeature.trim();
-                      if (!clean) return;
-                      if (!formFeatures.some((f) => f.toLowerCase() === clean.toLowerCase())) {
-                        setFormFeatures((prev) => [...prev, clean]);
-                      }
-                      setCustomFeature('');
-                    }}
-                    className="h-8 px-3 text-xs"
-                  >
-                    Add
-                  </Button>
-                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
