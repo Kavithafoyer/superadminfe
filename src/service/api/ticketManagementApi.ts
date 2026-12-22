@@ -249,6 +249,17 @@ export interface TicketAccountOption {
   City?: string;
 }
 
+export interface TicketProductCustomerOption {
+  id: number;
+  Account_Id?: string;
+  Customer_Name: string;
+  Organization_Name?: string;
+  Contact_Name?: string;
+  Mail?: string;
+  Phone_Number?: string;
+  Tenant_Id?: number | null;
+}
+
 export interface TicketModuleOption {
   id: number | string;
   name: string;
@@ -538,6 +549,23 @@ export function fileToBase64Payload(file: File): Promise<{ File: string; File_Na
 // ============================================================================
 // RTK QUERY API SLICE
 // ============================================================================
+
+export interface UserFileUploadPayload {
+  Organization_Id: number;
+  FileName: string;
+  File: string;
+  Description?: string;
+  Created_By?: number;
+  Updated_By?: number;
+}
+
+export interface UserFileUploadResponse {
+  id: number;
+  FileID?: string;
+  FileName: string;
+  File?: string;
+  Urls?: string;
+}
 
 export const ticketManagementApi = baseApi.injectEndpoints({
   overrideExisting: true,
@@ -852,6 +880,36 @@ export const ticketManagementApi = baseApi.injectEndpoints({
       },
       providesTags: ['Tickets'],
     }),
+
+    // Customers who purchased/subscribed to a selected Product_Id
+    getTicketProductCustomers: builder.query<
+      TicketProductCustomerOption[],
+      { Product_Id: number | string }
+    >({
+      query: ({ Product_Id }) => ({
+        url: 'superadmin/TicketProductCustomers/',
+        method: 'GET',
+        params: { Product_Id },
+      }),
+      transformResponse: (res: any): TicketProductCustomerOption[] => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ['Accounts', 'Subscriptions'],
+    }),
+
+    // Upload Attachment via UserFilesandUrlsCRUD (returns ID for TicketManagement.Attachment[])
+    uploadUserFileAndUrl: builder.mutation<
+      UserFileUploadResponse,
+      UserFileUploadPayload
+    >({
+      query: (body) => ({
+        url: 'superadmin/UserFilesandUrlsCRUD/',
+        method: 'POST',
+        body,
+      }),
+      transformResponse: (res: any): UserFileUploadResponse => res?.data || res,
+    }),
   }),
 });
 
@@ -880,8 +938,10 @@ export const {
   useFilterTicketManagementCreatedByQuery,
   useGetTicketSupportUsersQuery,
   useGetTicketCustomerAccountsQuery,
+  useGetTicketProductCustomersQuery,
   useGetTicketModulesDropdownQuery,
   useGetTicketOrganizationsQuery,
   useGetTicketPartnersQuery,
   useGetTicketManagementDashboardQuery,
+  useUploadUserFileAndUrlMutation,
 } = ticketManagementApi;

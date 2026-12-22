@@ -12,6 +12,8 @@ import {
   getTicketPriorityBadgeClass,
   getTicketStatusBadgeClass,
   formatTicketDateCell,
+  formatCustomerTicketStatusLabel,
+  CUSTOMER_TICKET_CATEGORIES,
 } from './ticketUiHelpers';
 import {
   Headphones,
@@ -91,6 +93,7 @@ type SupportTabKey =
   | 'All Tickets'
   | 'My Tickets'
   | 'Assigned to Me'
+  | 'Unassigned'
   | 'New'
   | 'Open'
   | 'In Progress'
@@ -164,7 +167,7 @@ export function CustomerSupportScreen({
   const router = useRouter();
 
   // Client-resolved logged-in identity (no hardcoded fallback IDs)
-  const { identityReady, currentUserId, currentOrgId, isSuperAdmin } = useTicketIdentity();
+  const { identityReady, currentUserId, currentOrgId, currentOrgName, isSuperAdmin } = useTicketIdentity();
 
   // Navigation / table state
   const [activeTab, setActiveTab] = useState<SupportTabKey>('All Tickets');
@@ -290,9 +293,11 @@ export function CustomerSupportScreen({
       ? 'my_tickets'
       : isAssignedToMeTab
         ? resolvedAssignedTabParam
-        : customerSupportMode && activeTab !== 'All Tickets'
-          ? activeTab.toLowerCase()
-          : 'all'
+        : activeTab === 'Unassigned'
+          ? 'unassigned'
+          : customerSupportMode && activeTab !== 'All Tickets'
+            ? activeTab.toLowerCase()
+            : 'all'
     : undefined;
   const useCreatedByFamily =
     isMyTicketsTab || (allTicketsEndpoint === 'createdBy' && !isAssignedToMeTab);
@@ -619,7 +624,7 @@ export function CustomerSupportScreen({
   }, [modulesDropdown, tickets]);
 
   const categorySuggestions = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(CUSTOMER_TICKET_CATEGORIES);
     tickets.forEach((t) => {
       if (t.Category && t.Category.trim()) set.add(t.Category.trim());
     });
@@ -677,7 +682,11 @@ export function CustomerSupportScreen({
     hydratedEditIdRef.current = null;
     setSelectedTicketSummary(null);
     setFormState(
-      createEmptyFormState(currentOrgId ?? organizationsList[0]?.id ?? null, defaultTypeName)
+      createEmptyFormState(
+        currentOrgId ?? organizationsList[0]?.id ?? null,
+        defaultTypeName,
+        customerSupportMode
+      )
     );
     setOpenMenuId(null);
     setPanelMode('create');
@@ -693,7 +702,7 @@ export function CustomerSupportScreen({
   const openEditPanel = (ticket: TicketManagementRecord) => {
     hydratedEditIdRef.current = null;
     setSelectedTicketSummary(ticket);
-    setFormState(mapRecordToFormState(ticket, currentOrgId, defaultTypeName));
+    setFormState(mapRecordToFormState(ticket, currentOrgId, defaultTypeName, customerSupportMode));
     setOpenMenuId(null);
     setPanelMode('edit');
   };
@@ -726,8 +735,8 @@ export function CustomerSupportScreen({
         toast.error('Product is required');
         return;
       }
-      if (!formState.Tenant_Id) {
-        toast.error('Customer / Tenant is required');
+      if (!formState.Customer_Name.trim()) {
+        toast.error('Customer is required');
         return;
       }
       if (!formState.Name.trim()) {
@@ -758,7 +767,8 @@ export function CustomerSupportScreen({
         effectiveFormState,
         orgIdNum,
         currentUserId,
-        defaultTypeName
+        defaultTypeName,
+        customerSupportMode
       );
 
       try {
@@ -992,6 +1002,7 @@ export function CustomerSupportScreen({
     icon: React.ReactNode;
   }> = [
     ...baseTabs,
+    { key: 'Unassigned', label: 'Unassigned', icon: <AlertCircle className="h-4 w-4 text-rose-500" /> },
     { key: 'Open', label: 'Open', icon: <Sparkles className="h-4 w-4 text-sky-500" /> },
     { key: 'In Progress', label: 'In Progress', icon: <Clock className="h-4 w-4 text-amber-500" /> },
     { key: 'On Hold', label: 'On Hold', icon: <PauseCircle className="h-4 w-4 text-orange-500" /> },
@@ -1316,16 +1327,22 @@ export function CustomerSupportScreen({
 
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-slate-500 block">Category</label>
-                    <Input
-                      value={categoryInput}
-                      onChange={(e) => setCategoryInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') handleApplyFilters();
-                      }}
-                      placeholder="e.g. Technical, Billing"
-                      aria-label="Filter by Category"
-                      className="w-full h-9 text-xs bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 rounded-lg"
-                    />
+                    <div className="relative">
+                      <select
+                        value={categoryInput || 'All'}
+                        onChange={(e) => setCategoryInput(e.target.value === 'All' ? '' : e.target.value)}
+                        aria-label="Filter by Category"
+                        className="w-full h-9 appearance-none rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-3 pr-8 text-xs text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#6222cc]"
+                      >
+                        <option value="All">All Categories</option>
+                        {categorySuggestions.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
                   </div>
 
                   {resolvedShowAssigneeFilter && !isAssignedToMeTab && (
@@ -1434,7 +1451,7 @@ export function CustomerSupportScreen({
                     <option value="All">All Statuses</option>
                     {TICKET_STATUS_OPTIONS.map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {customerSupportMode ? formatCustomerTicketStatusLabel(s) : s}
                       </option>
                     ))}
                   </select>
@@ -1566,12 +1583,23 @@ export function CustomerSupportScreen({
                       ticket.Tenant_Id && typeof ticket.Tenant_Id === 'object'
                         ? (ticket.Tenant_Id as Record<string, unknown>)
                         : null;
+                    const customerAccountDisplay =
+                      (typeof tenantObj?.account_name === 'string' && tenantObj.account_name) ||
+                      (typeof ticket.Customer_Name === 'string' && ticket.Customer_Name) ||
+                      '';
                     const tenantDisplay =
+                      customerAccountDisplay ||
                       (typeof tenantObj?.tenant_name === 'string' && tenantObj.tenant_name) ||
                       (typeof tenantObj?.Organization_Name === 'string' && tenantObj.Organization_Name) ||
                       '';
+                    const tenantCodeDisplay =
+                      (typeof tenantObj?.account_code === 'string' && tenantObj.account_code) ||
+                      (typeof tenantObj?.tenant_code === 'string' && tenantObj.tenant_code) ||
+                      '';
                     const customerName = customerSupportMode
-                      ? tenantDisplay || ticket.Customer_Name || ticket.Name || resolveOrganizationDisplayName(ticket.Organization_Id)
+                      ? tenantObj
+                        ? tenantDisplay
+                        : ''
                       : ticket.Name ||
                         partnerDisplay ||
                         resolveOrganizationDisplayName(ticket.Organization_Id);
@@ -1582,7 +1610,8 @@ export function CustomerSupportScreen({
                         : '');
                     const assignedToId = resolveFkId(ticket.Assigned_To);
                     const teamLeadId = resolveFkId(ticket.Team_Lead);
-                    const isAssignedRow = Boolean(ticket.Current_WorkflowStep || assignedToId);
+                    const hasWorkflowStep = Boolean(ticket.Current_WorkflowStep);
+                    const isAssignedRow = Boolean(hasWorkflowStep || assignedToId);
                     const isTeamLeadRow = Boolean(currentUserId && teamLeadId && currentUserId === teamLeadId);
                     const isAssigneeRow = Boolean(currentUserId && assignedToId && currentUserId === assignedToId);
                     const assigneeName = assignedToId
@@ -1632,7 +1661,18 @@ export function CustomerSupportScreen({
                           </div>
                         </td>
                         <td className="px-2.5 py-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                          {customerName}
+                          {customerName ? (
+                            <div>
+                              <div>{customerName}</div>
+                              {customerSupportMode && tenantCodeDisplay && (
+                                <div className="text-[11px] font-medium text-slate-400">
+                                  {tenantCodeDisplay}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
                         </td>
                         <td className="px-2.5 py-3 whitespace-nowrap">
                           {customerSupportMode ? (
@@ -1672,11 +1712,18 @@ export function CustomerSupportScreen({
                         </td>
                         {customerSupportMode && (
                           <td className="px-2.5 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                            <div>{ticket.Team || '—'}</div>
-                            {ticket.Ticket_Level && (
-                              <div className="text-[11px] text-[#6222cc] font-semibold">
-                                {ticket.Ticket_Level}
-                              </div>
+                            {hasWorkflowStep ? (
+                              <>
+                                <div>{ticket.Team || '—'}</div>
+                                <div className="text-[11px] text-[#6222cc] font-semibold">
+                                  {ticket.Ticket_Level || '—'}
+                                </div>
+                              </>
+                            ) : (
+                              <>
+                                <div className="text-slate-400 italic">Not Assigned</div>
+                                <div className="text-[11px] text-slate-400">—</div>
+                              </>
                             )}
                           </td>
                         )}
@@ -1695,7 +1742,9 @@ export function CustomerSupportScreen({
                               getStatusBadgeClass(ticket.Ticket_Status || 'New')
                             )}
                           >
-                            {ticket.Ticket_Status || 'New'}
+                            {customerSupportMode
+                              ? formatCustomerTicketStatusLabel(ticket.Ticket_Status || 'New')
+                              : ticket.Ticket_Status || 'New'}
                           </span>
                         </td>
                         <td className="px-2.5 py-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
@@ -1812,58 +1861,64 @@ export function CustomerSupportScreen({
                                 <span>Assignment History</span>
                               </button>
 
-                              {(!customerSupportMode || (isSuperAdmin && !isAssignedRow)) && (
+                              {customerSupportMode ? (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setOpenMenuId(null);
                                     setOpenSubmenu(null);
                                     setMenuPos(null);
-                                    setAssignModalTicket(ticket);
+                                    router.push(`/ticket-management/assignment-escalation?ticket_id=${ticket.id}`);
                                   }}
                                   className="w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-[#6222cc] font-medium flex items-center gap-2 cursor-pointer"
                                 >
-                                  <UserPlus className="h-3.5 w-3.5" />
-                                  <span>{customerSupportMode ? 'Assign Ticket' : 'Assign to Team'}</span>
-                                </button>
-                              )}
-
-                              {(!customerSupportMode || (isAssignedRow && (isTeamLeadRow || isSuperAdmin))) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    setOpenSubmenu(null);
-                                    setMenuPos(null);
-                                    setAllocateModalTicket(ticket);
-                                  }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 text-blue-700 font-medium flex items-center gap-2 cursor-pointer"
-                                >
                                   <UserCog className="h-3.5 w-3.5" />
-                                  <span>
-                                    {customerSupportMode
-                                      ? assignedToId
-                                        ? 'Reassign Ticket'
-                                        : 'Allocate Ticket'
-                                      : 'Allocate Member'}
-                                  </span>
+                                  <span>Manage Assignment</span>
                                 </button>
-                              )}
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setOpenSubmenu(null);
+                                      setMenuPos(null);
+                                      setAssignModalTicket(ticket);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-purple-50 dark:hover:bg-slate-800 text-[#6222cc] font-medium flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <UserPlus className="h-3.5 w-3.5" />
+                                    <span>Assign to Team</span>
+                                  </button>
 
-                              {(!customerSupportMode || (isAssignedRow && (isTeamLeadRow || isSuperAdmin))) && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    setOpenSubmenu(null);
-                                    setMenuPos(null);
-                                    setEscalateModalTicket(ticket);
-                                  }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-slate-800 text-rose-600 font-medium flex items-center gap-2 cursor-pointer"
-                                >
-                                  <ArrowUpRight className="h-3.5 w-3.5" />
-                                  <span>Escalate Ticket</span>
-                                </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setOpenSubmenu(null);
+                                      setMenuPos(null);
+                                      setAllocateModalTicket(ticket);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-blue-50 dark:hover:bg-slate-800 text-blue-700 font-medium flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <UserCog className="h-3.5 w-3.5" />
+                                    <span>Allocate Member</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setOpenSubmenu(null);
+                                      setMenuPos(null);
+                                      setEscalateModalTicket(ticket);
+                                    }}
+                                    className="w-full text-left px-3 py-1.5 hover:bg-rose-50 dark:hover:bg-slate-800 text-rose-600 font-medium flex items-center gap-2 cursor-pointer"
+                                  >
+                                    <ArrowUpRight className="h-3.5 w-3.5" />
+                                    <span>Escalate Ticket</span>
+                                  </button>
+                                </>
                               )}
 
                               {/* Change Priority Flyout Submenu */}
@@ -1919,7 +1974,7 @@ export function CustomerSupportScreen({
                                   </button>
                                   {openSubmenu === 'status' && (
                                     <div className="absolute right-full top-0 mr-1 w-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl py-1 z-50">
-                                      {(!customerSupportMode || isAssigneeRow || isSuperAdmin) &&
+                                      {(!customerSupportMode || ((isAssigneeRow || isSuperAdmin) && Boolean(assignedToId))) &&
                                         (['In Progress', 'Pending', 'Testing', 'Fixed'] as const).map((st) => (
                                           <button
                                             key={st}
@@ -1933,7 +1988,11 @@ export function CustomerSupportScreen({
                                               ticket.Ticket_Status === st ? 'font-bold text-[#6222cc] bg-purple-50/50' : 'text-slate-700 dark:text-slate-200'
                                             )}
                                           >
-                                            {st === 'Pending' ? 'On Hold (Pending)' : st}
+                                            {customerSupportMode
+                                              ? formatCustomerTicketStatusLabel(st)
+                                              : st === 'Pending'
+                                                ? 'On Hold (Pending)'
+                                                : st}
                                           </button>
                                         ))}
                                       {(!customerSupportMode || (ticket.Ticket_Status === 'Fixed' && (isTeamLeadRow || isSuperAdmin))) && (
@@ -1945,7 +2004,7 @@ export function CustomerSupportScreen({
                                           }}
                                           className="w-full text-left px-3 py-1.5 text-xs hover:bg-emerald-50 text-emerald-700 font-medium cursor-pointer"
                                         >
-                                          Closed
+                                          {customerSupportMode ? 'Verify & Close' : 'Closed'}
                                         </button>
                                       )}
                                       {(!customerSupportMode || (ticket.Ticket_Status === 'Closed' && (isTeamLeadRow || isSuperAdmin))) && (
@@ -1957,7 +2016,7 @@ export function CustomerSupportScreen({
                                           }}
                                           className="w-full text-left px-3 py-1.5 text-xs hover:bg-orange-50 text-orange-700 font-medium cursor-pointer"
                                         >
-                                          Reopen
+                                          {customerSupportMode ? 'Reopened' : 'Reopen'}
                                         </button>
                                       )}
                                     </div>
@@ -2049,6 +2108,7 @@ export function CustomerSupportScreen({
               mode={panelMode}
               customerSupportMode={customerSupportMode}
               currentUserId={currentUserId}
+              currentOrgName={currentOrgName}
               isSuperAdmin={isSuperAdmin}
               entityLabel={entityLabel}
               showTypeSelector={showTypeSelector}
