@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { skipToken } from '@reduxjs/toolkit/query';
+import Link from 'next/link';
 import {
   Users,
   Plus,
@@ -15,8 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ShieldCheck,
-  Check,
-  X,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -39,11 +39,13 @@ import {
   useGetTicketSupportUsersQuery,
 } from '@/service/api/ticketManagementApi';
 import {
+  AccessGroupRecord,
   SupportTeamLevel,
   SupportTeamRecord,
   useCreateSupportTeamMutation,
   useDeleteSupportTeamMutation,
   useFilterSupportTeamsQuery,
+  useGetAccessGroupsWithoutPaginationQuery,
   useGetSupportTeamListWithPaginationQuery,
   useGetSupportTeamsWithoutPaginationQuery,
   useLazyGetSupportTeamByIdQuery,
@@ -56,22 +58,20 @@ const PAGE_SIZE = 10;
 const TEAM_LEVEL_OPTIONS: SupportTeamLevel[] = ['L1', 'L2', 'L3', 'L4'];
 
 interface TeamFormState {
-  Team_Name: string;
+  AccessGroup_Id: string;
   Product_Id: string;
   Ticket_Level: SupportTeamLevel;
   Team_Lead: string;
-  Team_Members: number[];
   Description: string;
   is_active: boolean;
 }
 
 function createEmptyTeamForm(): TeamFormState {
   return {
-    Team_Name: '',
+    AccessGroup_Id: '',
     Product_Id: '',
     Ticket_Level: 'L1',
     Team_Lead: '',
-    Team_Members: [],
     Description: '',
     is_active: true,
   };
@@ -107,11 +107,16 @@ export function TeamConfigurationScreen() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<SupportTeamRecord | null>(null);
   const [formState, setFormState] = useState<TeamFormState>(() => createEmptyTeamForm());
-  const [memberSearch, setMemberSearch] = useState('');
   const [viewingTeam, setViewingTeam] = useState<SupportTeamRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SupportTeamRecord | null>(null);
 
   // Master Lookups
+  const {
+    data: accessGroups = [],
+    isLoading: loadingAccessGroups,
+    isError: accessGroupsError,
+    refetch: refetchAccessGroups,
+  } = useGetAccessGroupsWithoutPaginationQuery();
   const {
     data: products = [],
     isLoading: loadingProducts,
@@ -127,6 +132,31 @@ export function TeamConfigurationScreen() {
   const { data: organizations = [] } = useGetTicketOrganizationsQuery();
 
   const effectiveOrgId = currentOrgId ?? organizations[0]?.id ?? null;
+  const effectiveOrgName =
+    organizations.find((o) => o.id === effectiveOrgId)?.name ||
+    (effectiveOrgId ? `Organization #${effectiveOrgId}` : 'Default Organization');
+
+  // Eligible active Access Groups belonging to the authorized organization
+  const eligibleAccessGroups = useMemo(() => {
+    return accessGroups.filter((ag) => {
+      if (ag.Is_Deleted || ag.is_active === false) return false;
+      if (effectiveOrgId) {
+        const agOrgId = resolveFkId(ag.Organization_Id);
+        if (agOrgId && agOrgId !== effectiveOrgId) return false;
+      }
+      return true;
+    });
+  }, [accessGroups, effectiveOrgId]);
+
+  const selectedAccessGroup: AccessGroupRecord | null = useMemo(() => {
+    if (!formState.AccessGroup_Id) return null;
+    const agId = Number(formState.AccessGroup_Id);
+    return (
+      eligibleAccessGroups.find((ag) => ag.id === agId) ||
+      accessGroups.find((ag) => ag.id === agId) ||
+      null
+    );
+  }, [formState.AccessGroup_Id, eligibleAccessGroups, accessGroups]);
 
   // Eligible active employees belonging to the authorized organization
   const eligibleEmployees = useMemo(() => {
@@ -138,6 +168,28 @@ export function TeamConfigurationScreen() {
       return true;
     });
   }, [allUsers, effectiveOrgId]);
+
+  // Products associated with the selected Access Group
+  const groupProducts = useMemo(() => {
+    if (!selectedAccessGroup) return [];
+    const groupProdIds = new Set(
+      (selectedAccessGroup.Products || [])
+        .map((p) => resolveFkId(p))
+        .filter((id): id is number => id !== null && id > 0)
+    );
+    return products.filter((p) => groupProdIds.has(Number(p.id)));
+  }, [selectedAccessGroup, products]);
+
+  // Active group users from the selected Access Group
+  const groupUsers = useMemo(() => {
+    if (!selectedAccessGroup) return [];
+    const groupUserIds = new Set(
+      (selectedAccessGroup.Users || [])
+        .map((u) => resolveFkId(u))
+        .filter((id): id is number => id !== null && id > 0)
+    );
+    return eligibleEmployees.filter((u) => groupUserIds.has(u.id));
+  }, [selectedAccessGroup, eligibleEmployees]);
 
   const productMap = useMemo(() => {
     const map = new Map<number, string>();
@@ -350,19 +402,18 @@ export function TeamConfigurationScreen() {
   const openCreateModal = () => {
     setEditingTeam(null);
     setFormState(createEmptyTeamForm());
-    setMemberSearch('');
     setFormOpen(true);
   };
 
   const openEditModal = async (team: SupportTeamRecord) => {
     setEditingTeam(team);
-    setMemberSearch('');
     setFormState({
-      Team_Name: team.Team_Name || '',
+      AccessGroup_Id: resolveFkId(team.AccessGroup_Id)
+        ? String(resolveFkId(team.AccessGroup_Id))
+        : '',
       Product_Id: resolveFkId(team.Product_Id) ? String(resolveFkId(team.Product_Id)) : '',
       Ticket_Level: (team.Ticket_Level as SupportTeamLevel) || 'L1',
       Team_Lead: resolveFkId(team.Team_Lead) ? String(resolveFkId(team.Team_Lead)) : '',
-      Team_Members: resolveMemberIds(team.Team_Members),
       Description: team.Description || '',
       is_active: Boolean(team.is_active),
     });
@@ -372,13 +423,14 @@ export function TeamConfigurationScreen() {
       const fresh = await triggerGetById(team.id).unwrap();
       setEditingTeam(fresh);
       setFormState({
-        Team_Name: fresh.Team_Name || '',
+        AccessGroup_Id: resolveFkId(fresh.AccessGroup_Id)
+          ? String(resolveFkId(fresh.AccessGroup_Id))
+          : '',
         Product_Id: resolveFkId(fresh.Product_Id)
           ? String(resolveFkId(fresh.Product_Id))
           : '',
         Ticket_Level: (fresh.Ticket_Level as SupportTeamLevel) || 'L1',
         Team_Lead: resolveFkId(fresh.Team_Lead) ? String(resolveFkId(fresh.Team_Lead)) : '',
-        Team_Members: resolveMemberIds(fresh.Team_Members),
         Description: fresh.Description || '',
         is_active: Boolean(fresh.is_active),
       });
@@ -397,16 +449,30 @@ export function TeamConfigurationScreen() {
     }
   };
 
-  const toggleMemberSelection = (userId: number) => {
-    setFormState((prev) => {
-      const exists = prev.Team_Members.includes(userId);
-      return {
-        ...prev,
-        Team_Members: exists
-          ? prev.Team_Members.filter((id) => id !== userId)
-          : [...prev.Team_Members, userId],
-      };
-    });
+  const handleAccessGroupChange = (newGroupId: string) => {
+    const ag = eligibleAccessGroups.find((g) => String(g.id) === newGroupId) || null;
+    const allowedProdIds = new Set(
+      (ag?.Products || [])
+        .map((p) => resolveFkId(p))
+        .filter((id): id is number => id !== null && id > 0)
+    );
+    const allowedUserIds = new Set(
+      (ag?.Users || [])
+        .map((u) => resolveFkId(u))
+        .filter((id): id is number => id !== null && id > 0)
+    );
+    setFormState((prev) => ({
+      ...prev,
+      AccessGroup_Id: newGroupId,
+      Product_Id:
+        prev.Product_Id && allowedProdIds.has(Number(prev.Product_Id))
+          ? prev.Product_Id
+          : '',
+      Team_Lead:
+        prev.Team_Lead && allowedUserIds.has(Number(prev.Team_Lead))
+          ? prev.Team_Lead
+          : '',
+    }));
   };
 
   const handleSaveTeam = async (e: React.FormEvent) => {
@@ -415,8 +481,8 @@ export function TeamConfigurationScreen() {
       toast.error('Organization context is required');
       return;
     }
-    if (!formState.Team_Name.trim()) {
-      toast.error('Team Name is required');
+    if (!formState.AccessGroup_Id) {
+      toast.error('Access Group is required');
       return;
     }
     if (!formState.Product_Id) {
@@ -429,45 +495,44 @@ export function TeamConfigurationScreen() {
     }
 
     const leadIdNum = Number(formState.Team_Lead);
-    const cleanedMembers = formState.Team_Members.filter((id) => id !== leadIdNum);
+    const agIdNum = Number(formState.AccessGroup_Id);
+    const groupLabel = selectedAccessGroup?.Group_Name || editingTeam?.Team_Name || 'Support Group';
 
     try {
       if (editingTeam) {
         const res = await updateTeam({
           id: editingTeam.id,
           Organization_Id: resolveFkId(editingTeam.Organization_Id) ?? effectiveOrgId,
-          Team_Name: formState.Team_Name.trim(),
+          AccessGroup_Id: agIdNum,
           Product_Id: Number(formState.Product_Id),
           Ticket_Level: formState.Ticket_Level,
           Description: formState.Description.trim() || null,
           Team_Lead: leadIdNum,
-          Team_Members: cleanedMembers,
           is_active: formState.is_active,
           ...(currentUserId ? { Updated_By: currentUserId } : {}),
         }).unwrap();
         toast.success(
-          (res as any)?.Message || `Support team "${formState.Team_Name.trim()}" updated successfully`
+          (res as any)?.Message || `Support group "${groupLabel}" updated successfully`
         );
       } else {
         const res = await createTeam({
           Organization_Id: effectiveOrgId,
-          Team_Name: formState.Team_Name.trim(),
+          AccessGroup_Id: agIdNum,
           Product_Id: Number(formState.Product_Id),
           Ticket_Level: formState.Ticket_Level,
           Description: formState.Description.trim() || null,
           Team_Lead: leadIdNum,
-          Team_Members: cleanedMembers,
           is_active: formState.is_active,
           ...(currentUserId ? { Created_By: currentUserId } : {}),
         }).unwrap();
         toast.success(
-          (res as any)?.Message || `Support team "${formState.Team_Name.trim()}" created successfully`
+          (res as any)?.Message || `Support group "${groupLabel}" configured successfully`
         );
       }
       setFormOpen(false);
       setEditingTeam(null);
     } catch (err: any) {
-      toast.error(extractTicketApiError(err, 'Failed to save support team'));
+      toast.error(extractTicketApiError(err, 'Failed to save support group configuration'));
     }
   };
 
@@ -484,16 +549,6 @@ export function TeamConfigurationScreen() {
     }
   };
 
-  const filteredMemberOptions = useMemo(() => {
-    const leadIdNum = Number(formState.Team_Lead);
-    const q = memberSearch.trim().toLowerCase();
-    return eligibleEmployees.filter((u) => {
-      if (leadIdNum && u.id === leadIdNum) return false;
-      if (!q) return true;
-      return `${u.name} ${u.email || ''} ${u.username || ''}`.toLowerCase().includes(q);
-    });
-  }, [eligibleEmployees, formState.Team_Lead, memberSearch]);
-
   const startIndex = totalCount === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const endIndex = Math.min(safePage * PAGE_SIZE, totalCount);
 
@@ -507,15 +562,22 @@ export function TeamConfigurationScreen() {
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              Team Configuration
+              Support Group Configuration
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-              Configure product-wise support teams, ticket levels, Team Leads, and eligible Team Members.
+              Configure Access Group-backed support groups, product mappings, support levels, and Team Leads.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <Link
+            href="/user-access/access-groups"
+            className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[#6222cc] hover:bg-purple-50 dark:hover:bg-purple-950/40 font-medium text-xs sm:text-sm px-3 h-9 rounded-lg transition-colors"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>Manage Access Groups</span>
+          </Link>
           <Button
             type="button"
             variant="outline"
@@ -532,7 +594,7 @@ export function TeamConfigurationScreen() {
             className="bg-[#6222cc] hover:bg-[#5219b0] text-white font-semibold text-xs sm:text-sm px-4 h-9 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>Add Team</span>
+            <span>Configure Support Group</span>
           </Button>
         </div>
       </div>
@@ -647,11 +709,11 @@ export function TeamConfigurationScreen() {
             <thead className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 font-bold">
               <tr>
                 <th className="px-3 py-3 font-bold w-12">S.No</th>
-                <th className="px-3 py-3 font-bold whitespace-nowrap">Team Name</th>
+                <th className="px-3 py-3 font-bold whitespace-nowrap">Access Group Name</th>
                 <th className="px-3 py-3 font-bold whitespace-nowrap">Product</th>
-                <th className="px-3 py-3 font-bold whitespace-nowrap">Ticket Level</th>
                 <th className="px-3 py-3 font-bold whitespace-nowrap">Team Lead</th>
-                <th className="px-3 py-3 font-bold whitespace-nowrap">Team Members Count</th>
+                <th className="px-3 py-3 font-bold whitespace-nowrap">Eligible Members</th>
+                <th className="px-3 py-3 font-bold whitespace-nowrap">Support Level</th>
                 <th className="px-3 py-3 font-bold whitespace-nowrap">Status</th>
                 <th className="px-3 py-3 font-bold whitespace-nowrap">Created Date</th>
                 <th className="px-3 py-3 font-bold text-center whitespace-nowrap">Actions</th>
@@ -663,20 +725,27 @@ export function TeamConfigurationScreen() {
                   <td colSpan={9} className="p-10 text-center text-slate-500">
                     <div className="inline-flex items-center gap-2">
                       <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
-                      <span>Loading support teams...</span>
+                      <span>Loading support groups...</span>
                     </div>
                   </td>
                 </tr>
               ) : teams.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="p-10 text-center text-slate-400">
-                    No support teams configured matching your criteria.
+                    No support groups configured matching your criteria.
                   </td>
                 </tr>
               ) : (
                 teams.map((team, idx) => {
                   const rowNo = (safePage - 1) * PAGE_SIZE + idx + 1;
-                  const memberIds = resolveMemberIds(team.Team_Members);
+                  const memberCount =
+                    typeof team.Eligible_Members_Count === 'number'
+                      ? team.Eligible_Members_Count
+                      : team.Eligible_Members
+                        ? team.Eligible_Members.length
+                        : resolveMemberIds(team.Team_Members).length;
+                  const groupName =
+                    team.AccessGroup_Details?.Group_Name || team.Team_Name;
                   const created = formatTicketDateCell(team.Created_Date);
 
                   return (
@@ -693,24 +762,24 @@ export function TeamConfigurationScreen() {
                           onClick={() => openViewModal(team)}
                           className="text-left hover:text-[#6222cc] hover:underline cursor-pointer"
                         >
-                          {team.Team_Name}
+                          {groupName}
                         </button>
                       </td>
                       <td className="px-3 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                        {resolveProductName(team.Product_Id)}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded bg-purple-100 dark:bg-purple-950/60 text-[#6222cc] font-bold text-[11px]">
-                          {team.Ticket_Level}
-                        </span>
+                        {team.Product_Details?.Product_Name || resolveProductName(team.Product_Id)}
                       </td>
                       <td className="px-3 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                        {resolveUserName(team.Team_Lead)}
+                        {team.Team_Lead_Details?.Name || resolveUserName(team.Team_Lead)}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold text-[11px]">
                           <Users className="h-3 w-3" />
-                          {memberIds.length}
+                          {memberCount}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded bg-purple-100 dark:bg-purple-950/60 text-[#6222cc] font-bold text-[11px]">
+                          {team.Ticket_Level}
                         </span>
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
@@ -733,7 +802,7 @@ export function TeamConfigurationScreen() {
                           <button
                             type="button"
                             onClick={() => openViewModal(team)}
-                            title="View Team"
+                            title="View Configuration"
                             className="p-1.5 rounded-md text-slate-700 dark:text-slate-200 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             <Eye className="h-4 w-4" />
@@ -741,7 +810,7 @@ export function TeamConfigurationScreen() {
                           <button
                             type="button"
                             onClick={() => openEditModal(team)}
-                            title="Edit Team"
+                            title="Edit Configuration"
                             className="p-1.5 rounded-md text-slate-700 dark:text-slate-200 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             <SquarePen className="h-4 w-4" />
@@ -793,28 +862,73 @@ export function TeamConfigurationScreen() {
         </div>
       </div>
 
-      {/* Add / Edit Team Modal */}
+      {/* Configure / Edit Support Group Modal */}
       <Dialog open={formOpen} onOpenChange={(o) => !isSaving && setFormOpen(o)}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-base font-bold">
-              {editingTeam ? `Edit Support Team — ${editingTeam.Team_Name}` : 'Add Support Team'}
+              {editingTeam
+                ? `Edit Support Group — ${editingTeam.AccessGroup_Details?.Group_Name || editingTeam.Team_Name}`
+                : 'Configure Support Group'}
             </DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSaveTeam} className="space-y-3.5 text-xs">
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                Team Name *
+                Organization
               </label>
               <Input
-                value={formState.Team_Name}
-                onChange={(e) =>
-                  setFormState((s) => ({ ...s, Team_Name: e.target.value }))
-                }
-                placeholder="e.g. Education Functional"
-                className="h-9 text-xs"
-                required
+                value={effectiveOrgName}
+                readOnly
+                disabled
+                className="h-9 text-xs bg-slate-50 dark:bg-slate-950/50 text-slate-600"
               />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block font-semibold text-slate-700 dark:text-slate-200">
+                  Access Group *
+                </label>
+                <Link
+                  href="/user-access/access-groups"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6222cc] hover:underline"
+                >
+                  <span>Manage Access Groups</span>
+                  <ExternalLink className="h-3 w-3" />
+                </Link>
+              </div>
+              <select
+                value={formState.AccessGroup_Id}
+                disabled={loadingAccessGroups}
+                onChange={(e) => handleAccessGroupChange(e.target.value)}
+                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                required
+              >
+                <option value="">
+                  {loadingAccessGroups
+                    ? 'Loading Access Groups...'
+                    : accessGroupsError
+                      ? 'Failed to load Access Groups'
+                      : eligibleAccessGroups.length === 0
+                        ? 'No active Access Groups found'
+                        : 'Select Access Group'}
+                </option>
+                {eligibleAccessGroups.map((ag) => (
+                  <option key={ag.id} value={String(ag.id)}>
+                    {ag.Group_Name}
+                  </option>
+                ))}
+              </select>
+              {accessGroupsError && (
+                <button
+                  type="button"
+                  onClick={() => refetchAccessGroups()}
+                  className="text-[11px] text-rose-600 underline mt-1 cursor-pointer"
+                >
+                  Retry loading Access Groups
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -824,21 +938,25 @@ export function TeamConfigurationScreen() {
                 </label>
                 <select
                   value={formState.Product_Id}
-                  disabled={loadingProducts}
+                  disabled={!formState.AccessGroup_Id || loadingProducts}
                   onChange={(e) =>
                     setFormState((s) => ({ ...s, Product_Id: e.target.value }))
                   }
-                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                  className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs disabled:opacity-60"
                   required
                 >
                   <option value="">
-                    {loadingProducts
-                      ? 'Loading products...'
-                      : productsError
-                        ? 'Failed to load products'
-                        : 'Select Product'}
+                    {!formState.AccessGroup_Id
+                      ? 'Select Access Group first'
+                      : loadingProducts
+                        ? 'Loading products...'
+                        : productsError
+                          ? 'Failed to load products'
+                          : groupProducts.length === 0
+                            ? 'No products linked to this group'
+                            : 'Select Product'}
                   </option>
-                  {products.map((p) => (
+                  {groupProducts.map((p) => (
                     <option key={p.id} value={String(p.id)}>
                       {p.name}
                     </option>
@@ -857,7 +975,7 @@ export function TeamConfigurationScreen() {
 
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-200 mb-1">
-                  Ticket Level *
+                  Support Level *
                 </label>
                 <select
                   value={formState.Ticket_Level}
@@ -885,27 +1003,28 @@ export function TeamConfigurationScreen() {
               </label>
               <select
                 value={formState.Team_Lead}
-                disabled={loadingUsers}
-                onChange={(e) => {
-                  const newLead = e.target.value;
-                  const newLeadNum = Number(newLead);
+                disabled={!formState.AccessGroup_Id || loadingUsers}
+                onChange={(e) =>
                   setFormState((s) => ({
                     ...s,
-                    Team_Lead: newLead,
-                    Team_Members: s.Team_Members.filter((id) => id !== newLeadNum),
-                  }));
-                }}
-                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs"
+                    Team_Lead: e.target.value,
+                  }))
+                }
+                className="w-full h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs disabled:opacity-60"
                 required
               >
                 <option value="">
-                  {loadingUsers
-                    ? 'Loading active employees...'
-                    : usersError
-                      ? 'Failed to load employees'
-                      : 'Select Team Lead'}
+                  {!formState.AccessGroup_Id
+                    ? 'Select Access Group first'
+                    : loadingUsers
+                      ? 'Loading group members...'
+                      : usersError
+                        ? 'Failed to load employees'
+                        : groupUsers.length === 0
+                          ? 'No active users in this Access Group'
+                          : 'Select Team Lead'}
                 </option>
-                {eligibleEmployees.map((u) => (
+                {groupUsers.map((u) => (
                   <option key={u.id} value={String(u.id)}>
                     {u.name} {u.email ? `(${u.email})` : ''}
                   </option>
@@ -925,81 +1044,41 @@ export function TeamConfigurationScreen() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="font-semibold text-slate-700 dark:text-slate-200">
-                  Team Members ({formState.Team_Members.length} selected)
+                  Group Members — Read-Only Preview ({groupUsers.length})
                 </label>
-                {formState.Team_Members.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setFormState((s) => ({ ...s, Team_Members: [] }))}
-                    className="text-[11px] text-[#6222cc] hover:underline cursor-pointer"
-                  >
-                    Clear selection
-                  </button>
-                )}
+                <span className="text-[11px] text-slate-500">
+                  Inherited from Access Group
+                </span>
               </div>
-              <Input
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
-                placeholder="Search eligible employees..."
-                className="h-8 text-xs mb-1.5"
-              />
-              <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
-                {loadingUsers ? (
-                  <div className="p-3 text-center text-slate-500 inline-flex items-center justify-center gap-2 w-full">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
-                    <span>Loading active employees from UsersList...</span>
+              <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-950/40 p-2.5">
+                {!formState.AccessGroup_Id ? (
+                  <div className="text-center text-slate-400 py-2">
+                    Select an Access Group to preview eligible members.
                   </div>
-                ) : usersError ? (
-                  <div className="p-3 text-center text-rose-600">
-                    Failed to load employees.{' '}
-                    <button
-                      type="button"
-                      onClick={() => refetchUsers()}
-                      className="underline font-semibold cursor-pointer"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                ) : filteredMemberOptions.length === 0 ? (
-                  <div className="p-3 text-center text-slate-400">
-                    No eligible active employees found.
+                ) : groupUsers.length === 0 ? (
+                  <div className="text-center text-slate-400 py-2">
+                    No active members assigned to this Access Group yet.
                   </div>
                 ) : (
-                  filteredMemberOptions.map((u) => {
-                    const checked = formState.Team_Members.includes(u.id);
-                    return (
-                      <button
-                        key={u.id}
-                        type="button"
-                        onClick={() => toggleMemberSelection(u.id)}
-                        className={cn(
-                          'w-full px-3 py-2 flex items-center justify-between text-left hover:bg-purple-50/40 dark:hover:bg-purple-950/30 cursor-pointer',
-                          checked && 'bg-purple-50/70 dark:bg-purple-950/40'
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                            {u.name}
-                          </div>
-                          {u.email && (
-                            <div className="text-[11px] text-slate-500 truncate">
-                              {u.email}
-                            </div>
-                          )}
-                        </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {groupUsers.map((u) => {
+                      const isLead = String(u.id) === formState.Team_Lead;
+                      return (
                         <span
+                          key={u.id}
                           className={cn(
-                            'w-4 h-4 rounded border flex items-center justify-center shrink-0',
-                            checked
-                              ? 'bg-[#6222cc] border-[#6222cc] text-white'
-                              : 'border-slate-300 dark:border-slate-600'
+                            'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border',
+                            isLead
+                              ? 'bg-[#6222cc] text-white border-[#6222cc]'
+                              : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
                           )}
                         >
-                          {checked && <Check className="h-3 w-3" />}
+                          <span>{u.name}</span>
+                          {isLead && <span className="text-[10px] opacity-85">(Lead)</span>}
                         </span>
-                      </button>
-                    );
-                  })
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>
@@ -1014,7 +1093,7 @@ export function TeamConfigurationScreen() {
                   setFormState((s) => ({ ...s, Description: e.target.value }))
                 }
                 rows={2}
-                placeholder="Describe team responsibilities..."
+                placeholder="Describe support group responsibilities..."
                 className="text-xs"
               />
             </div>
@@ -1025,7 +1104,7 @@ export function TeamConfigurationScreen() {
                   Active Status
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Inactive teams cannot be selected for new ticket assignment
+                  Inactive configurations cannot be selected for new ticket assignment
                 </div>
               </div>
               <button
@@ -1062,7 +1141,11 @@ export function TeamConfigurationScreen() {
                 disabled={isSaving}
                 className="bg-[#6222cc] hover:bg-[#5219b0] text-white text-xs h-9 font-semibold"
               >
-                {isSaving ? 'Saving...' : editingTeam ? 'Update Team' : 'Create Team'}
+                {isSaving
+                  ? 'Saving...'
+                  : editingTeam
+                    ? 'Update Configuration'
+                    : 'Save Configuration'}
               </Button>
             </DialogFooter>
           </form>
@@ -1121,11 +1204,20 @@ export function TeamConfigurationScreen() {
               </div>
               <div>
                 <span className="font-semibold text-slate-600 dark:text-slate-300">
-                  Team Members ({resolveMemberIds(viewingTeam.Team_Members).length})
+                  Eligible Group Members ({viewingTeam.Eligible_Members?.length ?? resolveMemberIds(viewingTeam.Team_Members).length})
                 </span>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {resolveMemberIds(viewingTeam.Team_Members).length === 0 ? (
-                    <span className="text-slate-400">No team members configured.</span>
+                  {viewingTeam.Eligible_Members && viewingTeam.Eligible_Members.length > 0 ? (
+                    viewingTeam.Eligible_Members.map((m) => (
+                      <span
+                        key={m.id}
+                        className="px-2.5 py-1 rounded-full bg-purple-50 dark:bg-purple-950/40 text-[#6222cc] font-medium border border-purple-100 dark:border-purple-900"
+                      >
+                        {m.Name}
+                      </span>
+                    ))
+                  ) : resolveMemberIds(viewingTeam.Team_Members).length === 0 ? (
+                    <span className="text-slate-400">No eligible members in Access Group.</span>
                   ) : (
                     resolveMemberIds(viewingTeam.Team_Members).map((mId) => (
                       <span

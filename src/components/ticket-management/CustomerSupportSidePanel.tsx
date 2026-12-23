@@ -41,6 +41,7 @@ import {
   resolveTicketFileUrl,
   resolveUserDisplayName,
   useGetTicketProductCustomersQuery,
+  useGetTicketPartnersQuery,
   useUploadUserFileAndUrlMutation,
 } from '@/service/api/ticketManagementApi';
 import { useGetTicketAssignmentHistoryQuery } from '@/service/api/ticketAssignmentApi';
@@ -112,8 +113,6 @@ export const TICKET_STATUS_OPTIONS = [
   'Pending',
   'Testing',
   'Fixed',
-  'Closed',
-  'Escalated',
   'Reopen',
 ] as const;
 
@@ -302,6 +301,43 @@ export function CustomerSupportSidePanel({
   const isPartnerContext =
     formState.Type_Name === 'Partner' || entityLabel === 'Partner';
 
+  const selectedProductObj = useMemo(
+    () => modules.find((m) => String(m.id) === String(formState.Product_Id)),
+    [modules, formState.Product_Id]
+  );
+
+  const productPartnersQuery = useGetTicketPartnersQuery(
+    customerSupportMode && isPartnerContext && mode !== 'view' && formState.Product_Id
+      ? {
+          Product_Id: formState.Product_Id,
+          product: selectedProductObj?.name || undefined,
+        }
+      : skipToken
+  );
+
+  const availablePartners = useMemo(() => {
+    if (customerSupportMode && isPartnerContext) {
+      return Array.isArray(productPartnersQuery.data)
+        ? productPartnersQuery.data
+        : [];
+    }
+    return partners;
+  }, [customerSupportMode, isPartnerContext, productPartnersQuery.data, partners]);
+
+  const handleSelectPartner = (partnerIdStr: string) => {
+    const matched = availablePartners.find((p) => String(p.id) === partnerIdStr);
+    setFormState((prev) => ({
+      ...prev,
+      Partner_Id: partnerIdStr,
+      Partner_Name: matched ? matched.name : '',
+      Customer_Name: '',
+      Name: matched ? matched.name : '',
+      Mail_Id: matched ? matched.email || '' : '',
+      Requester_Phone: matched ? matched.phone || '' : '',
+      Requester_Location: matched ? matched.location || '' : '',
+    }));
+  };
+
   const handleSelectEntityName = (nameVal: string) => {
     if (isPartnerContext) {
       const matchedPartner = partners.find((p) => p.name === nameVal);
@@ -360,6 +396,8 @@ export function CustomerSupportSidePanel({
       ...(customerSupportMode
         ? {
           Tenant_Id: '',
+          Partner_Id: '',
+          Partner_Name: '',
           Customer_Name: '',
           Name: '',
           Mail_Id: '',
@@ -1143,10 +1181,10 @@ export function CustomerSupportSidePanel({
 
         {customerSupportMode && !editingTicket ? (
           <>
-            {/* Section 1 — Customer & Requester Details */}
+            {/* Section 1 — Customer / Partner & Requester Details */}
             <div className="space-y-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                1. Customer &amp; Requester Details
+                1. {isPartnerContext ? 'Partner' : 'Customer'} &amp; Requester Details
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1204,34 +1242,64 @@ export function CustomerSupportSidePanel({
                 </div>
               </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Customer <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={selectedCustomerId}
-                  onChange={(e) => handleSelectProductCustomer(e.target.value)}
-                  required
-                  disabled={!formState.Product_Id || productCustomersQuery.isFetching}
-                  className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
-                >
-                  <option value="">
-                    {!formState.Product_Id
-                      ? 'Select a Product first'
-                      : productCustomersQuery.isFetching
-                        ? 'Loading product customers...'
-                        : productCustomers.length === 0
-                          ? 'No customers purchased this product'
-                          : 'Select Customer'}
-                  </option>
-                  {productCustomers.map((c) => (
-                    <option key={String(c.id)} value={String(c.id)}>
-                      {c.Customer_Name}
-                      {c.Account_Id ? ` (${c.Account_Id})` : ''}
+              {isPartnerContext ? (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Partner <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={formState.Partner_Id}
+                    onChange={(e) => handleSelectPartner(e.target.value)}
+                    required
+                    disabled={!formState.Product_Id || productPartnersQuery.isFetching}
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {!formState.Product_Id
+                        ? 'Select a Product first'
+                        : productPartnersQuery.isFetching
+                          ? 'Loading product partners...'
+                          : availablePartners.length === 0
+                            ? 'No partners found for this product'
+                            : 'Select Partner'}
                     </option>
-                  ))}
-                </select>
-              </div>
+                    {availablePartners.map((p) => (
+                      <option key={String(p.id)} value={String(p.id)}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Customer <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={selectedCustomerId}
+                    onChange={(e) => handleSelectProductCustomer(e.target.value)}
+                    required
+                    disabled={!formState.Product_Id || productCustomersQuery.isFetching}
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800 disabled:bg-slate-50 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {!formState.Product_Id
+                        ? 'Select a Product first'
+                        : productCustomersQuery.isFetching
+                          ? 'Loading product customers...'
+                          : productCustomers.length === 0
+                            ? 'No customers purchased this product'
+                            : 'Select Customer'}
+                    </option>
+                    {productCustomers.map((c) => (
+                      <option key={String(c.id)} value={String(c.id)}>
+                        {c.Customer_Name}
+                        {c.Account_Id ? ` (${c.Account_Id})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
@@ -1372,13 +1440,33 @@ export function CustomerSupportSidePanel({
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
+                    Status <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={formState.Ticket_Status}
+                    onChange={(e) => setFormState((s) => ({ ...s, Ticket_Status: e.target.value }))}
+                    required
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                  >
+                    {TICKET_STATUS_OPTIONS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
                     Source <span className="text-rose-500">*</span>
                   </label>
                   <select
                     value={formState.Source}
                     onChange={(e) => setFormState((s) => ({ ...s, Source: e.target.value }))}
                     required
-                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800"
                   >
                     {TICKET_SOURCE_OPTIONS.map((src) => (
                       <option key={src} value={src}>
@@ -1387,9 +1475,7 @@ export function CustomerSupportSidePanel({
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     Impact
@@ -1397,7 +1483,7 @@ export function CustomerSupportSidePanel({
                   <select
                     value={formState.Impact}
                     onChange={(e) => setFormState((s) => ({ ...s, Impact: e.target.value }))}
-                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800"
                   >
                     <option value="">Select Impact</option>
                     {TICKET_IMPACT_OPTIONS.map((imp) => (
@@ -1415,7 +1501,7 @@ export function CustomerSupportSidePanel({
                   <select
                     value={formState.Urgency}
                     onChange={(e) => setFormState((s) => ({ ...s, Urgency: e.target.value }))}
-                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-800"
+                    className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-800"
                   >
                     <option value="">Select Urgency</option>
                     {TICKET_URGENCY_OPTIONS.map((urg) => (

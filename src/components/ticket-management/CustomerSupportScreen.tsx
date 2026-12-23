@@ -93,7 +93,6 @@ type SupportTabKey =
   | 'All Tickets'
   | 'My Tickets'
   | 'Assigned to Me'
-  | 'Unassigned'
   | 'New'
   | 'Open'
   | 'In Progress'
@@ -293,11 +292,9 @@ export function CustomerSupportScreen({
       ? 'my_tickets'
       : isAssignedToMeTab
         ? resolvedAssignedTabParam
-        : activeTab === 'Unassigned'
-          ? 'unassigned'
-          : customerSupportMode && activeTab !== 'All Tickets'
-            ? activeTab.toLowerCase()
-            : 'all'
+        : customerSupportMode && activeTab !== 'All Tickets'
+          ? activeTab.toLowerCase()
+          : 'all'
     : undefined;
   const useCreatedByFamily =
     isMyTicketsTab || (allTicketsEndpoint === 'createdBy' && !isAssignedToMeTab);
@@ -735,7 +732,12 @@ export function CustomerSupportScreen({
         toast.error('Product is required');
         return;
       }
-      if (!formState.Customer_Name.trim()) {
+      if (defaultTypeName === 'Partner') {
+        if (!formState.Partner_Id) {
+          toast.error('Partner is required');
+          return;
+        }
+      } else if (!formState.Customer_Name.trim()) {
         toast.error('Customer is required');
         return;
       }
@@ -996,25 +998,7 @@ export function CustomerSupportScreen({
       },
     ];
 
-  const customerSupportTabs: Array<{
-    key: SupportTabKey;
-    label: string;
-    icon: React.ReactNode;
-  }> = [
-    ...baseTabs,
-    { key: 'Unassigned', label: 'Unassigned', icon: <AlertCircle className="h-4 w-4 text-rose-500" /> },
-    { key: 'Open', label: 'Open', icon: <Sparkles className="h-4 w-4 text-sky-500" /> },
-    { key: 'In Progress', label: 'In Progress', icon: <Clock className="h-4 w-4 text-amber-500" /> },
-    { key: 'On Hold', label: 'On Hold', icon: <PauseCircle className="h-4 w-4 text-orange-500" /> },
-    { key: 'Resolved', label: 'Resolved', icon: <CheckCircle2 className="h-4 w-4 text-emerald-500" /> },
-    { key: 'Closed', label: 'Closed', icon: <CheckCircle2 className="h-4 w-4 text-slate-500" /> },
-  ];
-
-  const tabs = customerSupportMode
-    ? customerSupportTabs
-    : showStatusTabs
-      ? [...baseTabs, ...statusTabs]
-      : baseTabs;
+  const tabs = showStatusTabs ? [...baseTabs, ...statusTabs] : baseTabs;
 
   const startIndex = totalCount === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
   const endIndex = Math.min(safePage * PAGE_SIZE, totalCount);
@@ -1095,129 +1079,129 @@ export function CustomerSupportScreen({
       >
         {(customerSupportMode
           ? [
-              {
-                label: 'Total Tickets',
-                value: dashboardCounts?.Total_Tickets ?? totalCount,
-                icon: Ticket,
-                iconTone: 'bg-purple-50 text-purple-600 border-purple-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('All');
-                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
-                  setCurrentPage(1);
-                },
+            {
+              label: 'Total Tickets',
+              value: dashboardCounts?.Total_Tickets ?? totalCount,
+              icon: Ticket,
+              iconTone: 'bg-purple-50 text-purple-600 border-purple-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('All');
+                setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'Open Tickets',
-                value: dashboardCounts?.Open ?? 0,
-                icon: Sparkles,
-                iconTone: 'bg-sky-50 text-sky-600 border-sky-100/70',
-                onClick: () => {
-                  setActiveTab('Open');
-                  setStatusInput('All');
-                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'Open Tickets',
+              value: dashboardCounts?.Open ?? 0,
+              icon: Sparkles,
+              iconTone: 'bg-sky-50 text-sky-600 border-sky-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('Open');
+                setAppliedFilters((p) => ({ ...p, status: 'Open' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'In Progress',
-                value: dashboardCounts?.In_Progress ?? 0,
-                icon: Clock,
-                iconTone: 'bg-amber-50 text-amber-600 border-amber-100/70',
-                onClick: () => {
-                  setActiveTab('In Progress');
-                  setStatusInput('All');
-                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'In Progress',
+              value: dashboardCounts?.In_Progress ?? 0,
+              icon: Clock,
+              iconTone: 'bg-amber-50 text-amber-600 border-amber-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('In Progress');
+                setAppliedFilters((p) => ({ ...p, status: 'In Progress' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'Closed Tickets',
-                value: dashboardCounts?.Closed ?? 0,
-                icon: CheckCircle2,
-                iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
-                onClick: () => {
-                  setActiveTab('Closed');
-                  setStatusInput('All');
-                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'Closed Tickets',
+              value: dashboardCounts?.Closed ?? 0,
+              icon: CheckCircle2,
+              iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('Closed');
+                setAppliedFilters((p) => ({ ...p, status: 'Closed' }));
+                setCurrentPage(1);
               },
-            ]
+            },
+          ]
           : [
-              {
-                label: 'Total Tickets',
-                value: dashboardCounts?.Total_Tickets ?? totalCount,
-                icon: Ticket,
-                iconTone: 'bg-purple-50 text-purple-600 border-purple-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('All');
-                  setAppliedFilters((p) => ({ ...p, status: 'All' }));
-                  setCurrentPage(1);
-                },
+            {
+              label: 'Total Tickets',
+              value: dashboardCounts?.Total_Tickets ?? totalCount,
+              icon: Ticket,
+              iconTone: 'bg-purple-50 text-purple-600 border-purple-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('All');
+                setAppliedFilters((p) => ({ ...p, status: 'All' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'Open / New',
-                value: dashboardCounts?.Open ?? 0,
-                icon: Sparkles,
-                iconTone: 'bg-sky-50 text-sky-600 border-sky-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('Open');
-                  setAppliedFilters((p) => ({ ...p, status: 'Open' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'Open / New',
+              value: dashboardCounts?.Open ?? 0,
+              icon: Sparkles,
+              iconTone: 'bg-sky-50 text-sky-600 border-sky-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('Open');
+                setAppliedFilters((p) => ({ ...p, status: 'Open' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'In Progress',
-                value: dashboardCounts?.In_Progress ?? 0,
-                icon: Clock,
-                iconTone: 'bg-amber-50 text-amber-600 border-amber-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('In Progress');
-                  setAppliedFilters((p) => ({ ...p, status: 'In Progress' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'In Progress',
+              value: dashboardCounts?.In_Progress ?? 0,
+              icon: Clock,
+              iconTone: 'bg-amber-50 text-amber-600 border-amber-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('In Progress');
+                setAppliedFilters((p) => ({ ...p, status: 'In Progress' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'On Hold',
-                value: dashboardCounts?.On_Hold ?? 0,
-                icon: PauseCircle,
-                iconTone: 'bg-orange-50 text-orange-600 border-orange-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('Pending');
-                  setAppliedFilters((p) => ({ ...p, status: 'Pending' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'On Hold',
+              value: dashboardCounts?.On_Hold ?? 0,
+              icon: PauseCircle,
+              iconTone: 'bg-orange-50 text-orange-600 border-orange-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('Pending');
+                setAppliedFilters((p) => ({ ...p, status: 'Pending' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'Resolved',
-                value: dashboardCounts?.Resolved ?? 0,
-                icon: CheckCircle2,
-                iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('Fixed');
-                  setAppliedFilters((p) => ({ ...p, status: 'Fixed' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'Resolved',
+              value: dashboardCounts?.Resolved ?? 0,
+              icon: CheckCircle2,
+              iconTone: 'bg-emerald-50 text-emerald-600 border-emerald-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('Fixed');
+                setAppliedFilters((p) => ({ ...p, status: 'Fixed' }));
+                setCurrentPage(1);
               },
-              {
-                label: 'Escalated',
-                value: dashboardCounts?.Escalated ?? 0,
-                icon: ShieldAlert,
-                iconTone: 'bg-rose-50 text-rose-600 border-rose-100/70',
-                onClick: () => {
-                  setActiveTab('All Tickets');
-                  setStatusInput('Escalated');
-                  setAppliedFilters((p) => ({ ...p, status: 'Escalated' }));
-                  setCurrentPage(1);
-                },
+            },
+            {
+              label: 'Escalated',
+              value: dashboardCounts?.Escalated ?? 0,
+              icon: ShieldAlert,
+              iconTone: 'bg-rose-50 text-rose-600 border-rose-100/70',
+              onClick: () => {
+                setActiveTab('All Tickets');
+                setStatusInput('Escalated');
+                setAppliedFilters((p) => ({ ...p, status: 'Escalated' }));
+                setCurrentPage(1);
               },
-            ]
+            },
+          ]
         ).map((card) => {
           const Icon = card.icon;
           return (
@@ -1524,7 +1508,11 @@ export function CustomerSupportScreen({
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">Ticket ID</th>
                   <th className="px-2.5 py-3 font-bold min-w-[170px]">Subject</th>
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">
-                    {customerSupportMode ? 'Customer / Tenant' : entityLabel}
+                    {customerSupportMode
+                      ? entityLabel === 'Partner'
+                        ? 'Partner'
+                        : 'Customer / Tenant'
+                      : entityLabel}
                   </th>
                   <th className="px-2.5 py-3 font-bold whitespace-nowrap">
                     {customerSupportMode ? 'Product' : 'Module'}
@@ -1592,17 +1580,15 @@ export function CustomerSupportScreen({
                       (typeof tenantObj?.tenant_name === 'string' && tenantObj.tenant_name) ||
                       (typeof tenantObj?.Organization_Name === 'string' && tenantObj.Organization_Name) ||
                       '';
-                    const tenantCodeDisplay =
-                      (typeof tenantObj?.account_code === 'string' && tenantObj.account_code) ||
-                      (typeof tenantObj?.tenant_code === 'string' && tenantObj.tenant_code) ||
-                      '';
                     const customerName = customerSupportMode
-                      ? tenantObj
-                        ? tenantDisplay
-                        : ''
+                      ? entityLabel === 'Partner'
+                        ? partnerDisplay || ticket.Partner_Name || ticket.Name || ''
+                        : tenantObj
+                          ? tenantDisplay
+                          : ''
                       : ticket.Name ||
-                        partnerDisplay ||
-                        resolveOrganizationDisplayName(ticket.Organization_Id);
+                      partnerDisplay ||
+                      resolveOrganizationDisplayName(ticket.Organization_Id);
                     const productDisplay =
                       ticket.Product_Name ||
                       (typeof ticket.Product_Id === 'object' && ticket.Product_Id
@@ -1662,14 +1648,7 @@ export function CustomerSupportScreen({
                         </td>
                         <td className="px-2.5 py-3 font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
                           {customerName ? (
-                            <div>
-                              <div>{customerName}</div>
-                              {customerSupportMode && tenantCodeDisplay && (
-                                <div className="text-[11px] font-medium text-slate-400">
-                                  {tenantCodeDisplay}
-                                </div>
-                              )}
-                            </div>
+                            <span>{customerName}</span>
                           ) : (
                             <span className="text-slate-400">—</span>
                           )}

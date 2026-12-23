@@ -177,6 +177,7 @@ it('dispatches all 30 SupportTeam, Workflow, Step, Rule, Assignment, Allocation,
     .dispatch(
       createSupportTeam.initiate({
         Organization_Id: 1,
+        AccessGroup_Id: 6,
         Team_Name: 'Education Functional',
         Product_Id: 11,
         Ticket_Level: 'L1',

@@ -3,6 +3,7 @@ import { CustomerSupportScreen } from '@/components/ticket-management/CustomerSu
 export default function PartnerSupportPage() {
   return (
     <CustomerSupportScreen
+      customerSupportMode
       title="Partner Support"
       subtitle="Handle partner queries, implementation support, product issues and service requests."
       entityLabel="Partner"

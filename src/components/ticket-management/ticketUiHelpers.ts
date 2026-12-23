@@ -293,9 +293,16 @@ export function buildCreateTicketPayload(
     return {
       Organization_Id: orgIdNum,
       Product_Id: productId,
-      ...(tenantId ? { Tenant_Id: tenantId } : {}),
-      Type_Name: 'Customer',
-      Customer_Name: formState.Customer_Name.trim() || undefined,
+      ...(isPartner
+        ? {
+            Partner_Id: partnerId,
+            Partner_Name: formState.Partner_Name.trim() || entityName || null,
+          }
+        : {
+            ...(tenantId ? { Tenant_Id: tenantId } : {}),
+            Customer_Name: formState.Customer_Name.trim() || undefined,
+          }),
+      Type_Name: isPartner ? 'Partner' : 'Customer',
       Name: entityName || undefined,
       Mail_Id: formState.Mail_Id.trim() || undefined,
       Requester_Phone: formState.Requester_Phone.trim() || undefined,
@@ -303,6 +310,7 @@ export function buildCreateTicketPayload(
       Category: formState.Category.trim() || undefined,
       Related_Module: formState.Related_Module.trim() || undefined,
       Priority: formState.Priority,
+      Ticket_Status: formState.Ticket_Status || 'New',
       Impact: formState.Impact || undefined,
       Urgency: formState.Urgency || undefined,
       Source: formState.Source || 'Manual',

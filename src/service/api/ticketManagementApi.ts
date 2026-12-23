@@ -822,11 +822,28 @@ export const ticketManagementApi = baseApi.injectEndpoints({
       },
     }),
 
-    getTicketPartners: builder.query<TicketPartnerOption[], void>({
-      query: () => ({
-        url: 'partner/PartnerWithoutPagination/',
-        method: 'GET',
-      }),
+    getTicketPartners: builder.query<
+      TicketPartnerOption[],
+      { Product_Id?: number | string; product?: string } | void
+    >({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === 'object') {
+          if (params.Product_Id !== undefined && params.Product_Id !== '') {
+            qs.set('Product_Id', String(params.Product_Id));
+          }
+          if (params.product) {
+            qs.set('product', params.product);
+          }
+        }
+        const s = qs.toString();
+        return {
+          url: s
+            ? `partner/PartnerWithoutPagination/?${s}`
+            : 'partner/PartnerWithoutPagination/',
+          method: 'GET',
+        };
+      },
       transformResponse: (res: any): TicketPartnerOption[] => {
         const raw = res?.data || res?.results || res;
         const list = Array.isArray(raw) ? raw : [];
@@ -861,6 +878,9 @@ export const ticketManagementApi = baseApi.injectEndpoints({
         Closed: number;
         Testing: number;
         Escalated: number;
+        Unassigned?: number;
+        Awaiting_Allocation?: number;
+        Allocated?: number;
       },
       Record<string, any> | void
     >({
