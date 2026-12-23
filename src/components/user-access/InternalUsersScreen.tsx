@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import {
   Users,
   CheckCircle2,
@@ -12,8 +13,7 @@ import {
   Upload,
   Plus,
   Pencil,
-  Key,
-  MoreVertical,
+  Trash2,
   Crown,
   Shield,
   Layers,
@@ -21,6 +21,10 @@ import {
   Wrench,
   Headphones,
   Wallet,
+  Loader2,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
 } from 'lucide-react';
 import { UserAccessShell, KpiTile } from './UserAccessShell';
 import { Button } from '@/components/ui/button';
@@ -33,7 +37,17 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from 'sonner';
+import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { cn } from '@/lib/utils';
+import { useTicketIdentity } from '@/components/ticket-management/ticketUiHelpers';
+import { useGetAccessRolesListQuery } from '@/service/api/accessGroupsApi';
+import {
+  BackendInternalUserRecord,
+  useFilterInternalUsersQuery,
+  useGetInternalUsersDashboardKpiQuery,
+  useGetInternalUsersListQuery,
+  useSearchInternalUsersQuery,
+} from '@/service/api/internalUsersApi';
 
 interface InternalUser {
   id: number;
@@ -50,34 +64,109 @@ interface InternalUser {
   lastLogin: string;
 }
 
-const INITIAL_USERS: InternalUser[] = [
-  { id: 1, initials: 'NR', avatarColor: 'bg-indigo-100 text-indigo-700', name: 'N. R. Patnaik', email: 'nr.patnaik@foyertech.com', employeeId: 'EMP001', department: 'Management', role: 'Super Admin', roleTone: 'bg-purple-100 text-purple-700', accessGroups: 'All Access', status: 'Active', lastLogin: '02 Dec 2026, 09:24 AM' },
-  { id: 2, initials: 'RK', avatarColor: 'bg-blue-100 text-blue-700', name: 'Rajesh Kumar', email: 'rajesh.k@foyertech.com', employeeId: 'EMP002', department: 'Technology', role: 'Admin', roleTone: 'bg-sky-100 text-sky-700', accessGroups: 'Product, Implementation', status: 'Active', lastLogin: '02 Dec 2026, 08:47 AM' },
-  { id: 3, initials: 'SV', avatarColor: 'bg-emerald-100 text-emerald-700', name: 'Sridevi V', email: 'sridevi.v@foyertech.com', employeeId: 'EMP003', department: 'Products', role: 'Product Manager', roleTone: 'bg-indigo-100 text-indigo-700', accessGroups: 'Education, CRM', status: 'Active', lastLogin: '01 Dec 2026, 06:15 PM' },
-  { id: 4, initials: 'AK', avatarColor: 'bg-amber-100 text-amber-700', name: 'Anand K', email: 'anand.k@foyertech.com', employeeId: 'EMP004', department: 'Sales', role: 'Sales Admin', roleTone: 'bg-blue-100 text-blue-700', accessGroups: 'Sales & Marketing', status: 'Active', lastLogin: '01 Dec 2026, 04:22 PM' },
-  { id: 5, initials: 'PM', avatarColor: 'bg-rose-100 text-rose-700', name: 'Priya M', email: 'priya.m@foyertech.com', employeeId: 'EMP005', department: 'Implementation', role: 'Implementation Lead', roleTone: 'bg-emerald-100 text-emerald-700', accessGroups: 'Implementation', status: 'Active', lastLogin: '01 Dec 2026, 11:38 AM' },
-  { id: 6, initials: 'RG', avatarColor: 'bg-violet-100 text-violet-700', name: 'Raghav G', email: 'raghav.g@foyertech.com', employeeId: 'EMP006', department: 'Support', role: 'Support Admin', roleTone: 'bg-amber-100 text-amber-700', accessGroups: 'Support & Tickets', status: 'Pending', lastLogin: '—' },
-  { id: 7, initials: 'MT', avatarColor: 'bg-cyan-100 text-cyan-700', name: 'Muthu T', email: 'muthu.t@foyertech.com', employeeId: 'EMP007', department: 'Finance', role: 'Finance Manager', roleTone: 'bg-purple-100 text-purple-700', accessGroups: 'Finance', status: 'Suspended', lastLogin: '28 Nov 2026, 05:14 PM' },
+const AVATAR_TONES = [
+  'bg-indigo-100 text-indigo-700',
+  'bg-blue-100 text-blue-700',
+  'bg-emerald-100 text-emerald-700',
+  'bg-amber-100 text-amber-700',
+  'bg-rose-100 text-rose-700',
+  'bg-violet-100 text-violet-700',
+  'bg-cyan-100 text-cyan-700',
 ];
 
+const ROLE_TONES: Record<string, string> = {
+  'Super Admin': 'bg-purple-100 text-purple-700',
+  Admin: 'bg-sky-100 text-sky-700',
+  'Product Manager': 'bg-indigo-100 text-indigo-700',
+  'Sales Admin': 'bg-blue-100 text-blue-700',
+  'Implementation Lead': 'bg-emerald-100 text-emerald-700',
+  'Support Admin': 'bg-amber-100 text-amber-700',
+  'Finance Manager': 'bg-purple-100 text-purple-700',
+};
+
 const roleIcon = (role: string) => {
-  if (role.includes('Super')) return Crown;
-  if (role.includes('Product')) return Layers;
-  if (role.includes('Sales')) return TrendingUp;
-  if (role.includes('Implementation')) return Wrench;
-  if (role.includes('Support')) return Headphones;
-  if (role.includes('Finance')) return Wallet;
+  const low = role.toLowerCase();
+  if (low.includes('super')) return Crown;
+  if (low.includes('product')) return Layers;
+  if (low.includes('sales')) return TrendingUp;
+  if (low.includes('implementation')) return Wrench;
+  if (low.includes('support')) return Headphones;
+  if (low.includes('finance')) return Wallet;
   return Shield;
 };
 
+function formatLastLogin(raw?: string | null): string {
+  if (!raw) return '—';
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function mapBackendUser(u: BackendInternalUserRecord, idx: number): InternalUser {
+  const fullName =
+    [u.first_name, u.last_name].filter(Boolean).join(' ').trim() ||
+    u.username ||
+    u.email ||
+    `User #${u.id}`;
+  const initials =
+    fullName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((s) => s[0].toUpperCase())
+      .join('') || 'U';
+  const primaryRole =
+    (Array.isArray(u.Role_Names) && u.Role_Names[0]) ||
+    u.Roll_Name ||
+    (u.is_superuser ? 'Super Admin' : 'User');
+  const accessGroups =
+    Array.isArray(u.Access_Group_Names) && u.Access_Group_Names.length > 0
+      ? u.Access_Group_Names.join(', ')
+      : u.is_superuser
+        ? 'All Access'
+        : '—';
+  const status: InternalUser['status'] = u.is_active
+    ? 'Active'
+    : u.last_login
+      ? 'Suspended'
+      : 'Pending';
+
+  return {
+    id: u.id,
+    initials,
+    avatarColor: AVATAR_TONES[idx % AVATAR_TONES.length],
+    name: fullName,
+    email: u.email || '—',
+    employeeId: u.UserId || `USR-${u.id}`,
+    department: u.Designation || u.UserType || '—',
+    role: primaryRole,
+    roleTone: ROLE_TONES[primaryRole] || 'bg-indigo-100 text-indigo-700',
+    accessGroups,
+    status,
+    lastLogin: formatLastLogin(u.last_login),
+  };
+}
+
 export function InternalUsersScreen() {
-  const [users, setUsers] = useState<InternalUser[]>(INITIAL_USERS);
+  const { identityReady, currentOrgId } = useTicketIdentity();
+  const orgId = currentOrgId ?? 1;
+
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('All Roles');
-  const [statusFilter, setStatusFilter] = useState('All Status');
+  const [statusFilter, setStatusFilter] = useState('Active');
+  const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<InternalUser | null>(null);
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -88,30 +177,104 @@ export function InternalUsersScreen() {
     status: 'Active' as InternalUser['status'],
   });
 
-  const filtered = useMemo(() => {
-    return users.filter((u) => {
-      const q = search.toLowerCase();
-      const matchesSearch =
-        !q ||
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        u.employeeId.toLowerCase().includes(q);
-      const matchesRole = roleFilter === 'All Roles' || u.role === roleFilter;
-      const matchesStatus = statusFilter === 'All Status' || u.status === statusFilter;
-      return matchesSearch && matchesRole && matchesStatus;
-    });
-  }, [users, search, roleFilter, statusFilter]);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [search]);
 
-  const uniqueRoles = useMemo(() => ['All Roles', ...Array.from(new Set(users.map((u) => u.role)))], [users]);
+  // Determine active backend query mode:
+  // - List: GET useradmin/UserAdditional/?is_active=True&Organization_Id=1&page=1
+  // - Search: PUT useradmin/UserAdditional/ { page, search, Organization_Id, is_active }
+  // - Filter: POST useradmin/UserAdditional/ { page, Organization_Id, role, status, is_active, search }
+  const hasRoleFilter = roleFilter !== 'All Roles';
+  const hasSpecialStatus = statusFilter === 'Pending' || statusFilter === 'Suspended' || statusFilter === 'All Status';
+  const isActiveParam = statusFilter === 'Active' ? true : undefined;
+
+  const queryMode: 'filter' | 'search' | 'list' = useMemo(() => {
+    if (hasRoleFilter || hasSpecialStatus) return 'filter';
+    if (debouncedSearch) return 'search';
+    return 'list';
+  }, [hasRoleFilter, hasSpecialStatus, debouncedSearch]);
+
+  const listQuery = useGetInternalUsersListQuery(
+    identityReady && queryMode === 'list'
+      ? {
+          Organization_Id: orgId,
+          is_active: 'True',
+          page,
+        }
+      : skipToken
+  );
+
+  const searchQuery = useSearchInternalUsersQuery(
+    identityReady && queryMode === 'search'
+      ? {
+          page,
+          search: debouncedSearch,
+          Organization_Id: orgId,
+          is_active: true,
+        }
+      : skipToken
+  );
+
+  const filterQuery = useFilterInternalUsersQuery(
+    identityReady && queryMode === 'filter'
+      ? {
+          page,
+          Organization_Id: orgId,
+          ...(isActiveParam !== undefined ? { is_active: isActiveParam } : {}),
+          ...(statusFilter !== 'All Status' ? { status: statusFilter } : {}),
+          ...(hasRoleFilter ? { role: roleFilter } : {}),
+          ...(debouncedSearch ? { search: debouncedSearch } : {}),
+        }
+      : skipToken
+  );
+
+  const activeQuery =
+    queryMode === 'filter'
+      ? filterQuery
+      : queryMode === 'search'
+        ? searchQuery
+        : listQuery;
+
+  const { data: kpiData, refetch: refetchKpi } = useGetInternalUsersDashboardKpiQuery(
+    identityReady ? { Organization_Id: orgId } : skipToken
+  );
+
+  const { data: accessRoles = [] } = useGetAccessRolesListQuery();
+
+  const users: InternalUser[] = useMemo(() => {
+    const raw = activeQuery.data?.results || [];
+    return raw.map(mapBackendUser);
+  }, [activeQuery.data]);
+
+  const totalCount = activeQuery.data?.count ?? users.length;
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const isLoading = activeQuery.isLoading || activeQuery.isFetching;
+
+  const uniqueRoles = useMemo(() => {
+    const set = new Set<string>();
+    accessRoles.forEach((r) => {
+      if (r?.name) set.add(r.name);
+    });
+    users.forEach((u) => {
+      if (u.role && u.role !== '—') set.add(u.role);
+    });
+    return ['All Roles', ...Array.from(set)];
+  }, [accessRoles, users]);
 
   const openCreate = () => {
     setEditingId(null);
     setForm({
       name: '',
       email: '',
-      employeeId: `EMP00${users.length + 1}`,
+      employeeId: '',
       department: 'Technology',
-      role: 'Admin',
+      role: uniqueRoles[1] || 'Admin',
       accessGroups: 'All Access',
       status: 'Active',
     });
@@ -138,33 +301,7 @@ export function InternalUsersScreen() {
       toast.error('Name and email are required');
       return;
     }
-    const initials = form.name
-      .split(' ')
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((s) => s[0].toUpperCase())
-      .join('');
-    if (editingId) {
-      setUsers((prev) =>
-        prev.map((u) =>
-          u.id === editingId ? { ...u, ...form, initials: initials || u.initials } : u
-        )
-      );
-      toast.success('Internal user updated');
-    } else {
-      setUsers((prev) => [
-        {
-          id: Date.now(),
-          initials: initials || 'IU',
-          avatarColor: 'bg-indigo-100 text-indigo-700',
-          ...form,
-          roleTone: 'bg-indigo-100 text-indigo-700',
-          lastLogin: 'Just now',
-        },
-        ...prev,
-      ]);
-      toast.success('Internal user added');
-    }
+    toast.info('User create/update modal ready — wire UserCRUD endpoint when ready');
     setModalOpen(false);
   };
 
@@ -174,35 +311,41 @@ export function InternalUsersScreen() {
       title="Internal Users"
       description="Manage internal users, roles, permissions and access for your organization."
     >
-      {/* 6 KPI Cards */}
+      {/* 6 Live Backend KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <KpiTile label="Total Users" value={123 + (users.length - INITIAL_USERS.length)} icon={Users} tone="purple" />
-        <KpiTile label="Active Users" value={118} icon={CheckCircle2} tone="green" />
-        <KpiTile label="Pending Approvals" value={3} icon={Clock} tone="amber" />
-        <KpiTile label="Suspended" value={2} icon={Ban} tone="rose" />
-        <KpiTile label="Roles" value={12} icon={KeyRound} tone="blue" />
-        <KpiTile label="Access Groups" value={8} icon={UserCheck} tone="indigo" />
+        <KpiTile label="Total Users" value={kpiData?.total_users ?? totalCount} icon={Users} tone="purple" />
+        <KpiTile label="Active Users" value={kpiData?.active_users ?? 0} icon={CheckCircle2} tone="green" />
+        <KpiTile label="Pending Approvals" value={kpiData?.pending_approvals ?? 0} icon={Clock} tone="amber" />
+        <KpiTile label="Suspended" value={kpiData?.suspended ?? 0} icon={Ban} tone="rose" />
+        <KpiTile label="Roles" value={kpiData?.roles ?? 0} icon={KeyRound} tone="blue" />
+        <KpiTile label="Access Groups" value={kpiData?.access_groups ?? 0} icon={UserCheck} tone="indigo" />
       </div>
 
       {/* Main Directory Card */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-          <h2 className="text-base font-bold text-slate-900">
-            Internal Users ({123 + (users.length - INITIAL_USERS.length)})
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-900">
+              Internal Users ({totalCount})
+            </h2>
+            {isLoading && <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-full sm:w-64">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, email or employee ID"
+                placeholder="Search by name, email or username"
                 className="pl-8 h-9 text-xs bg-slate-50/70"
               />
             </div>
             <select
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
+              onChange={(e) => {
+                setRoleFilter(e.target.value);
+                setPage(1);
+              }}
               className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
             >
               {uniqueRoles.map((r) => (
@@ -211,11 +354,14 @@ export function InternalUsersScreen() {
             </select>
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
               className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
             >
-              <option value="All Status">All Status</option>
               <option value="Active">Active</option>
+              <option value="All Status">All Status</option>
               <option value="Pending">Pending</option>
               <option value="Suspended">Suspended</option>
             </select>
@@ -223,8 +369,21 @@ export function InternalUsersScreen() {
               type="button"
               variant="outline"
               size="sm"
+              onClick={() => {
+                activeQuery.refetch();
+                refetchKpi();
+              }}
+              className="h-9 text-xs gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isLoading && 'animate-spin')} />
+              Refresh
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={() => toast.info('CSV import template ready')}
-              className="h-9 text-xs gap-1.5"
+              className="h-9 text-xs gap-1.5 cursor-pointer"
             >
               <Upload className="h-3.5 w-3.5" />
               Import
@@ -233,7 +392,7 @@ export function InternalUsersScreen() {
               type="button"
               size="sm"
               onClick={openCreate}
-              className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5"
+              className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               Add User
@@ -248,117 +407,145 @@ export function InternalUsersScreen() {
                 <th className="py-3 px-3 w-10">
                   <input
                     type="checkbox"
-                    checked={selectedIds.length === filtered.length && filtered.length > 0}
+                    checked={selectedIds.length === users.length && users.length > 0}
                     onChange={(e) =>
-                      setSelectedIds(e.target.checked ? filtered.map((u) => u.id) : [])
+                      setSelectedIds(e.target.checked ? users.map((u) => u.id) : [])
                     }
                     className="rounded border-slate-300 accent-[#6222cc]"
                   />
                 </th>
-                <th className="py-3 px-3">User</th>
                 <th className="py-3 px-3">Employee ID</th>
-                <th className="py-3 px-3">Department</th>
+                <th className="py-3 px-3">User</th>
+                <th className="py-3 px-3">Email</th>
                 <th className="py-3 px-3">Role</th>
-                <th className="py-3 px-3">Access Groups</th>
                 <th className="py-3 px-3">Status</th>
                 <th className="py-3 px-3">Last Login</th>
                 <th className="py-3 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((u) => {
-                const RoleIcon = roleIcon(u.role);
-                return (
-                  <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3 px-3">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(u.id)}
-                        onChange={(e) =>
-                          setSelectedIds((prev) =>
-                            e.target.checked ? [...prev, u.id] : prev.filter((x) => x !== u.id)
-                          )
-                        }
-                        className="rounded border-slate-300 accent-[#6222cc]"
-                      />
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className={cn('h-8 w-8 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0', u.avatarColor)}>
-                          {u.initials}
+              {isLoading && users.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-500">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                      Loading internal users...
+                    </span>
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                    No internal users found matching your current filters.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => {
+                  const RoleIcon = roleIcon(u.role);
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-3">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(u.id)}
+                          onChange={(e) =>
+                            setSelectedIds((prev) =>
+                              e.target.checked ? [...prev, u.id] : prev.filter((x) => x !== u.id)
+                            )
+                          }
+                          className="rounded border-slate-300 accent-[#6222cc]"
+                        />
+                      </td>
+                      <td className="py-3 px-3 font-medium text-slate-700 whitespace-nowrap">{u.employeeId}</td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className={cn('h-8 w-8 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0', u.avatarColor)}>
+                            {u.initials}
+                          </div>
+                          <div className="font-semibold text-slate-900 whitespace-nowrap">{u.name}</div>
                         </div>
-                        <div>
-                          <div className="font-semibold text-slate-900">{u.name}</div>
-                          <div className="text-[11px] text-slate-500">{u.email}</div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">{u.email}</td>
+                      <td className="py-3 px-3">
+                        <span className={cn('inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap', u.roleTone)}>
+                          <RoleIcon className="h-3 w-3" />
+                          {u.role}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={cn(
+                            'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
+                            u.status === 'Active' && 'bg-emerald-50 text-emerald-700',
+                            u.status === 'Pending' && 'bg-amber-50 text-amber-700',
+                            u.status === 'Suspended' && 'bg-rose-50 text-rose-700'
+                          )}
+                        >
+                          {u.status === 'Active' && <CheckCircle2 className="h-3 w-3" />}
+                          {u.status === 'Pending' && <Clock className="h-3 w-3" />}
+                          {u.status === 'Suspended' && <Ban className="h-3 w-3" />}
+                          {u.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{u.lastLogin}</td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(u)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-[#6222cc] hover:bg-indigo-50 cursor-pointer"
+                            title="Edit User"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Delete User"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-medium text-slate-700">{u.employeeId}</td>
-                    <td className="py-3 px-3 text-slate-700">{u.department}</td>
-                    <td className="py-3 px-3">
-                      <span className={cn('inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold', u.roleTone)}>
-                        <RoleIcon className="h-3 w-3" />
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="inline-flex px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium">
-                        {u.accessGroups}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={cn(
-                          'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold',
-                          u.status === 'Active' && 'bg-emerald-50 text-emerald-700',
-                          u.status === 'Pending' && 'bg-amber-50 text-amber-700',
-                          u.status === 'Suspended' && 'bg-rose-50 text-rose-700'
-                        )}
-                      >
-                        {u.status === 'Active' && <CheckCircle2 className="h-3 w-3" />}
-                        {u.status === 'Pending' && <Clock className="h-3 w-3" />}
-                        {u.status === 'Suspended' && <Ban className="h-3 w-3" />}
-                        {u.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{u.lastLogin}</td>
-                    <td className="py-3 px-3 text-right">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(u)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-[#6222cc] hover:bg-indigo-50 cursor-pointer"
-                          title="Edit User"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => toast.success(`Password reset link sent to ${u.email}`)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-amber-600 hover:bg-amber-50 cursor-pointer"
-                          title="Reset Credentials"
-                        >
-                          <Key className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextStatus = u.status === 'Active' ? 'Suspended' : 'Active';
-                            setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, status: nextStatus } : x)));
-                            toast.success(`${u.name} marked ${nextStatus}`);
-                          }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
-                          title="Toggle Status"
-                        >
-                          <MoreVertical className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
+        </div>
+
+        {/* Pagination */}
+        <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>
+            Showing {users.length} of {totalCount} users
+          </span>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page <= 1 || isLoading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="h-8 w-8 p-0 cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="px-2.5 h-8 rounded-md bg-[#6222cc] text-white font-semibold flex items-center tabular-nums">
+              {page} / {totalPages}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={page >= totalPages || isLoading}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="h-8 w-8 p-0 cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -391,13 +578,9 @@ export function InternalUsersScreen() {
               <div>
                 <label className="font-semibold text-slate-700 block mb-1">Role</label>
                 <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="w-full h-9 rounded-lg border border-slate-200 px-2 text-xs">
-                  <option value="Super Admin">Super Admin</option>
-                  <option value="Admin">Admin</option>
-                  <option value="Product Manager">Product Manager</option>
-                  <option value="Sales Admin">Sales Admin</option>
-                  <option value="Implementation Lead">Implementation Lead</option>
-                  <option value="Support Admin">Support Admin</option>
-                  <option value="Finance Manager">Finance Manager</option>
+                  {uniqueRoles.filter((r) => r !== 'All Roles').map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -424,6 +607,23 @@ export function InternalUsersScreen() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDeleteDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Delete Internal User"
+        description={
+          deleteTarget
+            ? `Are you sure you want to remove ${deleteTarget.name} (${deleteTarget.email})?`
+            : ''
+        }
+        onConfirm={() => {
+          if (deleteTarget) {
+            toast.info(`Delete action triggered for ${deleteTarget.name} — share UserCRUD/CRMUserarchive API when ready`);
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </UserAccessShell>
   );
 }
