@@ -455,11 +455,52 @@ function normalizeNotificationWorkflows(raw: any): NotificationWorkflowItem[] {
   }));
 }
 
+export interface PaginatedNotificationEvents {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: NotificationEventItem[];
+}
+
 export const notificationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getNotificationEvents: builder.query<NotificationEventItem[], void>({
       query: () => ({
         url: notificationEndpoint("events/"),
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) => normalizeNotificationEvents(res),
+      providesTags: ["NotificationEvents"],
+    }),
+
+    getNotificationEventsPage: builder.query<
+      PaginatedNotificationEvents,
+      { page?: number; page_size?: number } | void
+    >({
+      query: (params) => ({
+        url: notificationEndpoint("events/"),
+        method: "GET",
+        params: {
+          page: params?.page ?? 1,
+          page_size: params?.page_size ?? 10,
+        },
+      }),
+      transformResponse: (res: any): PaginatedNotificationEvents => {
+        const results = normalizeNotificationEvents(res);
+        const container = res?.data && !Array.isArray(res.data) ? res.data : res;
+        return {
+          count: typeof container?.count === "number" ? container.count : results.length,
+          next: typeof container?.next === "string" ? container.next : null,
+          previous: typeof container?.previous === "string" ? container.previous : null,
+          results,
+        };
+      },
+      providesTags: ["NotificationEvents"],
+    }),
+
+    getNotificationEventsWithoutPagination: builder.query<NotificationEventItem[], void>({
+      query: () => ({
+        url: notificationEndpoint("NotificationEventlistwithoutpaginaton/"),
         method: "GET",
       }),
       transformResponse: (res: unknown) => normalizeNotificationEvents(res),
@@ -747,6 +788,8 @@ export const notificationsApi = baseApi.injectEndpoints({
 
 export const {
   useGetNotificationEventsQuery,
+  useGetNotificationEventsPageQuery,
+  useGetNotificationEventsWithoutPaginationQuery,
   useCreateNotificationEventMutation,
   useUpdateNotificationEventMutation,
   useDeleteNotificationEventMutation,

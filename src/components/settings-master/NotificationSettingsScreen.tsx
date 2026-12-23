@@ -39,7 +39,9 @@ import { channelDetails, channels, templateSchema, type Channel, type Notificati
 import {
   useCreateNotificationEventMutation,
   useDeleteNotificationTemplateMutation,
+  useGetNotificationEventsPageQuery,
   useGetNotificationEventsQuery,
+  useGetNotificationEventsWithoutPaginationQuery,
   useGetNotificationTemplatesQuery,
   useGetNotificationWorkflowsQuery,
   useSaveNotificationWorkflowMutation,
@@ -47,6 +49,26 @@ import {
 } from '@/service/api/notificationsApi';
 
 const PAGE_SIZE = 5;
+const EVENT_PAGE_SIZE = 10;
+
+function extractApiError(err: any, fallback: string): string {
+  const data = err?.data ?? err;
+  if (typeof data === 'string' && data.trim()) return data;
+  if (data && typeof data === 'object') {
+    if (typeof data.detail === 'string' && data.detail.trim()) return data.detail;
+    if (typeof data.message === 'string' && data.message.trim()) return data.message;
+    if (typeof data.error === 'string' && data.error.trim()) return data.error;
+    const fieldMessages = Object.entries(data)
+      .flatMap(([key, val]) => {
+        if (typeof val === 'string') return `${key}: ${val}`;
+        if (Array.isArray(val)) return val.map((item) => `${key}: ${String(item)}`);
+        return [];
+      })
+      .filter(Boolean);
+    if (fieldMessages.length > 0) return fieldMessages.join(' | ');
+  }
+  return fallback;
+}
 const channelOrder: Channel[] = ['Email', 'WhatsApp', 'SMS', 'In-App', 'Push'];
 const primary = 'bg-[#6222cc] text-white hover:bg-[#521bb0]';
 const tableClass =
@@ -70,7 +92,18 @@ export function NotificationSettingsScreen() {
   const { value, update, setValue } = useSettingsDocument('notifications', emptyNotificationSettings);
   const { templates: localTemplates } = value;
 
+  const [eventPage, setEventPage] = useState(1);
   const { data: apiEvents = [], isLoading: eventsLoading } = useGetNotificationEventsQuery();
+  const eventsWithoutPaginationResult = useGetNotificationEventsWithoutPaginationQuery?.();
+  const dropdownEvents = eventsWithoutPaginationResult?.data ?? apiEvents;
+  const dropdownEventsLoading = eventsWithoutPaginationResult?.isLoading ?? false;
+  const dropdownEventsError = eventsWithoutPaginationResult?.isError ?? false;
+  const eventsPageResult = useGetNotificationEventsPageQuery?.({
+    page: eventPage,
+    page_size: EVENT_PAGE_SIZE,
+  });
+  const eventsPageData = eventsPageResult?.data;
+  const eventsPageLoading = eventsPageResult?.isLoading || eventsPageResult?.isFetching || false;
   const { data: apiWorkflows = [] } = useGetNotificationWorkflowsQuery();
   const { data: apiTemplates = [], isLoading: templatesLoading } = useGetNotificationTemplatesQuery();
 
@@ -81,7 +114,7 @@ export function NotificationSettingsScreen() {
 
   const mappedApiTemplates = useMemo<TemplateRow[]>(() => {
     const workflowMap = new Map(apiWorkflows.map((wf) => [wf.id, wf]));
-    const eventMap = new Map(apiEvents.map((ev) => [ev.id, ev.event_name]));
+    const eventMap = new Map(dropdownEvents.map((ev) => [ev.id, ev.event_name]));
     return apiTemplates.map((tpl) => {
       const wf = workflowMap.get(tpl.workflow);
       const evName = wf ? wf.event_name || eventMap.get(wf.event) || wf.workflow_name : '';
@@ -98,7 +131,7 @@ export function NotificationSettingsScreen() {
         htmlEnabled: tpl.html_enabled,
       };
     });
-  }, [apiTemplates, apiWorkflows, apiEvents]);
+  }, [apiTemplates, apiWorkflows, dropdownEvents]);
 
   const templates = useMemo<TemplateRow[]>(() => {
     const byId = new Map(mappedApiTemplates.map((row) => [row.id, row]));
@@ -124,12 +157,11 @@ export function NotificationSettingsScreen() {
   const [editingId, setEditingId] = useState('');
   const editing = creatingNew ? newDraft : (templates.find((row) => row.id === editingId) ?? templates[0] ?? null);
 
-  const [condField, setCondField] = useState('');
-  const [condOperator, setCondOperator] = useState('>');
-  const [condValue, setCondValue] = useState('');
   const [recipientUserId, setRecipientUserId] = useState('');
   const [recipientType, setRecipientType] = useState<'TO' | 'CC' | 'BCC'>('TO');
   const [htmlEnabled, setHtmlEnabled] = useState(true);
+  const [eventError, setEventError] = useState('');
+  const [templateError, setTemplateError] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState<TemplateRow | null>(null);
 
@@ -142,8 +174,8 @@ export function NotificationSettingsScreen() {
 
   const [eventCode, setEventCode] = useState('');
   const [eventName, setEventName] = useState('');
-  const [appName, setAppName] = useState('sa_notifications');
-  const [modelName, setModelName] = useState('WorkflowInstance');
+  const [appName, setAppName] = useState('');
+  const [modelName, setModelName] = useState('');
   const [eventActive, setEventActive] = useState(true);
   const eventCodeInput = useRef<HTMLInputElement>(null);
 
@@ -151,7 +183,17 @@ export function NotificationSettingsScreen() {
   const [senderName, setSenderName] = useState('');
   const nameInput = useRef<HTMLInputElement>(null);
 
-  const eventNames = apiEvents.map((ev) => ev.event_name);
+  const totalEvents = eventsPageData?.count ?? apiEvents.length;
+  const eventPages = Math.max(1, Math.ceil(totalEvents / EVENT_PAGE_SIZE));
+  const currentEventPage = Math.min(eventPage, eventPages);
+  const eventStart = (currentEventPage - 1) * EVENT_PAGE_SIZE;
+  const visibleEvents = eventsPageData
+    ? eventsPageData.results.slice(0, EVENT_PAGE_SIZE)
+    : apiEvents.slice(eventStart, eventStart + EVENT_PAGE_SIZE);
+  const hasNextEventPage = totalEvents > EVENT_PAGE_SIZE && (Boolean(eventsPageData?.next) || currentEventPage < eventPages);
+  const hasPrevEventPage = currentEventPage > 1 || Boolean(eventsPageData?.previous);
+
+  const eventNames = dropdownEvents.map((ev) => ev.event_name);
   const filtered = templates.filter(
     (row) =>
       [row.name, row.event, ...row.channels].join(' ').toLowerCase().includes(search.trim().toLowerCase()) &&
@@ -169,10 +211,12 @@ export function NotificationSettingsScreen() {
     setCreatingNew(false);
     setEditingId(row.id);
     setHtmlEnabled(row.htmlEnabled ?? true);
+    setTemplateError('');
     requestAnimationFrame(() => nameInput.current?.focus());
   }
 
   function change(fields: Partial<TemplateRow>) {
+    setTemplateError('');
     if (creatingNew) {
       setNewDraft((prev) => ({ ...prev, ...fields }));
       return;
@@ -190,7 +234,7 @@ export function NotificationSettingsScreen() {
     setNewDraft({
       id: 'new-draft',
       name: '',
-      event: apiEvents[0]?.event_name ?? '',
+      event: dropdownEvents[0]?.event_name ?? '',
       channels: ['Email'],
       recipient: 'Workflow Recipients',
       subject: '',
@@ -199,19 +243,50 @@ export function NotificationSettingsScreen() {
       htmlEnabled: true,
     });
     setHtmlEnabled(true);
+    setTemplateError('');
     setCreatingNew(true);
     requestAnimationFrame(() => nameInput.current?.focus());
   }
 
   async function handleSaveNotification() {
     if (!editing) {
-      toast.error('Click Add Template or select a template first.');
+      const msg = 'Click Add Template or select a template first.';
+      setTemplateError(msg);
+      toast.error(msg);
       return;
     }
-    if (!editing.name.trim() || !editing.subject.trim() || !editing.message.trim()) {
-      toast.error('Complete the template name, subject, and message.');
+    if (!editing.name.trim()) {
+      const msg = 'Template Name is required.';
+      setTemplateError(msg);
+      toast.error(msg);
       return;
     }
+    if (!editing.event.trim()) {
+      const msg = 'Event / Trigger is required.';
+      setTemplateError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!editing.channels.length) {
+      const msg = 'Select at least one notification channel.';
+      setTemplateError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!editing.subject.trim()) {
+      const msg = 'Subject is required.';
+      setTemplateError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!editing.message.trim()) {
+      const msg = 'Message (Template) is required.';
+      setTemplateError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    setTemplateError('');
 
     if (!creatingNew && editing.apiId) {
       try {
@@ -222,19 +297,29 @@ export function NotificationSettingsScreen() {
           html_enabled: htmlEnabled,
         }).unwrap();
         toast.success('Notification template updated.');
-      } catch {
-        toast.error('Failed to update notification template.');
+      } catch (err) {
+        const msg = extractApiError(err, 'Failed to update notification template.');
+        setTemplateError(msg);
+        toast.error(msg);
       }
       return;
     }
 
-    const matchedEvent = apiEvents.find((ev) => ev.event_name === editing.event) ?? apiEvents[0];
+    const matchedEvent = dropdownEvents.find((ev) => ev.event_name === editing.event);
     if (!matchedEvent) {
-      toast.error('Create or load a notification event first.');
+      const msg = 'Select a valid Event / Trigger from the dropdown.';
+      setTemplateError(msg);
+      toast.error(msg);
       return;
     }
 
     const selectedUserId = Number(recipientUserId);
+    if (!recipientUserId.trim() || !Number.isInteger(selectedUserId) || selectedUserId <= 0) {
+      const msg = 'Enter a valid numeric Recipient User ID.';
+      setTemplateError(msg);
+      toast.error(msg);
+      return;
+    }
 
     try {
       await saveWorkflow({
@@ -244,29 +329,15 @@ export function NotificationSettingsScreen() {
         priority: 1,
         stop_after_match: false,
         is_active: editing.active,
-        conditions:
-          condField.trim() && condValue.trim()
-            ? [
-              {
-                field_name: condField.trim(),
-                operator: condOperator,
-                value: condValue.trim(),
-                logical_operator: 'AND',
-                display_order: 1,
-              },
-            ]
-            : [],
-        recipients:
-          Number.isFinite(selectedUserId) && selectedUserId > 0
-            ? [
-              {
-                user: selectedUserId,
-                recipient_type: recipientType,
-                step_number: 1,
-                is_active: true,
-              },
-            ]
-            : [],
+        conditions: [],
+        recipients: [
+          {
+            user: selectedUserId,
+            recipient_type: recipientType,
+            step_number: 1,
+            is_active: true,
+          },
+        ],
         subject: editing.subject.trim(),
         body_template: editing.message.trim(),
         html_enabled: htmlEnabled,
@@ -274,8 +345,10 @@ export function NotificationSettingsScreen() {
 
       setCreatingNew(false);
       toast.success('Notification template saved.');
-    } catch {
-      toast.error('Failed to save notification template.');
+    } catch (err) {
+      const msg = extractApiError(err, 'Failed to save notification template.');
+      setTemplateError(msg);
+      toast.error(msg);
     }
   }
 
@@ -285,8 +358,8 @@ export function NotificationSettingsScreen() {
     if (target.apiId) {
       try {
         await deleteTemplate(target.apiId).unwrap();
-      } catch {
-        toast.error('Failed to delete notification template.');
+      } catch (err) {
+        toast.error(extractApiError(err, 'Failed to delete notification template.'));
         return;
       }
     }
@@ -330,7 +403,7 @@ export function NotificationSettingsScreen() {
       <WorkflowTabs active="notifications" />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <MasterKpiCard icon={Bell} value={templates.length} label="Notification Templates" tone="purple" />
-        <MasterKpiCard icon={Zap} value={apiEvents.length} label="Events & Triggers" tone="green" />
+        <MasterKpiCard icon={Zap} value={totalEvents} label="Events & Triggers" tone="green" />
         <MasterKpiCard icon={Layers} value={apiWorkflows.length} label="Workflows" tone="amber" />
         <MasterKpiCard icon={Send} value={value.enabled.length} label="Enabled Channels" tone="sky" />
         <MasterKpiCard icon={CheckCircle2} value={templates.filter((t) => t.active).length} label="Active Templates" tone="rose" />
@@ -340,7 +413,7 @@ export function NotificationSettingsScreen() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8">
           <SettingsPanel
-            title={`Events & Triggers (${apiEvents.length})`}
+            title={`Events & Triggers (${totalEvents})`}
             icon={Zap}
             actions={
               <Button
@@ -349,8 +422,8 @@ export function NotificationSettingsScreen() {
                 onClick={() => {
                   setEventCode('');
                   setEventName('');
-                  setAppName('sa_notifications');
-                  setModelName('WorkflowInstance');
+                  setAppName('');
+                  setModelName('');
                   setEventActive(true);
                   requestAnimationFrame(() => eventCodeInput.current?.focus());
                 }}
@@ -360,7 +433,7 @@ export function NotificationSettingsScreen() {
               </Button>
             }
           >
-            {eventsLoading ? (
+            {eventsLoading || eventsPageLoading ? (
               <div className="flex items-center gap-2 py-4 text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" />
                 Loading events...
@@ -376,9 +449,9 @@ export function NotificationSettingsScreen() {
                     </tr>
                   </thead>
                   <tbody>
-                    {apiEvents.map((event, i) => (
+                    {visibleEvents.map((event, i) => (
                       <tr key={event.id}>
-                        <td>{i + 1}</td>
+                        <td>{eventStart + i + 1}</td>
                         <td className="font-semibold">{event.event_name}</td>
                         <td>{event.event_code}</td>
                         <td>
@@ -397,6 +470,36 @@ export function NotificationSettingsScreen() {
                 </table>
               </div>
             )}
+            {!(eventsLoading || eventsPageLoading) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
+                Showing {totalEvents ? eventStart + 1 : 0}–{eventStart + visibleEvents.length} of {totalEvents} events
+                {totalEvents > EVENT_PAGE_SIZE && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Previous events page"
+                      disabled={!hasPrevEventPage}
+                      onClick={() => setEventPage(Math.max(1, currentEventPage - 1))}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <span>
+                      {currentEventPage} / {eventPages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Next events page"
+                      disabled={!hasNextEventPage}
+                      onClick={() => setEventPage(currentEventPage + 1)}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
           </SettingsPanel>
         </div>
 
@@ -404,12 +507,16 @@ export function NotificationSettingsScreen() {
           <SettingsPanel title="Create Event" icon={FilePenLine}>
             <form
               className="space-y-3"
+              noValidate
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!eventCode.trim() || !eventName.trim() || !appName.trim() || !modelName.trim()) {
-                  toast.error('Complete all required event fields.');
+                  const msg = 'Complete all required event fields (Event Code, Event Name, App Name, Model Name).';
+                  setEventError(msg);
+                  toast.error(msg);
                   return;
                 }
+                setEventError('');
                 try {
                   await createEvent({
                     event_code: eventCode.trim(),
@@ -421,11 +528,20 @@ export function NotificationSettingsScreen() {
                   toast.success('Notification event created.');
                   setEventCode('');
                   setEventName('');
-                } catch {
-                  toast.error('Failed to create notification event.');
+                  setAppName('');
+                  setModelName('');
+                } catch (err) {
+                  const msg = extractApiError(err, 'Failed to create notification event.');
+                  setEventError(msg);
+                  toast.error(msg);
                 }
               }}
             >
+              {eventError && (
+                <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+                  {eventError}
+                </p>
+              )}
               <SettingsField label="Event Code" required>
                 <Input
                   ref={eventCodeInput}
@@ -459,14 +575,16 @@ export function NotificationSettingsScreen() {
                   onChange={(e) => setModelName(e.target.value)}
                 />
               </SettingsField>
-              <div className="flex items-center gap-3">
+              <div className="grid gap-1.5 text-xs sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.4fr)] sm:items-center">
                 <span className="font-semibold">Status</span>
-                <ToggleSwitch
-                  checked={eventActive}
-                  ariaLabel="Event active"
-                  onChange={setEventActive}
-                />
-                {eventActive ? 'Active' : 'Inactive'}
+                <div className="flex items-center gap-2.5">
+                  <ToggleSwitch
+                    checked={eventActive}
+                    ariaLabel="Event active"
+                    onChange={setEventActive}
+                  />
+                  <span>{eventActive ? 'Active' : 'Inactive'}</span>
+                </div>
               </div>
               <Button type="submit" size="sm" className={primary} disabled={creatingEvent}>
                 {creatingEvent ? <Loader2 className="animate-spin" /> : <Send />}
@@ -637,6 +755,11 @@ export function NotificationSettingsScreen() {
           >
             {editing ? (
               <>
+                {templateError && (
+                  <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">
+                    {templateError}
+                  </p>
+                )}
                 <SettingsField label="Template Name" required>
                   <Input
                     ref={nameInput}
@@ -646,38 +769,39 @@ export function NotificationSettingsScreen() {
                   />
                 </SettingsField>
                 <SettingsField label="Event / Trigger" required>
-                  <SettingsSelect
-                    value={editing.event}
-                    options={Array.from(new Set([...eventNames, ...(editing.event ? [editing.event] : [])]))}
-                    onChange={(e) => change({ event: e.target.value })}
-                  />
-                </SettingsField>
-                <SettingsField label="Condition (Optional)">
-                  <div className="grid grid-cols-3 gap-1">
-                    <Input
-                      aria-label="Condition field"
-                      placeholder="amount"
-                      value={condField}
-                      onChange={(e) => setCondField(e.target.value)}
-                    />
+                  <div className="space-y-1">
                     <select
-                      aria-label="Condition operator"
-                      className="h-8 rounded-md border border-input bg-background px-1.5 text-xs"
-                      value={condOperator}
-                      onChange={(e) => setCondOperator(e.target.value)}
+                      aria-label="Event / Trigger"
+                      disabled={dropdownEventsLoading}
+                      className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs"
+                      value={editing.event}
+                      onChange={(e) => change({ event: e.target.value })}
                     >
-                      {['>', '>=', '<', '<=', '==', '!='].map((op) => (
-                        <option key={op} value={op}>
-                          {op}
+                      <option value="">
+                        {dropdownEventsLoading
+                          ? 'Loading events...'
+                          : dropdownEventsError
+                            ? 'Failed to load events'
+                            : 'Select Event / Trigger'}
+                      </option>
+                      {Array.from(new Set([...eventNames, ...(editing.event ? [editing.event] : [])])).map((option) => (
+                        <option key={option} value={option}>
+                          {option}
                         </option>
                       ))}
                     </select>
-                    <Input
-                      aria-label="Condition value"
-                      placeholder="100000"
-                      value={condValue}
-                      onChange={(e) => setCondValue(e.target.value)}
-                    />
+                    {dropdownEventsError && (
+                      <p role="alert" className="text-[11px] text-rose-600">
+                        Could not load events.{' '}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => void eventsWithoutPaginationResult?.refetch?.()}
+                        >
+                          Retry
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </SettingsField>
                 <fieldset className="flex flex-wrap items-center gap-3">
@@ -699,9 +823,13 @@ export function NotificationSettingsScreen() {
                     <Input
                       aria-label="Recipient User ID"
                       type="number"
+                      min={1}
                       placeholder="User ID"
                       value={recipientUserId}
-                      onChange={(e) => setRecipientUserId(e.target.value)}
+                      onChange={(e) => {
+                        setTemplateError('');
+                        setRecipientUserId(e.target.value);
+                      }}
                     />
                     <select
                       aria-label="Recipient Type"
@@ -728,14 +856,16 @@ export function NotificationSettingsScreen() {
                     onChange={(e) => change({ message: e.target.value })}
                   />
                 </SettingsField>
-                <div className="flex items-center gap-3">
+                <div className="grid gap-1.5 text-xs sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.4fr)] sm:items-center">
                   <span className="font-semibold">Status</span>
-                  <ToggleSwitch
-                    checked={editing.active}
-                    ariaLabel="Template active"
-                    onChange={(active) => change({ active })}
-                  />
-                  {editing.active ? 'Active' : 'Draft'}
+                  <div className="flex items-center gap-2.5">
+                    <ToggleSwitch
+                      checked={editing.active}
+                      ariaLabel="Template active"
+                      onChange={(active) => change({ active })}
+                    />
+                    <span>{editing.active ? 'Active' : 'Draft'}</span>
+                  </div>
                 </div>
                 <Button size="sm" className={primary} disabled={savingNotification} onClick={handleSaveNotification}>
                   {savingNotification ? <Loader2 className="animate-spin" /> : <Send />}
