@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import { skipToken } from '@reduxjs/toolkit/query';
 import {
   Bell,
   CheckCircle2,
@@ -42,13 +43,17 @@ import {
   useGetNotificationEventsPageQuery,
   useGetNotificationEventsQuery,
   useGetNotificationEventsWithoutPaginationQuery,
+  useGetNotificationRecipientGroupsQuery,
+  useGetNotificationRecipientRolesQuery,
+  useGetNotificationRecipientUsersQuery,
+  useGetNotificationTemplatesPageQuery,
   useGetNotificationTemplatesQuery,
   useGetNotificationWorkflowsQuery,
   useSaveNotificationWorkflowMutation,
   useUpdateNotificationTemplateMutation,
 } from '@/service/api/notificationsApi';
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 10;
 const EVENT_PAGE_SIZE = 10;
 
 function extractApiError(err: any, fallback: string): string {
@@ -93,6 +98,7 @@ export function NotificationSettingsScreen() {
   const { templates: localTemplates } = value;
 
   const [eventPage, setEventPage] = useState(1);
+  const [page, setPage] = useState(1);
   const { data: apiEvents = [], isLoading: eventsLoading } = useGetNotificationEventsQuery();
   const eventsWithoutPaginationResult = useGetNotificationEventsWithoutPaginationQuery?.();
   const dropdownEvents = eventsWithoutPaginationResult?.data ?? apiEvents;
@@ -106,6 +112,12 @@ export function NotificationSettingsScreen() {
   const eventsPageLoading = eventsPageResult?.isLoading || eventsPageResult?.isFetching || false;
   const { data: apiWorkflows = [] } = useGetNotificationWorkflowsQuery();
   const { data: apiTemplates = [], isLoading: templatesLoading } = useGetNotificationTemplatesQuery();
+  const templatesPageResult = useGetNotificationTemplatesPageQuery?.({
+    page,
+    page_size: PAGE_SIZE,
+  });
+  const templatesPageData = templatesPageResult?.data;
+  const templatesPageLoading = templatesPageResult?.isLoading || templatesPageResult?.isFetching || false;
 
   const [createEvent, { isLoading: creatingEvent }] = useCreateNotificationEventMutation();
   const [saveWorkflow, { isLoading: savingWorkflow }] = useSaveNotificationWorkflowMutation();
@@ -115,7 +127,8 @@ export function NotificationSettingsScreen() {
   const mappedApiTemplates = useMemo<TemplateRow[]>(() => {
     const workflowMap = new Map(apiWorkflows.map((wf) => [wf.id, wf]));
     const eventMap = new Map(dropdownEvents.map((ev) => [ev.id, ev.event_name]));
-    return apiTemplates.map((tpl) => {
+    const sourceTemplates = templatesPageData?.results ?? apiTemplates;
+    return sourceTemplates.map((tpl) => {
       const wf = workflowMap.get(tpl.workflow);
       const evName = wf ? wf.event_name || eventMap.get(wf.event) || wf.workflow_name : '';
       return {
@@ -131,7 +144,7 @@ export function NotificationSettingsScreen() {
         htmlEnabled: tpl.html_enabled,
       };
     });
-  }, [apiTemplates, apiWorkflows, dropdownEvents]);
+  }, [templatesPageData?.results, apiTemplates, apiWorkflows, dropdownEvents]);
 
   const templates = useMemo<TemplateRow[]>(() => {
     const byId = new Map(mappedApiTemplates.map((row) => [row.id, row]));
@@ -157,11 +170,31 @@ export function NotificationSettingsScreen() {
   const [editingId, setEditingId] = useState('');
   const editing = creatingNew ? newDraft : (templates.find((row) => row.id === editingId) ?? templates[0] ?? null);
 
+  const [recipientMode, setRecipientMode] = useState<'User' | 'Role' | 'Group'>('User');
   const [recipientUserId, setRecipientUserId] = useState('');
   const [recipientType, setRecipientType] = useState<'TO' | 'CC' | 'BCC'>('TO');
   const [htmlEnabled, setHtmlEnabled] = useState(true);
   const [eventError, setEventError] = useState('');
   const [templateError, setTemplateError] = useState('');
+
+  const recipientUsersResult = useGetNotificationRecipientUsersQuery?.(
+    recipientMode === 'User' ? undefined : skipToken,
+  );
+  const recipientRolesResult = useGetNotificationRecipientRolesQuery?.(
+    recipientMode === 'Role' ? undefined : skipToken,
+  );
+  const recipientGroupsResult = useGetNotificationRecipientGroupsQuery?.(
+    recipientMode === 'Group' ? undefined : skipToken,
+  );
+  const activeRecipientResult =
+    recipientMode === 'User'
+      ? recipientUsersResult
+      : recipientMode === 'Role'
+        ? recipientRolesResult
+        : recipientGroupsResult;
+  const recipientOptions = activeRecipientResult?.data ?? [];
+  const recipientOptionsLoading = activeRecipientResult?.isLoading || activeRecipientResult?.isFetching || false;
+  const recipientOptionsError = activeRecipientResult?.isError ?? false;
 
   const [deleteTarget, setDeleteTarget] = useState<TemplateRow | null>(null);
 
@@ -170,7 +203,6 @@ export function NotificationSettingsScreen() {
   const [channelFilter, setChannelFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
 
   const [eventCode, setEventCode] = useState('');
   const [eventName, setEventName] = useState('');
@@ -193,7 +225,7 @@ export function NotificationSettingsScreen() {
   const hasNextEventPage = totalEvents > EVENT_PAGE_SIZE && (Boolean(eventsPageData?.next) || currentEventPage < eventPages);
   const hasPrevEventPage = currentEventPage > 1 || Boolean(eventsPageData?.previous);
 
-  const eventNames = dropdownEvents.map((ev) => ev.event_name);
+  const eventNames = Array.from(new Set(dropdownEvents.map((ev) => ev.event_name).filter(Boolean)));
   const filtered = templates.filter(
     (row) =>
       [row.name, row.event, ...row.channels].join(' ').toLowerCase().includes(search.trim().toLowerCase()) &&
@@ -201,10 +233,18 @@ export function NotificationSettingsScreen() {
       (!channelFilter || row.channels.some((channel) => channel === channelFilter)) &&
       (!statusFilter || row.active === (statusFilter === 'Active')),
   );
-  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const hasTemplateFilter = Boolean(search.trim() || eventFilter || channelFilter || statusFilter);
+  const totalTemplates = hasTemplateFilter ? filtered.length : (templatesPageData?.count ?? filtered.length);
+  const pages = Math.max(1, Math.ceil(totalTemplates / PAGE_SIZE));
   const currentPage = Math.min(page, pages);
   const start = (currentPage - 1) * PAGE_SIZE;
-  const visible = filtered.slice(start, start + PAGE_SIZE);
+  const visible = !hasTemplateFilter && templatesPageData
+    ? filtered.slice(0, PAGE_SIZE)
+    : filtered.slice(start, start + PAGE_SIZE);
+  const hasNextTemplatePage =
+    totalTemplates > PAGE_SIZE && (!hasTemplateFilter && templatesPageData ? Boolean(templatesPageData.next) || currentPage < pages : currentPage < pages);
+  const hasPrevTemplatePage =
+    currentPage > 1 || (!hasTemplateFilter && Boolean(templatesPageData?.previous));
   const savingNotification = savingWorkflow || updatingTemplate;
 
   function edit(row: TemplateRow) {
@@ -313,13 +353,38 @@ export function NotificationSettingsScreen() {
       return;
     }
 
-    const selectedUserId = Number(recipientUserId);
-    if (!recipientUserId.trim() || !Number.isInteger(selectedUserId) || selectedUserId <= 0) {
-      const msg = 'Enter a valid numeric Recipient User ID.';
+    const selectedRecipientId = Number(recipientUserId);
+    if (!recipientUserId.trim() || !Number.isInteger(selectedRecipientId) || selectedRecipientId <= 0) {
+      const msg = `Select a ${recipientMode} recipient.`;
       setTemplateError(msg);
       toast.error(msg);
       return;
     }
+
+    const recipientEntry =
+      recipientMode === 'User'
+        ? {
+            recipient_mode: 'User' as const,
+            user: selectedRecipientId,
+            recipient_type: recipientType,
+            step_number: 1,
+            is_active: true,
+          }
+        : recipientMode === 'Role'
+          ? {
+              recipient_mode: 'Role' as const,
+              role: selectedRecipientId,
+              recipient_type: recipientType,
+              step_number: 1,
+              is_active: true,
+            }
+          : {
+              recipient_mode: 'Group' as const,
+              group: selectedRecipientId,
+              recipient_type: recipientType,
+              step_number: 1,
+              is_active: true,
+            };
 
     try {
       await saveWorkflow({
@@ -330,14 +395,7 @@ export function NotificationSettingsScreen() {
         stop_after_match: false,
         is_active: editing.active,
         conditions: [],
-        recipients: [
-          {
-            user: selectedUserId,
-            recipient_type: recipientType,
-            step_number: 1,
-            is_active: true,
-          },
-        ],
+        recipients: [recipientEntry],
         subject: editing.subject.trim(),
         body_template: editing.message.trim(),
         html_enabled: htmlEnabled,
@@ -385,7 +443,7 @@ export function NotificationSettingsScreen() {
         }}
       >
         <option value="">{label}: All</option>
-        {options.map((option) => (
+        {Array.from(new Set(options)).map((option) => (
           <option key={option}>{option}</option>
         ))}
       </select>
@@ -599,7 +657,7 @@ export function NotificationSettingsScreen() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         <div className="xl:col-span-8">
           <SettingsPanel
-            title={`Notification Templates (${templates.length})`}
+            title={`Notification Templates (${totalTemplates})`}
             icon={Layers}
             actions={
               <div className="flex flex-wrap gap-2">
@@ -638,13 +696,13 @@ export function NotificationSettingsScreen() {
               {filter('Channel', channels, channelFilter, setChannelFilter)}
               {filter('Status', ['Active', 'Draft'], statusFilter, setStatusFilter)}
             </div>
-            {templatesLoading ? (
+            {templatesLoading || templatesPageLoading ? (
               <div className="flex items-center gap-2 py-4 text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" />
                 Loading templates...
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="max-h-60 overflow-auto">
                 <table className={tableClass}>
                   <thead>
                     <tr>
@@ -717,32 +775,34 @@ export function NotificationSettingsScreen() {
                 </table>
               </div>
             )}
-            {!templatesLoading && (
+            {!(templatesLoading || templatesPageLoading) && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
-                Showing {filtered.length ? start + 1 : 0}–{start + visible.length} of {filtered.length} templates
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label="Previous page"
-                    disabled={currentPage === 1}
-                    onClick={() => setPage(currentPage - 1)}
-                  >
-                    <ChevronLeft />
-                  </Button>
-                  <span>
-                    {currentPage} / {pages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label="Next page"
-                    disabled={currentPage === pages}
-                    onClick={() => setPage(currentPage + 1)}
-                  >
-                    <ChevronRight />
-                  </Button>
-                </div>
+                Showing {totalTemplates ? start + 1 : 0}–{start + visible.length} of {totalTemplates} templates
+                {totalTemplates > PAGE_SIZE && (
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Previous page"
+                      disabled={!hasPrevTemplatePage}
+                      onClick={() => setPage(Math.max(1, currentPage - 1))}
+                    >
+                      <ChevronLeft />
+                    </Button>
+                    <span>
+                      {currentPage} / {pages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="Next page"
+                      disabled={!hasNextTemplatePage}
+                      onClick={() => setPage(currentPage + 1)}
+                    >
+                      <ChevronRight />
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </SettingsPanel>
@@ -818,29 +878,71 @@ export function NotificationSettingsScreen() {
                     </label>
                   ))}
                 </fieldset>
+                <SettingsField label="Recipient Mode" required>
+                  <select
+                    aria-label="Recipient Mode"
+                    className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs"
+                    value={recipientMode}
+                    onChange={(e) => {
+                      setTemplateError('');
+                      setRecipientMode(e.target.value as 'User' | 'Role' | 'Group');
+                      setRecipientUserId('');
+                    }}
+                  >
+                    <option value="User">User</option>
+                    <option value="Role">Role</option>
+                    <option value="Group">Group</option>
+                  </select>
+                </SettingsField>
                 <SettingsField label="Recipients" required>
-                  <div className="grid grid-cols-[1fr_4.5rem] gap-1">
-                    <Input
-                      aria-label="Recipient User ID"
-                      type="number"
-                      min={1}
-                      placeholder="User ID"
-                      value={recipientUserId}
-                      onChange={(e) => {
-                        setTemplateError('');
-                        setRecipientUserId(e.target.value);
-                      }}
-                    />
-                    <select
-                      aria-label="Recipient Type"
-                      className="h-8 rounded-md border border-input bg-background px-1.5 text-xs"
-                      value={recipientType}
-                      onChange={(e) => setRecipientType(e.target.value as 'TO' | 'CC' | 'BCC')}
-                    >
-                      <option value="TO">TO</option>
-                      <option value="CC">CC</option>
-                      <option value="BCC">BCC</option>
-                    </select>
+                  <div className="space-y-1">
+                    <div className="grid grid-cols-[1fr_4.5rem] gap-1">
+                      <select
+                        aria-label={`Select ${recipientMode}`}
+                        disabled={recipientOptionsLoading}
+                        className="h-8 w-full min-w-0 rounded-md border border-input bg-background px-2 text-xs"
+                        value={recipientUserId}
+                        onChange={(e) => {
+                          setTemplateError('');
+                          setRecipientUserId(e.target.value);
+                        }}
+                      >
+                        <option value="">
+                          {recipientOptionsLoading
+                            ? `Loading ${recipientMode.toLowerCase()}s...`
+                            : recipientOptionsError
+                              ? `Failed to load ${recipientMode.toLowerCase()}s`
+                              : `Select ${recipientMode}`}
+                        </option>
+                        {recipientOptions.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Recipient Type"
+                        className="h-8 rounded-md border border-input bg-background px-1.5 text-xs"
+                        value={recipientType}
+                        onChange={(e) => setRecipientType(e.target.value as 'TO' | 'CC' | 'BCC')}
+                      >
+                        <option value="TO">TO</option>
+                        <option value="CC">CC</option>
+                        <option value="BCC">BCC</option>
+                      </select>
+                    </div>
+                    {recipientOptionsError && (
+                      <p role="alert" className="text-[11px] text-rose-600">
+                        Could not load {recipientMode.toLowerCase()} list.{' '}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => void activeRecipientResult?.refetch?.()}
+                        >
+                          Retry
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </SettingsField>
                 <SettingsField label="Subject" required>

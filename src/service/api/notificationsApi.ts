@@ -169,7 +169,10 @@ export interface SaveNotificationWorkflowPayload {
     display_order: number;
   }>;
   recipients: Array<{
-    user: number;
+    recipient_mode?: "User" | "Role" | "Group";
+    user?: number;
+    role?: number | string;
+    group?: number;
     recipient_type: "TO" | "CC" | "BCC" | string;
     step_number: number;
     is_active: boolean;
@@ -462,6 +465,13 @@ export interface PaginatedNotificationEvents {
   results: NotificationEventItem[];
 }
 
+export interface PaginatedNotificationTemplates {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: NotificationTemplateApiItem[];
+}
+
 export const notificationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getNotificationEvents: builder.query<NotificationEventItem[], void>({
@@ -505,6 +515,61 @@ export const notificationsApi = baseApi.injectEndpoints({
       }),
       transformResponse: (res: unknown) => normalizeNotificationEvents(res),
       providesTags: ["NotificationEvents"],
+    }),
+
+    getNotificationRecipientUsers: builder.query<Array<{ id: number; label: string }>, void>({
+      query: () => ({
+        url: "useradmin/CRMUserlist/",
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) =>
+        extractListPayload(res)
+          .map((u: any) => {
+            const id = Number(u?.id ?? u?.user_id ?? 0);
+            if (!Number.isFinite(id) || id <= 0) return null;
+            const fullName = [u?.first_name, u?.last_name].filter(Boolean).join(" ").trim();
+            const label = String(
+              fullName || u?.name || u?.username || u?.email || `User #${id}`,
+            ).trim();
+            return { id, label };
+          })
+          .filter((x): x is { id: number; label: string } => Boolean(x)),
+    }),
+
+    getNotificationRecipientRoles: builder.query<Array<{ id: number; label: string }>, void>({
+      query: () => ({
+        url: "useradmin/Userrolelist/",
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) =>
+        extractListPayload(res)
+          .map((r: any) => {
+            const id = Number(r?.id ?? r?.role_id ?? 0);
+            if (!Number.isFinite(id) || id <= 0) return null;
+            const label = String(
+              r?.Role_Name || r?.role_name || r?.name || r?.title || `Role #${id}`,
+            ).trim();
+            return { id, label };
+          })
+          .filter((x): x is { id: number; label: string } => Boolean(x)),
+    }),
+
+    getNotificationRecipientGroups: builder.query<Array<{ id: number; label: string }>, void>({
+      query: () => ({
+        url: "superadmin/AccessGrouplistwithoutpaginaton/",
+        method: "GET",
+      }),
+      transformResponse: (res: unknown) =>
+        extractListPayload(res)
+          .map((g: any) => {
+            const id = Number(g?.id ?? g?.group_id ?? 0);
+            if (!Number.isFinite(id) || id <= 0) return null;
+            const label = String(
+              g?.Group_Name || g?.group_name || g?.name || g?.title || `Group #${id}`,
+            ).trim();
+            return { id, label };
+          })
+          .filter((x): x is { id: number; label: string } => Boolean(x)),
     }),
 
     createNotificationEvent: builder.mutation<
@@ -620,6 +685,39 @@ export const notificationsApi = baseApi.injectEndpoints({
           created_at: item?.created_at,
           updated_at: item?.updated_at,
         })),
+      providesTags: ["NotificationTemplates"],
+    }),
+
+    getNotificationTemplatesPage: builder.query<
+      PaginatedNotificationTemplates,
+      { page?: number; page_size?: number } | void
+    >({
+      query: (params) => ({
+        url: notificationEndpoint("templates/"),
+        method: "GET",
+        params: {
+          page: params?.page ?? 1,
+          page_size: params?.page_size ?? 10,
+        },
+      }),
+      transformResponse: (res: any): PaginatedNotificationTemplates => {
+        const results = extractListPayload(res).map((item: any) => ({
+          id: Number(item?.id ?? 0),
+          workflow: Number(item?.workflow ?? 0),
+          subject: String(item?.subject ?? ""),
+          body_template: String(item?.body_template ?? item?.message ?? ""),
+          html_enabled: Boolean(item?.html_enabled ?? true),
+          created_at: item?.created_at,
+          updated_at: item?.updated_at,
+        }));
+        const container = res?.data && !Array.isArray(res.data) ? res.data : res;
+        return {
+          count: typeof container?.count === "number" ? container.count : results.length,
+          next: typeof container?.next === "string" ? container.next : null,
+          previous: typeof container?.previous === "string" ? container.previous : null,
+          results,
+        };
+      },
       providesTags: ["NotificationTemplates"],
     }),
 
@@ -790,6 +888,9 @@ export const {
   useGetNotificationEventsQuery,
   useGetNotificationEventsPageQuery,
   useGetNotificationEventsWithoutPaginationQuery,
+  useGetNotificationRecipientUsersQuery,
+  useGetNotificationRecipientRolesQuery,
+  useGetNotificationRecipientGroupsQuery,
   useCreateNotificationEventMutation,
   useUpdateNotificationEventMutation,
   useDeleteNotificationEventMutation,
@@ -799,6 +900,7 @@ export const {
   useCreateNotificationRecipientMutation,
   useCreateNotificationTemplateMutation,
   useGetNotificationTemplatesQuery,
+  useGetNotificationTemplatesPageQuery,
   useSaveNotificationWorkflowMutation,
   useUpdateNotificationTemplateMutation,
   useDeleteNotificationTemplateMutation,
