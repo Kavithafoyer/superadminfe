@@ -40,11 +40,11 @@ yarn-error.log*
 
 # env files
 .env
-.env*.local
-.env.development
-.env.production
-.env.test
+.env.*
 !.env.example
+
+# generated documents & exports
+*.pdf
 
 # vercel
 .vercel

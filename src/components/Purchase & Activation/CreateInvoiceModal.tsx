@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState } from 'react';
 import { usePurchaseTaxPreviewQuery } from '@/service/api/taxMastersApi';
 import { skipToken } from '@reduxjs/toolkit/query';
@@ -216,7 +217,7 @@ export function CreateInvoiceModal({
           </div>
         </div>
         {canClose && (
-          <button
+          <button aria-label="Close"
             type="button"
             onClick={onClose}
             className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -229,7 +230,7 @@ export function CreateInvoiceModal({
       <form onSubmit={handleSubmit} className="p-5 space-y-4">
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           Customer / Tenant
-          <select
+          <CustomerSelect
             required
             value={customerId}
             disabled={!canChangePurchase}
@@ -247,11 +248,11 @@ export function CreateInvoiceModal({
                 {account.Account_Id && (account.Organization_Name || account.Contact_Name) ? ` (${account.Account_Id})` : ''}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </label>
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           Purchase
-          <select
+          <CustomerSelect
             required
             value={purchaseId}
             onChange={(e) => setPurchaseId(e.target.value)}
@@ -269,7 +270,7 @@ export function CreateInvoiceModal({
                 {item.product_name || item.Product_Name ? ` · ${item.product_name || item.Product_Name}` : ''}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </label>
         {editInvoice && !canChangePurchase && (
           <p className="text-xs text-slate-500">Customer and purchase are locked after the invoice is issued.</p>
@@ -340,7 +341,7 @@ export function CreateInvoiceModal({
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Invoice Status
             </label>
-            <select
+            <CustomerSelect
               disabled={Boolean(editInvoice && editInvoice.status !== 'Draft')}
               value={status}
               onChange={(e) => setStatus(e.target.value as typeof status)}
@@ -351,13 +352,13 @@ export function CreateInvoiceModal({
               )}
               <option value="Pending">Issue invoice (Pending payment)</option>
               <option value="Draft">Draft</option>
-            </select>
+            </CustomerSelect>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Payment Method
             </label>
-            <select
+            <CustomerSelect
               disabled={settlementLocked}
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
@@ -370,7 +371,7 @@ export function CreateInvoiceModal({
               <option value="UPI">UPI</option>
               <option value="Bank Transfer">Bank Transfer</option>
               <option value="Credit Card">Credit Card</option>
-            </select>
+            </CustomerSelect>
           </div>
         </div>
 
@@ -473,7 +474,7 @@ export function CreateInvoiceModal({
                     <Printer className="h-3.5 w-3.5" />
                     Print / Save PDF
                   </Button>
-                  <button
+                  <button aria-label="Close"
                     type="button"
                     onClick={() => setIsPreviewOpen(false)}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"

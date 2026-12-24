@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname, useParams, useSearchParams } from 'next/navigation';
@@ -295,7 +296,7 @@ export default function RenewalDuePage() {
         {/* Top Header Bar matching CBS Pegatto */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-3 border-b border-border/50">
           <div className="flex items-center gap-3">
-            <Button
+            <Button aria-label="Go back"
               type="button"
               variant="outline"
               size="icon"
@@ -357,7 +358,7 @@ export default function RenewalDuePage() {
                     <Label htmlFor="Subscription_Id" className="text-xs font-semibold uppercase tracking-wider">
                       EXISTING ACTIVE SUBSCRIPTION
                     </Label>
-                    <select
+                    <CustomerSelect
                       id="Subscription_Id"
                       value={formData.Subscription_Id}
                       onChange={(e) => handleSelectSubscription(e.target.value)}
@@ -369,7 +370,7 @@ export default function RenewalDuePage() {
                           {s.Subscription_Id || s.subscription_id || `#SUB-${s.id}`} - {s.Customer_Name || s.customer_name || s.Plan_Name}
                         </option>
                       ))}
-                    </select>
+                    </CustomerSelect>
                   </div>
 
                   <div className="space-y-1.5">
@@ -434,7 +435,7 @@ export default function RenewalDuePage() {
                     <Label htmlFor="RenewalPeriod" className="text-xs font-semibold uppercase tracking-wider">
                       EXTENSION TERM
                     </Label>
-                    <select
+                    <CustomerSelect
                       id="RenewalPeriod"
                       value={formData.RenewalPeriod}
                       onChange={(e) => setFormData({ ...formData, RenewalPeriod: e.target.value })}
@@ -445,7 +446,7 @@ export default function RenewalDuePage() {
                       <option value="6 Months">6 Months</option>
                       <option value="1 Year">1 Year</option>
                       <option value="2 Years">2 Years</option>
-                    </select>
+                    </CustomerSelect>
                   </div>
 
                   <div className="space-y-1.5">
@@ -483,7 +484,7 @@ export default function RenewalDuePage() {
                     <Label htmlFor="Payment_Status" className="text-xs font-semibold uppercase tracking-wider">
                       SETTLEMENT STATUS
                     </Label>
-                    <select
+                    <CustomerSelect
                       id="Payment_Status"
                       value={formData.Payment_Status}
                       onChange={(e) => setFormData({ ...formData, Payment_Status: e.target.value })}
@@ -491,7 +492,7 @@ export default function RenewalDuePage() {
                     >
                       <option value="Pending">Pending Invoice</option>
                       <option value="Paid">Paid / Settled</option>
-                    </select>
+                    </CustomerSelect>
                   </div>
                 </div>
               </CardContent>
@@ -597,7 +598,7 @@ export default function RenewalDuePage() {
             variant="outline"
             size="icon"
             onClick={() => router.back()}
-            title="Go Back"
+            aria-label="Go Back"
             className="h-10 w-10 rounded-xl border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shrink-0 cursor-pointer shadow-xs"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -688,7 +689,7 @@ export default function RenewalDuePage() {
         </div>
 
         <div className="flex items-center gap-2 w-full md:w-auto">
-          <select
+          <CustomerSelect
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value as any);
@@ -699,7 +700,7 @@ export default function RenewalDuePage() {
             <option value="all">All Statuses</option>
             <option value="due">Renewal Due</option>
             <option value="renewed">Renewed / Paid</option>
-          </select>
+          </CustomerSelect>
         </div>
       </div>
 
@@ -787,7 +788,7 @@ export default function RenewalDuePage() {
                             size="icon"
                             onClick={() => handleOpenView(rec)}
                             className="h-8 w-8 text-muted-foreground hover:text-blue-600"
-                            title="View Details"
+                            aria-label="View Details"
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
@@ -796,7 +797,7 @@ export default function RenewalDuePage() {
                             size="icon"
                             onClick={() => handleOpenEdit(rec)}
                             className="h-8 w-8 text-muted-foreground hover:text-blue-600"
-                            title="Edit Renewal"
+                            aria-label="Edit Renewal"
                           >
                             <Edit2 className="h-4 w-4" />
                           </Button>
@@ -805,7 +806,7 @@ export default function RenewalDuePage() {
                             size="icon"
                             onClick={() => handleOpenDelete(rec)}
                             className="h-8 w-8 text-muted-foreground hover:text-rose-600"
-                            title="Delete Renewal"
+                            aria-label="Delete Renewal"
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>

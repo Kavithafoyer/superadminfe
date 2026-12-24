@@ -235,14 +235,14 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
               </h3>
               {screenshots.length > 0 && (
                 <div className="flex gap-1.5">
-                  <button
+                  <button aria-label="Previous page"
                     type="button"
                     onClick={() => scrollRef.current?.scrollBy({ left: -320, behavior: 'smooth' })}
                     className="h-7 w-7 rounded-full border flex items-center justify-center hover:bg-slate-50 cursor-pointer"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
-                  <button
+                  <button aria-label="Next page"
                     type="button"
                     onClick={() => scrollRef.current?.scrollBy({ left: 320, behavior: 'smooth' })}
                     className="h-7 w-7 rounded-full border flex items-center justify-center hover:bg-slate-50 cursor-pointer"

@@ -1,3 +1,4 @@
+import { resolveEmailLinks } from './emailLinks';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -5,7 +6,8 @@ import {
   type Campaign, type Contact, type Audience,
 } from '@/service/api/campaignApi';
 import { useSendRecruitmentMailMutation, type RecruitmentCampaign } from '@/service/api/partnerRecruitmentApi';
-import { campaignEmail } from './campaignEmail';
+import { checkRecipientEmail } from './ManualEmailInput';
+import { campaignEmail, deliveryIssue } from './campaignEmail';
 
 const groups: Audience[] = ['leads', 'customers', 'partners'];
 
@@ -23,7 +25,8 @@ export function useCreateAndSend(enabled: boolean, channels: string[], templateI
   const templates = useCampaignTemplatesAllQuery({
     module: recruitment ? 'partner_recruitment' : 'campaign', channel: 'Email', status: 'Active',
   }, { skip: !shown || !templateId });
-  const template = templates.currentData?.find(t => t.id === templateId);
+  const template = templates.currentData?.find(t => t.id === templateId && t.Status === 'Active' && t.Channel === 'Email' &&
+    t.Module === (recruitment ? 'partner_recruitment' : 'campaign'));
   const [salesSend, sales] = useSendCampaignEmailMutation();
   const [partnerSend, partner] = useSendRecruitmentMailMutation();
   const sending = sales.isLoading || partner.isLoading;
@@ -32,7 +35,7 @@ export function useCreateAndSend(enabled: boolean, channels: string[], templateI
   for (const group of groups.filter(wanted)) {
     for (const row of lists[group].currentData || []) {
       const email = row.email.trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { skipped++; continue; }
+      if (checkRecipientEmail(email)) { skipped++; continue; }
       if (!contacts.has(email)) contacts.set(email, { ...row, email, group });
     }
   }
@@ -40,10 +43,13 @@ export function useCreateAndSend(enabled: boolean, channels: string[], templateI
   const addresses = [...contacts.keys()];
   const queries = groups.filter(wanted).map(group => lists[group]);
   const today = new Date().toLocaleDateString('sv-SE');
+  const linkIssue = template ? resolveEmailLinks(template.Subject || '', template.Body_Template || '', template.Channel_Metadata).issue : '';
   const reason = !templateId ? 'Choose an Email template to send immediately.'
     : templates.isError || queries.some(q => q.isError) ? 'Unable to load the template or recipients.'
-    : templates.isFetching || queries.some(q => q.isFetching) ? 'Checking recipients?'
+    : templates.isFetching || queries.some(q => q.isFetching) ? 'Checking recipients...'
     : !template?.Subject || !template.Body_Template ? 'Choose an active email template with a subject and message.'
+    : linkIssue ? linkIssue
+    : template.Media_Attachments?.some(item => !/^https?:\/\//i.test(item.url)) ? 'Replace uploaded files with shared links before sending.'
     : recruitment && template.Subject.length > 250 ? 'Shorten the email subject to 250 characters.'
     : !target ? 'Select a target audience.'
     : !rows.length ? 'No eligible email addresses in this audience.'
@@ -54,11 +60,12 @@ export function useCreateAndSend(enabled: boolean, channels: string[], templateI
       {skipped > 0 && <> Skipping {skipped} missing or invalid addresses.</>}</>}
   </div>;
   const button = (busy: boolean) => shown && <Button size="sm" type="submit" value="send"
+    onClick={e => { if (!window.confirm('Create this campaign and send immediately to ' + rows.length + ' unique addresses?')) e.preventDefault(); }}
     disabled={!!reason || busy || sending} className="bg-[#6222cc] text-white">
-    {sending ? 'Sending?' : 'Create & Send'}</Button>;
+    {sending ? 'Sending...' : 'Create & Send'}</Button>;
 
   async function deliver(record: Campaign | RecruitmentCampaign) {
-    if (!template?.Subject || reason || record.template_mappings?.Email !== template.id) {
+    if (!template?.Subject || reason || deliveryIssue(record) || (record.template_mappings?.Email ?? record.Channel_Templates?.Email) !== template.id) {
       toast.error('Campaign saved without sending. Check the active email template.');
       return;
     }
@@ -66,10 +73,14 @@ export function useCreateAndSend(enabled: boolean, channels: string[], templateI
       const ids = (group: Audience) => rows.filter(r => r.group === group).map(r => r.id);
       const message = template.Body_Template;
       const draft = campaignEmail(template, template.Subject, message, rows, addresses, '', record);
-      const common = { ...draft.payload, subject: template.Subject, register_base_url: window.location.origin };
+      if (draft.missing.length || draft.files.length) {
+        toast.error('Campaign saved without sending. Check personalization fields and attachments.');
+        return;
+      }
+      const common = { ...draft.payload, register_base_url: window.location.origin };
       const result = 'Recruitment_Campaign_ID' in record
         ? await partnerSend({ ...common, Recruitment_Campaign_ID: record.Recruitment_Campaign_ID,
-            partners: rows.map(({ id, email }) => ({ id, email })), manual_emails: [], message }).unwrap()
+            partners: rows.map(({ id, email }) => ({ id, email })), manual_emails: [], message: draft.payload.body }).unwrap()
         : await salesSend({ ...common, id: record.id, recipients: [], preview_emails: addresses,
             lead_ids: ids('leads'), account_ids: ids('customers'), partner_ids: ids('partners') }).unwrap();
       if (result.failed_count) toast.error('Campaign created. Sent ' + result.sent_count + ', failed ' + result.failed_count + '.');

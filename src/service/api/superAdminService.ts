@@ -150,11 +150,35 @@ export interface CustomerKpiData {
     expiring: { count: number; pct: number };
     overdue: { count: number; pct: number };
   };
+  adoption_customers?: number;
   product_adoption: Array<{
+    customer_ids?: string[];
     label: string;
     count: number;
     pct: number;
   }>;
+  account_metrics?: Record<string, {
+    adoption_eligible?: boolean;
+    has_contracts?: boolean;
+    arr: number;
+    arr_review?: boolean;
+    arr_review_reason?: string;
+    status?: string;
+    licensed_seats?: number;
+    next_renewal?: string | null;
+    products?: string[];
+    plans?: string[];
+  }>;
+}
+
+interface CustomerSubscriptionSummary {
+  id: number;
+  name: string;
+  edition: string;
+  status: string;
+  start_date: string | null;
+  end_date: string | null;
+  seats?: number;
 }
 
 export interface CustomerOverviewAnalyticsData {
@@ -163,6 +187,9 @@ export interface CustomerOverviewAnalyticsData {
   industry: string;
   kpis: {
     arr: number;
+    arr_review?: boolean;
+    arr_review_reason?: string;
+    arr_source?: 'subscriptions' | 'account';
     arr_formatted: string;
     arr_display: string;
     licensed_seats: number;
@@ -176,11 +203,9 @@ export interface CustomerOverviewAnalyticsData {
     product: string;
     tenants_count: number;
   };
-  subscribed_products: Array<{
-    name: string;
-    edition: string;
-    status: string;
-  }>;
+  subscribed_products: CustomerSubscriptionSummary[];
+  scheduled_products?: CustomerSubscriptionSummary[];
+  account_assignment?: { product: string | null; plan: string | null; seats: number } | null;
   addons: string[];
   usage_and_adoption: {
     active_users: {
@@ -200,7 +225,7 @@ export interface CustomerOverviewAnalyticsData {
     };
   };
   customer_health: {
-    score: number;
+    score: number | null;
     status: string;
     color: string;
     checklist: Array<{
@@ -301,6 +326,7 @@ export interface AccountRecord {
 }
 
 export interface PlanRecord {
+  includedSeats?: number | string | null;
   id: string | number;
   name: string;
   code: string;
@@ -333,6 +359,8 @@ export interface PlanRecord {
 }
 
 export interface SubscriptionRecord {
+  effective_status?: string;
+  licensed_seats?: number;
   id: string | number;
   Subscription_Id?: string;
   subscription_id?: string;
@@ -2463,6 +2491,11 @@ export const superAdminApi = baseApi.injectEndpoints({
       invalidatesTags: ["Accounts"],
     }),
 
+    restoreCustomerDocument: builder.mutation<DocumentMasterRecord, FormData>({
+      query: body => ({ url: "superadmin/DocumentMasterCRUD/", method: "PUT", body }),
+      transformResponse: (result: { data: DocumentMasterRecord }) => result.data,
+      invalidatesTags: ["Accounts"],
+    }),
     deleteCustomerDocument: builder.mutation<any, { id: string | number }>({
       query: (params) => ({
         url: `superadmin/DocumentMasterCRUD/?id=${params.id}`,
@@ -2732,6 +2765,7 @@ export const superAdminApi = baseApi.injectEndpoints({
               ? item.yearly_price
               : (item.Planyear_price ?? 0),
           currency: item.currency || item.Currency_Type || "INR",
+          includedSeats: item.No_Of_Users ?? item.no_of_users ?? item.noofuser ?? item.max_users ?? null,
           noofuser: item.noofuser ?? item.No_Of_Users ?? 10,
           max_users: item.max_users ?? item.No_Of_Users ?? 10,
           noofcontact: item.noofcontact ?? item.Noofcontacts ?? 0,
@@ -3091,10 +3125,7 @@ export const superAdminApi = baseApi.injectEndpoints({
           ...item,
           id: item.id || item.Subscription_Id,
           Subscription_Id: item.Subscription_Id || `SUB-${item.id}`,
-          Subscription_Name:
-            item.Subscription_Name || item.Customer_Name
-              ? `${item.Customer_Name || "Tenant"} Subscription`
-              : "Enterprise Subscription",
+          Subscription_Name: item.Subscription_Name || item.Subscription_Id || "—",
           Customer_Id:
             typeof item.Customer_Id === "object"
               ? item.Customer_Id?.id
@@ -3105,25 +3136,17 @@ export const superAdminApi = baseApi.injectEndpoints({
               : item.Customer_Name || "Valued Customer",
           Plan_Id:
             typeof item.Plan_Id === "object" ? item.Plan_Id?.id : item.Plan_Id,
-          Plan_Name:
-            typeof item.Plan_Id === "object"
-              ? item.Plan_Id?.Plan_Name
-              : item.Plan_Name || "Cloud Plan",
-          No_Of_Users: item.No_Of_Users || item.Base_Users || 10,
-          Base_Users: item.Base_Users || item.No_Of_Users || 10,
+          Plan_Name: item.Plan_Name || item.Plan_Id?.Plan_Name || "",
+          No_Of_Users: item.No_Of_Users ?? item.Base_Users ?? item.Plan_Id?.No_Of_Users,
+          Base_Users: item.Base_Users ?? item.No_Of_Users,
           UnitPrice: item.UnitPrice || 0,
           SuscriptionAmount: item.SuscriptionAmount || item.Amount || 0,
           TaxAmount: item.TaxAmount || 0,
           discount: item.discount || 0,
-          start_date:
-            item.start_date ||
-            item.SubscriptionDate ||
-            item.Created_Date ||
-            "2026-01-01",
-          end_date: item.end_date || "2027-01-01",
-          status:
-            item.status || (item.SubInvoicePaidFlag ? "active" : "pending"),
-          Basestorage_Size: item.Basestorage_Size || 100,
+          start_date: item.start_date,
+          end_date: item.end_date,
+          status: item.status?.toLowerCase() || "",
+          Basestorage_Size: item.Basestorage_Size,
           auto_renew: item.auto_renew !== false,
         }));
       },
@@ -6239,6 +6262,7 @@ export const {
   useGetCustomerDocumentListQuery,
   useLazyGetCustomerDocumentListQuery,
   useUploadCustomerDocumentMutation,
+  useRestoreCustomerDocumentMutation,
   useDeleteCustomerDocumentMutation,
   useGetPlanByIdQuery,
   useLazyGetPlanByIdQuery,

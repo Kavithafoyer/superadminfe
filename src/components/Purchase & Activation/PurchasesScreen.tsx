@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   ShoppingCart,
@@ -313,7 +314,7 @@ export function PurchasesScreen() {
             <ShoppingCart className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Purchases</p>
+            <p data-customer-tip="Number of customer purchases" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Purchases</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.total_purchases ?? 0).toLocaleString()}
             </p>
@@ -326,7 +327,7 @@ export function PurchasesScreen() {
             <Check className="h-6 w-6 stroke-[3]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Activated</p>
+            <p data-customer-tip="Purchases with completed activation" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Activated</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.activated_count ?? 0).toLocaleString()}
             </p>
@@ -339,7 +340,7 @@ export function PurchasesScreen() {
             <Clock className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending Activation</p>
+            <p data-customer-tip="Purchases waiting for activation" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending Activation</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.pending_activation_count ?? 0).toLocaleString()}
             </p>
@@ -352,7 +353,7 @@ export function PurchasesScreen() {
             <XCircle className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
+            <p data-customer-tip="Records marked as failed" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.failed_count ?? 0).toLocaleString()}
             </p>
@@ -365,7 +366,7 @@ export function PurchasesScreen() {
             <Layers className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Revenue</p>
+            <p data-customer-tip="Combined revenue from purchases" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Revenue</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {kpiData?.total_revenue_formatted ?? '₹0'}
             </p>
@@ -380,7 +381,7 @@ export function PurchasesScreen() {
       <div className="flex flex-wrap items-end gap-3 text-xs">
         <div className="flex flex-col gap-1 min-w-[125px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
-          <select
+          <CustomerSelect
             value={productFilter}
             onChange={(e) => setProductFilter(e.target.value)}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
@@ -391,12 +392,12 @@ export function PurchasesScreen() {
                 {p.Product_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[110px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
-          <select
+          <CustomerSelect
             value={planFilter}
             onChange={(e) => {
               setPlanFilter(e.target.value);
@@ -410,12 +411,12 @@ export function PurchasesScreen() {
                 {pl.Plan_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[125px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Purchase Channel</span>
-          <select
+          <CustomerSelect
             value={channelFilter}
             onChange={(e) => {
               setChannelFilter(e.target.value);
@@ -429,12 +430,12 @@ export function PurchasesScreen() {
                 {ch}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[115px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Activation Status</span>
-          <select
+          <CustomerSelect
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
@@ -443,7 +444,7 @@ export function PurchasesScreen() {
             <option value="Activated">Activated</option>
             <option value="Pending">Pending</option>
             <option value="Failed">Failed</option>
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[135px]">
@@ -710,7 +711,7 @@ export function PurchasesScreen() {
                                 setIsModalOpen(false);
                                 setSelectedPurchase(purchase);
                               }}
-                              title="View Details"
+                              aria-label="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <Eye className="h-4 w-4" />
@@ -732,7 +733,7 @@ export function PurchasesScreen() {
                                   });
                                 }
                               }}
-                              title="Actions"
+                              aria-label="Actions"
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
@@ -812,7 +813,7 @@ export function PurchasesScreen() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select
+                <CustomerSelect
                   value={rowsPerPage}
                   onChange={(e) => {
                     setRowsPerPage(e.target.value);
@@ -823,11 +824,11 @@ export function PurchasesScreen() {
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
-                </select>
+                </CustomerSelect>
               </div>
 
               <div className="flex items-center gap-1">
-                <button
+                <button aria-label="First page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage(1)}
@@ -835,7 +836,7 @@ export function PurchasesScreen() {
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Previous page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -846,7 +847,7 @@ export function PurchasesScreen() {
                 <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-[#6222cc] text-white shadow-xs">
                   {currentPage} / {totalPages}
                 </span>
-                <button
+                <button aria-label="Next page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
@@ -854,7 +855,7 @@ export function PurchasesScreen() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Last page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(totalPages)}

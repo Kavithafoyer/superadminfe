@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Play,
@@ -298,7 +299,7 @@ export function ActivationsScreen() {
             <Check className="h-6 w-6 stroke-[3]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Activations</p>
+            <p data-customer-tip="Number of activation records" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Activations</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.total_activations ?? 0).toLocaleString()}
             </p>
@@ -311,7 +312,7 @@ export function ActivationsScreen() {
             <Play className="h-5 w-5 fill-[#8b5cf6]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Active</p>
+            <p data-customer-tip="Activations currently in effect" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Active</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.active_count ?? 0).toLocaleString()}
             </p>
@@ -324,7 +325,7 @@ export function ActivationsScreen() {
             <Clock className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending</p>
+            <p data-customer-tip="Activations awaiting completion" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.pending_count ?? 0).toLocaleString()}
             </p>
@@ -337,7 +338,7 @@ export function ActivationsScreen() {
             <XCircle className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
+            <p data-customer-tip="Records marked as failed" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.failed_count ?? 0).toLocaleString()}
             </p>
@@ -350,7 +351,7 @@ export function ActivationsScreen() {
             <RefreshCw className="h-5 w-5 stroke-[2.5]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Renewed</p>
+            <p data-customer-tip="Activations that have been renewed" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Renewed</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.renewed_count ?? 0).toLocaleString()}
             </p>
@@ -363,7 +364,7 @@ export function ActivationsScreen() {
             <Calendar className="h-5 w-5 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Expiring (30 Days)</p>
+            <p data-customer-tip="Activations due to expire in the next 30 days" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Expiring (30 Days)</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.expiring_30_days_count ?? 0).toLocaleString()}
             </p>
@@ -378,7 +379,7 @@ export function ActivationsScreen() {
       <div className="flex flex-wrap items-end gap-3 text-xs">
         <div className="flex flex-col gap-1 min-w-[125px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
-          <select
+          <CustomerSelect
             value={productFilter}
             onChange={(e) => setProductFilter(e.target.value)}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
@@ -389,12 +390,12 @@ export function ActivationsScreen() {
                 {p.Product_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[110px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
-          <select
+          <CustomerSelect
             value={planFilter}
             onChange={(e) => {
               setPlanFilter(e.target.value);
@@ -408,12 +409,12 @@ export function ActivationsScreen() {
                 {pl.Plan_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[125px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
-          <select
+          <CustomerSelect
             value={tenantFilter}
             onChange={(e) => {
               setTenantFilter(e.target.value);
@@ -427,12 +428,12 @@ export function ActivationsScreen() {
                 {c.Organization_Name || c.Contact_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[115px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Activation Status</span>
-          <select
+          <CustomerSelect
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
@@ -447,7 +448,7 @@ export function ActivationsScreen() {
             <option value="Deactivated">Deactivated</option>
             <option value="Revoked">Revoked</option>
             <option value="Expiring">Expiring (30 Days)</option>
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[135px]">
@@ -703,7 +704,7 @@ export function ActivationsScreen() {
                                 setIsModalOpen(false);
                                 setSelectedActivation(activation);
                               }}
-                              title="View Details"
+                              aria-label="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <Eye className="h-4 w-4" />
@@ -725,7 +726,7 @@ export function ActivationsScreen() {
                                   });
                                 }
                               }}
-                              title="Actions"
+                              aria-label="Actions"
                               className="p-1 rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <MoreVertical className="h-4 w-4" />
@@ -791,7 +792,7 @@ export function ActivationsScreen() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select
+                <CustomerSelect
                   value={rowsPerPage}
                   onChange={(e) => {
                     setRowsPerPage(e.target.value);
@@ -802,11 +803,11 @@ export function ActivationsScreen() {
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
-                </select>
+                </CustomerSelect>
               </div>
 
               <div className="flex items-center gap-1">
-                <button
+                <button aria-label="First page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage(1)}
@@ -814,7 +815,7 @@ export function ActivationsScreen() {
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Previous page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -825,7 +826,7 @@ export function ActivationsScreen() {
                 <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-[#6222cc] text-white shadow-xs">
                   {currentPage} / {totalPages}
                 </span>
-                <button
+                <button aria-label="Next page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
@@ -833,7 +834,7 @@ export function ActivationsScreen() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Last page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(totalPages)}
@@ -911,7 +912,7 @@ export function ActivationsScreen() {
                 <span className="font-mono font-bold text-xs text-slate-900 dark:text-slate-100">
                   : {selectedActivation.licenseKey}
                 </span>
-                <button
+                <button aria-label="Copy to clipboard"
                   type="button"
                   onClick={() => handleCopyKey(selectedActivation.licenseKey)}
                   className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 cursor-pointer"

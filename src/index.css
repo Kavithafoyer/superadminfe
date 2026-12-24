@@ -109,6 +109,10 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  table td button svg {
+    flex-shrink: 0;
+  }
 }
 
 /* Layout Density Utilities */

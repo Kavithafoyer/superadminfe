@@ -781,6 +781,10 @@ export const getMenuGroups = (): MenuSection[] => [
                 path: '/integrations/whatsapp-email/messaging',
               },
               {
+                label: 'WhatsApp & Email Templates',
+                path: '/integrations/whatsapp-email/templates',
+              },
+              {
                 label: 'Payment Gateway Configuration',
                 path: '/integrations/payment-gateways',
               },

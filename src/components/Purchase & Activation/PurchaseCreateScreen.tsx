@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -211,7 +212,7 @@ export function PurchaseCreateScreen() {
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Industry / Domain
               </label>
-              <select
+              <CustomerSelect
                 value={industry}
                 onChange={(e) => setIndustry(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -222,7 +223,7 @@ export function PurchaseCreateScreen() {
                 <option value="Retail & E-Commerce">Retail & E-Commerce</option>
                 <option value="Real Estate & Infrastructure">Real Estate & Infrastructure</option>
                 <option value="Human Resources">Human Resources</option>
-              </select>
+              </CustomerSelect>
             </div>
           </div>
         </div>
@@ -241,7 +242,7 @@ export function PurchaseCreateScreen() {
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Product <span className="text-rose-500">*</span>
               </label>
-              <select
+              <CustomerSelect
                 value={product}
                 onChange={(e) => setProduct(e.target.value as ProductType)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -252,14 +253,14 @@ export function PurchaseCreateScreen() {
                 <option value="Pegatto People">Pegatto People</option>
                 <option value="Pegatto Retail">Pegatto Retail</option>
                 <option value="Pegatto Real Estate">Pegatto Real Estate</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Plan / Edition <span className="text-rose-500">*</span>
               </label>
-              <select
+              <CustomerSelect
                 value={planEdition}
                 onChange={(e) => setPlanEdition(e.target.value as PlanEdition)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -267,14 +268,14 @@ export function PurchaseCreateScreen() {
                 <option value="Standard">Standard</option>
                 <option value="Professional">Professional</option>
                 <option value="Enterprise">Enterprise</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Billing Cycle
               </label>
-              <select
+              <CustomerSelect
                 value={billingCycle}
                 onChange={(e) => setBillingCycle(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -282,7 +283,7 @@ export function PurchaseCreateScreen() {
                 <option value="Annual">Annual (Prepaid)</option>
                 <option value="Monthly">Monthly Recurring</option>
                 <option value="Multi-Year">3-Year Enterprise Contract</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
@@ -371,7 +372,7 @@ export function PurchaseCreateScreen() {
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Purchase Channel
               </label>
-              <select
+              <CustomerSelect
                 value={paymentChannel}
                 onChange={(e) => setPaymentChannel(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -380,14 +381,14 @@ export function PurchaseCreateScreen() {
                 <option value="Sales Partner">Sales Partner</option>
                 <option value="Partner Portal">Partner Portal</option>
                 <option value="Offline Enterprise">Offline Enterprise</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Payment Method
               </label>
-              <select
+              <CustomerSelect
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -397,21 +398,21 @@ export function PurchaseCreateScreen() {
                 <option value="Net Banking">Net Banking</option>
                 <option value="UPI">Direct UPI</option>
                 <option value="Bank Wire">Bank Wire Transfer</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Payment Status
               </label>
-              <select
+              <CustomerSelect
                 value={paymentStatus}
                 onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
               >
                 <option value="Paid">Paid (Confirmed)</option>
                 <option value="Pending">Pending (Queue for Verification)</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
@@ -474,7 +475,7 @@ export function PurchaseCreateScreen() {
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 License Validity Duration
               </label>
-              <select
+              <CustomerSelect
                 value={licenseValidity}
                 onChange={(e) => setLicenseValidity(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -483,14 +484,14 @@ export function PurchaseCreateScreen() {
                 <option value="2 Years">2 Years (24 Months)</option>
                 <option value="3 Years">3 Years (36 Months)</option>
                 <option value="Custom">Custom Trial (90 Days)</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Deployment Cluster / Fleet
               </label>
-              <select
+              <CustomerSelect
                 value={clusterRegion}
                 onChange={(e) => setClusterRegion(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2 text-slate-800 dark:text-slate-200 text-xs"
@@ -498,7 +499,7 @@ export function PurchaseCreateScreen() {
                 <option value="AP-South-1 (Mumbai)">AP-South-1 (Mumbai Production)</option>
                 <option value="US-East-1 (N. Virginia)">US-East-1 (N. Virginia)</option>
                 <option value="EU-Central-1 (Frankfurt)">EU-Central-1 (Frankfurt)</option>
-              </select>
+              </CustomerSelect>
             </div>
 
             <div className="flex flex-col justify-center">

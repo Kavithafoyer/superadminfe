@@ -1,6 +1,10 @@
 'use client';
 
-import { campaignEmail } from './campaignEmail';
+import { useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
+import { sendingWindow } from './campaignEmail';
+import { SendCampaignEmail } from './SendCampaignEmail';
+import { SendCampaignWhatsApp } from './SendCampaignWhatsApp';
+import { SendCampaignLinkedIn } from './SendCampaignLinkedIn';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -22,10 +26,6 @@ import {
   Instagram,
   X,
 } from 'lucide-react';
-import { getTenantName } from '@/service/tenant';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
-import { RecipientImport } from './RecipientImport';
-import type { ContactImport } from './readRecipients';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,11 +34,11 @@ import { cn } from '@/lib/utils';
 
 import {
   type CampaignLead, useCampaignLeadsQuery, useUpdateCampaignLeadMutation,
-  type RecruitmentCampaign, type RecruitmentPartner, useRecruitmentPartnersQuery, useSendRecruitmentMailMutation, type RecruitmentStatus, useRecruitmentPageQuery, useRecruitmentKPIQuery, useExportRecruitmentMutation,
+  type RecruitmentCampaign, type RecruitmentStatus, useRecruitmentPageQuery, useRecruitmentKPIQuery, useExportRecruitmentMutation,
 } from '@/service/api/partnerRecruitmentApi';
 import { RecruitmentCampaignDialog, type RecruitmentAction } from './RecruitmentCampaignDialog';
-import { CampaignTemplatesPanel } from './CampaignTemplatesPanel';
-import { useCampaignTemplatesAllQuery } from '@/service/api/campaignApi';
+import { CampaignTemplatesPanel, useTemplateGuard } from './CampaignTemplatesPanel';
+import { useConfirmDialog } from './ConfirmDialog';
 
 const CH_ICON: Record<string, { icon: React.ElementType; tone: string }> = {
   linkedin: { icon: Linkedin, tone: 'bg-sky-100 text-sky-700' },
@@ -51,7 +51,32 @@ const CH_ICON: Record<string, { icon: React.ElementType; tone: string }> = {
 
 export function PartnerRecruitmentCampaignsScreen() {
   const [emailCampaign, setEmailCampaign] = useState<RecruitmentCampaign | null>(null);
+  const [whatsappCampaign, setWhatsappCampaign] = useState<RecruitmentCampaign | null>(null);
+  const [linkedinCampaign, setLinkedinCampaign] = useState<RecruitmentCampaign | null>(null);
+  const mailDirty = React.useRef(false);
+  const confirm = useConfirmDialog();
+  function guardMail(action: () => void) {
+    if (!mailDirty.current) {
+      setEmailCampaign(null);
+      setWhatsappCampaign(null);
+      setLinkedinCampaign(null);
+      return action();
+    }
+    confirm.ask({
+      title: 'Discard email draft?',
+      description: 'Discard this email draft and recipient selection?',
+      confirmLabel: 'Discard',
+      onConfirm: () => {
+        setEmailCampaign(null);
+        setWhatsappCampaign(null);
+        setLinkedinCampaign(null);
+        action();
+      },
+    });
+  }
+  const { dirtyRef, guardLeave, guardDialog } = useTemplateGuard();
   const [activeTab, setActiveTab] = useState<'campaigns' | 'applications' | 'templates'>('campaigns');
+  const statuses = useGetLeadsLookupsQuery().data?.growth?.recruitment_statuses ?? [];
   const [tab, setTab] = useState<RecruitmentStatus | 'All'>('All');
   const [search, setSearch] = useState('');
   const [term, setTerm] = useState('');
@@ -96,6 +121,7 @@ export function PartnerRecruitmentCampaignsScreen() {
     }
   };
 
+
   return (
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -109,21 +135,40 @@ export function PartnerRecruitmentCampaignsScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" onClick={() => { setActiveTab('campaigns'); setEmailCampaign(null); setAction({ mode: 'create' }); }} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
+          <Button type="button" size="sm" onClick={() => guardLeave(() => guardMail(() => { setActiveTab('campaigns'); setAction({ mode: 'create' }); }))} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Create Campaign
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={download} disabled={exporting.isLoading}>
-            <Download className="h-4 w-4" /> Export campaigns CSV
+          <Button type="button" variant="outline" size="sm" onClick={download} disabled={exporting.isLoading} className="h-9 text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 bg-white gap-1.5">
+            <Download className="h-3.5 w-3.5" /> Export campaigns CSV
           </Button>
         </div>
       </div>
 
-      <nav aria-label="Partner recruitment" className="flex gap-2 border-b pb-2">
-        <Button size="sm" variant={activeTab === 'campaigns' ? 'default' : 'outline'} aria-pressed={activeTab === 'campaigns'} onClick={() => setActiveTab('campaigns')}>Campaigns</Button>
-        <Button size="sm" variant={activeTab === 'applications' ? 'default' : 'outline'} aria-pressed={activeTab === 'applications'} onClick={() => setActiveTab('applications')}>Campaign Applications</Button>
-        <Button size="sm" variant={activeTab === 'templates' ? 'default' : 'outline'} aria-pressed={activeTab === 'templates'} onClick={() => setActiveTab('templates')}>Templates</Button>
+      <nav aria-label="Partner recruitment" className="flex flex-wrap gap-2 border-b border-slate-200 pb-2.5">
+        {([
+          { id: 'campaigns', label: 'Campaigns' },
+          { id: 'applications', label: 'Campaign Applications' },
+          { id: 'templates', label: 'Templates' },
+        ] as const).map((t) => (
+          <Button
+            key={t.id}
+            size="sm"
+            variant={activeTab === t.id ? 'default' : 'outline'}
+            aria-pressed={activeTab === t.id}
+            onClick={() => { if (activeTab !== t.id) guardLeave(() => guardMail(() => setActiveTab(t.id))); }}
+            className={cn(
+              'h-8 text-xs',
+              activeTab === t.id
+                ? 'bg-[#6222cc] hover:bg-[#521cb0] text-white'
+                : 'border-purple-200 text-[#6222cc] hover:bg-purple-50 bg-white'
+            )}
+          >
+            {t.label}
+          </Button>
+        ))}
       </nav>
-      {activeTab === 'applications' ? <CampaignLeadsPanel /> : activeTab === 'templates' ? <CampaignTemplatesPanel module="partner_recruitment" /> : <>
+      {guardDialog}{confirm.dialog}
+      {activeTab === 'applications' ? <CampaignLeadsPanel /> : activeTab === 'templates' ? <CampaignTemplatesPanel dirtyRef={dirtyRef} module="partner_recruitment" /> : <>
       {dashboard.isError && <p role="alert">Could not load recruitment analytics. <button onClick={() => dashboard.refetch()}>Retry</button></p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
@@ -203,7 +248,7 @@ export function PartnerRecruitmentCampaignsScreen() {
                 ))}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-lg font-bold text-slate-900">{kpis?.total_signups.toLocaleString() ?? '—'}</span>
+                <span className="text-lg font-bold text-slate-900">{kpis?.total_signups?.toLocaleString() ?? '—'}</span>
                 <span className="text-[10px] text-slate-500">Sign-ups</span>
               </div>
             </div>
@@ -221,11 +266,11 @@ export function PartnerRecruitmentCampaignsScreen() {
 
       {/* Table Card + Inline Right-Side Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', (action || emailCampaign) ? 'lg:col-span-8' : 'lg:col-span-12')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 min-w-0', (action || emailCampaign || whatsappCampaign || linkedinCampaign) ? 'lg:col-span-7' : 'lg:col-span-12')}>
         <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
-          {(['All', 'Running', 'Planned', 'Completed'] as const).map(t => (
+          {Array.from(new Set(['All', ...statuses])).map(t => (
             <button key={t} type="button" onClick={() => { setTab(t); setPage(1); }} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
-              {t === 'All' ? 'All Campaigns' : t} ({list.currentData?.status_counts[t] ?? '—'})
+              {t === 'All' ? 'All Campaigns' : t} ({list.currentData ? (list.currentData.status_counts[t] ?? 0) : '—'})
             </button>
           ))}
         </div>
@@ -307,13 +352,44 @@ export function PartnerRecruitmentCampaignsScreen() {
                             aria-label="Send campaign email"
                             title={mailHint || 'Send Campaign Email'}
                             disabled={!!mailHint}
-                            onClick={() => { setAction(null); setEmailCampaign(c); }}
+                            onClick={() => { if (emailCampaign?.id === c.id) return; guardMail(() => { setAction(null); setEmailCampaign(c); }); }}
                             className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-[#6222cc] hover:bg-purple-50 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 cursor-pointer transition-colors"
                           >
                             <Mail className="h-3.5 w-3.5" />
                           </button>
-                          <button type="button" aria-label="View campaign" title="View Campaign" onClick={() => { setEmailCampaign(null); setAction({ mode: 'view', id: c.id }); }} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#6222cc] cursor-pointer transition-colors"><Eye className="h-3.5 w-3.5" /></button>
-                          <button type="button" aria-label="Edit campaign" title="Edit Campaign" onClick={() => { setEmailCampaign(null); setAction({ mode: 'edit', id: c.id }); }} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-slate-900 cursor-pointer transition-colors"><Pencil className="h-3.5 w-3.5" /></button>
+                          {(c.Channels || []).some(ch => String(ch).trim().toLowerCase() === 'whatsapp') && (
+                            <button
+                              type="button"
+                              aria-label="Send campaign whatsapp"
+                              title="Send Campaign WhatsApp"
+                              onClick={() => { if (whatsappCampaign?.id === c.id) return; guardMail(() => { setAction(null); setWhatsappCampaign(c); }); }}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-emerald-600 hover:bg-emerald-50 cursor-pointer transition-colors"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {(c.Channels || []).some(ch => String(ch).trim().toLowerCase() === 'linkedin') && (
+                            <button
+                              type="button"
+                              aria-label="Send campaign linkedin"
+                              title="Publish LinkedIn Campaign"
+                              onClick={() => { if (linkedinCampaign?.id === c.id) return; guardMail(() => { setAction(null); setLinkedinCampaign(c); }); }}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-sky-700 hover:bg-sky-50 cursor-pointer transition-colors"
+                            >
+                              <Linkedin className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <button type="button" aria-label="View campaign" title="View Campaign" onClick={() => guardMail(() => setAction({ mode: 'view', id: c.id }))} className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-[#6222cc] cursor-pointer transition-colors"><Eye className="h-3.5 w-3.5" /></button>
+                          <button
+                            type="button"
+                            aria-label="Edit campaign"
+                            title={c.Mail_Sent ? 'Locked: campaign email already sent' : 'Edit Campaign'}
+                            disabled={Boolean(c.Mail_Sent)}
+                            onClick={() => guardMail(() => setAction({ mode: 'edit', id: c.id }))}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/80 text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-300 cursor-pointer transition-colors"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       );
                     })()}
@@ -333,17 +409,32 @@ export function PartnerRecruitmentCampaignsScreen() {
           </div>
         </div>
       </div>
+
       {emailCampaign && (
-        <div className="lg:col-span-4">
-          <CampaignEmailDialog key={emailCampaign.id} campaign={emailCampaign} close={() => setEmailCampaign(null)} />
-        </div>
+        <aside aria-label="Send Campaign Email" className="min-w-0 lg:col-span-5">
+          <SendCampaignEmail key={emailCampaign.id} campaign={emailCampaign} dirtyRef={mailDirty} close={() => setEmailCampaign(null)} />
+        </aside>
+      )}
+      {whatsappCampaign && (
+        <aside aria-label="Send Campaign WhatsApp" className="min-w-0 lg:col-span-5">
+          <SendCampaignWhatsApp key={whatsappCampaign.id} campaign={whatsappCampaign} close={() => setWhatsappCampaign(null)} />
+        </aside>
+      )}
+      {linkedinCampaign && (
+        <aside aria-label="Publish LinkedIn Campaign" className="min-w-0 lg:col-span-5">
+          <SendCampaignLinkedIn key={linkedinCampaign.id} campaign={linkedinCampaign} close={() => setLinkedinCampaign(null)} />
+        </aside>
       )}
       {action && (
-        <div className="lg:col-span-4">
-          <RecruitmentCampaignDialog action={action} close={reset => {
-            setAction(null);
-            if (reset) setPage(1);
-          }} />
+        <div className="lg:col-span-5 min-w-0">
+          <RecruitmentCampaignDialog
+            key={`${action.mode}-${'id' in action ? action.id : 'new'}`}
+            action={action}
+            close={reset => {
+              setAction(null);
+              if (reset) setPage(1);
+            }}
+          />
         </div>
       )}
       </div>
@@ -363,182 +454,10 @@ function errorMessage(error: unknown, fallback: string) {
 function getEmailHint(campaign: RecruitmentCampaign): string {
   const requirements: string[] = [];
   if (!campaign.Channels.some(ch => ['mail', 'email'].includes(ch.trim().toLowerCase()))) requirements.push('Enable Mail');
-  if (campaign.Status !== 'Running') requirements.push('Set status to Running');
+  const reason = sendingWindow(campaign);
+  if (reason) requirements.push(reason);
   if (campaign.Tracking_Mode !== 'Live') requirements.push('Registration requires live tracking');
   return requirements.join('. ');
-}
-
-function CampaignEmailDialog({ campaign, close }: { campaign: RecruitmentCampaign; close: () => void }) {
-  const [send, { data, isLoading, error }] = useSendRecruitmentMailMutation();
-  const directory = useRecruitmentPartnersQuery(campaign.Recruitment_Campaign_ID);
-  const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<RecruitmentPartner[]>([]);
-  const term = search.trim().toLowerCase();
-  const matches = (directory.currentData ?? []).filter(p => (p.name + ' ' + p.email).toLowerCase().includes(term));
-  const selectedIds = new Set(selected.map(p => p.id));
-  const available = matches.filter(p => p.email);
-  const allSelected = available.length > 0 && available.every(p => selectedIds.has(p.id));
-
-  function togglePartners(rows: RecruitmentPartner[], checked: boolean) {
-    const ids = new Set(rows.map(p => p.id));
-    setSelected(previous => checked
-      ? [...previous.filter(p => !ids.has(p.id)), ...rows]
-      : previous.filter(p => !ids.has(p.id)));
-  }
-  const [subject, setSubject] = useState(campaign.Campaign_Name);
-  const [message, setMessage] = useState('You are invited to ' + campaign.Campaign_Name + '. Please register your details using the link below.');
-  const [edited, setEdited] = useState(false);
-  const [preview, setPreview] = useState(false);
-  const mappedTemplateId = campaign.template_mappings?.Email ?? campaign.Channel_Templates?.Email;
-  const emailTemplates = useCampaignTemplatesAllQuery({ module: 'partner_recruitment', channel: 'Email', status: 'Active' }, { skip: !mappedTemplateId });
-  useEffect(() => {
-    if (edited || !mappedTemplateId || !emailTemplates.currentData) return;
-    const tpl = emailTemplates.currentData.find(t => t.id === mappedTemplateId);
-    if (!tpl) return;
-    if (tpl.Subject) setSubject(tpl.Subject);
-    if (tpl.Body_Template) setMessage(tpl.Body_Template);
-  }, [edited, mappedTemplateId, emailTemplates.currentData]);
-  const [batch, setBatch] = useState<ContactImport | null>(null);
-  const [imported, setImported] = useState(new Set<string>());
-  const [reading, setReading] = useState(false);
-  const recipients = Array.from(new Set([...selected.map(p => p.email.toLowerCase()), ...imported]));
-  const invalid = recipients.filter(email => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email));
-  const link = '/campaign-register?' + new URLSearchParams({
-    recruitment: campaign.Recruitment_Campaign_ID, tenant: getTenantName() || 'pegatto_superadmin',
-  });
-
-  const draft = campaignEmail(emailTemplates.currentData?.find(t => t.id === mappedTemplateId), subject, message,
-    [...(batch?.contacts || []), ...selected], recipients, window.location.origin + link, campaign);
-
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
-    if (reading || isLoading || data || invalid.length > 0 || !recipients.length || !subject.trim() || !message.trim()) return;
-    if (!preview) {
-      setPreview(true);
-      return;
-    }
-    send({
-      Recruitment_Campaign_ID: campaign.Recruitment_Campaign_ID,
-      ...draft.payload, manual_emails: [...imported],
-      partners: selected.map(({ id, email }) => ({ id, email })), subject: subject.trim(),
-      message: message.trim(), register_base_url: window.location.origin,
-    });
-  }
-
-  return (
-    <div className="bg-white rounded-2xl border border-purple-200 shadow-2xs overflow-hidden">
-      <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-slate-900">
-            {data ? 'Email Results' : preview ? 'Preview Campaign Email' : 'Send Campaign Email'}
-          </h2>
-          <p className="text-[11px] text-slate-500 truncate">
-            {campaign.Campaign_Name} · {campaign.Recruitment_Campaign_ID}
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={isLoading}
-          onClick={close}
-          aria-label="Close email panel"
-          className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer shrink-0"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <div className="p-4 max-h-[75vh] overflow-y-auto">
-        {data ? (
-          <div role="status" className="space-y-3 text-xs">
-            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-emerald-800 font-semibold">
-              Sent {data.sent_count} · Failed {data.failed_count}
-            </div>
-            {data.failed.map(item => <p key={item.email} className="break-words text-red-700">{item.email} — {item.error}</p>)}
-            <div className="pt-2 flex justify-end">
-              <Button size="sm" onClick={close} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white">Done</Button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={submit} className="space-y-3 text-xs">
-            {preview ? (
-              <>
-                <p className="max-h-32 overflow-y-auto break-words text-slate-700"><span className="font-semibold">To ({recipients.length}):</span> {recipients.join(', ')}</p>
-                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 break-words">
-                  <strong className="block text-sm text-slate-900">{draft.subject}</strong>
-                  <p className="whitespace-pre-wrap text-slate-700">{draft.message}</p>
-                  <a href={draft.url} target="_blank" rel="noopener noreferrer" className="inline-block rounded-lg bg-[#6222cc] px-4 py-2 text-xs font-semibold text-white">{draft.label}</a>
-                  {draft.files.map((m, i) => <p key={i}>Attachment: {m.name}</p>)}
-                  {draft.media.map((m, i) => <a key={i} className="block underline" href={m.url} target="_blank" rel="noopener noreferrer">{m.name}</a>)}
-                  <p className="text-[11px] text-slate-500 break-all">Registration link: {window.location.origin + link}</p>
-                </div>
-                <p className="text-[11px] text-slate-500">Invitations will be sent immediately.</p>
-              </>
-            ) : (
-              <>
-                <fieldset className="space-y-2">
-                  <legend className="font-semibold text-slate-700">Select Partners</legend>
-                  <Input type="search" aria-label="Search partners" placeholder="Search by partner name or email"
-                    value={search} onChange={e => setSearch(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
-                    className="h-9 text-xs bg-white" />
-                  {directory.isError ? (
-                    <p role="alert" className="text-red-600">Could not load partners. <button type="button" className="underline" onClick={() => directory.refetch()}>Retry</button></p>
-                  ) : directory.isFetching ? <p role="status" className="text-slate-500">Loading partners…</p> : (
-                    <>
-                      <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
-                        <input type="checkbox" disabled={!available.length} checked={allSelected}
-                          onChange={e => togglePartners(available, e.target.checked)} />
-                        Select all {term ? 'matching ' : ''}partners with email ({available.length})
-                      </label>
-                      <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                        {!matches.length && <p className="p-3 text-slate-500">{term ? 'No matching partners.' : 'No partners in this organization.'}</p>}
-                        {matches.map(p => (
-                          <label key={p.id} className="flex items-center gap-2.5 px-3 py-2 hover:bg-slate-50 cursor-pointer">
-                            <input type="checkbox" disabled={!p.email} checked={selectedIds.has(p.id)}
-                              onChange={e => togglePartners([p], e.target.checked)} />
-                            <span className="min-w-0 break-words font-medium text-slate-800">{p.name}
-                              <span className="block text-[11px] font-normal text-slate-500">{p.email || 'No primary email'}</span>
-                            </span>
-                          </label>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                  <div className="flex justify-between text-[11px] text-slate-600">
-                    <span aria-live="polite">Selected partners ({selected.length})</span>
-                    <button type="button" disabled={!selected.length} className="underline text-[#6222cc] disabled:text-slate-400 cursor-pointer" onClick={() => setSelected([])}>Clear selection</button>
-                  </div>
-                </fieldset>
-                <RecipientImport batch={batch} selected={imported} busy={reading} setBusy={setReading}
-                  onChange={(file, emails) => { setBatch(file); setImported(emails); }} />
-                {invalid.length > 0 ? (
-                  <p role="alert" className="break-words text-red-700">Check these addresses: {invalid.join(', ')}</p>
-                ) : (
-                  <p aria-live="polite" className="text-[11px] font-semibold text-[#6222cc]">Unique email recipients ({recipients.length})</p>
-                )}
-                <div className="space-y-1">
-                  <label className="block font-semibold text-slate-700">Subject *</label>
-                  <Input required value={subject} onChange={e => { setEdited(true); setSubject(e.target.value); }} className="h-9 text-xs bg-white" />
-                </div>
-                <div className="space-y-1">
-                  <label className="block font-semibold text-slate-700">Message *</label>
-                  <Textarea required rows={4} value={message} onChange={e => { setEdited(true); setMessage(e.target.value); }} className="text-xs bg-white" />
-                  <p className="text-[11px] text-slate-500">A Register Now button and registration link will be included.</p>
-                </div>
-              </>
-            )}
-            {error && <p role="alert" className="text-red-700">{errorMessage(error, 'Send status unknown. Check before retrying.')}</p>}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-              <Button type="button" size="sm" variant="outline" disabled={isLoading} onClick={() => preview ? setPreview(false) : close()} className="h-8 text-xs">{preview ? 'Edit' : 'Cancel'}</Button>
-              <Button type="submit" size="sm" disabled={reading || isLoading || invalid.length > 0 || !recipients.length || !subject.trim() || !message.trim()} className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white">
-                {isLoading ? 'Sending…' : preview ? 'Send Now' : 'Preview'}
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
-  );
 }
 
 const stages = ['SUBMITTED', 'CONTACTED', 'INTERESTED', 'QUALIFIED', 'REJECTED'];
@@ -551,45 +470,145 @@ function CampaignLeadsPanel() {
   const query = useCampaignLeadsQuery({ page, stage, search }, { refetchOnMountOrArgChange: true });
   const rows = query.currentData?.results ?? [];
   const count = query.currentData?.count ?? 0;
+
+  const statusTone = (status: string) => {
+    const s = status.toUpperCase();
+    if (s === 'QUALIFIED' || s === 'APPROVED') return 'bg-emerald-50 text-emerald-700';
+    if (s === 'REJECTED') return 'bg-rose-50 text-rose-700';
+    if (s === 'CONTACTED' || s === 'INTERESTED') return 'bg-indigo-50 text-indigo-700';
+    return 'bg-purple-50 text-[#6222cc]';
+  };
+
   return (
-    <section className="space-y-4 rounded-2xl border bg-white p-4 text-sm">
-      <div className="flex flex-wrap items-center gap-3">
-        <Input type="search" aria-label="Search campaign applications" className="max-w-sm" placeholder="Name, email, company or campaign" maxLength={250}
-          value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} />
-        <select className="rounded-md border p-2" aria-label="Lead status" value={stage} onChange={e => { setStage(e.target.value); setPage(1); }}>
-          <option value="">All statuses</option>
-          {[...stages, 'APPROVED'].map(item => <option key={item}>{item}</option>)}
-        </select>
-        <Button size="sm" variant="outline" onClick={() => query.refetch()}>Refresh</Button>
-      </div>
-      {query.isError ? <p role="alert">Could not load leads. Check your access or refresh.</p>
-        : !query.currentData ? <p role="status">Loading leads?</p>
-        : !rows.length ? <p>No applications found.</p> : (
+    <div className={cn(review ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
+      <section className={cn('space-y-3 rounded-2xl border border-slate-200/80 bg-white shadow-2xs p-4 text-xs', review && 'lg:col-span-7')}>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Input
+              type="search"
+              aria-label="Search campaign applications"
+              className="pl-8 h-9 text-xs bg-slate-50/70"
+              placeholder="Search by name, email, company or campaign…"
+              maxLength={250}
+              value={search}
+              onChange={e => { setSearch(e.target.value); setPage(1); }}
+            />
+          </div>
+          <select
+            className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 outline-none focus:ring-1 focus:ring-[#6222cc]"
+            aria-label="Lead status"
+            value={stage}
+            onChange={e => { setStage(e.target.value); setPage(1); }}
+          >
+            <option value="">All Statuses</option>
+            {[...stages, 'APPROVED'].map(item => <option key={item} value={item}>{item}</option>)}
+          </select>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => query.refetch()}
+            className="h-9 text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50 bg-white"
+          >
+            Refresh
+          </Button>
+        </div>
+
+        {query.isError ? (
+          <p role="alert" className="p-4 text-center text-rose-600">Could not load applications. Check your access or refresh.</p>
+        ) : !query.currentData ? (
+          <p role="status" className="p-4 text-center text-slate-500">Loading applications…</p>
+        ) : !rows.length ? (
+          <p className="p-4 text-center text-slate-500">No applications found.</p>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead><tr>{['Registered', 'Partner', 'Contact', 'Campaign', 'Owner', 'Status', 'Action'].map(label =>
-                <th key={label} className="p-3 text-slate-600">{label}</th>)}</tr></thead>
-              <tbody>{rows.map(row => (
-                <tr key={row.id} className="border-t">
-                  <td className="p-3">{new Date(row.created).toLocaleDateString()}</td>
-                  <td className="p-3"><strong>{row.name}</strong><br />{row.company}<br />{row.city}</td>
-                  <td className="p-3">{row.email}<br />{row.phone}</td>
-                  <td className="p-3">{row.campaign}</td>
-                  <td className="p-3">{row.owner || 'Unassigned'}</td>
-                  <td className="p-3">{row.status}</td>
-                  <td className="p-3"><Button variant="outline" size="sm" onClick={() => setReview(row)}>Review</Button></td>
+              <thead>
+                <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
+                  <th className="py-2.5 px-2">Registered</th>
+                  <th className="py-2.5 px-2">Partner</th>
+                  <th className="py-2.5 px-2">Contact</th>
+                  <th className="py-2.5 px-2">Campaign</th>
+                  <th className="py-2.5 px-2">Owner</th>
+                  <th className="py-2.5 px-2">Status</th>
+                  <th className="py-2.5 px-2 text-right">Action</th>
                 </tr>
-              ))}</tbody>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(row => (
+                  <tr key={row.id} className={cn('hover:bg-slate-50/70', review?.id === row.id && 'bg-purple-50/40')}>
+                    <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{new Date(row.created).toLocaleDateString()}</td>
+                    <td className="py-3 px-2">
+                      <div className="font-semibold text-slate-900">{row.name}</div>
+                      <div className="text-[11px] text-slate-500">{row.company}{row.city ? ` · ${row.city}` : ''}</div>
+                    </td>
+                    <td className="py-3 px-2 text-slate-700">
+                      <div>{row.email}</div>
+                      <div className="text-[11px] text-slate-500">{row.phone}</div>
+                    </td>
+                    <td className="py-3 px-2 font-medium text-slate-800">{row.campaign}</td>
+                    <td className="py-3 px-2 text-slate-600">{row.owner || 'Unassigned'}</td>
+                    <td className="py-3 px-2">
+                      <span className={cn('inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap', statusTone(row.status))}>
+                        {row.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-2 text-right">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setReview(row)}
+                        className="h-7 text-[11px] border-purple-200 text-[#6222cc] hover:bg-purple-50 bg-white"
+                      >
+                        Review
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
         )}
-      <div className="flex items-center justify-end gap-3">
-        {count} applications ? Page {page}
-        <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
-        <Button size="sm" variant="outline" disabled={page * 10 >= count} onClick={() => setPage(page + 1)}>Next</Button>
-      </div>
-      {review && <LeadReview lead={review} close={() => { setReview(null); if (rows.length === 1 && page > 1) setPage(1); }} />}
-    </section>
+
+        <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] text-slate-500">
+          <span>{count} applications · Page {page}</span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page === 1}
+              onClick={() => setPage(page - 1)}
+              className="h-8 text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50"
+            >
+              Previous
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page * 10 >= count}
+              onClick={() => setPage(page + 1)}
+              className="h-8 text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50"
+            >
+              Next
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {review && (
+        <div className="lg:col-span-5">
+          <LeadReview
+            key={review.id}
+            lead={review}
+            close={() => { setReview(null); if (rows.length === 1 && page > 1) setPage(1); }}
+          />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -598,39 +617,123 @@ function LeadReview({ lead, close }: { lead: CampaignLead; close: () => void }) 
   const [notes, setNotes] = useState(lead.remarks);
   const [assign, setAssign] = useState(false);
   const [update, { isLoading }] = useUpdateCampaignLeadMutation();
+  const canEdit = stages.includes(lead.status);
+
   async function save(status: string) {
     try {
       await update({ id: lead.id, Status: status, Remarks: notes, assign_to_me: assign }).unwrap();
       toast.success('Partner application updated');
       close();
     } catch (error) {
-      toast.error(errorMessage(error, 'Could not update this lead'));
+      toast.error(errorMessage(error, 'Could not update this application'));
     }
   }
+
   return (
-    <Dialog open onOpenChange={open => { if (!open && !isLoading) close(); }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{lead.name} ? {lead.company}</DialogTitle>
-          <DialogDescription>{lead.campaign} ? {lead.email} ? {lead.phone}</DialogDescription>
-        </DialogHeader>
-        <p>Partner application #{lead.application_id}</p>
-        {!stages.includes(lead.status) ? <p>Status: {lead.status}</p> : (
+    <div className="bg-white rounded-2xl border border-purple-200 shadow-2xs overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-slate-900 truncate">Review Application</h2>
+          <p className="text-[11px] text-slate-500 truncate">
+            {lead.name} · {lead.company}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#6222cc] text-white">
+            {lead.status}
+          </span>
+          <button
+            type="button"
+            disabled={isLoading}
+            onClick={close}
+            aria-label="Close review panel"
+            className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="p-4 space-y-3 text-xs">
+        <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+          <div>
+            <span className="text-[11px] text-slate-500 block">Application ID</span>
+            <span className="font-semibold text-slate-800">#{lead.application_id ?? lead.id}</span>
+          </div>
+          <div>
+            <span className="text-[11px] text-slate-500 block">Campaign</span>
+            <span className="font-semibold text-slate-800">{lead.campaign}</span>
+          </div>
+          <div>
+            <span className="text-[11px] text-slate-500 block">Email</span>
+            <span className="font-semibold text-slate-800 break-all">{lead.email}</span>
+          </div>
+          <div>
+            <span className="text-[11px] text-slate-500 block">Phone</span>
+            <span className="font-semibold text-slate-800">{lead.phone}</span>
+          </div>
+        </div>
+
+        {canEdit ? (
           <>
-            <label>Status
-              <select className="block w-full rounded-md border p-2" value={stage} onChange={e => setStage(e.target.value)}>
-                {stages.map(item => <option key={item}>{item}</option>)}
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700 block">Status</span>
+              <select
+                className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:ring-1 focus:ring-[#6222cc]"
+                value={stage}
+                onChange={e => setStage(e.target.value)}
+              >
+                {stages.map(item => <option key={item} value={item}>{item}</option>)}
               </select>
             </label>
-            <label><input type="checkbox" checked={assign} onChange={e => setAssign(e.target.checked)} /> Set me as reviewer</label>
+            <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
+              <input type="checkbox" checked={assign} onChange={e => setAssign(e.target.checked)} />
+              Set me as reviewer
+            </label>
           </>
+        ) : (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-slate-700">
+            Current Status: <span className="font-semibold text-slate-900">{lead.status}</span>
+          </div>
         )}
-        <label>Reviewer notes<Textarea readOnly={!stages.includes(lead.status)} maxLength={3000} value={notes} onChange={e => setNotes(e.target.value)} /></label>
-        <DialogFooter>
-          <Button disabled={isLoading} variant="outline" onClick={close}>Close</Button>
-          {stages.includes(lead.status) && <Button disabled={isLoading} onClick={() => save(stage)}>Save</Button>}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+
+        <label className="block space-y-1">
+          <span className="font-semibold text-slate-700 block">Reviewer Notes</span>
+          <Textarea
+            readOnly={!canEdit}
+            maxLength={3000}
+            rows={4}
+            value={notes}
+            onChange={e => setNotes(e.target.value)}
+            placeholder="Add review notes…"
+            className="text-xs bg-white"
+          />
+        </label>
+
+        <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+          <Button
+            type="button"
+            disabled={isLoading}
+            variant="outline"
+            size="sm"
+            onClick={close}
+            className="h-8 text-xs border-purple-200 text-[#6222cc] hover:bg-purple-50"
+          >
+            Close
+          </Button>
+          {canEdit && (
+            <Button
+              type="button"
+              disabled={isLoading}
+              size="sm"
+              onClick={() => save(stage)}
+              className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white"
+            >
+              {isLoading ? 'Saving…' : 'Save Changes'}
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

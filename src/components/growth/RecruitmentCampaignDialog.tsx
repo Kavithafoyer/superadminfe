@@ -12,6 +12,7 @@ import {
   useRecruitmentDetailQuery, useRecruitmentApplicantsQuery,
   useSaveRecruitmentCampaignMutation, useDeleteRecruitmentCampaignMutation,
 } from '@/service/api/partnerRecruitmentApi';
+import { useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
 import { ChannelTemplateSelectors } from './ChannelTemplateSelectors';
 
 export type RecruitmentAction = { mode: 'create' } | { mode: 'edit' | 'view'; id: number };
@@ -29,15 +30,20 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
     Start_Date: campaign?.Start_Date ?? null,
     End_Date: campaign?.End_Date ?? null,
     Reach: campaign?.Reach ?? 0,
-    Status: campaign?.Status ?? 'Planned',
+    Status: campaign?.Status ?? '',
   });
   const [templateMappings, setTemplateMappings] = useState<Record<string, number>>(
     () => campaign?.template_mappings ?? campaign?.Channel_Templates ?? {}
   );
+  const lookupData = useGetLeadsLookupsQuery().data;
+  const lookups = lookupData?.growth;
+  const statuses = lookups?.recruitment_statuses ?? [];
+  const status = form.Status || (!campaign && lookupData?.defaults.recruitment_statuses) || '';
+  const availableChannels = lookups?.recruitment_channels ?? [];
   const [save, saving] = useSaveRecruitmentCampaignMutation();
   const [remove, deleting] = useDeleteRecruitmentCampaignMutation();
   const delivery = useCreateAndSend(!campaign, form.Channels, templateMappings.Email,
-    form.Status, form.Start_Date, form.End_Date);
+    status, form.Start_Date, form.End_Date);
   const busy = delivery.sending || saving.isLoading || deleting.isLoading;
 
   const submit = async (event: React.FormEvent) => {
@@ -46,7 +52,7 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
     if (busy || (sendNow && delivery.reason)) return;
     if (!form.Campaign_Name.trim()) return toast.error('Campaign name is required');
     try {
-      const created = await save({ ...form, template_mappings: templateMappings, id: campaign?.id }).unwrap();
+      const created = await save({ ...form, Status: status, template_mappings: templateMappings, id: campaign?.id }).unwrap();
       if (sendNow) await delivery.deliver(created);
       else toast.success(campaign ? 'Campaign updated' : 'Campaign created');
       close(true);
@@ -98,8 +104,9 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
         </div>
         <div className="space-y-1">
           <label className="font-semibold text-slate-700 block">Status</label>
-          <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:ring-1 focus:ring-[#6222cc]" value={form.Status} onChange={e => setForm({ ...form, Status: e.target.value as RecruitmentStatus })}>
-            {['Planned', 'Running', 'Completed'].map(s => <option key={s}>{s}</option>)}
+          <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:ring-1 focus:ring-[#6222cc]" required value={status} onChange={e => setForm({ ...form, Status: e.target.value as RecruitmentStatus })}>
+            <option value="" disabled>Select status</option>
+            {Array.from(new Set([...statuses, campaign?.Status].filter(Boolean))).map(s => <option key={s}>{s}</option>)}
           </select>
         </div>
       </div>
@@ -112,7 +119,7 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
             <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="max-h-64 overflow-y-auto bg-white">
-            {Array.from(new Set([...Object.keys(channelLabels), ...form.Channels])).map(ch => (
+            {Array.from(new Set([...availableChannels, ...form.Channels])).map(ch => (
               <DropdownMenuCheckboxItem key={ch} checked={form.Channels.includes(ch)} closeOnClick={false}
                 onCheckedChange={checked => setForm(prev => ({
                   ...prev, Channels: checked ? [...prev.Channels, ch] : prev.Channels.filter(item => item !== ch),
@@ -183,13 +190,67 @@ export function RecruitmentCampaignDialog({ action, close }: { action: Recruitme
           : !campaign || detail.isFetching ? <p className="text-xs text-slate-500">Loading campaign…</p>
           : action.mode === 'edit' ? <CampaignForm campaign={campaign} close={close} onOverlayChange={setTemplateOverlay} /> : (
             <div className="space-y-3 text-xs">
-              <div className="flex items-center justify-between">
-                <strong className="text-sm text-slate-900">{campaign.Campaign_Name}</strong>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#6222cc] text-white">{campaign.Status}</span>
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <strong className="text-sm text-slate-900 block">{campaign.Campaign_Name}</strong>
+                  <span className="text-[11px] font-mono text-slate-500">ID: {campaign.Recruitment_Campaign_ID}</span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#6222cc] text-white shrink-0">{campaign.Status}</span>
               </div>
-              <p className="break-all text-slate-500">Campaign ID: {campaign.Recruitment_Campaign_ID}</p>
-              <p className="text-slate-700">{campaign.Target_Region} · {campaign.Channels.join(', ')}</p>
-              <p className="text-slate-700">{campaign.Signups} sign-ups · {campaign.Onboarded} onboarded · {campaign.Certified} certified</p>
+
+              <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Target Region</span>
+                  <span className="font-semibold text-slate-800">{campaign.Target_Region || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Campaign Period</span>
+                  <span className="font-semibold text-slate-800">{campaign.Period_Label || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Schedule</span>
+                  <span className="font-semibold text-slate-800">
+                    {campaign.Start_Date || campaign.End_Date ? `${campaign.Start_Date ?? '—'} – ${campaign.End_Date ?? '—'}` : '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Target Reach</span>
+                  <span className="font-semibold text-slate-800">{campaign.Reach.toLocaleString()}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Funnel Progress</span>
+                  <span className="font-semibold text-slate-800">
+                    {campaign.Signups} sign-ups · {campaign.Qualified} qualified
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Outcomes</span>
+                  <span className="font-semibold text-slate-800">
+                    {campaign.Onboarded} onboarded · {campaign.Certified} certified ({campaign.Conversion.toFixed(1)}%)
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="font-semibold text-slate-700 block">Channels</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {campaign.Channels.length ? campaign.Channels.map((ch) => (
+                    <span key={ch} className="inline-flex items-center rounded-full bg-purple-50 border border-purple-100 px-2.5 py-0.5 text-[11px] font-semibold text-[#6222cc]">
+                      {channelLabels[ch] ?? ch}
+                    </span>
+                  )) : <span className="text-slate-400">No channels selected</span>}
+                </div>
+              </div>
+
+              <ChannelTemplateSelectors
+                module="partner_recruitment"
+                channels={campaign.Channels}
+                mappings={campaign.template_mappings ?? campaign.Channel_Templates ?? {}}
+                disabled
+                onChange={() => {}}
+                onOverlayChange={setTemplateOverlay}
+              />
+
               <h3 className="font-semibold text-slate-900 pt-2 border-t border-slate-100">Applicants</h3>
               {campaign.Tracking_Mode === 'Manual' ? <p className="text-slate-500">Manual campaign with aggregate counts.</p>
                 : applicants.isError ? <p role="alert" className="text-rose-600">Could not load applicants.</p>
@@ -204,6 +265,12 @@ export function RecruitmentCampaignDialog({ action, close }: { action: Recruitme
                 <Button size="sm" variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button>
                 <Button size="sm" variant="outline" disabled={page * 10 >= rows.count} onClick={() => setPage(page + 1)}>Next</Button>
               </div>}
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => close()} className="h-8 text-xs border-purple-200 text-[#6222cc]">
+                  Close
+                </Button>
+              </div>
             </div>
           )}
       </div>

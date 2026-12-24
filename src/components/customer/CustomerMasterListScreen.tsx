@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -195,7 +196,7 @@ export function CustomerMasterListScreen() {
           <div className="flex items-center gap-1.5">
             <span className="text-slate-500 font-medium">Industry:</span>
             <div className="relative">
-              <select
+              <CustomerSelect
                 value={filterIndustry}
                 onChange={(e) => setFilterIndustry(e.target.value)}
                 className="h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#1574fe] cursor-pointer"
@@ -206,7 +207,7 @@ export function CustomerMasterListScreen() {
                     {ind}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>
           </div>
@@ -214,7 +215,7 @@ export function CustomerMasterListScreen() {
           <div className="flex items-center gap-1.5">
             <span className="text-slate-500 font-medium">Status:</span>
             <div className="relative">
-              <select
+              <CustomerSelect
                 value={filterStatus}
                 onChange={(e) => setFilterStatus(e.target.value)}
                 className="h-8 pl-2.5 pr-7 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-700 appearance-none focus:outline-none focus:ring-1 focus:ring-[#1574fe] cursor-pointer"
@@ -225,7 +226,7 @@ export function CustomerMasterListScreen() {
                     {st}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2 top-2.5 pointer-events-none" />
             </div>
           </div>
@@ -321,30 +322,30 @@ export function CustomerMasterListScreen() {
                       className="py-3.5 px-4 text-right whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => router.push(`/customer/master/view/${c.id}`)}
                           title="View Customer Overview"
-                          className="p-1 rounded-md text-slate-400 hover:text-[#5046e5] hover:bg-purple-50 transition-colors cursor-pointer"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:text-[#5046e5] hover:bg-purple-50 transition-colors cursor-pointer"
                         >
-                          <Eye className="h-4 w-4" />
+                          <Eye className="h-4 w-4 shrink-0" />
                         </button>
                         <button
                           type="button"
                           onClick={() => router.push(`/customer/master/edit/${c.id}`)}
                           title="Edit Customer"
-                          className="p-1 rounded-md text-slate-400 hover:text-[#5046e5] hover:bg-purple-50 transition-colors cursor-pointer"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:text-[#5046e5] hover:bg-purple-50 transition-colors cursor-pointer"
                         >
-                          <Edit2 className="h-3.5 w-3.5" />
+                          <Edit2 className="h-4 w-4 shrink-0" />
                         </button>
                         <button
                           type="button"
                           onClick={(e) => handleOpenDelete(c, e)}
                           title="Delete Customer"
-                          className="p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4 shrink-0" />
                         </button>
                       </div>
                     </td>
@@ -361,10 +362,10 @@ export function CustomerMasterListScreen() {
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1.5">
               <span>Rows per page:</span>
-              <select className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-slate-700">
+              <CustomerSelect className="bg-white border border-slate-200 rounded px-1.5 py-0.5 text-xs text-slate-700">
                 <option>10</option>
                 <option>25</option>
-              </select>
+              </CustomerSelect>
             </div>
             <div className="flex items-center gap-1">
               <Button variant="ghost" size="icon" className="h-6 w-6 text-slate-400">

@@ -355,7 +355,7 @@ export default function SubscriptionsPage() {
         sub.Plan_Name?.toLowerCase().includes(searchTerm.toLowerCase());
 
       const matchStatus =
-        statusFilter === 'all' || sub.status?.toLowerCase() === statusFilter.toLowerCase();
+        statusFilter === 'all' || (sub.effective_status ?? sub.status)?.toLowerCase() === statusFilter.toLowerCase();
 
       const matchPlan =
         planFilter === 'all' || sub.Plan_Name?.toLowerCase().includes(planFilter.toLowerCase());
@@ -865,6 +865,7 @@ export default function SubscriptionsPage() {
                 className="h-9 px-3 rounded-md border border-input bg-background text-xs font-medium"
               >
                 <option value="all">All Status</option>
+                <option value="scheduled">SCHEDULED</option>
                 {STATUS_OPTIONS.map((st) => (
                   <option key={st} value={st}>
                     {st.toUpperCase()}
@@ -966,7 +967,7 @@ export default function SubscriptionsPage() {
                         {sub.Customer_Name}
                       </div>
                       <div className="text-[11px] text-muted-foreground mt-0.5">
-                        Start: {sub.start_date || 'N/A'} • End: {sub.end_date || 'Auto-renew'}
+                        Start: {sub.start_date || 'N/A'} • End: {sub.end_date || 'N/A'}
                       </div>
                     </td>
 
@@ -980,11 +981,11 @@ export default function SubscriptionsPage() {
                       <div className="text-xs flex items-center gap-2">
                         <span className="flex items-center gap-1 font-medium text-slate-900 dark:text-slate-100">
                           <Users className="h-3.5 w-3.5 text-muted-foreground" />
-                          {sub.No_Of_Users || 10} Users
+                          {sub.licensed_seats ?? sub.No_Of_Users ?? '—'} Users
                         </span>
                         <span className="text-muted-foreground">•</span>
                         <span className="text-muted-foreground">
-                          {sub.Basestorage_Size || 50} GB
+                          {sub.Basestorage_Size ?? '—'} GB
                         </span>
                       </div>
                     </td>
@@ -1001,14 +1002,14 @@ export default function SubscriptionsPage() {
                     <td className="py-3.5 px-4 text-center">
                       <Badge
                         className={`text-xs ${
-                          sub.status === 'active'
+                          (sub.effective_status ?? sub.status) === 'active'
                             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200'
-                            : sub.status === 'trial'
+                            : (sub.effective_status ?? sub.status) === 'trial'
                             ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200'
                             : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-200'
                         }`}
                       >
-                        {(sub.status || 'active').toUpperCase()}
+                        {(sub.effective_status || sub.status || '—').toUpperCase()}
                       </Badge>
                     </td>
 

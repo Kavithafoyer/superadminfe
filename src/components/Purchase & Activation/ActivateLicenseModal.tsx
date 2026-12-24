@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState } from 'react';
 import { X, Key, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -144,7 +145,7 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
             <p className="text-xs text-slate-500">{editRow?.Activation_Id || 'Provision and issue a new software license key'}</p>
           </div>
         </div>
-        <button
+        <button aria-label="Close"
           type="button"
           onClick={onClose}
           className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -192,7 +193,7 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Status
             </label>
-            <select
+            <CustomerSelect
               disabled={Boolean(editRow)}
               value={status}
               onChange={(e) => setStatus(e.target.value as 'Active' | 'Pending' | 'Failed')}
@@ -202,7 +203,7 @@ export function ActivateLicenseModal({ isOpen, onClose, onSuccess, inline = fals
               <option value="Active">Active</option>
               <option value="Pending">Pending</option>
               <option value="Failed">Failed</option>
-            </select>
+            </CustomerSelect>
           </div>
         </div>
 

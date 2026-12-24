@@ -132,6 +132,11 @@ export interface GrowthLookupValues {
   campaign_channels: string[];
   campaign_objectives: string[];
   campaign_statuses: string[];
+  recruitment_statuses: string[];
+  recruitment_channels: string[];
+  template_channels: string[];
+  template_categories: string[];
+  template_statuses: string[];
   referrer_types: string[];
   referral_statuses: string[];
   pipeline_stages: string[];
@@ -164,6 +169,11 @@ const lookupNames: Record<GrowthLookupKey, string[]> = {
   campaign_channels: ['Campaign Channel', 'Campaign Channels', 'Marketing Channel'],
   campaign_objectives: ['Campaign Objective', 'Campaign Objectives'],
   campaign_statuses: ['Campaign Status', 'Campaign Statuses'],
+  recruitment_statuses: ['Partner Recruitment Status', 'Recruitment Status'],
+  recruitment_channels: ['Partner Recruitment Channel', 'Recruitment Channel'],
+  template_channels: ['Template Channel', 'Template Channels'],
+  template_categories: ['Template Category', 'Template Categories'],
+  template_statuses: ['Template Status', 'Template Statuses'],
   referrer_types: ['Referrer Type', 'Referral Source', 'Referrer Types'],
   referral_statuses: ['Referral Status', 'Referral Tracking Status'],
   pipeline_stages: ['Pipeline Stage', 'Deal Stage', 'Pipeline Stages', 'Sales Pipeline Stage'],
@@ -174,7 +184,7 @@ const lookupNames: Record<GrowthLookupKey, string[]> = {
 
 const fixedChoices: Partial<GrowthLookupValues> = {
   demo_statuses: ['New', 'Scheduled', 'Completed', 'Converted', 'Cancelled / No-show'],
-  campaign_statuses: ['Draft', 'Scheduled', 'Running', 'Completed'],
+  template_statuses: ['Active', 'Inactive', 'Draft'],
   referrer_types: ['Partner', 'Customer', 'Employee', 'Other'],
   referral_statuses: ['Submitted', 'Contacted', 'Qualified', 'Demo Scheduled', 'Proposal Sent', 'Converted', 'Rejected', 'Expired'],
   conversion_dimensions: ['product', 'channel', 'campaign', 'region', 'partner'],
@@ -208,7 +218,20 @@ function normalizeUserLookups(response: UserLookupRow[]): LeadsLookupsResponse {
     const row = lookupNames[key].map((name) => rows.get(normalizeLookupName(name))).find(Boolean);
     if (!row || !Array.isArray(row.Values)) continue;
     const allowed = fixedChoices[key];
-    const values = row.Values.map(lookupOption).filter(Boolean);
+    let values = row.Values.map(lookupOption).filter(Boolean);
+    if (key === 'campaign_statuses' || key === 'recruitment_statuses') {
+      // Preserve operational spelling without adding unconfigured options.
+      const recruitment = key === 'recruitment_statuses';
+      const names = recruitment ? ['Planned', 'Running', 'Completed'] : ['Draft', 'Scheduled', 'Running', 'Completed'];
+      const unique = new Map<string, string>();
+      for (const value of values) {
+        const id = value.toLowerCase();
+        if ([...value].length <= (recruitment ? 30 : 50) && !unique.has(id)) {
+          unique.set(id, names.find(name => name.toLowerCase() === id) ?? value);
+        }
+      }
+      values = [...unique.values()];
+    }
     const canonical = allowed ? values.flatMap((value) =>
       allowed.filter((candidate) => candidate.toLowerCase() === value.toLowerCase())) : values;
     if (canonical.length) {

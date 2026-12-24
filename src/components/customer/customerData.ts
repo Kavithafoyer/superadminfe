@@ -1,4 +1,9 @@
 export interface CustomerRecord {
+  gst?: string;
+  pan?: string;
+  manualArr?: string;
+  productPlans?: Array<{ product: string; plan: string; product_id?: number; plan_id?: number }>;
+  plansChanged?: boolean;
   id: string;
   name: string;
   customerId: string;
@@ -6,6 +11,8 @@ export interface CustomerRecord {
   industryIcon: 'education' | 'it' | 'retail' | 'real-estate' | 'people';
   product: string;
   plan: string;
+  products?: string[];
+  plans?: string[];
   startDate: string;
   nextRenewal: string;
   status: 'Active' | 'Expiring' | 'Overdue';
