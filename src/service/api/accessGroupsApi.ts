@@ -84,6 +84,9 @@ export interface UpdateAccessGroupPayload extends Partial<CreateAccessGroupPaylo
 export interface RoleOptionRecord {
   id: number;
   name: string;
+  Role_Id?: string;
+  Role_Name?: string;
+  Is_Deleted?: boolean;
   permissions?: number[];
 }
 

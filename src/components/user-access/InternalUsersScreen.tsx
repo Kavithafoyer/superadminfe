@@ -25,6 +25,7 @@ import {
   ChevronLeft,
   ChevronRight,
   RefreshCw,
+  Send,
 } from 'lucide-react';
 import { UserAccessShell, KpiTile } from './UserAccessShell';
 import { Button } from '@/components/ui/button';
@@ -40,13 +41,18 @@ import { toast } from 'sonner';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { cn } from '@/lib/utils';
 import { useTicketIdentity } from '@/components/ticket-management/ticketUiHelpers';
+import { extractTicketApiError } from '@/service/api/ticketManagementApi';
 import { useGetAccessRolesListQuery } from '@/service/api/accessGroupsApi';
+import { useGetAccessGroupsWithoutPaginationQuery } from '@/service/api/ticketAssignmentApi';
 import {
   BackendInternalUserRecord,
+  useDeleteInternalUserMutation,
   useFilterInternalUsersQuery,
   useGetInternalUsersDashboardKpiQuery,
   useGetInternalUsersListQuery,
+  useInviteInternalUserMutation,
   useSearchInternalUsersQuery,
+  useUpdateInternalUserMutation,
 } from '@/service/api/internalUsersApi';
 
 interface InternalUser {
@@ -58,8 +64,10 @@ interface InternalUser {
   employeeId: string;
   department: string;
   role: string;
+  roleId: number | null;
   roleTone: string;
   accessGroups: string;
+  accessGroupIds: number[];
   status: 'Active' | 'Pending' | 'Suspended';
   lastLogin: string;
 }
@@ -147,15 +155,17 @@ function mapBackendUser(u: BackendInternalUserRecord, idx: number): InternalUser
     employeeId: u.UserId || `USR-${u.id}`,
     department: u.Designation || u.UserType || '—',
     role: primaryRole,
+    roleId: Array.isArray(u.groups) && u.groups.length > 0 ? u.groups[0] : null,
     roleTone: ROLE_TONES[primaryRole] || 'bg-indigo-100 text-indigo-700',
     accessGroups,
+    accessGroupIds: Array.isArray(u.Access_Group_Ids) ? u.Access_Group_Ids : [],
     status,
     lastLogin: formatLastLogin(u.last_login),
   };
 }
 
 export function InternalUsersScreen() {
-  const { identityReady, currentOrgId } = useTicketIdentity();
+  const { identityReady, currentOrgId, currentUserId } = useTicketIdentity();
   const orgId = currentOrgId ?? 1;
 
   const [search, setSearch] = useState('');
@@ -168,13 +178,9 @@ export function InternalUsersScreen() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InternalUser | null>(null);
   const [form, setForm] = useState({
-    name: '',
     email: '',
-    employeeId: '',
-    department: 'Technology',
-    role: 'Admin',
-    accessGroups: 'Product, Implementation',
-    status: 'Active' as InternalUser['status'],
+    userType: 'User',
+    role: '',
   });
 
   useEffect(() => {
@@ -245,6 +251,11 @@ export function InternalUsersScreen() {
   );
 
   const { data: accessRoles = [] } = useGetAccessRolesListQuery();
+  const { data: accessGroupOptions = [] } = useGetAccessGroupsWithoutPaginationQuery();
+  const [inviteInternalUser, { isLoading: isInvitingUser }] = useInviteInternalUserMutation();
+  const [updateInternalUser, { isLoading: isUpdatingUser }] = useUpdateInternalUserMutation();
+  const [deleteInternalUser, { isLoading: isDeletingUser }] = useDeleteInternalUserMutation();
+  const isSavingUser = isInvitingUser || isUpdatingUser;
 
   const users: InternalUser[] = useMemo(() => {
     const raw = activeQuery.data?.results || [];
@@ -256,27 +267,27 @@ export function InternalUsersScreen() {
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const isLoading = activeQuery.isLoading || activeQuery.isFetching;
 
+  const roleOptions = useMemo(() => {
+    return accessRoles.filter((r) => !r.Is_Deleted && (r.Role_Name || r.name));
+  }, [accessRoles]);
   const uniqueRoles = useMemo(() => {
     const set = new Set<string>();
-    accessRoles.forEach((r) => {
-      if (r?.name) set.add(r.name);
+    roleOptions.forEach((r) => {
+      const label = r.Role_Name || r.name;
+      if (label) set.add(label);
     });
     users.forEach((u) => {
       if (u.role && u.role !== '—') set.add(u.role);
     });
     return ['All Roles', ...Array.from(set)];
-  }, [accessRoles, users]);
+  }, [roleOptions, users]);
 
   const openCreate = () => {
     setEditingId(null);
     setForm({
-      name: '',
       email: '',
-      employeeId: '',
-      department: 'Technology',
-      role: uniqueRoles[1] || 'Admin',
-      accessGroups: 'All Access',
-      status: 'Active',
+      userType: 'User',
+      role: '',
     });
     setModalOpen(true);
   };
@@ -284,25 +295,124 @@ export function InternalUsersScreen() {
   const openEdit = (u: InternalUser) => {
     setEditingId(u.id);
     setForm({
-      name: u.name,
-      email: u.email,
-      employeeId: u.employeeId,
-      department: u.department,
-      role: u.role,
-      accessGroups: u.accessGroups,
-      status: u.status,
+      email: u.email === '—' ? '' : u.email,
+      userType: u.department === 'Admin' ? 'Admin' : 'User',
+      role: u.role === '—' ? '' : u.role,
     });
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.email.trim()) {
-      toast.error('Name and email are required');
+    if (!form.email.trim()) {
+      toast.error('Email Id is required');
       return;
     }
-    toast.info('User create/update modal ready — wire UserCRUD endpoint when ready');
-    setModalOpen(false);
+
+    const matchedRole = roleOptions.find(
+      (r) =>
+        String(r.id) === form.role ||
+        (r.Role_Name || r.name).toLowerCase() === form.role.trim().toLowerCase()
+    );
+    const roleLabel = matchedRole ? matchedRole.Role_Name || matchedRole.name : form.role.trim() || 'User';
+    try {
+      if (editingId) {
+        await updateInternalUser({
+          id: editingId,
+          Organization_Id: orgId,
+          email: form.email.trim(),
+          username: form.email.trim(),
+          UserType: form.userType || 'User',
+          Roll_Name: roleLabel,
+          groups: matchedRole ? [matchedRole.id] : [],
+          is_active: true,
+        }).unwrap();
+        toast.success(`Updated user "${form.email.trim()}"`);
+      } else {
+        const origin =
+          typeof window !== 'undefined' ? window.location.origin : 'https://crmfarmsa.crmfarm.in';
+        const tenant =
+          (typeof window !== 'undefined' && window.location.hostname.split('.')[0]) ||
+          'pegatto_superadmin';
+        const mailhtml = `<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:24px;background-color:#f5f3ff;font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e9d5ff;box-shadow:0 8px 24px rgba(98,34,204,0.08);">
+    <tr>
+      <td style="background:linear-gradient(135deg,#6222cc 0%,#7c3aed 50%,#4f46e5 100%);padding:28px 32px;color:#ffffff;">
+        <div style="font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#e9d5ff;">Pegatto SuperAdmin</div>
+        <h1 style="margin:6px 0 0;font-size:22px;font-weight:700;color:#ffffff;">Welcome to Pegatto Platform!</h1>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:28px 32px;">
+        <p style="margin:0 0 12px;font-size:15px;font-weight:700;color:#0f172a;">Dear User,</p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#475569;">
+          We are delighted to welcome you to our platform! In order to register and create your account, please follow the steps below:
+        </p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:22px;">
+          <tr>
+            <td style="padding:10px 14px;background:#faf5ff;border-left:4px solid #7c3aed;border-radius:8px;margin-bottom:8px;font-size:13px;color:#334155;">
+              <strong style="color:#6222cc;">Step 1:</strong> Go to our registration portal using the button below (<a href="{{url}}" style="color:#6222cc;font-weight:600;text-decoration:underline;">Click Here</a>).
+            </td>
+          </tr>
+          <tr><td style="height:8px;"></td></tr>
+          <tr>
+            <td style="padding:10px 14px;background:#eff6ff;border-left:4px solid #3b82f6;border-radius:8px;font-size:13px;color:#334155;">
+              <strong style="color:#2563eb;">Step 2:</strong> Enter your personal details, including your full name, email address, and a secure password.
+            </td>
+          </tr>
+          <tr><td style="height:8px;"></td></tr>
+          <tr>
+            <td style="padding:10px 14px;background:#ecfdf5;border-left:4px solid #10b981;border-radius:8px;font-size:13px;color:#334155;">
+              <strong style="color:#059669;">Step 3:</strong> Click the <strong>"Complete Registration"</strong> button to verify and activate your account, then log in.
+            </td>
+          </tr>
+        </table>
+        <div style="text-align:center;margin:24px 0;">
+          <a href="{{url}}" style="display:inline-block;padding:12px 28px;background:linear-gradient(135deg,#6222cc,#4f46e5);color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;border-radius:10px;">
+            Click Here to Register &rarr;
+          </a>
+        </div>
+        <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#64748b;">
+          If you have any issues during the registration process or require any assistance, please contact us at <a href="mailto:nrpatnaik@foyertech.com" style="color:#6222cc;font-weight:600;">nrpatnaik@foyertech.com</a>.
+        </p>
+        <p style="margin:0 0 20px;font-size:13px;line-height:1.6;color:#64748b;">
+          Thank you for choosing our platform, and we look forward to having you as a member.
+        </p>
+        <div style="border-top:1px solid #f1f5f9;padding-top:16px;font-size:13px;color:#334155;">
+          Best regards,<br/>
+          <strong style="color:#6222cc;">Administrator</strong>
+        </div>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+        const res = await inviteInternalUser({
+          Organization_Id: orgId,
+          email: form.email.trim(),
+          UserType: form.userType || 'User',
+          Tenant: tenant,
+          Url: `${origin}/registration`,
+          groups: matchedRole ? [matchedRole.id] : [],
+          user_permissions: matchedRole?.permissions || [],
+          mailhtml,
+          Created_by: currentUserId || 1,
+          mailsubject: 'Mail for registration',
+          Designation: roleLabel,
+          role: roleLabel,
+          permissions: matchedRole?.permissions || [],
+        }).unwrap();
+        toast.success(res?.Message || `Invitation sent to "${form.email.trim()}"`);
+      }
+      setModalOpen(false);
+      activeQuery.refetch();
+      refetchKpi();
+    } catch (err: any) {
+      toast.error(extractTicketApiError(err, 'Failed to send user invitation'));
+    }
   };
 
   return (
@@ -556,52 +666,62 @@ export function InternalUsersScreen() {
             <DialogTitle>{editingId ? 'Edit Internal User' : 'Add Internal User'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Full Name *</label>
-                <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Ananya R" className="h-9 text-xs" />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Employee ID</label>
-                <Input value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: e.target.value })} className="h-9 text-xs" />
-              </div>
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Email Id *</label>
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                placeholder="Enter Email Id"
+                className="h-9 text-xs"
+                required
+              />
             </div>
             <div>
-              <label className="font-semibold text-slate-700 block mb-1">Work Email *</label>
-              <Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="user@foyertech.com" className="h-9 text-xs" />
+              <label className="font-semibold text-slate-700 block mb-1">User Type</label>
+              <select
+                value={form.userType}
+                onChange={(e) => setForm({ ...form, userType: e.target.value })}
+                className="w-full h-9 rounded-lg border border-slate-200 px-2.5 text-xs bg-white"
+              >
+                <option value="User">User</option>
+                <option value="Admin">Admin</option>
+              </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Department</label>
-                <Input value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} className="h-9 text-xs" />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Role</label>
-                <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} className="w-full h-9 rounded-lg border border-slate-200 px-2 text-xs">
-                  {uniqueRoles.filter((r) => r !== 'All Roles').map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Access Groups</label>
-                <Input value={form.accessGroups} onChange={(e) => setForm({ ...form, accessGroups: e.target.value })} className="h-9 text-xs" />
-              </div>
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Status</label>
-                <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as InternalUser['status'] })} className="w-full h-9 rounded-lg border border-slate-200 px-2 text-xs">
-                  <option value="Active">Active</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Suspended">Suspended</option>
-                </select>
-              </div>
+            <div>
+              <label className="font-semibold text-slate-700 block mb-1">Role</label>
+              <select
+                value={form.role}
+                onChange={(e) => setForm({ ...form, role: e.target.value })}
+                className="w-full h-9 rounded-lg border border-slate-200 px-2.5 text-xs bg-white"
+              >
+                <option value="">Select Role</option>
+                {roleOptions.map((r) => {
+                  const label = r.Role_Name || r.name;
+                  return (
+                    <option key={r.id} value={label}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
             <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)}>Cancel</Button>
-              <Button type="submit" size="sm" className="bg-[#6222cc] hover:bg-[#521cb0] text-white">
-                {editingId ? 'Save Changes' : 'Add User'}
+              <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)} disabled={isSavingUser}>Cancel</Button>
+              <Button type="submit" size="sm" disabled={isSavingUser} className="bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5 cursor-pointer">
+                {isSavingUser ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Sending...</span>
+                  </>
+                ) : editingId ? (
+                  <span>Save Changes</span>
+                ) : (
+                  <>
+                    <span>Send Request</span>
+                    <Send className="h-3.5 w-3.5" />
+                  </>
+                )}
               </Button>
             </DialogFooter>
           </form>
@@ -610,17 +730,24 @@ export function InternalUsersScreen() {
 
       <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
-        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        onOpenChange={(open) => !isDeletingUser && !open && setDeleteTarget(null)}
+        isDeleting={isDeletingUser}
         title="Delete Internal User"
         description={
           deleteTarget
             ? `Are you sure you want to remove ${deleteTarget.name} (${deleteTarget.email})?`
             : ''
         }
-        onConfirm={() => {
-          if (deleteTarget) {
-            toast.info(`Delete action triggered for ${deleteTarget.name} — share UserCRUD/CRMUserarchive API when ready`);
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          try {
+            await deleteInternalUser(deleteTarget.id).unwrap();
+            toast.success(`Deactivated "${deleteTarget.name}"`);
             setDeleteTarget(null);
+            activeQuery.refetch();
+            refetchKpi();
+          } catch (err: any) {
+            toast.error(extractTicketApiError(err, 'Failed to deactivate user'));
           }
         }}
       />

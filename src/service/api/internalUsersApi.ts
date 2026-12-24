@@ -20,6 +20,39 @@ export interface BackendInternalUserRecord {
   groups?: number[];
   Role_Names?: string[];
   Access_Group_Names?: string[];
+  Access_Group_Ids?: number[];
+}
+
+export interface InviteInternalUserPayload {
+  Organization_Id: number;
+  email: string;
+  UserType: string;
+  Tenant: string;
+  Url: string;
+  groups: number[];
+  user_permissions: number[];
+  mailhtml: string;
+  Created_by: number;
+  mailsubject: string;
+  MailPassword?: string;
+  Designation?: string;
+  role?: string;
+  permissions?: number[];
+}
+export interface CreateOrUpdateInternalUserPayload {
+  id?: number;
+  Organization_Id: number;
+  first_name?: string;
+  last_name?: string;
+  email: string;
+  username?: string;
+  UserType?: string;
+  UserId?: string;
+  Designation?: string;
+  Roll_Name?: string;
+  groups?: number[];
+  access_groups?: number[];
+  is_active: boolean;
 }
 
 export interface PaginatedInternalUsersResponse {
@@ -135,6 +168,52 @@ export const internalUsersApi = baseApi.injectEndpoints({
       }),
       providesTags: ['User', 'AccessGroups'],
     }),
+
+    // 5. Invite / Create Internal User: POST useradmin/UserCreate/
+    inviteInternalUser: builder.mutation<any, InviteInternalUserPayload>({
+      query: (body) => ({
+        url: 'useradmin/UserCreate/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: (_res, err) => (err ? [] : ['User', 'AccessGroups']),
+    }),
+
+    // 6. Create Internal User (CRUD): POST useradmin/UserCRUD/
+    createInternalUser: builder.mutation<
+      BackendInternalUserRecord,
+      CreateOrUpdateInternalUserPayload
+    >({
+      query: (body) => ({
+        url: 'useradmin/UserCRUD/',
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: (_res, err) => (err ? [] : ['User', 'AccessGroups']),
+    }),
+
+    // 6. Update Internal User: PATCH useradmin/UserCRUD/
+    updateInternalUser: builder.mutation<
+      BackendInternalUserRecord,
+      CreateOrUpdateInternalUserPayload & { id: number }
+    >({
+      query: (body) => ({
+        url: 'useradmin/UserCRUD/',
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: (_res, err) => (err ? [] : ['User', 'AccessGroups']),
+    }),
+
+    // 7. Deactivate / Delete Internal User: DELETE useradmin/UserCRUD/?id=...
+    deleteInternalUser: builder.mutation<any, number>({
+      query: (id) => ({
+        url: 'useradmin/UserCRUD/',
+        method: 'DELETE',
+        params: { id },
+      }),
+      invalidatesTags: (_res, err) => (err ? [] : ['User', 'AccessGroups']),
+    }),
   }),
 });
 
@@ -143,5 +222,9 @@ export const {
   useSearchInternalUsersQuery,
   useFilterInternalUsersQuery,
   useGetInternalUsersDashboardKpiQuery,
+  useInviteInternalUserMutation,
+  useCreateInternalUserMutation,
+  useUpdateInternalUserMutation,
+  useDeleteInternalUserMutation,
 } = internalUsersApi;
 
