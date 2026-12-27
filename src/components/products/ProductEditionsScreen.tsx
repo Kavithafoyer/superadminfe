@@ -247,10 +247,10 @@ function EditionEditor({
           <ProductTabs product={listProduct} active="editions" />
         </div>
         <div className="space-y-3 border-t border-indigo-100 p-4">
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-bold whitespace-nowrap"><Layers className="size-6 shrink-0 text-[#6222cc]" />Edition Master</h2>
-            <div className="flex items-center gap-2 shrink-0">
-              <select aria-label="Filter by product" className={field + ' w-36 sm:w-44 shrink-0'} value={filterProduct ?? ''}
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <select aria-label="Filter by product" className={field + ' flex-1 sm:flex-none sm:w-44 min-w-[140px]'} value={filterProduct ?? ''}
                 onChange={event => {
                   setFilterProduct(event.target.value ? Number(event.target.value) : undefined);
                   setPaging(0);
@@ -260,7 +260,7 @@ function EditionEditor({
                   {item.Product_Name || item.Product_Code || `Product ${item.id}`}
                 </option>)}
               </select>
-              <Button className={primary + ' shrink-0 whitespace-nowrap'} disabled={busy} onClick={() => startCreate()}><Plus />Add Edition</Button>
+              <Button className={primary + ' flex-1 sm:flex-none justify-center whitespace-nowrap'} disabled={busy} onClick={() => startCreate()}><Plus />Add Edition</Button>
             </div>
           </div>
           {list.isError ? <p role="alert" className="text-sm text-destructive">Could not load editions. <button type="button" className="underline" onClick={() => void list.refetch()}>Retry</button></p> : !list.currentData ? (

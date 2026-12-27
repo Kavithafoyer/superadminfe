@@ -88,7 +88,7 @@ function RecordTabs({ id, active, moduleId, onLocalTab }: {
   ];
   return <nav aria-label="Catalog record types" className="grid grid-cols-3 gap-1.5 border-b border-indigo-100">
     {tabs.map(tab => {
-      const className = 'rounded-t-lg px-2 py-3 text-center text-xs font-semibold ' +
+      const className = 'rounded-t-lg px-1.5 sm:px-2 py-2.5 sm:py-3 text-center text-[11px] sm:text-xs font-semibold leading-tight ' +
         (active === tab.key ? productPrimary : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100');
       if (onLocalTab && (tab.key !== 'features' || !moduleId)) {
         const key = tab.key;
@@ -536,21 +536,21 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
   </section>;
 
   const list = <>
-    <header className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+    <header className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-3">
         <Layers className="size-8 shrink-0 text-[#6222cc]" />
-        <div><h2 className="text-lg font-bold">{isModule ? 'Modules & Features' : 'Features (' + count + ')'}</h2>
+        <div className="min-w-0"><h2 className="text-lg font-bold">{isModule ? 'Modules & Features' : 'Features (' + count + ')'}</h2>
           {isModule && <p className="text-xs">Manage modules, features, and edition availability.</p>}
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         {embedded && <Button variant="outline" size="sm" className={outline + ' shrink-0 whitespace-nowrap'} disabled={!rows || busy} onClick={() => { setError(''); setDialog('transfer'); }}><Upload />Import / Export</Button>}
-        {isModule && <select aria-label="Filter by product" className="h-9 w-36 sm:w-44 shrink-0 rounded-md border border-input bg-background px-2 text-sm" value={filterProduct ?? ''}
+        {isModule && <select aria-label="Filter by product" className="h-9 flex-1 sm:flex-none sm:w-44 min-w-[140px] rounded-md border border-input bg-background px-2 text-sm" value={filterProduct ?? ''}
           onChange={event => { setFilterProduct?.(Number(event.target.value) || undefined); setPage(0); }}>
           <option value="">All Products</option>
           {(products.currentData?.length ? products.currentData : availableProducts).map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
         </select>}
-        <Button className={productPrimary + ' shrink-0 whitespace-nowrap'} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
+        <Button className={productPrimary + ' flex-1 sm:flex-none justify-center whitespace-nowrap'} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
       </div>
     </header>
     {embedded && form}

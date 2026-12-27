@@ -698,13 +698,13 @@ export function ProductMasterPlansScreen() {
             </div>
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-            <div className="h-9 flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 text-xs shadow-2xs whitespace-nowrap shrink-0">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <div className="h-9 flex flex-1 sm:flex-none items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 text-xs shadow-2xs whitespace-nowrap min-w-0">
               <span className="text-slate-500 font-medium">Currency</span>
               <select
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
-                className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer text-xs"
+                className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer text-xs min-w-0 flex-1"
               >
                 <option value="All">All Currencies</option>
                 {currencyOptions.map((c) => (
@@ -715,12 +715,12 @@ export function ProductMasterPlansScreen() {
               </select>
             </div>
 
-            <div className="h-9 flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 text-xs shadow-2xs whitespace-nowrap shrink-0">
+            <div className="h-9 flex flex-1 sm:flex-none items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2.5 text-xs shadow-2xs whitespace-nowrap min-w-0">
               <span className="text-slate-500 font-medium">Billing Cycle</span>
               <select
                 value={billingCycle}
                 onChange={(e) => setBillingCycle(e.target.value)}
-                className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer text-xs"
+                className="bg-transparent font-semibold text-slate-800 outline-none cursor-pointer text-xs min-w-0 flex-1"
               >
                 <option value="All">All Cycles</option>
                 {billingCycleOptions.map((b) => (
@@ -734,7 +734,7 @@ export function ProductMasterPlansScreen() {
             <Button
               type="button"
               onClick={() => openCreateModal()}
-              className="bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs px-3.5 h-9 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="w-full sm:w-auto justify-center bg-[#6222cc] hover:bg-[#521cb0] text-white font-semibold text-xs px-3.5 h-9 rounded-lg flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add Plan</span>
@@ -994,7 +994,7 @@ export function ProductMasterPlansScreen() {
             </div>
 
             <form onSubmit={handleSavePlan} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Plan Name *</label>
                   <Input
@@ -1017,7 +1017,7 @@ export function ProductMasterPlansScreen() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Product</label>
                   <select
@@ -1054,7 +1054,7 @@ export function ProductMasterPlansScreen() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Monthly Price</label>
                   <Input
@@ -1092,7 +1092,7 @@ export function ProductMasterPlansScreen() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 <div className="space-y-1">
                   <label className="font-semibold text-slate-700">Cycle</label>
                   <select
@@ -1168,7 +1168,7 @@ export function ProductMasterPlansScreen() {
                     </button>
                   </div>
                 ) : filteredFeatureChoices.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
                     {filteredFeatureChoices.map((feat) => (
                       <label
                         key={feat.id}
@@ -1202,14 +1202,14 @@ export function ProductMasterPlansScreen() {
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)} className="text-xs h-8.5 px-3">
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)} className="w-full sm:w-auto text-xs h-8.5 px-3">
                   Cancel
                 </Button>
                 <Button
                   type="submit"
                   disabled={isCreating || isUpdating}
-                  className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 font-semibold cursor-pointer"
+                  className="w-full sm:w-auto bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-8.5 px-4 font-semibold cursor-pointer"
                 >
                   {isCreating || isUpdating ? 'Saving...' : modalMode === 'create' ? 'Create Plan' : 'Update Plan'}
                 </Button>

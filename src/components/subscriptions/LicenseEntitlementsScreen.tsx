@@ -64,6 +64,7 @@ import {
   useCreateLicenseAssignmentMutation,
   useDeleteLicenseAssignmentMutation,
   useGetLicenseRenewalsPaginatedQuery,
+  useGetLicenseCrmUsersQuery,
   LicenseMasterRecord,
   LicenseEntitlementRecord,
   LicenseUsageComplianceRow,
@@ -130,9 +131,22 @@ export function LicenseEntitlementsScreen() {
   const [isCreateLicenseMode, setIsCreateLicenseMode] = useState(false);
   const [createLicenseStep, setCreateLicenseStep] = useState<1 | 2 | 3>(1);
   const [draftSeatAllocations, setDraftSeatAllocations] = useState<
-    Array<{ Assignee_Name: string; Assignee_Email: string; Role_Name: string; Seats_Allocated: number }>
+    Array<{
+      Assigned_User_Id?: number | null;
+      Assignee_Name: string;
+      Assignee_Email: string;
+      Role_Name: string;
+      Seats_Allocated: number;
+    }>
   >([]);
-  const [draftSeatInput, setDraftSeatInput] = useState({
+  const [draftSeatInput, setDraftSeatInput] = useState<{
+    Assigned_User_Id: number | null;
+    Assignee_Name: string;
+    Assignee_Email: string;
+    Role_Name: string;
+    Seats_Allocated: number;
+  }>({
+    Assigned_User_Id: null,
     Assignee_Name: '',
     Assignee_Email: '',
     Role_Name: 'Standard User',
@@ -262,6 +276,14 @@ export function LicenseEntitlementsScreen() {
   // Dropdowns from backend
   const { data: productDropdownList = [] } = useGetProductDropdownQuery();
   const { data: accountList = [] } = useGetAccountFullListQuery();
+  const {
+    data: crmUsersList = [],
+    isLoading: isCrmUsersLoading,
+    isError: isCrmUsersError,
+    refetch: refetchCrmUsers,
+  } = useGetLicenseCrmUsersQuery(undefined, {
+    skip: !isCreateLicenseMode && licenseRightTab !== 'edit',
+  });
   const { data: createCustomerProducts = [] } = useGetCustomerProductsQuery(
     isCreateLicenseMode && newLicenseForm.Customer_Id ? { Customer_Id: newLicenseForm.Customer_Id } : skipToken
   );
@@ -760,6 +782,7 @@ export function LicenseEntitlementsScreen() {
     setCreateLicenseStep(1);
     setDraftSeatAllocations([]);
     setDraftSeatInput({
+      Assigned_User_Id: null,
       Assignee_Name: '',
       Assignee_Email: '',
       Role_Name: 'Standard User',
@@ -789,11 +812,24 @@ export function LicenseEntitlementsScreen() {
   const handleSelectLicenseRow = useCallback((lKey: string | null) => {
     setSelectedLicenseKey(lKey);
     setIsCreateLicenseMode(false);
+    setEditLicenseStep(1);
     setLicenseRightTab('overview');
   }, []);
 
   const handleCreateLicenseSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (createLicenseStep < 3) {
+      if (createLicenseStep === 1) {
+        if (!newLicenseForm.Customer_Id || !newLicenseForm.Product_Id || !newLicenseForm.Entitled_Users || newLicenseForm.Entitled_Users <= 0) {
+          toast.error('Please complete Customer, Product, and Entitled Seats');
+          return;
+        }
+        setCreateLicenseStep(2);
+      } else {
+        setCreateLicenseStep(3);
+      }
+      return;
+    }
     if (!newLicenseForm.Customer_Id || !newLicenseForm.Product_Id) {
       toast.error('Please select both Customer and Product');
       return;
@@ -810,6 +846,7 @@ export function LicenseEntitlementsScreen() {
         ...(draftSeatInput.Assignee_Name.trim()
           ? [
               {
+                Assigned_User_Id: draftSeatInput.Assigned_User_Id,
                 Assignee_Name: draftSeatInput.Assignee_Name.trim(),
                 Assignee_Email: draftSeatInput.Assignee_Email.trim(),
                 Role_Name: draftSeatInput.Role_Name.trim() || 'Standard User',
@@ -818,36 +855,55 @@ export function LicenseEntitlementsScreen() {
             ]
           : []),
       ];
+      const totalRequestedSeats = seatsToSave.reduce(
+        (sum, seat) => sum + Math.max(1, Number(seat.Seats_Allocated) || 1),
+        0
+      );
+      const maxEntitledSeats = Number(newLicenseForm.Entitled_Users) || 0;
+      if (maxEntitledSeats > 0 && totalRequestedSeats > maxEntitledSeats) {
+        toast.error(`Allocated seats (${totalRequestedSeats}) exceed Entitled Seats (${maxEntitledSeats}).`);
+        return;
+      }
       const payload: CreateLicenseMasterPayload = {
         Customer_Id: Number(newLicenseForm.Customer_Id),
         Product_Id: Number(newLicenseForm.Product_Id),
         ...(newLicenseForm.Plan_Id ? { Plan_Id: Number(newLicenseForm.Plan_Id) } : {}),
         ...(newLicenseForm.ProductEdition_id ? { ProductEdition_id: Number(newLicenseForm.ProductEdition_id) } : {}),
         License_Type: newLicenseForm.License_Type,
-        Entitled_Users: Number(newLicenseForm.Entitled_Users),
+        Entitled_Users: maxEntitledSeats,
         Valid_From: newLicenseForm.Valid_From,
         Valid_To: newLicenseForm.Valid_To,
         Status: newLicenseForm.Status,
         ...(newLicenseForm.Notes ? { Notes: newLicenseForm.Notes } : {}),
         Auto_Renew: Boolean(newLicenseForm.Auto_Renew),
         Is_Active: isAct,
-        entitlements: (newLicenseForm.entitlements || []).map((ent) => ({
-          Entitlement_Name: ent.Entitlement_Name,
-          Entitlement_Type: ent.Entitlement_Type,
-          ...(ent.Feature_Id != null ? { Feature_Id: Number(ent.Feature_Id) } : {}),
-          ...(ent.Addon_Id != null ? { Addon_Id: Number(ent.Addon_Id) } : {}),
-          ...(ent.Module_Id != null ? { Module_Id: Number(ent.Module_Id) } : {}),
-          Qty_Limit: ent.Qty_Limit || 'Included',
-          ...(ent.Limit_Value != null && ent.Qty_Limit === 'Limited' ? { Limit_Value: ent.Limit_Value } : {}),
-          ...(ent.Unit ? { Unit: ent.Unit } : {}),
-          Status: ent.Status || 'Enabled',
-        })),
+        entitlements: (newLicenseForm.entitlements || []).map((ent) => {
+          const entStatus = ent.Status || 'Enabled';
+          const isLimited = ent.Qty_Limit === 'Limited';
+          return {
+            Entitlement_Name: ent.Entitlement_Name.trim(),
+            Entitlement_Type: ent.Entitlement_Type || 'Feature',
+            ...(ent.Feature_Id != null && ent.Feature_Id !== '' ? { Feature_Id: Number(ent.Feature_Id) } : {}),
+            ...(ent.Addon_Id != null && ent.Addon_Id !== '' ? { Addon_Id: Number(ent.Addon_Id) } : {}),
+            ...(ent.Module_Id != null && ent.Module_Id !== '' ? { Module_Id: Number(ent.Module_Id) } : {}),
+            Qty_Limit: ent.Qty_Limit || 'Included',
+            ...(isLimited ? { Limit_Value: Math.max(1, Number(ent.Limit_Value) || 1) } : {}),
+            ...(isLimited && ent.Unit?.trim() ? { Unit: ent.Unit.trim() } : {}),
+            Status: entStatus,
+            Is_Active: entStatus === 'Enabled',
+            ...(ent.Scope?.trim() ? { Scope: ent.Scope.trim() } : {}),
+            ...(ent.Description?.trim() ? { Description: ent.Description.trim() } : {}),
+          };
+        }),
         assignments: seatsToSave.map((seat) => ({
+          ...(seat.Assigned_User_Id ? { Assigned_User_Id: Number(seat.Assigned_User_Id) } : {}),
+          Customer_Id: Number(newLicenseForm.Customer_Id),
           Assignee_Name: seat.Assignee_Name,
-          Assignee_Email: seat.Assignee_Email || '',
+          ...(seat.Assignee_Email ? { Assignee_Email: seat.Assignee_Email } : {}),
           Role_Name: seat.Role_Name || 'Standard User',
           Seats_Allocated: Math.max(1, Number(seat.Seats_Allocated) || 1),
           Status: 'Active',
+          Is_Active: true,
         })),
       };
       const res = await createLicenseMutation(payload).unwrap();
@@ -855,7 +911,13 @@ export function LicenseEntitlementsScreen() {
       setIsCreateLicenseMode(false);
       setCreateLicenseStep(1);
       setDraftSeatAllocations([]);
-      setDraftSeatInput({ Assignee_Name: '', Assignee_Email: '', Role_Name: 'Standard User', Seats_Allocated: 1 });
+      setDraftSeatInput({
+        Assigned_User_Id: null,
+        Assignee_Name: '',
+        Assignee_Email: '',
+        Role_Name: 'Standard User',
+        Seats_Allocated: 1,
+      });
       setLicenseRightTab('overview');
       if (res?.License_Key) {
         setSelectedLicenseKey(res.License_Key);
@@ -874,6 +936,18 @@ export function LicenseEntitlementsScreen() {
   const handleUpdateLicenseSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!editingLicense) return;
+    if (editLicenseStep < 3) {
+      if (editLicenseStep === 1) {
+        if (!editingLicense.Customer_Id || !editingLicense.Product_Id || !editingLicense.Entitled_Users || editingLicense.Entitled_Users <= 0) {
+          toast.error('Please complete Customer, Product, and Entitled Seats');
+          return;
+        }
+        setEditLicenseStep(2);
+      } else {
+        setEditLicenseStep(3);
+      }
+      return;
+    }
 
     try {
       const isAct = editingLicense.Status === 'Active' || editingLicense.Status === 'Expiring';
@@ -966,9 +1040,13 @@ export function LicenseEntitlementsScreen() {
           Entitlement_Type: newEntitlementInputType,
           Qty_Limit: newEntitlementInputLimit,
           ...(newEntitlementInputLimit === 'Limited'
-            ? { Limit_Value: Number(newEntitlementInputLimitValue) || 100, Unit: newEntitlementInputUnit || 'Users' }
+            ? {
+                Limit_Value: Math.max(1, Number(newEntitlementInputLimitValue) || 100),
+                Unit: newEntitlementInputUnit.trim() || 'Users',
+              }
             : {}),
           Status: newEntitlementInputStatus,
+          Is_Active: newEntitlementInputStatus === 'Enabled',
           ...(newEntitlementInputScope.trim() ? { Scope: newEntitlementInputScope.trim() } : {}),
           ...(newEntitlementInputDesc.trim() ? { Description: newEntitlementInputDesc.trim() } : {}),
         },
@@ -1399,7 +1477,7 @@ export function LicenseEntitlementsScreen() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto w-full sm:w-auto">
           <Button
             type="button"
             variant="outline"
@@ -1470,8 +1548,8 @@ export function LicenseEntitlementsScreen() {
       </div>
 
       {/* 4. TABS NAVIGATION */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6 sm:space-x-8 text-xs sm:text-sm">
+      <div className="border-b border-slate-200 overflow-x-auto">
+        <nav className="flex min-w-max space-x-5 sm:space-x-8 text-xs sm:text-sm">
           {[
             { id: 'licenses', label: 'Licenses' },
             { id: 'entitlements', label: 'Entitlements Catalog' },
@@ -1484,7 +1562,7 @@ export function LicenseEntitlementsScreen() {
               type="button"
               onClick={() => setActiveTab(tab.id as any)}
               className={cn(
-                'pb-3 font-semibold transition-all relative cursor-pointer',
+                'pb-3 font-semibold transition-all relative cursor-pointer whitespace-nowrap shrink-0',
                 activeTab === tab.id
                   ? 'text-[#6222cc] border-b-2 border-[#6222cc] -mb-[1px]'
                   : 'text-slate-500 hover:text-slate-800'
@@ -1504,7 +1582,7 @@ export function LicenseEntitlementsScreen() {
           {/* FILTER BAR */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 text-xs">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 flex-1 max-w-2xl">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 max-w-2xl">
                 <div>
                   <label className="font-semibold text-slate-600 block mb-1">Product</label>
                   <select
@@ -1759,7 +1837,7 @@ export function LicenseEntitlementsScreen() {
 
             {/* RIGHT COLUMN: CREATE / OVERVIEW PANEL (5 COLS) */}
             {isLicensePanelOpen && (
-            <div className="lg:col-span-5 sticky top-4 max-h-[calc(100vh-120px)] overflow-y-auto pr-0.5">
+            <div className="lg:col-span-5 lg:sticky lg:top-4 lg:max-h-[calc(100vh-120px)] lg:overflow-y-auto pr-0.5">
               {isCreateLicenseMode ? (
                 /* ==============================================================
                    MODE A: CREATE NEW LICENSE FORM (IN PLACE OF OVERVIEW, NO POPUP)
@@ -1798,7 +1876,7 @@ export function LicenseEntitlementsScreen() {
                   {/* Create Form Fields */}
                   <form onSubmit={handleCreateLicenseSubmit} className="space-y-3.5 text-xs">
                     {/* 3-Step Wizard Header */}
-                    <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-2.5">
                       {(
                         [
                           { step: 1, label: '1. License' },
@@ -1831,18 +1909,29 @@ export function LicenseEntitlementsScreen() {
                     {createLicenseStep === 1 && (
                       <>
                         {/* Row 1: Customer Account & Product */}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">Customer / Account *</label>
                             <select
                               value={newLicenseForm.Customer_Id}
-                              onChange={(e) => setNewLicenseForm({
-                                ...newLicenseForm,
-                                Customer_Id: e.target.value ? Number(e.target.value) : '',
-                                Product_Id: '',
-                                Plan_Id: '',
-                                ProductEdition_id: '',
-                              })}
+                              onChange={(e) => {
+                                setDraftSeatAllocations([]);
+                                setDraftSeatInput({
+                                  Assigned_User_Id: null,
+                                  Assignee_Name: '',
+                                  Assignee_Email: '',
+                                  Role_Name: 'Standard User',
+                                  Seats_Allocated: 1,
+                                });
+                                setNewLicenseForm({
+                                  ...newLicenseForm,
+                                  Customer_Id: e.target.value ? Number(e.target.value) : '',
+                                  Product_Id: '',
+                                  Plan_Id: '',
+                                  ProductEdition_id: '',
+                                  entitlements: [],
+                                });
+                              }}
                               className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none"
                             >
                               <option value="">Select Customer</option>
@@ -1864,6 +1953,7 @@ export function LicenseEntitlementsScreen() {
                                 Product_Id: e.target.value ? Number(e.target.value) : '',
                                 ProductEdition_id: '',
                                 Plan_Id: '',
+                                entitlements: [],
                               })}
                               className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none disabled:opacity-60"
                             >
@@ -1878,7 +1968,7 @@ export function LicenseEntitlementsScreen() {
                         </div>
 
                         {/* Row 1.5: Plan & Edition */}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">Plan</label>
                             <select
@@ -1922,7 +2012,7 @@ export function LicenseEntitlementsScreen() {
                         </div>
 
                         {/* Row 2: License Type & Entitled Seats */}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">License Model *</label>
                             <select
@@ -1950,7 +2040,7 @@ export function LicenseEntitlementsScreen() {
                         </div>
 
                         {/* Row 3: Validity Dates */}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">Valid From *</label>
                             <div className="relative">
@@ -1979,7 +2069,7 @@ export function LicenseEntitlementsScreen() {
                         </div>
 
                         {/* Row 4: Status & Auto-Renew */}
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">Initial Status</label>
                             <select
@@ -2037,6 +2127,49 @@ export function LicenseEntitlementsScreen() {
                           )}
                         </div>
 
+                        {(newLicenseForm.entitlements || []).length > 0 && (
+                          <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                            {(newLicenseForm.entitlements || []).map((ent, idx) => (
+                              <div
+                                key={`${ent.Entitlement_Type}-${ent.Feature_Id ?? ent.Addon_Id ?? ent.Module_Id ?? ent.Entitlement_Name}-${idx}`}
+                                className="flex items-start justify-between gap-2 p-2 bg-white rounded-lg border border-purple-200/80 text-[11px]"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-slate-800 truncate">{ent.Entitlement_Name}</span>
+                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-medium">
+                                      {ent.Entitlement_Type}
+                                    </span>
+                                    <span className={cn(
+                                      'px-1.5 py-0.5 rounded text-[10px] font-semibold',
+                                      (ent.Status || 'Enabled') === 'Enabled'
+                                        ? 'bg-emerald-100 text-emerald-700'
+                                        : 'bg-slate-100 text-slate-600'
+                                    )}>
+                                      {ent.Status || 'Enabled'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 mt-0.5">
+                                    {ent.Qty_Limit === 'Limited' && ent.Limit_Value
+                                      ? `Limited: ${ent.Limit_Value} ${ent.Unit || ''}`.trim()
+                                      : ent.Qty_Limit || 'Included'}
+                                    {ent.Scope ? ` • Scope: ${ent.Scope}` : ''}
+                                    {ent.Description ? ` • ${ent.Description}` : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${ent.Entitlement_Name}`}
+                                  onClick={() => handleRemovePresetEntitlement(idx)}
+                                  className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer shrink-0"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
                         {/* Product Features Multi-Select */}
                         <div className="space-y-1.5">
                           <span className="font-semibold text-slate-700 text-[11px] block">
@@ -2076,9 +2209,10 @@ export function LicenseEntitlementsScreen() {
                                                 Feature_Id: feat.id,
                                                 Qty_Limit: newEntitlementInputLimit,
                                                 ...(newEntitlementInputLimit === 'Limited'
-                                                  ? { Limit_Value: Number(newEntitlementInputLimitValue) || 100, Unit: newEntitlementInputUnit || 'Users' }
+                                                  ? { Limit_Value: Math.max(1, Number(newEntitlementInputLimitValue) || 100), Unit: newEntitlementInputUnit.trim() || 'Users' }
                                                   : {}),
                                                 Status: newEntitlementInputStatus,
+                                                Is_Active: newEntitlementInputStatus === 'Enabled',
                                                 ...(newEntitlementInputScope.trim() ? { Scope: newEntitlementInputScope.trim() } : {}),
                                                 ...(newEntitlementInputDesc.trim() ? { Description: newEntitlementInputDesc.trim() } : {}),
                                               },
@@ -2136,9 +2270,10 @@ export function LicenseEntitlementsScreen() {
                                               Addon_Id: addon.id,
                                               Qty_Limit: newEntitlementInputLimit,
                                               ...(newEntitlementInputLimit === 'Limited'
-                                                ? { Limit_Value: Number(newEntitlementInputLimitValue) || 100, Unit: newEntitlementInputUnit || 'Users' }
+                                                ? { Limit_Value: Math.max(1, Number(newEntitlementInputLimitValue) || 100), Unit: newEntitlementInputUnit.trim() || 'Users' }
                                                 : {}),
                                               Status: newEntitlementInputStatus,
+                                              Is_Active: newEntitlementInputStatus === 'Enabled',
                                               ...(newEntitlementInputScope.trim() ? { Scope: newEntitlementInputScope.trim() } : {}),
                                               ...(newEntitlementInputDesc.trim() ? { Description: newEntitlementInputDesc.trim() } : {}),
                                             },
@@ -2159,7 +2294,7 @@ export function LicenseEntitlementsScreen() {
 
                         {/* Custom / Rule Fields (matching Entitlements Catalog) */}
                         <div className="space-y-2.5 pt-2.5 border-t border-slate-200/80">
-                          <div className="grid grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                               <label className="font-semibold text-slate-700 block mb-1">Entitlement Name *</label>
                               <Input
@@ -2186,25 +2321,12 @@ export function LicenseEntitlementsScreen() {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                               <label className="font-semibold text-slate-700 block mb-1">Quota Rule *</label>
                               <select
                                 value={newEntitlementInputLimit}
-                                onChange={(e) => {
-                                  const nextLimit = e.target.value as QtyLimitType;
-                                  setNewEntitlementInputLimit(nextLimit);
-                                  setNewLicenseForm((prev) => ({
-                                    ...prev,
-                                    entitlements: (prev.entitlements || []).map((item) => ({
-                                      ...item,
-                                      Qty_Limit: nextLimit,
-                                      ...(nextLimit === 'Limited'
-                                        ? { Limit_Value: Number(newEntitlementInputLimitValue) || 100, Unit: newEntitlementInputUnit || 'Users' }
-                                        : { Limit_Value: undefined, Unit: undefined }),
-                                    })),
-                                  }));
-                                }}
+                                onChange={(e) => setNewEntitlementInputLimit(e.target.value as QtyLimitType)}
                                 className="w-full h-8 text-xs bg-white border border-slate-200 rounded-lg px-2"
                               >
                                 <option value="Included">Included</option>
@@ -2217,17 +2339,7 @@ export function LicenseEntitlementsScreen() {
                               <label className="font-semibold text-slate-700 block mb-1">Status</label>
                               <select
                                 value={newEntitlementInputStatus}
-                                onChange={(e) => {
-                                  const nextStatus = e.target.value as 'Enabled' | 'Disabled' | 'Suspended';
-                                  setNewEntitlementInputStatus(nextStatus);
-                                  setNewLicenseForm((prev) => ({
-                                    ...prev,
-                                    entitlements: (prev.entitlements || []).map((item) => ({
-                                      ...item,
-                                      Status: nextStatus,
-                                    })),
-                                  }));
-                                }}
+                                onChange={(e) => setNewEntitlementInputStatus(e.target.value as 'Enabled' | 'Disabled' | 'Suspended')}
                                 className="w-full h-8 text-xs bg-white border border-slate-200 rounded-lg px-2"
                               >
                                 <option value="Enabled">Enabled</option>
@@ -2238,24 +2350,14 @@ export function LicenseEntitlementsScreen() {
                           </div>
 
                           {newEntitlementInputLimit === 'Limited' && (
-                            <div className="grid grid-cols-2 gap-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">Quota Limit</label>
                                 <Input
                                   type="number"
                                   min={1}
                                   value={newEntitlementInputLimitValue}
-                                  onChange={(e) => {
-                                    const val = Number(e.target.value);
-                                    setNewEntitlementInputLimitValue(val);
-                                    setNewLicenseForm((prev) => ({
-                                      ...prev,
-                                      entitlements: (prev.entitlements || []).map((item) => ({
-                                        ...item,
-                                        Limit_Value: val,
-                                      })),
-                                    }));
-                                  }}
+                                  onChange={(e) => setNewEntitlementInputLimitValue(Number(e.target.value))}
                                   className="h-8 text-xs bg-white"
                                 />
                               </div>
@@ -2263,17 +2365,7 @@ export function LicenseEntitlementsScreen() {
                                 <label className="font-semibold text-slate-700 block mb-1">Unit</label>
                                 <Input
                                   value={newEntitlementInputUnit}
-                                  onChange={(e) => {
-                                    const unit = e.target.value;
-                                    setNewEntitlementInputUnit(unit);
-                                    setNewLicenseForm((prev) => ({
-                                      ...prev,
-                                      entitlements: (prev.entitlements || []).map((item) => ({
-                                        ...item,
-                                        Unit: unit,
-                                      })),
-                                    }));
-                                  }}
+                                  onChange={(e) => setNewEntitlementInputUnit(e.target.value)}
                                   placeholder="Users, GB, Calls..."
                                   className="h-8 text-xs bg-white"
                                 />
@@ -2281,22 +2373,12 @@ export function LicenseEntitlementsScreen() {
                             </div>
                           )}
 
-                          <div className="grid grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                               <label className="font-semibold text-slate-700 block mb-1">Scope</label>
                               <Input
                                 value={newEntitlementInputScope}
-                                onChange={(e) => {
-                                  const scope = e.target.value;
-                                  setNewEntitlementInputScope(scope);
-                                  setNewLicenseForm((prev) => ({
-                                    ...prev,
-                                    entitlements: (prev.entitlements || []).map((item) => ({
-                                      ...item,
-                                      Scope: scope,
-                                    })),
-                                  }));
-                                }}
+                                onChange={(e) => setNewEntitlementInputScope(e.target.value)}
                                 placeholder="Enter scope..."
                                 className="h-8 text-xs bg-white"
                               />
@@ -2305,17 +2387,7 @@ export function LicenseEntitlementsScreen() {
                               <label className="font-semibold text-slate-700 block mb-1">Description</label>
                               <Input
                                 value={newEntitlementInputDesc}
-                                onChange={(e) => {
-                                  const desc = e.target.value;
-                                  setNewEntitlementInputDesc(desc);
-                                  setNewLicenseForm((prev) => ({
-                                    ...prev,
-                                    entitlements: (prev.entitlements || []).map((item) => ({
-                                      ...item,
-                                      Description: desc,
-                                    })),
-                                  }));
-                                }}
+                                onChange={(e) => setNewEntitlementInputDesc(e.target.value)}
                                 placeholder="Brief capability description..."
                                 className="h-8 text-xs bg-white"
                               />
@@ -2335,19 +2407,80 @@ export function LicenseEntitlementsScreen() {
                       </div>
                     )}
 
-                    {createLicenseStep === 3 && (
+                    {createLicenseStep === 3 && (() => {
+                      const allocatedSeats = draftSeatAllocations.reduce((s, x) => s + x.Seats_Allocated, 0);
+                      const maxSeats = Number(newLicenseForm.Entitled_Users) || 0;
+                      const remainingSeats = Math.max(0, maxSeats - allocatedSeats);
+                      return (
                       <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200/80 space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
                             <Users className="h-3.5 w-3.5 text-[#6222cc]" />
                             Initial User Seat Allocation
                           </span>
-                          <span className="text-[10px] font-semibold text-slate-500">
-                            {draftSeatAllocations.reduce((s, x) => s + x.Seats_Allocated, 0)} / {newLicenseForm.Entitled_Users} seats
+                          <span className={cn(
+                            'text-[10px] font-semibold',
+                            allocatedSeats > maxSeats ? 'text-rose-600' : 'text-slate-500'
+                          )}>
+                            {allocatedSeats} / {maxSeats} seats ({remainingSeats} left)
                           </span>
                         </div>
 
                         <div className="space-y-2.5">
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label htmlFor="create-seat-user-select" className="font-semibold text-slate-700">
+                                Select User
+                              </label>
+                              {isCrmUsersError && (
+                                <button
+                                  type="button"
+                                  onClick={() => void refetchCrmUsers()}
+                                  className="text-[10px] font-semibold text-rose-600 underline cursor-pointer"
+                                >
+                                  Retry loading users
+                                </button>
+                              )}
+                            </div>
+                            <select
+                              id="create-seat-user-select"
+                              disabled={isCrmUsersLoading}
+                              value={draftSeatInput.Assigned_User_Id ?? ''}
+                              onChange={(e) => {
+                                const selectedId = e.target.value ? Number(e.target.value) : null;
+                                const user = crmUsersList.find((u) => u.id === selectedId);
+                                if (user) {
+                                  setDraftSeatInput({
+                                    ...draftSeatInput,
+                                    Assigned_User_Id: user.id,
+                                    Assignee_Name: user.name,
+                                    Assignee_Email: user.email,
+                                    Role_Name: user.role || 'Standard User',
+                                  });
+                                } else {
+                                  setDraftSeatInput({
+                                    ...draftSeatInput,
+                                    Assigned_User_Id: null,
+                                  });
+                                }
+                              }}
+                              className="w-full h-8 bg-white border border-slate-200 rounded-lg px-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none disabled:opacity-60"
+                            >
+                              <option value="">
+                                {isCrmUsersLoading
+                                  ? 'Loading users...'
+                                  : crmUsersList.length > 0
+                                    ? 'Select CRM user (or enter manually below)'
+                                    : 'No CRM users found (enter manually below)'}
+                              </option>
+                              {crmUsersList.map((u) => (
+                                <option key={u.id} value={u.id}>
+                                  {u.email ? `${u.name} (${u.email})` : u.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
                           <div>
                             <label className="font-semibold text-slate-700 block mb-1">Assignee Name *</label>
                             <Input
@@ -2357,7 +2490,7 @@ export function LicenseEntitlementsScreen() {
                               className="h-8 text-xs bg-white"
                             />
                           </div>
-                          <div className="grid grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                               <label className="font-semibold text-slate-700 block mb-1">Assignee Email</label>
                               <Input
@@ -2383,6 +2516,7 @@ export function LicenseEntitlementsScreen() {
                             <Input
                               type="number"
                               min={1}
+                              max={maxSeats > 0 ? maxSeats : undefined}
                               value={draftSeatInput.Seats_Allocated}
                               onChange={(e) => setDraftSeatInput({ ...draftSeatInput, Seats_Allocated: Number(e.target.value) })}
                               className="h-8 text-xs bg-white"
@@ -2394,20 +2528,31 @@ export function LicenseEntitlementsScreen() {
                             size="sm"
                             onClick={() => {
                               if (!draftSeatInput.Assignee_Name.trim()) {
-                                toast.error('Enter an Assignee Name');
+                                toast.error('Select a user or enter an Assignee Name');
+                                return;
+                              }
+                              const requested = Math.max(1, Number(draftSeatInput.Seats_Allocated) || 1);
+                              if (maxSeats > 0 && allocatedSeats + requested > maxSeats) {
+                                toast.error(`Only ${remainingSeats} seat${remainingSeats === 1 ? '' : 's'} remaining out of ${maxSeats}.`);
                                 return;
                               }
                               setDraftSeatAllocations((prev) => [
                                 ...prev,
                                 {
-                                  ...draftSeatInput,
+                                  Assigned_User_Id: draftSeatInput.Assigned_User_Id,
                                   Assignee_Name: draftSeatInput.Assignee_Name.trim(),
                                   Assignee_Email: draftSeatInput.Assignee_Email.trim(),
                                   Role_Name: draftSeatInput.Role_Name.trim() || 'Standard User',
-                                  Seats_Allocated: Math.max(1, Number(draftSeatInput.Seats_Allocated) || 1),
+                                  Seats_Allocated: requested,
                                 },
                               ]);
-                              setDraftSeatInput({ Assignee_Name: '', Assignee_Email: '', Role_Name: 'Standard User', Seats_Allocated: 1 });
+                              setDraftSeatInput({
+                                Assigned_User_Id: null,
+                                Assignee_Name: '',
+                                Assignee_Email: '',
+                                Role_Name: 'Standard User',
+                                Seats_Allocated: 1,
+                              });
                             }}
                             className="h-8 text-xs w-full border-purple-200 text-[#6222cc] hover:bg-purple-50"
                           >
@@ -2419,16 +2564,21 @@ export function LicenseEntitlementsScreen() {
                           <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                             {draftSeatAllocations.map((s, idx) => (
                               <div key={idx} className="flex items-center justify-between p-2 bg-white rounded-lg border border-slate-200 text-[11px]">
-                                <div>
+                                <div className="min-w-0">
                                   <span className="font-semibold text-slate-800">{s.Assignee_Name}</span>
-                                  <span className="text-slate-500 ml-1.5 text-[10px]">
-                                    ({s.Role_Name} • {s.Seats_Allocated} seat{s.Seats_Allocated > 1 ? 's' : ''})
-                                  </span>
+                                  {s.Assignee_Email && (
+                                    <span className="text-slate-400 ml-1 text-[10px]">({s.Assignee_Email})</span>
+                                  )}
+                                  <div className="text-slate-500 text-[10px]">
+                                    {s.Role_Name} • {s.Seats_Allocated} seat{s.Seats_Allocated > 1 ? 's' : ''}
+                                    {s.Assigned_User_Id ? ` • User #${s.Assigned_User_Id}` : ''}
+                                  </div>
                                 </div>
                                 <button
                                   type="button"
+                                  aria-label={`Remove ${s.Assignee_Name}`}
                                   onClick={() => setDraftSeatAllocations((prev) => prev.filter((_, i) => i !== idx))}
-                                  className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer"
+                                  className="text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer shrink-0"
                                 >
                                   <X className="h-3.5 w-3.5" />
                                 </button>
@@ -2437,7 +2587,8 @@ export function LicenseEntitlementsScreen() {
                           </div>
                         )}
                       </div>
-                    )}
+                      );
+                    })()}
 
                     {/* Wizard Action Buttons */}
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
@@ -2468,6 +2619,7 @@ export function LicenseEntitlementsScreen() {
 
                       {createLicenseStep < 3 ? (
                         <Button
+                          key="create-next-step"
                           type="button"
                           onClick={() => {
                             if (createLicenseStep === 1) {
@@ -2486,6 +2638,7 @@ export function LicenseEntitlementsScreen() {
                         </Button>
                       ) : (
                         <Button
+                          key="create-submit-license"
                           type="submit"
                           disabled={isCreatingLicense}
                           className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
@@ -2603,7 +2756,7 @@ export function LicenseEntitlementsScreen() {
                     /* SUB-VIEW 1: OVERVIEW & SEAT PROGRESS & ATTACHED ENTITLEMENTS */
                     <div className="space-y-4">
                       {/* Metric Tiles */}
-                      <div className="grid grid-cols-2 gap-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                         <div className="p-3 bg-slate-50/70 rounded-xl border border-slate-100">
                           <span className="text-slate-400 block text-[10px] font-semibold uppercase">Product / Tier</span>
                           <span className="font-semibold text-slate-800 mt-0.5 block truncate">
@@ -2705,7 +2858,7 @@ export function LicenseEntitlementsScreen() {
                               className="h-8 text-xs bg-white"
                             />
 
-                            <div className="grid grid-cols-2 gap-2">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <select
                                 value={inlineEntitlementType}
                                 onChange={(e) => setInlineEntitlementType(e.target.value as any)}
@@ -2730,7 +2883,7 @@ export function LicenseEntitlementsScreen() {
                             </div>
 
                             {inlineEntitlementLimit === 'Limited' && (
-                              <div className="grid grid-cols-2 gap-2">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 <Input
                                   type="number"
                                   value={inlineLimitValue}
@@ -2830,7 +2983,7 @@ export function LicenseEntitlementsScreen() {
                     editingLicense && (
                       <form onSubmit={handleUpdateLicenseSubmit} className="space-y-3.5 text-xs">
                         {/* 3-Step Wizard Header */}
-                        <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-2.5">
                           {(
                             [
                               { step: 1, label: '1. License' },
@@ -2857,7 +3010,7 @@ export function LicenseEntitlementsScreen() {
                         {editLicenseStep === 1 && (
                           <>
                             {/* Row 1: Customer Account & Product */}
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">Customer / Account *</label>
                                 <select
@@ -2904,7 +3057,7 @@ export function LicenseEntitlementsScreen() {
                             </div>
 
                             {/* Row 1.5: Plan & Edition */}
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">Plan</label>
                                 <select
@@ -2947,7 +3100,7 @@ export function LicenseEntitlementsScreen() {
                             </div>
 
                             {/* Row 2: License Model & Entitled Seats */}
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">License Model *</label>
                                 <select
@@ -2975,7 +3128,7 @@ export function LicenseEntitlementsScreen() {
                             </div>
 
                             {/* Row 3: Validity Dates */}
-                            <div className="grid grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">Valid From *</label>
                                 <div className="relative">
@@ -3004,7 +3157,7 @@ export function LicenseEntitlementsScreen() {
                             </div>
 
                             {/* Row 4: License Status & Auto Renew */}
-                            <div className="grid grid-cols-2 gap-3 items-end">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                               <div>
                                 <label className="font-semibold text-slate-700 block mb-1">License Status</label>
                                 <select
@@ -3208,7 +3361,7 @@ export function LicenseEntitlementsScreen() {
                                 />
                               </div>
 
-                              <div className="grid grid-cols-2 gap-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
                                   <label className="font-semibold text-slate-700 block mb-1">Entitlement Type *</label>
                                   <select
@@ -3240,7 +3393,7 @@ export function LicenseEntitlementsScreen() {
                               </div>
 
                               {editEntitlementInputLimit === 'Limited' && (
-                                <div className="grid grid-cols-2 gap-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <div>
                                     <label className="font-semibold text-slate-700 block mb-1">Quota Limit</label>
                                     <Input
@@ -3263,7 +3416,7 @@ export function LicenseEntitlementsScreen() {
                                 </div>
                               )}
 
-                              <div className="grid grid-cols-2 gap-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
                                   <label className="font-semibold text-slate-700 block mb-1">Status</label>
                                   <select
@@ -3392,7 +3545,7 @@ export function LicenseEntitlementsScreen() {
                                     className="h-8 text-xs bg-white"
                                   />
                                 </div>
-                                <div className="grid grid-cols-2 gap-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <div>
                                     <label className="font-semibold text-slate-700 block mb-1">Assignee Email</label>
                                     <Input
@@ -3506,6 +3659,7 @@ export function LicenseEntitlementsScreen() {
 
                           {editLicenseStep < 3 ? (
                             <Button
+                              key="edit-next-step"
                               type="button"
                               onClick={() => {
                                 if (editLicenseStep === 1) {
@@ -3524,6 +3678,7 @@ export function LicenseEntitlementsScreen() {
                             </Button>
                           ) : (
                             <Button
+                              key="edit-submit-license"
                               type="submit"
                               disabled={isUpdatingLicense || isRunningLicenseAction}
                               className="bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs h-9 px-4 font-semibold shadow-xs cursor-pointer"
@@ -3700,7 +3855,7 @@ export function LicenseEntitlementsScreen() {
             </div>
 
             {/* RIGHT: DEFINE / EDIT ENTITLEMENT FORM IN RIGHT PANEL (COMMENTED OUT — LIST-ONLY VIEW)
-            <div className="lg:col-span-5 sticky top-4">
+            <div className="lg:col-span-5 lg:sticky lg:top-4">
               <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
@@ -3739,7 +3894,7 @@ export function LicenseEntitlementsScreen() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="font-semibold text-slate-700 block mb-1">Entitlement Type *</label>
                       <select
@@ -3770,7 +3925,7 @@ export function LicenseEntitlementsScreen() {
                   </div>
 
                   {entitlementCatalogForm.Qty_Limit === 'Limited' && (
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="font-semibold text-slate-700 block mb-1">Quota Limit</label>
                         <Input
@@ -3792,7 +3947,7 @@ export function LicenseEntitlementsScreen() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="font-semibold text-slate-700 block mb-1">Status</label>
                       <select
@@ -4014,7 +4169,7 @@ export function LicenseEntitlementsScreen() {
 
           {/* RIGHT: SIDE PANEL FOR ASSIGN USER SEAT / ADJUST TENANT SEATS */}
           {isSeatPanelOpen && (
-          <div className="lg:col-span-5 sticky top-4">
+          <div className="lg:col-span-5 lg:sticky lg:top-4">
             <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <div className="flex items-center gap-2">
@@ -4129,7 +4284,7 @@ export function LicenseEntitlementsScreen() {
                       className="text-xs h-9 bg-slate-50/70"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="font-semibold text-slate-700 block mb-1">Assignee Email</label>
                       <Input

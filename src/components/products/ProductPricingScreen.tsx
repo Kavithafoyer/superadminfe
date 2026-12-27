@@ -971,7 +971,7 @@ export function ProductPricingScreen({
               5. FILTER BAR
              ============================================================== */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
               {/* Filter 1: Product */}
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-slate-500">Product</label>
@@ -1706,7 +1706,7 @@ export function ProductPricingScreen({
                   </div>
 
                   {/* Overview Action Buttons */}
-                  <div className="grid grid-cols-2 gap-2.5 pt-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                     <Button
                       type="button"
                       onClick={() => handleStartEdit()}
@@ -1735,7 +1735,7 @@ export function ProductPricingScreen({
               {rightSubTab === 'details' && (
                 <div className="p-4 space-y-3.5 text-xs">
                   {/* Pricing ID & Code */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         Pricing Code / ID <span className="text-[10px] font-normal text-slate-400">(Auto-generated)</span>
@@ -1778,7 +1778,7 @@ export function ProductPricingScreen({
                   </div>
 
                   {/* Edition & Plan */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         Edition <span className="text-rose-500">*</span>
@@ -1823,7 +1823,7 @@ export function ProductPricingScreen({
                   </div>
 
                   {/* Country & Currency */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         Country / Region <span className="text-rose-500">*</span>
@@ -1867,7 +1867,7 @@ export function ProductPricingScreen({
                   </div>
 
                   {/* Price Display & Numeric */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         Price Display <span className="text-rose-500">*</span>
@@ -1897,7 +1897,7 @@ export function ProductPricingScreen({
                   </div>
 
                   {/* License Unit & Min Quantity */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         License Unit <span className="text-rose-500">*</span>
@@ -2051,7 +2051,7 @@ export function ProductPricingScreen({
                             </button>
                           )}
                         </div>
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <div className="space-y-1">
                             <label className="text-[10px] text-slate-500 font-medium">Tier Name</label>
                             <Input
@@ -2255,7 +2255,7 @@ export function ProductPricingScreen({
                     </select>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">HSN / SAC Code</label>
                       <Input
@@ -2413,7 +2413,7 @@ export function ProductPricingScreen({
           </div>
 
           <div className="space-y-3.5 text-xs">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="font-semibold text-slate-700">Target Product</label>
                 <select
@@ -2446,7 +2446,7 @@ export function ProductPricingScreen({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="font-semibold text-slate-700">Adjustment Type</label>
                 <select

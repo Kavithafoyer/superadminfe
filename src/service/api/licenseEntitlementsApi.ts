@@ -18,6 +18,9 @@ export interface NestedEntitlementPayload {
   Used_Value?: number;
   Unit?: string;
   Status?: 'Enabled' | 'Disabled' | 'Suspended';
+  Scope?: string;
+  Description?: string;
+  Is_Active?: boolean;
 }
 
 export interface LicenseMasterRecord {
@@ -71,13 +74,24 @@ export interface LicenseMasterRecord {
 
 export type LicenseItem = LicenseMasterRecord;
 
+export interface CrmUserOption {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  username?: string;
+}
+
 export interface NestedAssignmentPayload {
   id?: number | string;
+  Assigned_User_Id?: number | string | null;
+  Customer_Id?: number | string | null;
   Assignee_Name: string;
   Assignee_Email?: string;
   Role_Name?: string;
   Seats_Allocated: number;
   Status?: string;
+  Is_Active?: boolean;
 }
 
 export interface CreateLicenseMasterPayload {
@@ -928,6 +942,50 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
       providesTags: ['LicenseEntitlements'],
     }),
 
+    // 25. CRM Users Lookup (GET /useradmin/CRMUserlist/)
+    getLicenseCrmUsers: builder.query<CrmUserOption[], void>({
+      query: () => ({
+        url: 'useradmin/CRMUserlist/',
+        method: 'GET',
+      }),
+      transformResponse: (res: any): CrmUserOption[] => {
+        const raw = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.results)
+            ? res.results
+            : Array.isArray(res?.data)
+              ? res.data
+              : [];
+        const seen = new Set<number>();
+        const users: CrmUserOption[] = [];
+        for (const u of raw) {
+          const id = Number(u?.id ?? u?.user_id ?? 0);
+          if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+          seen.add(id);
+          const fullName = [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
+          const email = String(u?.email ?? u?.Email ?? '').trim();
+          const name = String(
+            fullName || u?.name || u?.full_name || u?.username || email || `User #${id}`
+          ).trim();
+          const roleRaw =
+            u?.role_name ??
+            u?.Role_Name ??
+            (typeof u?.role === 'object' && u?.role !== null
+              ? u.role.Role_Name ?? u.role.role_name ?? u.role.name
+              : u?.role);
+          const role = String(roleRaw || 'Standard User').trim();
+          users.push({
+            id,
+            name,
+            email,
+            role,
+            username: u?.username ? String(u.username) : undefined,
+          });
+        }
+        return users;
+      },
+    }),
+
     searchLicenseRenewals: builder.query<
       { count: number; results: LicenseRenewalRecord[] },
       { search: string; page?: number; page_size?: number }
@@ -993,6 +1051,7 @@ export const {
   useGetLicenseRenewalsPaginatedQuery,
   useSearchLicenseRenewalsQuery,
   useCreateLicenseRenewalMutation,
+  useGetLicenseCrmUsersQuery,
 } = licenseEntitlementsApi;
 
 /**
