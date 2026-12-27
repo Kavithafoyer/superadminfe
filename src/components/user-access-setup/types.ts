@@ -6,12 +6,14 @@ export type UserAccessSetupTabSlug =
 
 export interface PlatformUserItem {
   id: string;
+  username?: string;
   initials: string;
   name: string;
   email: string;
   mobile: string;
   role: string;
   accessProfile: string;
+  branch?: string;
   tenant: string;
   status: 'Active' | 'Inactive';
   lastLogin: string;
@@ -40,6 +42,10 @@ export interface SetupRoleItem {
   description: string;
   usersCount: number;
   status: 'Active' | 'Inactive';
+  permissionIds?: number[];
+  formPermissionIds?: number[];
+  savedModulePerms?: Array<{ name: string; accessLevel?: string }>;
+  featurePerms?: Record<string, { enabled: boolean; level: string }>;
   modulePerms: RoleModulePermission[];
   actionRows: RoleActionRow[];
 }
@@ -59,6 +65,20 @@ export interface ProfileModuleRow {
   };
 }
 
+export interface DataAccessLevels {
+  ownRecords: boolean;
+  assignedRecords: boolean;
+  branchRecords: boolean;
+  orgWideRecords: boolean;
+}
+
+export interface OtherAccessSettings {
+  exportAllowed: boolean;
+  importAllowed: boolean;
+  printAllowed: boolean;
+  downloadAllowed: boolean;
+}
+
 export interface AccessProfileItem {
   id: string;
   name: string;
@@ -68,20 +88,34 @@ export interface AccessProfileItem {
   modulesCount: number;
   featuresCount: number;
   dataAccessCount: number;
+  roleName?: string;
   moduleRows: ProfileModuleRow[];
   dataAccessScope: string;
   recordVisibility: string;
+  dataAccessLevels?: DataAccessLevels;
+  otherSettings?: OtherAccessSettings;
+  customDataRules?: Array<{ id: string; label: string; enabled: boolean }>;
+  extraConditions?: Array<{ id: string; field: string; condition: string; value: string }>;
+  customOtherSettings?: Array<{ id: string; label: string; enabled: boolean }>;
 }
 
 export interface UserOnboardingDefaults {
   defaultRole: string;
   defaultAccessProfile: string;
+  defaultBranch?: string;
   defaultLandingModule: string;
   requireApproval: boolean;
   sendWelcomeEmail: boolean;
   forcePasswordChange: boolean;
   sessionTimeout: string;
   allowedLoginDevices: string;
+}
+
+export interface UserSetupRecord extends UserOnboardingDefaults {
+  id: string;
+  setupName: string;
+  status: 'Active' | 'Inactive' | 'Draft';
+  updatedAt: string;
 }
 
 export const TENANT_SCOPE_OPTIONS = [

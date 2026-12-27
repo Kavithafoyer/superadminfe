@@ -1,15 +1,15 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { ArrowLeft, Building2, Check, ChevronDown, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { fetchTaxDropdownAccounts } from '@/service/api/taxMastersApi';
 
 import { useSettingsTenant } from './SettingsTenant';
 
 interface SettingsMasterHeaderProps {
+  rootBreadcrumb?: string;
   breadcrumbs: string[];
   icon: React.ElementType;
   title: string;
@@ -17,41 +17,21 @@ interface SettingsMasterHeaderProps {
 }
 
 export function SettingsMasterHeader({
+  rootBreadcrumb = 'Settings & Master Data',
   breadcrumbs,
   icon: Icon,
   title,
   subtitle,
 }: SettingsMasterHeaderProps) {
-  const { tenant: selectedTenant, setTenant: setSelectedTenant } = useSettingsTenant();
-  const [tenants, setTenants] = useState<string[]>([]);
-  const [loadingTenants, setLoadingTenants] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    setLoadingTenants(true);
-    fetchTaxDropdownAccounts()
-      .then((accounts) => {
-        if (!active) return;
-        const names = Array.from(new Set(accounts.map((account) => account.name).filter(Boolean)));
-        setTenants(names);
-        if (!selectedTenant && names.length > 0) {
-          setSelectedTenant(names[0]);
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingTenants(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { tenant: selectedTenant, setTenant: setSelectedTenant, tenants } = useSettingsTenant();
+  const loadingTenants = tenants.length === 0;
 
   return (
     <div className="space-y-3">
       {/* Breadcrumb + Tenant Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-          <span>Settings &amp; Master Data</span>
+          <span>{rootBreadcrumb}</span>
           {breadcrumbs.map((crumb, idx) => (
             <React.Fragment key={crumb}>
               <span className="text-slate-400">&gt;</span>

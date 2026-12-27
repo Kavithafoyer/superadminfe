@@ -20,16 +20,34 @@ const sections = [
 ];
 const preferences = ['Multi-tenant (SaaS) Mode', 'Enable Partner Ecosystem', 'Enable Add-on Marketplace', 'Enable Online Payments', 'Enable Notifications & Announcements'];
 const identifiers = ['CIN', 'GSTIN', 'PAN', 'TAN'] as const;
+const IDENTIFIER_LENGTHS: Record<typeof identifiers[number], number> = {
+  CIN: 21,
+  GSTIN: 15,
+  PAN: 10,
+  TAN: 10,
+};
 
 function organizationDefaults(tenant: string) {
-  const foyer = tenant === TENANTS[0];
   return {
-    name: tenant, alias: foyer ? 'FoyerTech' : tenant, type: 'Private Limited Company', industry: 'IT / Software Services',
-    website: foyer ? 'https://www.foyertech.com' : '', email: foyer ? 'sales@foyertech.com' : '', phone: foyer ? '+91 44 4357 4455' : '',
-    timezone: 'Asia/Kolkata', currency: 'INR', language: 'English',
-    registered: foyer ? 'New No. 45, 3rd Floor, Kamakoti Nagar, Pallikaranai, Chennai – 600100, Tamil Nadu, India' : '',
-    sameAddress: true, communication: '', logo: foyer ? 'default' : '', banner: 'default',
-    CIN: foyer ? 'U72200TN2011PTC082345' : '', GSTIN: foyer ? '33AABCF1234K1Z8' : '', PAN: foyer ? 'AABCF1234K' : '', TAN: foyer ? 'CHEF12345A' : '',
+    name: tenant || '',
+    alias: tenant || '',
+    type: 'Private Limited Company',
+    industry: 'IT / Software Services',
+    website: '',
+    email: '',
+    phone: '',
+    timezone: 'Asia/Kolkata',
+    currency: 'INR',
+    language: 'English',
+    registered: '',
+    sameAddress: true,
+    communication: '',
+    logo: '',
+    banner: '',
+    CIN: '',
+    GSTIN: '',
+    PAN: '',
+    TAN: '',
     preferences: [...preferences],
   };
 }
@@ -173,45 +191,97 @@ function EditableComboSelect({
 }
 
 export function OrganizationSettingsScreen() {
-  const { tenant, tenantId } = useSettingsTenant();
+  const { tenant, tenantId, tenantDb, tenantUrl } = useSettingsTenant();
+  const isSingleTenant = Boolean(tenantId);
+  const [fromOverview, setFromOverview] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setFromOverview(new URLSearchParams(window.location.search).get('from') === 'overview');
+    }
+  }, []);
   const initialDefaults = organizationDefaults(tenant);
   const [value, setValue] = useState(initialDefaults);
   const [saved, setSaved] = useState(initialDefaults);
   const [orgId, setOrgId] = useState<number | null>(null);
+  const [addressId, setAddressId] = useState<number | null>(null);
   const [section, setSection] = useState('Organization Profile');
   const profile = section === 'Organization Profile';
   const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let active = true;
+    setOrgId(null);
+    setAddressId(null);
+    const freshDefaults = organizationDefaults(tenant);
+    setValue(freshDefaults);
+    setSaved(freshDefaults);
     (async () => {
       try {
-        const res = await platformConfigApi.getOrganizationSetting(tenantId ?? undefined);
+        const raw = await platformConfigApi.getOrganizationSetting(tenantId ?? undefined, tenantDb);
+        const res = raw?.data || (Array.isArray(raw) ? raw[0] : raw);
         if (!active || !res || res.Error) return;
         setOrgId(res.id ?? null);
+        if (typeof res.Organization_Address === 'object' && res.Organization_Address?.id) {
+          setAddressId(Number(res.Organization_Address.id));
+        }
+        const rawLogoUrl = res.Logo_Data || res.Organization_Logo || '';
+        const tenantBase = (process.env.NEXT_PUBLIC_TENANT_API_URL || 'https://127.0.0.1:8001').replace(/\/+$/, '');
+        const logoUrl =
+          typeof rawLogoUrl === 'string' && rawLogoUrl.startsWith('/media/') && tenantDb
+            ? `${tenantBase}${rawLogoUrl}`
+            : rawLogoUrl;
+        const addrObj =
+          typeof res.Organization_Address === 'object' && res.Organization_Address !== null
+            ? res.Organization_Address
+            : null;
+        const streetVal = String(addrObj?.Building_Street || addrObj?.Street || '').trim();
+        const addrText =
+          res.Registered_Address ||
+          (addrObj
+            ? streetVal.includes(',')
+              ? streetVal
+              : [
+                  streetVal,
+                  addrObj.Building_Area,
+                  addrObj.Building_City || addrObj.City,
+                  addrObj.Building_State || addrObj.State,
+                  addrObj.Building_Country || addrObj.Country,
+                  addrObj.Zip_Code || addrObj.Pincode,
+                ]
+                  .filter(Boolean)
+                  .join(', ')
+            : '') ||
+          '';
+        const contactNum =
+          typeof res.Organization_Contact_Number === 'object' && res.Organization_Contact_Number !== null
+            ? res.Organization_Contact_Number.Org_Contact_NO_1 ||
+              res.Organization_Contact_Number.Org_Contact_NO_2 ||
+              ''
+            : '';
         const mapped = {
-          name: res.Organization_Name || initialDefaults.name,
-          alias: res.Short_Name || initialDefaults.alias,
-          type: res.Organization_Type || initialDefaults.type,
-          industry: res.Industry || initialDefaults.industry,
-          website: res.Website ?? initialDefaults.website,
-          email: res.Organization_Mail || initialDefaults.email,
-          phone: res.Phone ?? initialDefaults.phone,
-          timezone: res.Time_Zone || initialDefaults.timezone,
-          currency: res.Currencies || initialDefaults.currency,
-          language: res.Language || initialDefaults.language,
-          registered: res.Registered_Address ?? initialDefaults.registered,
-          sameAddress: res.Same_As_Registered !== undefined ? Boolean(res.Same_As_Registered) : initialDefaults.sameAddress,
-          communication: res.Communication_Address_Text ?? initialDefaults.communication,
-          logo: res.Logo_Data || initialDefaults.logo,
-          banner: res.Banner_Data || initialDefaults.banner,
-          CIN: res.CIN ?? initialDefaults.CIN,
-          GSTIN: res.Organization_GST ?? initialDefaults.GSTIN,
-          PAN: res.PAN ?? initialDefaults.PAN,
-          TAN: res.TAN ?? initialDefaults.TAN,
+          name: res.Organization_Name || freshDefaults.name,
+          alias: res.Short_Name || res.Organization_Name || freshDefaults.alias,
+          type: res.Organization_Type || freshDefaults.type,
+          industry: res.Industry || freshDefaults.industry,
+          website: res.Website ?? freshDefaults.website,
+          email: res.Organization_Mail || freshDefaults.email,
+          phone: res.Phone ?? res.Organization_Phone ?? (contactNum || freshDefaults.phone),
+          timezone: res.Time_Zone || freshDefaults.timezone,
+          currency: res.Currencies || freshDefaults.currency,
+          language: res.Language || freshDefaults.language,
+          registered: addrText || freshDefaults.registered,
+          sameAddress: res.Same_As_Registered !== undefined ? Boolean(res.Same_As_Registered) : freshDefaults.sameAddress,
+          communication: res.Communication_Address_Text ?? freshDefaults.communication,
+          logo: logoUrl || freshDefaults.logo,
+          banner: res.Banner_Data || freshDefaults.banner,
+          CIN: res.CIN ?? freshDefaults.CIN,
+          GSTIN: res.Organization_GST ?? freshDefaults.GSTIN,
+          PAN: res.PAN ?? freshDefaults.PAN,
+          TAN: res.TAN ?? freshDefaults.TAN,
           preferences: Array.isArray(res.Preferences_JSON) && res.Preferences_JSON.length > 0
             ? res.Preferences_JSON
-            : initialDefaults.preferences,
+            : freshDefaults.preferences,
         };
         setValue(mapped);
         setSaved(mapped);
@@ -220,7 +290,7 @@ export function OrganizationSettingsScreen() {
       }
     })();
     return () => { active = false; };
-  }, [tenantId]);
+  }, [tenantId, tenantDb, tenant]);
 
   function update<K extends keyof typeof value>(field: K, next: (typeof value)[K]) {
     setValue((current) => ({ ...current, [field]: next }));
@@ -235,6 +305,7 @@ export function OrganizationSettingsScreen() {
     try {
       const payload = {
         ...(orgId ? { id: orgId } : {}),
+        ...(addressId ? { Organization_Address_Id: addressId } : {}),
         Tenant_Id: tenantId,
         Organization_Name: value.name,
         Short_Name: value.alias,
@@ -259,8 +330,9 @@ export function OrganizationSettingsScreen() {
         Config_JSON: value,
         Status: mode,
       };
-      const res = await platformConfigApi.saveOrganizationSetting(payload);
-      if (res?.id) setOrgId(res.id);
+      const res = await platformConfigApi.saveOrganizationSetting(payload, tenantDb);
+      const savedObj = res?.data || res;
+      if (savedObj?.id) setOrgId(savedObj.id);
       setSaved(value);
       toast.success(
         mode === 'draft'
@@ -273,8 +345,20 @@ export function OrganizationSettingsScreen() {
   }
 
   function textField(key: 'name' | 'alias' | 'website' | 'email' | 'phone' | typeof identifiers[number], label: string, props: ComponentProps<'input'> = {}) {
+    const exactLen = (IDENTIFIER_LENGTHS as Record<string, number>)[key];
     return <SettingsField key={key} label={label} required={props.required}>
-      <Input className="h-9 text-xs" {...props} value={value[key]} onChange={e => update(key, e.target.value)} />
+      <Input
+        className="h-9 text-xs"
+        maxLength={exactLen || props.maxLength}
+        {...props}
+        value={value[key]}
+        onChange={e => update(key, exactLen ? e.target.value.toUpperCase() : e.target.value)}
+      />
+      {exactLen && (
+        <p className="mt-0.5 text-[10px] text-muted-foreground">
+          Must be exactly {exactLen} characters ({(value[key] || '').trim().length}/{exactLen})
+        </p>
+      )}
     </SettingsField>;
   }
   function selectField(key: 'type' | 'industry' | 'timezone' | 'language' | 'currency', label: string, options: string[]) {
@@ -311,6 +395,15 @@ export function OrganizationSettingsScreen() {
         return;
       }
     }
+    for (const idKey of identifiers) {
+      const val = (value[idKey] || '').trim();
+      const expectedLen = IDENTIFIER_LENGTHS[idKey];
+      if (val && val.length !== expectedLen) {
+        setSection('Business & Compliance');
+        toast.error(`${idKey} must be exactly ${expectedLen} characters (currently ${val.length}).`);
+        return;
+      }
+    }
     if (form.current?.reportValidity()) save('published');
   }
   const branding = <SettingsPanel title="Logo & Branding" icon={ImageIcon}>
@@ -319,23 +412,30 @@ export function OrganizationSettingsScreen() {
       <BrandAsset banner value={value.banner} name={value.name} onChange={next => update('banner', next)} />
     </div>
   </SettingsPanel>;
+  const visiblePreferences = isSingleTenant
+    ? preferences.filter(p => p !== 'Multi-tenant (SaaS) Mode')
+    : preferences;
   const preferencePanel = <SettingsPanel title="Organization Preferences" icon={Settings}>
-    {preferences.map(pref => <div key={pref} className="flex min-h-9 items-center justify-between gap-3 border-b pb-2 last:border-0">
+    {visiblePreferences.map(pref => <div key={pref} className="flex min-h-9 items-center justify-between gap-3 border-b pb-2 last:border-0">
       {pref}<ToggleSwitch checked={value.preferences.includes(pref)} ariaLabel={pref}
         onChange={on => update('preferences', on ? [...value.preferences, pref] : value.preferences.filter(p => p !== pref))} />
     </div>)}
   </SettingsPanel>;
-  const timezone = <SettingsField label="Time Zone" required>
-    <EditableComboSelect
-      value={value.timezone}
-      options={TIMEZONE_OPTIONS}
-      onChange={next => update('timezone', next)}
-      placeholder="Type or select time zone"
-    />
+  const timezone = <SettingsField label="Time Zone">
+    <Input className="h-9 bg-muted/50 text-xs" value={value.timezone} readOnly disabled />
+    <p className="mt-0.5 text-[10px] text-muted-foreground">
+      It is edited in{' '}
+      <Link href="/general-settings" className="font-medium text-[#6222cc] underline">
+        General Settings
+      </Link>.
+    </p>
+  </SettingsField>;
+  const tenantUrlField = <SettingsField label="Tenant URL">
+    <Input className="h-9 bg-muted/50 text-xs" value={tenantUrl || '—'} readOnly disabled />
   </SettingsField>;
 
   return <div className="space-y-5 pb-8">
-    <SettingsMasterHeader breadcrumbs={['Organization Settings']} icon={Building2} title="Organization Settings"
+    <SettingsMasterHeader rootBreadcrumb="Platform Configuration" breadcrumbs={fromOverview ? ['Platform Overview', 'Organization Settings'] : ['Organization Settings']} icon={Building2} title="Organization Settings"
       subtitle="Manage your organization profile, branding, business details, regional and operational preferences." />
     <nav aria-label="Organization settings sections" className="flex gap-1 overflow-x-auto pb-1">
       {sections.map(({ title, icon: Icon }) => <button type="button" key={title} aria-pressed={title === section} className={tabStyle(title === section)} onClick={() => setSection(title)}>
@@ -351,6 +451,7 @@ export function OrganizationSettingsScreen() {
           {selectField('industry', 'Industry', ['IT / Software Services', 'Manufacturing', 'Financial Services', 'Retail', 'Other'])}
           {textField('website', 'Website')}{textField('email', 'Official Email', { type: 'email' })}{textField('phone', 'Phone', { type: 'tel' })}
           {timezone}
+          {tenantUrlField}
         </SettingsPanel>
         <div className="min-w-0 space-y-4">
           {branding}
@@ -367,8 +468,20 @@ export function OrganizationSettingsScreen() {
         </div>
       </div>}
       {section === 'Business & Compliance' && <SettingsPanel title={section} icon={FileText} className="max-w-2xl">{identifiers.map(key => textField(key, key))}</SettingsPanel>}
-      {section === 'Regional Settings' && <SettingsPanel title={section} icon={Globe} className="max-w-2xl">{timezone}
-        {selectField('currency', 'Currency', ['INR', 'USD', 'GBP', 'EUR'])}{selectField('language', 'Language', ['English', 'Hindi', 'Tamil'])}
+      {section === 'Regional Settings' && <SettingsPanel title={section} icon={Globe} className="max-w-2xl">
+        <p className="text-xs text-muted-foreground">
+          Regional defaults are view-only here. Edit them in{' '}
+          <Link href="/general-settings" className="font-semibold text-[#6222cc] underline">
+            General Settings
+          </Link>.
+        </p>
+        {timezone}
+        <SettingsField label="Currency">
+          <Input className="h-9 bg-muted/50 text-xs" value={value.currency} readOnly disabled />
+        </SettingsField>
+        <SettingsField label="Language">
+          <Input className="h-9 bg-muted/50 text-xs" value={value.language} readOnly disabled />
+        </SettingsField>
       </SettingsPanel>}
       {section === 'Operational Settings' && <div className="max-w-2xl">{preferencePanel}</div>}
       {section === 'Branding & Theme' && <div className="max-w-2xl">{branding}</div>}

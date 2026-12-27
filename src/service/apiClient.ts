@@ -33,9 +33,13 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
     }
   }
 
-  const dbName = (typeof window !== 'undefined' && localStorage.getItem('DBName')) || 'crmuseradmin1';
+  const dbName =
+    headers.get('db') ||
+    headers.get('Db') ||
+    (typeof window !== 'undefined' && localStorage.getItem('DBName')) ||
+    'crmuseradmin1';
+  headers.delete('Db');
   headers.set('db', dbName);
-  headers.set('Db', dbName);
   headers.set('Accept', 'application/json');
 
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint.slice(1) : endpoint;

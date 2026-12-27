@@ -15,6 +15,24 @@ async function fetchRootApi<T = any>(path: string, options: RequestInit = {}): P
   try { return JSON.parse(text); } catch { return text as unknown as T; }
 }
 
+async function fetchTenantApi<T = any>(tenantSlug: string, path: string, options: RequestInit = {}): Promise<T> {
+  const host = (process.env.NEXT_PUBLIC_TENANT_API_URL || '').replace(/\/$/, '') || normalizeApiUrl();
+  const headers = new Headers(options.headers || {});
+  headers.delete('Authorization');
+  if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json');
+  }
+  headers.set('db', tenantSlug);
+  headers.set('Accept', 'application/json');
+  const res = await fetch(`${host}/${tenantSlug}/${path.replace(/^\/+/, '')}`, { ...options, headers });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(errText || `Tenant API error (${res.status})`);
+  }
+  const text = await res.text();
+  try { return JSON.parse(text); } catch { return text as unknown as T; }
+}
+
 /**
  * Unified API client for all 10 Platform Configuration screens.
  * Uses fetchFromApi('superadmin/<Endpoint>/') which automatically prepends
@@ -142,8 +160,13 @@ export const platformConfigApi = {
   },
   createFeatureConfiguration: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/FeatureConfigurationCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
-  saveFeatureConfiguration: (payload: Record<string, any>) =>
-    fetchFromApi('superadmin/FeatureConfigurationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  saveFeatureConfiguration: async (payload: Record<string, any>) => {
+    try {
+      return await fetchFromApi('superadmin/FeatureConfigurationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) });
+    } catch {
+      return await fetchFromApi('superadmin/FeatureConfigurationCRUD/', { method: 'POST', body: JSON.stringify(payload) });
+    }
+  },
   deleteFeatureConfiguration: (id: number | string) =>
     fetchFromApi(`superadmin/FeatureConfigurationCRUD/?id=${id}`, { method: 'DELETE' }),
   getProductFeatures: (params?: { Product_Id?: number | string; Module_Id?: number | string }) => {
@@ -187,19 +210,105 @@ export const platformConfigApi = {
   actionSecurityAlert: (id: number | string, action: 'investigate' | 'review' | 'resolve' | 'reopen') =>
     fetchFromApi('superadmin/SecurityEventAlertAction/', { method: 'POST', body: JSON.stringify({ id, action }) }),
 
-  // 11. General Settings
+  // 11. General Settings (Global + Tenant-Specific Inheritance)
   getGeneralSetting: (tenantId?: number | string) =>
     fetchFromApi(`superadmin/GeneralSettingCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
   saveGeneralSetting: (payload: Record<string, any>) =>
     fetchFromApi('superadmin/GeneralSettingCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getGlobalGeneralSettings: () =>
+    fetchFromApi('superadmin/GeneralSettingsCRUD/').catch(() => null),
+  saveGlobalGeneralSettings: (payload: Record<string, any>, isCreate = false) =>
+    fetchFromApi('superadmin/GeneralSettingsCRUD/', {
+      method: isCreate ? 'POST' : 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  getEffectiveTenantGeneralSettings: (tenant: string) =>
+    fetchFromApi(`superadmin/TenantGeneralSettingsEffective/?tenant=${encodeURIComponent(tenant)}`),
+  saveTenantGeneralSettings: (payload: Record<string, any>, isCreate = false) =>
+    fetchFromApi('superadmin/TenantGeneralSettingsCRUD/', {
+      method: isCreate ? 'POST' : 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  resetTenantGeneralSettings: (tenant: string, id?: number | null) =>
+    fetchFromApi(
+      `superadmin/TenantGeneralSettingsCRUD/?tenant=${encodeURIComponent(tenant)}${id ? `&id=${id}` : ''}`,
+      { method: 'DELETE' }
+    ),
 
   // 11b. Organization Settings (existing CRMorganizationCRUD -> Userorganizationmaster)
-  getOrganizationSetting: (tenantId?: number | string) =>
-    fetchFromApi(`useradmin/CRMorganizationCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
-  saveOrganizationSetting: (payload: Record<string, any>) =>
-    fetchFromApi('useradmin/CRMorganizationCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  getOrganizationSetting: (tenantId?: number | string, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/CRMorganizationCRUD/?id=1').catch(() => null)
+      : fetchFromApi(`useradmin/CRMorganizationCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  saveOrganizationSetting: (payload: Record<string, any>, dbName?: string) => {
+    if (dbName) {
+      const hasId = Boolean(payload.id && Number(payload.id) > 0);
+      const rawLogo = String(payload.Logo_Data || '');
+      const base64Match = rawLogo.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+      const phoneVal = String(payload.Phone || '').trim();
+      const addrVal = String(payload.Registered_Address || '').trim();
+      const tenantPayload: Record<string, any> = {
+        ...(hasId ? { id: Number(payload.id) } : {}),
+        Organization_Name: payload.Organization_Name || '',
+        Organization_Mail: payload.Organization_Mail || '',
+        Organization_GST: payload.Organization_GST || '',
+        ...(phoneVal
+          ? {
+              Organization_Contact_Number: {
+                Org_Contact_NO_1: phoneVal,
+                Org_Contact_NO_2: '',
+                Org_Contact_NO_3: '',
+              },
+            }
+          : {}),
+        Website: payload.Website || '',
+        Time_Zone: payload.Time_Zone || 'Asia/Kolkata',
+        Currencies: payload.Currencies || 'INR',
+        Language: payload.Language || 'English',
+        ...(base64Match
+          ? {
+              Organization_Logo: base64Match[2],
+              OrganizationLogo_Name: `org-logo.${base64Match[1] === 'svg+xml' ? 'svg' : base64Match[1]}`,
+            }
+          : {}),
+        ...(hasId
+          ? payload.Organization_Address_Id && addrVal
+            ? {
+                Organization_Address: {
+                  id: Number(payload.Organization_Address_Id),
+                  Building_Street: addrVal,
+                },
+              }
+            : {}
+          : {
+              Address_Id: {
+                Building_Street: addrVal,
+                Building_City: '',
+                Building_State: '',
+                Building_Country: 'India',
+                Zip_Code: '',
+              },
+              Businesshours_Id: {
+                Timezone: payload.Time_Zone || 'Asia/Kolkata',
+              },
+              Calendar_Id: {
+                Fiscal_Year: 'April - March',
+              },
+            }),
+      };
+      return fetchTenantApi(dbName, 'useradmin/CRMorganizationCRUD/', {
+        method: hasId ? 'PUT' : 'POST',
+        body: JSON.stringify(tenantPayload),
+      });
+    }
+    return fetchFromApi('useradmin/CRMorganizationCRUD/', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
 
   // 12. Module Configuration
+  getProductMasters: () => fetchFromApi('superadmin/ProductMasterCRUD/'),
   getModuleMasters: async (params?: { Product_Id?: number | string; product?: string }) => {
     const qs = new URLSearchParams();
     if (params?.Product_Id !== undefined && params.Product_Id !== '') qs.set('Product_Id', String(params.Product_Id));
@@ -246,23 +355,85 @@ export const platformConfigApi = {
   deleteSubscriptionPlan: (id: number | string) =>
     fetchFromApi(`superadmin/planCRUD/?id=${id}`, { method: 'DELETE' }),
 
-  // 14. User Access & Setup (Users & Roles)
-  getUsersList: (tenantId?: number | string) =>
-    fetchFromApi(`useradmin/UsersList/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
-  createUser: (payload: Record<string, any>) =>
-    fetchFromApi('useradmin/UserCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
-  updateUser: (payload: Record<string, any>) =>
-    fetchFromApi('useradmin/UserCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
-  deleteUser: (id: number | string) =>
-    fetchFromApi(`useradmin/UserCRUD/?id=${id}`, { method: 'DELETE' }),
-  getRolesMaster: (tenantId?: number | string) =>
-    fetchFromApi(`auth/RoleMasterWithoutPagination/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
-  createRoleMaster: (payload: Record<string, any>) =>
-    fetchFromApi('auth/RoleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
-  updateRoleMaster: (payload: Record<string, any>) =>
-    fetchFromApi('auth/RoleMasterCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
-  deleteRoleMaster: (id: number | string) =>
-    fetchFromApi(`auth/RoleMasterCRUD/?id=${id}`, { method: 'DELETE' }),
+  // 14. User Access & Setup (Users & Roles — routed to Tenant Backend when dbName provided)
+  getUsersList: (tenantId?: number | string, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/UsersList/')
+      : fetchFromApi(`useradmin/UsersList/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  createUser: (payload: Record<string, any>, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/UserCRUD/', { method: 'POST', body: JSON.stringify(payload) })
+      : fetchFromApi('useradmin/UserCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateUser: (payload: Record<string, any>, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/UserCRUD/', { method: 'PATCH', body: JSON.stringify(payload) })
+      : fetchFromApi('useradmin/UserCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteUser: (id: number | string, dbName?: string, username?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, `useradmin/UserCRUD/?id=${id}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ id: Number(id) || id, ...(username ? { username } : {}) }),
+        })
+      : fetchFromApi(`useradmin/UserCRUD/?id=${id}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ id: Number(id) || id, ...(username ? { username } : {}) }),
+        }),
+  sendUserPasswordReset: (
+    payload: { id?: number | string; username?: string; email?: string; tenantSlug?: string },
+    dbName?: string
+  ) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/SendPasswordReset/', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+      : fetchFromApi('useradmin/SendPasswordReset/', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }),
+  getRolesMaster: (tenantId?: number | string, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/Userrolelist/')
+      : fetchFromApi(`auth/RoleMasterWithoutPagination/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  getTenantPermissions: (dbName: string) =>
+    fetchTenantApi(dbName, 'useradmin/PermissionList/'),
+  getTenantFormPermissions: (dbName: string) =>
+    fetchTenantApi(dbName, 'useradmin/Formpermisionlist/'),
+  createRoleMaster: (payload: Record<string, any>, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/Userrole/', {
+          method: 'POST',
+          body: JSON.stringify({
+            Organization_Id: payload.Organization_Id || 1,
+            Rolename: payload.Rolename || payload.Role_Name,
+            Description: payload.Description ?? payload.Role_Description ?? '',
+            Created_By: null,
+            Updated_By: null,
+            ...(Array.isArray(payload.ModulePermissions) ? { ModulePermissions: payload.ModulePermissions } : {}),
+            ...(Array.isArray(payload.FormPermissions) ? { FormPermissions: payload.FormPermissions } : {}),
+            ...(Array.isArray(payload.Permission) ? { Permission: payload.Permission } : {}),
+          }),
+        })
+      : fetchFromApi('auth/RoleMasterCRUD/', { method: 'POST', body: JSON.stringify(payload) }),
+  updateRoleMaster: (payload: Record<string, any>, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/Userrole/', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            id: Number(payload.id),
+            Organization_Id: payload.Organization_Id || 1,
+            Rolename: payload.Rolename || payload.Role_Name,
+            Description: payload.Description ?? payload.Role_Description ?? '',
+            ...(Array.isArray(payload.ModulePermissions) ? { ModulePermissions: payload.ModulePermissions } : {}),
+            ...(Array.isArray(payload.FormPermissions) ? { FormPermissions: payload.FormPermissions } : {}),
+            ...(Array.isArray(payload.Permission) ? { Permission: payload.Permission } : {}),
+          }),
+        })
+      : fetchFromApi('auth/RoleMasterCRUD/', { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteRoleMaster: (id: number | string, dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, `useradmin/Userrole/?id=${id}`, { method: 'DELETE', body: JSON.stringify({ id: Number(id) || id }) })
+      : fetchFromApi(`auth/RoleMasterCRUD/?id=${id}`, { method: 'DELETE', body: JSON.stringify({ id: Number(id) || id }) }),
 
   // 15. Data & Retention
   getRetentionSettings: () => fetchFromApi('tenant-management/retention-settings/'),

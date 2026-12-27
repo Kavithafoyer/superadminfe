@@ -14,6 +14,8 @@ import {
   Pencil,
   KeyRound,
   Trash2,
+  PauseCircle,
+  PlayCircle,
   UserPlus,
   Settings,
   Check,
@@ -31,7 +33,10 @@ import { Badge } from '@/components/ui/badge';
 import { ToggleSwitch } from '@/components/branding-ui/sharedControls';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
 import {
+  type AccessProfileItem,
   type PlatformUserItem,
+  type SetupRoleItem,
+  type UserOnboardingDefaults,
 } from './types';
 
 export function UsersTab({
@@ -39,27 +44,38 @@ export function UsersTab({
   setUsers,
   rolesCount,
   profilesCount,
+  roles = [],
+  profiles = [],
   roleOptions = [],
   profileOptions = [],
-  tenantOptions = [],
-  tenantMap = {},
+  branchOptions = [],
+  onboardingDefaults,
+  onGoRoles,
   selectedTenant = '',
   selectedTenantId = null,
+  selectedTenantDb = undefined,
   defaultOrgId = 1,
-  moduleOptions = [],
+  onAssignUserProfile,
 }: {
   users: PlatformUserItem[];
   setUsers: React.Dispatch<React.SetStateAction<PlatformUserItem[]>>;
   rolesCount: number;
   profilesCount: number;
+  roles?: SetupRoleItem[];
+  profiles?: AccessProfileItem[];
   roleOptions?: string[];
   profileOptions?: string[];
+  branchOptions?: string[];
+  onboardingDefaults?: UserOnboardingDefaults;
+  onGoRoles?: () => void;
   tenantOptions?: string[];
   tenantMap?: Record<string, number | null>;
   selectedTenant?: string;
   selectedTenantId?: number | null;
+  selectedTenantDb?: string;
   defaultOrgId?: number;
   moduleOptions?: string[];
+  onAssignUserProfile?: (username: string, profileName: string) => Promise<void>;
 }) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('All Roles');
@@ -70,15 +86,58 @@ export function UsersTab({
   // Create / Edit User form
   const [editingId, setEditingId] = useState<string | null>(null);
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [role, setRole] = useState('');
   const [accessProfile, setAccessProfile] = useState('');
+  const [branch, setBranch] = useState('');
   const [tenant, setTenant] = useState('');
   const [modules, setModules] = useState<string[]>([]);
+
+  const effectiveRoleName = role || onboardingDefaults?.defaultRole || roleOptions[0] || '';
+  const selectedRoleObj = useMemo(
+    () => roles.find((r) => r.name.toLowerCase() === effectiveRoleName.toLowerCase()),
+    [roles, effectiveRoleName]
+  );
+  const filteredProfileOptions = useMemo(() => {
+    if (!effectiveRoleName) return [];
+    const linked = profiles
+      .filter((p) => (p.roleName || '').trim().toLowerCase() === effectiveRoleName.toLowerCase())
+      .map((p) => p.name);
+    return Array.from(new Set(linked));
+  }, [profiles, effectiveRoleName]);
+  const roleModulePreview = useMemo(() => {
+    if (!selectedRoleObj) return [];
+    const actions = selectedRoleObj.actionRows[0]?.actions;
+    const actionLabels = actions
+      ? [
+          actions.view && 'View',
+          actions.create && 'Create',
+          actions.edit && 'Edit',
+          actions.delete && 'Delete',
+          actions.approve && 'Approve',
+          actions.export && 'Export',
+        ].filter(Boolean) as string[]
+      : [];
+    const summary = actionLabels.length > 0 ? actionLabels.join(', ') : 'View';
+    if (selectedRoleObj.modulePerms.length > 0) {
+      return selectedRoleObj.modulePerms
+        .filter((m) => m.enabled)
+        .map((m) => ({ module: m.module, summary: m.accessLevel === 'View' ? 'View' : summary }));
+    }
+    if (selectedRoleObj.savedModulePerms && selectedRoleObj.savedModulePerms.length > 0) {
+      return selectedRoleObj.savedModulePerms.map((m) => ({
+        module: m.name,
+        summary: m.accessLevel === 'View' ? 'View' : summary,
+      }));
+    }
+    return [];
+  }, [selectedRoleObj]);
   const [isActive, setIsActive] = useState(true);
   const [forcePasswordChange, setForcePasswordChange] = useState(true);
   const [setPasswordManually, setSetPasswordManually] = useState(false);
+  const [manualPassword, setManualPassword] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -107,14 +166,17 @@ export function UsersTab({
   const resetForm = () => {
     setEditingId(null);
     setFullName('');
+    setUsername('');
     setEmail('');
     setMobile('');
-    setRole('Manager');
-    setAccessProfile('CRM Ops');
-    setModules(['Education', 'CRM (Generic)']);
+    setRole('');
+    setAccessProfile('');
+    setBranch('');
+    setModules([]);
     setIsActive(true);
     setForcePasswordChange(true);
     setSetPasswordManually(false);
+    setManualPassword('');
   };
 
   const handleSubmitUser = async (e: React.FormEvent) => {
@@ -134,6 +196,21 @@ export function UsersTab({
     const lastName = parts.slice(1).join(' ') || '';
 
     const resolvedOrgId = defaultOrgId || 1;
+    const effectiveUsername = username.trim() || email.trim().split('@')[0];
+    const effectiveRole = role || onboardingDefaults?.defaultRole || roleOptions[0] || '';
+    if (!effectiveRole) {
+      toast.error('First create a role in Roles & Access');
+      return;
+    }
+    const effectiveProfile =
+      accessProfile && filteredProfileOptions.includes(accessProfile)
+        ? accessProfile
+        : filteredProfileOptions[0] || '';
+    const effectiveBranch = branch || onboardingDefaults?.defaultBranch || branchOptions[0] || '';
+    if (!effectiveBranch) {
+      toast.error('Branch is required');
+      return;
+    }
 
     try {
       if (editingId && /^\d+$/.test(String(editingId))) {
@@ -141,26 +218,41 @@ export function UsersTab({
           id: Number(editingId),
           Organization_Id: resolvedOrgId,
           ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
+          username: effectiveUsername,
           First_Name: firstName,
           Last_Name: lastName,
+          first_name: firstName,
+          last_name: lastName,
           Full_Name: fullName.trim(),
           email: email.trim(),
           Mobile_Number: mobile.trim(),
-          Role_Name: role || undefined,
-          Access_Profile: accessProfile || undefined,
+          PhoneNo: mobile.trim(),
+          Role_Name: effectiveRole || undefined,
+          Roll_Name: effectiveRole || undefined,
+          Designation: effectiveRole || undefined,
+          UserType: 'User',
+          Access_Profile: effectiveProfile || undefined,
+          City: effectiveBranch || undefined,
+          Branch: effectiveBranch || undefined,
+          ...(setPasswordManually && manualPassword.trim() ? { password: manualPassword.trim() } : {}),
           is_active: isActive,
-        });
+        }, selectedTenantDb);
+        if (onAssignUserProfile && effectiveUsername && effectiveProfile) {
+          await onAssignUserProfile(effectiveUsername, effectiveProfile).catch(() => null);
+        }
         setUsers((prev) =>
           prev.map((u) =>
             u.id === editingId
               ? {
                   ...u,
+                  username: effectiveUsername,
                   name: fullName.trim(),
                   initials: initials || u.initials,
                   email: email.trim(),
                   mobile: mobile.trim(),
-                  role,
-                  accessProfile,
+                  role: effectiveRole,
+                  accessProfile: effectiveProfile,
+                  branch: effectiveBranch,
                   tenant,
                   modules,
                   status: isActive ? 'Active' : 'Inactive',
@@ -172,11 +264,12 @@ export function UsersTab({
         toast.success(`Updated user "${fullName.trim()}" in database`);
       } else {
         const todayIso = new Date().toISOString().slice(0, 10);
+        const createdUsername = effectiveUsername || email.trim().split('@')[0] + '_' + Date.now().toString().slice(-3);
         const created = await platformConfigApi.createUser({
           Organization_Id: resolvedOrgId,
           ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
-          username: email.trim().split('@')[0] + '_' + Date.now().toString().slice(-3),
-          password: `Pegatto@${Date.now().toString().slice(-4)}`,
+          username: createdUsername,
+          password: setPasswordManually && manualPassword.trim() ? manualPassword.trim() : `Temp@${Date.now().toString().slice(-4)}`,
           User_Photo: '',
           User_Photo_Name: '',
           User_PwdUpdatedate: todayIso,
@@ -184,21 +277,34 @@ export function UsersTab({
           Updated_Date: todayIso,
           First_Name: firstName,
           Last_Name: lastName,
+          first_name: firstName,
+          last_name: lastName,
           Full_Name: fullName.trim(),
           email: email.trim(),
           Mobile_Number: mobile.trim(),
-          Role_Name: role || undefined,
-          Access_Profile: accessProfile || undefined,
+          PhoneNo: mobile.trim(),
+          Role_Name: effectiveRole || undefined,
+          Roll_Name: effectiveRole || undefined,
+          Designation: effectiveRole || undefined,
+          UserType: 'User',
+          Access_Profile: effectiveProfile || undefined,
+          City: effectiveBranch || undefined,
+          Branch: effectiveBranch || undefined,
           is_active: isActive,
-        });
+        }, selectedTenantDb);
+        if (onAssignUserProfile && createdUsername && effectiveProfile) {
+          await onAssignUserProfile(createdUsername, effectiveProfile).catch(() => null);
+        }
         const newUser: PlatformUserItem = {
           id: String(created?.id ?? created?.data?.id ?? `u-${Date.now()}`),
+          username: created?.username || createdUsername,
           initials: initials || 'US',
           name: fullName.trim(),
           email: email.trim(),
           mobile: mobile.trim(),
-          role,
-          accessProfile,
+          role: effectiveRole,
+          accessProfile: effectiveProfile,
+          branch: effectiveBranch,
           tenant,
           status: isActive ? 'Active' : 'Inactive',
           lastLogin: 'Just added',
@@ -287,6 +393,7 @@ export function UsersTab({
             </div>
 
             <div className="flex items-center gap-2">
+              {/* Hidden Import Users button
               <Button
                 type="button"
                 variant="outline"
@@ -297,6 +404,7 @@ export function UsersTab({
                 <Upload className="h-3.5 w-3.5" />
                 Import Users
               </Button>
+              */}
               <Button
                 type="button"
                 variant="outline"
@@ -359,36 +467,40 @@ export function UsersTab({
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-border text-muted-foreground text-[11px]">
-                  <th className="py-2 text-left font-semibold">#</th>
-                  <th className="py-2 text-left font-semibold">User Name</th>
-                  <th className="py-2 text-left font-semibold">Email</th>
+                  <th className="py-2 text-left font-semibold">User</th>
                   <th className="py-2 text-left font-semibold">Role</th>
                   <th className="py-2 text-left font-semibold">Access Profile</th>
+                  <th className="py-2 text-left font-semibold">Branch</th>
                   <th className="py-2 text-center font-semibold">Status</th>
                   <th className="py-2 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {paginated.map((u, idx) => (
+                {paginated.map((u) => (
                   <tr key={u.id} className="hover:bg-muted/30">
-                    <td className="py-2.5 text-muted-foreground">
-                      {(safePage - 1) * rowsPerPage + idx + 1}
+                    <td className="py-2.5 whitespace-nowrap">
+                      <div className="font-semibold text-foreground">{u.name}</div>
+                      <div className="text-[11px] text-muted-foreground">{u.email}</div>
                     </td>
-                    <td className="py-2.5 font-semibold text-foreground whitespace-nowrap">
-                      <span className="inline-flex items-center gap-2">
-                        <span className="h-6 w-6 rounded-full bg-[#6222cc]/10 text-[#6222cc] text-[10px] font-bold flex items-center justify-center">
-                          {u.initials}
-                        </span>
-                        {u.name}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-muted-foreground">{u.email}</td>
                     <td className="py-2.5">
                       <Badge variant="secondary" className="text-[10px]">
                         {u.role}
                       </Badge>
                     </td>
-                    <td className="py-2.5 text-foreground">{u.accessProfile}</td>
+                    <td className="py-2.5">
+                      {u.accessProfile ? (
+                        <span className="text-foreground">{u.accessProfile}</span>
+                      ) : (
+                        <span className="text-rose-600 font-medium">Not assigned</span>
+                      )}
+                    </td>
+                    <td className="py-2.5">
+                      {u.branch ? (
+                        <span className="text-foreground">{u.branch}</span>
+                      ) : (
+                        <span className="text-rose-600 font-medium">Not assigned</span>
+                      )}
+                    </td>
                     <td className="py-2.5 text-center">
                       <Badge
                         variant="ghost"
@@ -403,30 +515,104 @@ export function UsersTab({
                       </Badge>
                     </td>
                     <td className="py-2.5 text-right space-x-1.5 whitespace-nowrap">
-                      <Pencil
+                      <button
+                        type="button"
+                        aria-label={u.status === 'Active' ? `Deactivate ${u.name}` : `Activate ${u.name}`}
+                        title={u.status === 'Active' ? 'Deactivate user' : 'Activate user'}
+                        onClick={async () => {
+                          const nextActive = u.status !== 'Active';
+                          const nextStatus: 'Active' | 'Inactive' = nextActive ? 'Active' : 'Inactive';
+                          try {
+                            if (/^\d+$/.test(String(u.id))) {
+                              await platformConfigApi.updateUser(
+                                {
+                                  id: Number(u.id),
+                                  username: u.username || u.name,
+                                  is_active: nextActive,
+                                },
+                                selectedTenantDb
+                              );
+                            }
+                            setUsers((prev) =>
+                              prev.map((item) =>
+                                item.id === u.id ? { ...item, status: nextStatus } : item
+                              )
+                            );
+                            toast.success(
+                              nextActive
+                                ? `Activated "${u.name}"`
+                                : `Deactivated "${u.name}" (Inactive)`
+                            );
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Failed to update user status');
+                          }
+                        }}
+                        className="inline-flex items-center cursor-pointer align-middle"
+                      >
+                        {u.status === 'Active' ? (
+                          <PauseCircle className="h-3.5 w-3.5 text-amber-600 hover:text-amber-700" />
+                        ) : (
+                          <PlayCircle className="h-3.5 w-3.5 text-emerald-600 hover:text-emerald-700" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${u.name}`}
+                        title="Edit user"
                         onClick={() => {
                           setEditingId(u.id);
                           setFullName(u.name);
+                          setUsername(u.username || '');
                           setEmail(u.email);
                           setMobile(u.mobile);
                           setRole(u.role);
                           setAccessProfile(u.accessProfile);
+                          setBranch(u.branch || '');
                           setModules(u.modules);
                           setIsActive(u.status === 'Active');
                         }}
-                        className="h-3.5 w-3.5 inline text-[#6222cc] cursor-pointer"
-                      />
-                      <KeyRound
-                        onClick={() =>
-                          toast.success(`Password reset link sent to ${u.email}`)
-                        }
-                        className="h-3.5 w-3.5 inline text-[#6222cc] cursor-pointer"
-                      />
-                      <Trash2
+                        className="inline-flex items-center cursor-pointer align-middle"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-[#6222cc]" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Reset password for ${u.name}`}
+                        title="Reset password"
+                        onClick={async () => {
+                          if (!u.email) {
+                            toast.error('User does not have an email address');
+                            return;
+                          }
+                          try {
+                            const res = await platformConfigApi.sendUserPasswordReset(
+                              {
+                                id: u.id,
+                                username: u.username || u.name,
+                                email: u.email,
+                                tenantSlug: selectedTenantDb || selectedTenant,
+                              },
+                              selectedTenantDb
+                            );
+                            toast.success(
+                              res?.Message || `Password reset email sent to ${u.email}`
+                            );
+                          } catch (err: any) {
+                            toast.error(err?.message || 'Failed to send password reset email');
+                          }
+                        }}
+                        className="inline-flex items-center cursor-pointer align-middle"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 text-[#6222cc]" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${u.name}`}
+                        title="Delete user"
                         onClick={async () => {
                           try {
                             if (/^\d+$/.test(String(u.id))) {
-                              await platformConfigApi.deleteUser(u.id);
+                              await platformConfigApi.deleteUser(u.id, selectedTenantDb, u.username || u.name);
                             }
                             setUsers((prev) => prev.filter((item) => item.id !== u.id));
                             toast.success(`Removed ${u.name} from database`);
@@ -434,8 +620,10 @@ export function UsersTab({
                             toast.error(err?.message || 'Failed to delete user');
                           }
                         }}
-                        className="h-3.5 w-3.5 inline text-muted-foreground hover:text-destructive cursor-pointer"
-                      />
+                        className="inline-flex items-center cursor-pointer align-middle"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -448,39 +636,22 @@ export function UsersTab({
               Showing {filtered.length === 0 ? 0 : (safePage - 1) * rowsPerPage + 1} –{' '}
               {Math.min(safePage * rowsPerPage, filtered.length)} of {filtered.length} users
             </span>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                disabled={safePage <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
-              <span className="font-semibold">
-                {safePage} / {totalPages}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                disabled={safePage >= totalPages}
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
-              <select
-                value={rowsPerPage}
-                onChange={(e) => {
-                  setRowsPerPage(Number(e.target.value));
-                  setPage(1);
-                }}
-                className="h-8 rounded-lg border border-input bg-background px-2 text-xs"
-              >
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-              </select>
+            <div className="flex items-center gap-1">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
+                <button
+                  key={pNum}
+                  type="button"
+                  onClick={() => setPage(pNum)}
+                  className={cn(
+                    'h-7 w-7 rounded-md text-xs font-semibold cursor-pointer border',
+                    pNum === safePage
+                      ? 'bg-[#6222cc] text-white border-[#6222cc]'
+                      : 'bg-background text-foreground border-border hover:bg-muted'
+                  )}
+                >
+                  {pNum}
+                </button>
+              ))}
             </div>
           </div>
         </section>
@@ -495,7 +666,7 @@ export function UsersTab({
                   {editingId ? 'Edit User' : 'Create User'}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Add a new user and assign role, access, and module permissions.
+                  Connect the user to a role, profile and branch.
                 </p>
               </div>
             </div>
@@ -512,21 +683,13 @@ export function UsersTab({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">
-                  Role <span className="text-destructive">*</span>
-                </Label>
-                <select
-                  value={role || roleOptions[0] || ''}
-                  onChange={(e) => setRole(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
-                >
-                  <option value="">-- Select Role --</option>
-                  {Array.from(new Set([...(role ? [role] : []), ...roleOptions])).map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                <Label className="text-xs">Username</Label>
+                <Input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="e.g. doremon"
+                  className="h-9 text-xs"
+                />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">
@@ -540,23 +703,6 @@ export function UsersTab({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">
-                  Access Profile <span className="text-destructive">*</span>
-                </Label>
-                <select
-                  value={accessProfile || profileOptions[0] || ''}
-                  onChange={(e) => setAccessProfile(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
-                >
-                  <option value="">-- Select Access Profile --</option>
-                  {Array.from(new Set([...(accessProfile ? [accessProfile] : []), ...profileOptions])).map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
                 <Label className="text-xs">Mobile Number</Label>
                 <Input
                   value={mobile}
@@ -565,7 +711,87 @@ export function UsersTab({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Tenant Scope</Label>
+                <Label className="text-xs">
+                  Role <span className="text-destructive">*</span>
+                </Label>
+                {roles.length === 0 ? (
+                  <div className="flex h-9 items-center justify-between rounded-lg border border-amber-300 bg-amber-50/70 px-2.5 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                    <span>First create a role</span>
+                    <button
+                      type="button"
+                      onClick={onGoRoles}
+                      className="font-semibold text-[#6222cc] underline hover:text-[#521bb0]"
+                    >
+                      Roles &amp; Access
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={effectiveRoleName}
+                    onChange={(e) => {
+                      const nextRole = e.target.value;
+                      setRole(nextRole);
+                      const validForRole = profiles
+                        .filter((p) => (p.roleName || '').trim().toLowerCase() === nextRole.toLowerCase())
+                        .map((p) => p.name);
+                      if (!validForRole.includes(accessProfile)) {
+                        setAccessProfile(validForRole[0] || '');
+                      }
+                    }}
+                    className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                  >
+                    {roleOptions.map((rOpt) => (
+                      <option key={rOpt} value={rOpt}>
+                        {rOpt}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">
+                  Access Profile <span className="text-destructive">*</span>
+                </Label>
+                <select
+                  value={
+                    filteredProfileOptions.includes(accessProfile)
+                      ? accessProfile
+                      : filteredProfileOptions[0] || ''
+                  }
+                  onChange={(e) => setAccessProfile(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                >
+                  {filteredProfileOptions.length === 0 ? (
+                    <option value="">No access profile linked to this role</option>
+                  ) : (
+                    filteredProfileOptions.map((pOpt) => (
+                      <option key={pOpt} value={pOpt}>
+                        {pOpt}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">
+                  Branch <span className="text-destructive">*</span>
+                </Label>
+                <select
+                  required
+                  value={branch || onboardingDefaults?.defaultBranch || branchOptions[0] || ''}
+                  onChange={(e) => setBranch(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                >
+                  <option value="">Select branch...</option>
+                  {Array.from(new Set([...(branch ? [branch] : []), ...branchOptions])).map((bOpt) => (
+                    <option key={bOpt} value={bOpt}>
+                      {bOpt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Tenant</Label>
                 <div className="flex h-9 w-full items-center rounded-lg border border-input bg-muted/40 px-2.5 text-xs font-medium text-muted-foreground">
                   {selectedTenant || 'All Tenants (Global Default)'}
                 </div>
@@ -573,28 +799,26 @@ export function UsersTab({
             </div>
 
             <div className="space-y-2 pt-1">
-              <p className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
-                Module Access
+              <p className="text-xs font-semibold text-foreground">
+                Module Access{' '}
+                <span className="font-normal text-muted-foreground">
+                  (from the role, view only)
+                </span>
               </p>
-              <div className="grid grid-cols-3 gap-2 text-xs">
-                {moduleOptions.length === 0 ? (
-                  <p className="col-span-3 text-[11px] text-muted-foreground">
-                    Loading modules from database...
+              <div className="rounded-lg border border-border divide-y divide-border/60 text-xs">
+                {roleModulePreview.length === 0 ? (
+                  <p className="p-2.5 text-[11px] text-muted-foreground">
+                    No modules enabled for this role.
                   </p>
                 ) : (
-                  moduleOptions.map((m) => (
-                    <label key={m} className="flex items-center gap-1.5 cursor-pointer">
-                      <Checkbox
-                        checked={modules.includes(m)}
-                        onCheckedChange={(c) =>
-                          setModules((prev) =>
-                            c ? [...prev, m] : prev.filter((x) => x !== m)
-                          )
-                        }
-                      />
-                      <span className="truncate">{m}</span>
-                    </label>
+                  roleModulePreview.map((item) => (
+                    <div
+                      key={item.module}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <span className="font-semibold text-foreground">{item.module}</span>
+                      <span className="text-[11px] text-muted-foreground">{item.summary}</span>
+                    </div>
                   ))
                 )}
               </div>
@@ -623,6 +847,18 @@ export function UsersTab({
                   onCheckedChange={setSetPasswordManually}
                 />
               </div>
+              {setPasswordManually && (
+                <div className="space-y-1 pt-1">
+                  <Label className="text-xs">Password</Label>
+                  <Input
+                    type="password"
+                    value={manualPassword}
+                    onChange={(e) => setManualPassword(e.target.value)}
+                    placeholder="Enter user password"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
