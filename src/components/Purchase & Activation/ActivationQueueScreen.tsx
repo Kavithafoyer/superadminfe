@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -466,7 +467,7 @@ export function ActivationQueueScreen() {
             <Layers className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Requests</p>
+            <p data-customer-tip="Number of activation requests" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Requests</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {Number(kpiData?.total_requests ?? 0).toLocaleString('en-IN')}
             </p>
@@ -478,7 +479,7 @@ export function ActivationQueueScreen() {
             <Clock className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending Review</p>
+            <p data-customer-tip="Activation requests awaiting a decision" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending Review</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {Number(kpiData?.pending_review_count ?? 0).toLocaleString('en-IN')}
             </p>
@@ -490,7 +491,7 @@ export function ActivationQueueScreen() {
             <Check className="h-6 w-6 stroke-[3]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Approved (Today)</p>
+            <p data-customer-tip="Activation requests approved today" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Approved (Today)</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {Number(kpiData?.approved_today_count ?? 0).toLocaleString('en-IN')}
             </p>
@@ -502,7 +503,7 @@ export function ActivationQueueScreen() {
             <XCircle className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Rejected</p>
+            <p data-customer-tip="Requests that were declined" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Rejected</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {Number(kpiData?.rejected_count ?? 0).toLocaleString('en-IN')}
             </p>
@@ -514,7 +515,7 @@ export function ActivationQueueScreen() {
             <Zap className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg. Processing Time</p>
+            <p data-customer-tip="Average time taken to process an activation request" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Avg. Processing Time</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {kpiData?.avg_processing_time_label || '0 mins'}
             </p>
@@ -563,7 +564,7 @@ export function ActivationQueueScreen() {
       <div className="flex flex-wrap items-end gap-3 text-xs">
         <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
-          <select
+          <CustomerSelect
             value={productFilter}
             onChange={(e) => {
               setProductFilter(e.target.value);
@@ -577,12 +578,12 @@ export function ActivationQueueScreen() {
                 {p.Product_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[120px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Request Type</span>
-          <select
+          <CustomerSelect
             value={typeFilter}
             onChange={(e) => {
               setTypeFilter(e.target.value);
@@ -595,12 +596,12 @@ export function ActivationQueueScreen() {
             <option value="Add-on">Add-on</option>
             <option value="Upgrade">Upgrade</option>
             <option value="Renewal">Renewal</option>
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[140px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Customer / Tenant</span>
-          <select
+          <CustomerSelect
             value={tenantFilter}
             onChange={(e) => {
               setTenantFilter(e.target.value);
@@ -614,12 +615,12 @@ export function ActivationQueueScreen() {
                 {c.Organization_Name || c.Contact_Name || c.Account_Id}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[125px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
-          <select
+          <CustomerSelect
             value={planFilter}
             onChange={(e) => {
               setPlanFilter(e.target.value);
@@ -633,7 +634,7 @@ export function ActivationQueueScreen() {
                 {pl.Plan_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[135px]">
@@ -893,12 +894,12 @@ export function ActivationQueueScreen() {
                                 setEditing(null);
                                 setIsCreateOpen(false);
                               }}
-                              title="View Details"
+                              aria-label="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <Eye className="h-4 w-4" />
                             </button>
-                            <button
+                            <button aria-label="More actions"
                               type="button"
                               onClick={(e) => {
                                 const rect = e.currentTarget.getBoundingClientRect();
@@ -985,7 +986,7 @@ export function ActivationQueueScreen() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select
+                <CustomerSelect
                   value={rowsPerPage}
                   onChange={(e) => {
                     setRowsPerPage(e.target.value);
@@ -996,11 +997,11 @@ export function ActivationQueueScreen() {
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
-                </select>
+                </CustomerSelect>
               </div>
 
               <div className="flex items-center gap-1">
-                <button
+                <button aria-label="First page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage(1)}
@@ -1008,7 +1009,7 @@ export function ActivationQueueScreen() {
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Previous page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -1031,7 +1032,7 @@ export function ActivationQueueScreen() {
                     {pageNum}
                   </button>
                 ))}
-                <button
+                <button aria-label="Next page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
@@ -1039,7 +1040,7 @@ export function ActivationQueueScreen() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Last page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(totalPages)}

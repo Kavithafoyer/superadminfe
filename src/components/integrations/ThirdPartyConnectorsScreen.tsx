@@ -1,12 +1,15 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   FolderKanban,
   KeyRound,
+  Linkedin,
   Loader2,
   Pencil,
   Plug,
@@ -14,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -43,6 +47,14 @@ import {
   useIntLogListQuery,
   useIntProviderWithoutPaginationQuery,
 } from '@/service/api/integrationManagementApi';
+import {
+  useGetLinkedInConfigQuery,
+  useAttachmentLimitsQuery,
+  useSaveAttachmentLimitsMutation,
+  type LinkedInMetadata,
+  useSaveLinkedInConfigMutation,
+  useTestLinkedInMutation,
+} from '@/service/api/campaignApi';
 import { HeaderTabItem, IntegrationPageHeader, StatusPill } from './IntegrationShared';
 
 type ConnectorMainTab = 'connectors' | 'sync-jobs' | 'categories' | 'configuration' | 'logs';
@@ -82,8 +94,154 @@ function extractError(err: unknown): string {
   return 'Request failed. Please try again.';
 }
 
+const linkedinFields = [
+  ['linkedin_organization_id', 'LinkedIn Organization ID'],
+  ['linkedin_member_id', 'LinkedIn Member ID'],
+  ['access_token_expires_at', 'Access Token Expiry (local time)'],
+  ['refresh_token_expires_at', 'Refresh Token Expiry (local time)'],
+  ['scopes', 'Scopes (comma-separated)'],
+] as const;
+
+function localTimestamp(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function CampaignAttachmentSettings() {
+  const { data, isError, refetch } = useAttachmentLimitsQuery();
+  const [save, { isLoading }] = useSaveAttachmentLimitsMutation();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Campaign template attachments</CardTitle>
+        <p className="text-xs text-muted-foreground">PDF, PNG and JPEG uploads for campaigns and partner recruitment. Applies when saving and sending templates.</p>
+      </CardHeader>
+      <CardContent>
+        {isError ? <Button variant="outline" onClick={() => refetch()}>Retry loading attachment limits</Button>
+          : !data ? 'Loading limits…' : (
+            <form key={data.file_mb + '/' + data.total_mb} onSubmit={async event => {
+              event.preventDefault();
+              const values = new FormData(event.currentTarget);
+              const file_mb = Number(values.get('file_mb'));
+              const total_mb = Number(values.get('total_mb'));
+              if (file_mb > total_mb) return toast.error('The file limit cannot exceed the total.');
+              try {
+                await save({ file_mb, total_mb }).unwrap();
+                toast.success('Attachment limits saved.');
+              } catch (error) {
+                toast.error(extractError(error));
+              }
+            }}>
+              <fieldset disabled={!data.can_edit || isLoading} className="flex flex-wrap items-end gap-4">
+                <label className="space-y-2 text-xs font-medium">Per file (MB)
+                  <Input type="number" name="file_mb" min={1} max={15} required defaultValue={data.file_mb} />
+                </label>
+                <label className="space-y-2 text-xs font-medium">Total per template (MB)
+                  <Input type="number" name="total_mb" min={1} max={15} required defaultValue={data.total_mb} />
+                </label>
+                {data.can_edit && <Button type="submit" size="sm">Save attachment limits</Button>}
+              </fieldset>
+              <p className="mt-2 text-xs text-muted-foreground">Use whole numbers from 1 to 15 MB. Only superusers can edit these limits.</p>
+            </form>
+          )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ThirdPartyConnectorsScreen() {
   const [activeTab, setActiveTab] = useState<ConnectorMainTab>('connectors');
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const tabParam = new URLSearchParams(window.location.search).get('tab') as ConnectorMainTab | null;
+    if (tabParam && MAIN_TABS.some((t) => t.id === tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
+  // LinkedIn Campaign API Configuration state
+  const liConfigQuery = useGetLinkedInConfigQuery(undefined, { skip: activeTab !== 'configuration' });
+  const [saveLinkedInConfig, { isLoading: savingLi }] = useSaveLinkedInConfigMutation();
+  const [testLinkedIn, { isLoading: testingLi }] = useTestLinkedInMutation();
+  const [liClientIdDraft, setLiClientId] = useState<string>();
+  const [liClientSecret, setLiClientSecret] = useState('');
+  const [liToken, setLiToken] = useState('');
+  const [liRefreshToken, setLiRefreshToken] = useState('');
+  const [liAuthorUrnDraft, setLiAuthorUrn] = useState<string>();
+  const [liAccountEmailDraft, setLiAccountEmail] = useState<string>();
+  const [showLiSecret, setShowLiSecret] = useState(false);
+  const [showLiToken, setShowLiToken] = useState(false);
+  const [liVerifyInfo, setLiVerifyInfo] = useState<{ ok: boolean; name?: string; email?: string; author_urn?: string; error?: string } | null>(null);
+
+  const saved = liConfigQuery.data;
+  const [metadata, setMetadata] = useState<Partial<LinkedInMetadata>>({});
+  const liClientId = liClientIdDraft ?? saved?.client_id ?? '';
+  const liAccountEmail = liAccountEmailDraft ?? saved?.account_email ?? '';
+  const liAuthorUrn = liAuthorUrnDraft ?? saved?.author_urn ?? '';
+  const liChanged = Boolean(
+    Object.keys(metadata).length ||
+    liClientSecret || liToken || liRefreshToken ||
+    liClientId !== (saved?.client_id ?? '') ||
+    liAccountEmail !== (saved?.account_email ?? '') ||
+    liAuthorUrn !== (saved?.author_urn ?? '')
+  );
+
+  const resetLinkedInDraft = () => {
+    setMetadata({});
+    setLiClientId(undefined);
+    setLiAccountEmail(undefined);
+    setLiAuthorUrn(undefined);
+    setLiClientSecret('');
+    setLiToken('');
+    setLiRefreshToken('');
+    setShowLiSecret(false);
+    setShowLiToken(false);
+    setLiVerifyInfo(null);
+  };
+
+  const handleSaveLinkedIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!liClientId.trim()) {
+      toast.error('Client ID is required.');
+      return;
+    }
+    try {
+      await saveLinkedInConfig({
+        ...metadata,
+        ...(metadata.scopes && { scopes: metadata.scopes.flatMap(s => s.split(/[\s,]+/)).filter(Boolean) }),
+        client_id: liClientId.trim(),
+        ...(liClientSecret.trim() ? { client_secret: liClientSecret.trim() } : {}),
+        ...(liToken.trim() ? { token: liToken.trim() } : {}),
+        ...(liRefreshToken.trim() ? { refresh_token: liRefreshToken.trim() } : {}),
+        ...(liAuthorUrnDraft !== undefined ? { author_urn: liAuthorUrn.trim() } : {}),
+        ...(liAccountEmailDraft !== undefined ? { account_email: liAccountEmail.trim() } : {}),
+      }).unwrap();
+      resetLinkedInDraft();
+      toast.success('LinkedIn configuration saved.');
+    } catch (err) {
+      toast.error(extractError(err));
+    }
+  };
+
+  const handleVerifyLinkedIn = async () => {
+    setLiVerifyInfo(null);
+    try {
+      const res = await testLinkedIn({ action: 'verify' }).unwrap();
+      if (res.status === false || res.Error) {
+        const error = res.Error || res.message || 'LinkedIn verification failed.';
+        setLiVerifyInfo({ ok: false, error });
+        toast.error(error);
+        return;
+      }
+      setLiVerifyInfo({ ok: true, name: res.name, email: res.email, author_urn: res.author_urn });
+      toast.success(`Connected: ${res.name || res.email || res.author_urn || 'LinkedIn'}`);
+    } catch (err) {
+      const msg = extractError(err);
+      setLiVerifyInfo({ ok: false, error: msg });
+      toast.error(msg);
+    }
+  };
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
@@ -335,12 +493,21 @@ export function ThirdPartyConnectorsScreen() {
         tabs={MAIN_TABS}
         activeTab={activeTab}
         onTabChange={(t) => {
+          if (activeTab === 'configuration' && t !== activeTab) resetLinkedInDraft();
           setActiveTab(t);
           setPage(1);
         }}
       />
 
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+        {activeTab !== 'configuration' && (
+          <Button variant="outline" size="sm" onClick={() => {
+            setActiveTab('configuration');
+            setPage(1);
+          }}>
+            <Linkedin className="mr-1.5 h-4 w-4" /> Configure LinkedIn
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
@@ -812,7 +979,152 @@ export function ThirdPartyConnectorsScreen() {
 
       {/* CONFIGURATION TAB */}
       {activeTab === 'configuration' && (
-        <Card>
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-sky-50 text-sky-700 flex items-center justify-center">
+                  <Linkedin className="w-4 h-4" />
+                </div>
+                <div>
+                  <CardTitle className="text-base">LinkedIn Campaign API</CardTitle>
+                  <p className="text-xs text-muted-foreground">Configure LinkedIn OAuth 2.0 credentials for campaign publishing</p>
+                </div>
+              </div>
+              <StatusPill
+                active={Boolean(liConfigQuery.data?.configured)}
+                activeLabel="Configured"
+                inactiveLabel={liConfigQuery.isError ? 'Unavailable' : liConfigQuery.isLoading ? 'Loading…' : 'Not Configured'}
+              />
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <form onSubmit={handleSaveLinkedIn} autoComplete="off">
+                {liConfigQuery.isError && (
+                  <div role="alert" className="text-sm text-red-700">
+                    Unable to load LinkedIn settings. <Button type="button" variant="outline" size="sm" onClick={() => liConfigQuery.refetch()}>Retry</Button>
+                  </div>
+                )}
+                <fieldset disabled={savingLi || testingLi || liConfigQuery.isFetching || liConfigQuery.isError} className="min-w-0 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="li-client-id" className="text-xs font-semibold">Client ID (API Key)</Label>
+                      <Input id="li-client-id" value={liClientId} onChange={(e) => setLiClientId(e.target.value)} placeholder="LinkedIn app client ID" className="h-9 text-xs font-mono" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="li-client-secret" className="text-xs font-semibold">
+                        Client Secret {liConfigQuery.data?.has_client_secret && <span className="text-emerald-600 font-normal">(saved: {liConfigQuery.data.client_secret_masked})</span>}
+                      </Label>
+                      <div className="relative">
+                        <Input
+                          id="li-client-secret"
+                          type={showLiSecret ? 'text' : 'password'}
+                          value={liClientSecret}
+                          onChange={(e) => setLiClientSecret(e.target.value)}
+                          placeholder={liConfigQuery.data?.has_client_secret ? 'Leave blank to keep existing' : 'Paste LinkedIn Client Secret'}
+                          className="h-9 text-xs font-mono pr-9"
+                        />
+                        <button type="button" onClick={() => setShowLiSecret((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                          {showLiSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="li-author-urn" className="text-xs font-semibold">Author URN (optional — auto-detected on Test)</Label>
+                      <Input id="li-author-urn" value={liAuthorUrn} onChange={(e) => setLiAuthorUrn(e.target.value)} placeholder="urn:li:person:... or urn:li:organization:..." className="h-9 text-xs font-mono" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="li-account-email" className="text-xs font-semibold">Account Email</Label>
+                      <Input id="li-account-email" type="email" value={liAccountEmail} onChange={(e) => setLiAccountEmail(e.target.value)} placeholder="admin@example.com" className="h-9 text-xs" />
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="li-access-token" className="text-xs font-semibold">
+                      Access Token {liConfigQuery.data?.has_token && <span className="text-emerald-600 font-normal">(saved: {liConfigQuery.data.token_masked} — leave blank to keep existing)</span>}
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        id="li-access-token"
+                        type={showLiToken ? 'text' : 'password'}
+                        value={liToken}
+                        onChange={(e) => setLiToken(e.target.value)}
+                        placeholder={liConfigQuery.data?.has_token ? liConfigQuery.data.token_masked : 'Paste LinkedIn Access Token'}
+                        className="h-9 text-xs font-mono pr-9"
+                      />
+                      <button type="button" onClick={() => setShowLiToken((v) => !v)} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                        {showLiToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="li-refresh-token" className="text-xs font-semibold">
+                      Refresh Token {liConfigQuery.data?.has_refresh_token && <span className="text-emerald-600 font-normal">(saved: {liConfigQuery.data.refresh_token_masked})</span>}
+                    </Label>
+                    <Input
+                      id="li-refresh-token"
+                      type="password"
+                      value={liRefreshToken}
+                      onChange={(e) => setLiRefreshToken(e.target.value)}
+                      placeholder={liConfigQuery.data?.has_refresh_token ? 'Leave blank to keep existing' : 'Paste LinkedIn Refresh Token'}
+                      className="h-9 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {linkedinFields.map(([key, label]) => {
+                      const expiry = key.endsWith('_at');
+                      const raw = key in metadata ? metadata[key] : saved?.[key];
+                      const value = Array.isArray(raw) ? raw.join(',') : raw || '';
+                      return (
+                        <div key={key} className={key === 'scopes' ? 'sm:col-span-2 space-y-1.5' : 'space-y-1.5'}>
+                          <Label htmlFor={key} className="text-xs font-semibold">{label}</Label>
+                          <Input id={key} className="h-9 text-xs" type={expiry ? 'datetime-local' : 'text'}
+                            value={expiry ? localTimestamp(value) : value}
+                            onChange={e => {
+                              const next = e.target.value;
+                              const field = expiry ? (next ? new Date(next).toISOString() : null)
+                                : key === 'scopes' ? next.split(',') : next;
+                              setMetadata(prev => ({ ...prev, [key]: field }));
+                            }} />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="rounded-md bg-muted p-3 text-xs space-y-1">
+                    <p>Last refreshed: {saved?.last_refreshed_at ? new Date(saved.last_refreshed_at).toLocaleString() : 'Never'}</p>
+                    <p>Last verified: {saved?.last_verified_at ? new Date(saved.last_verified_at).toLocaleString() : 'Never'}</p>
+                    <p>Last error: {saved?.last_error || 'None'}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button type="submit" size="sm" disabled={!liChanged} className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
+                      {savingLi ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : null}
+                      Save LinkedIn Configuration
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" disabled={liChanged || !saved?.has_token} onClick={handleVerifyLinkedIn}>
+                      {testingLi ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />}
+                      Test Connection
+                    </Button>
+                    {liChanged && <Button type="button" size="sm" variant="ghost" onClick={resetLinkedInDraft}>Cancel</Button>}
+                  </div>
+                  {liChanged && <p className="text-xs text-muted-foreground">Save changes before testing the connection.</p>}
+                </fieldset>
+              </form>
+              {!liChanged && liVerifyInfo && (
+                <div className={`rounded-lg border p-3 text-xs ${liVerifyInfo.ok ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-rose-50/70 border-rose-200 text-rose-900'}`}>
+                  {liVerifyInfo.ok ? (
+                    <span>
+                      Connected: <strong>{liVerifyInfo.name || 'LinkedIn'}</strong> ({liVerifyInfo.email || '—'}) · Author URN: <code className="font-mono">{liVerifyInfo.author_urn || '—'}</code>
+                    </span>
+                  ) : (
+                    <span>{liVerifyInfo.error}</span>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <CampaignAttachmentSettings />
+          <Card>
           <CardHeader>
             <CardTitle className="text-base">Connector Sync & Scope Configuration</CardTitle>
           </CardHeader>
@@ -885,6 +1197,7 @@ export function ThirdPartyConnectorsScreen() {
             )}
           </CardContent>
         </Card>
+        </div>
       )}
 
       {/* LOGS TAB */}

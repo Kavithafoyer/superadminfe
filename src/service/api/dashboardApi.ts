@@ -686,7 +686,16 @@ export interface CustomerUsageHealthMetric {
   pct: number;
 }
 
+interface CustomerLicense {
+  product: string | null;
+  plan: string | null;
+  seats: number;
+}
+
 export interface CustomerUsageHealthAnalyticsData {
+  linked_tenants?: number;
+  licenses?: Array<CustomerLicense & { id: number; status: string }>;
+  account_assignment?: CustomerLicense | null;
   customer_id: number;
   account_code?: string | null;
   customer_name: string;
@@ -698,7 +707,7 @@ export interface CustomerUsageHealthAnalyticsData {
     key_modules_used: CustomerUsageHealthMetric;
   };
   customer_health: {
-    score: number;
+    score: number | null;
     status: string;
     color?: string;
     open_critical_tickets?: number;
@@ -710,7 +719,7 @@ export interface CustomerUsageHealthAnalyticsData {
   };
   usage_trend: {
     title?: string;
-    growth_pct: number;
+    growth_pct: number | null;
     direction?: "up" | "down" | "flat" | string;
     growth_label: string;
     max_val: number;

@@ -1,6 +1,6 @@
 import { baseApi } from '../baseApi';
 
-export type RecruitmentStatus = 'Running' | 'Completed' | 'Planned';
+export type RecruitmentStatus = string;
 
 export interface RecruitmentPayload {
   Campaign_Name: string;
@@ -24,9 +24,10 @@ export interface RecruitmentCampaign extends RecruitmentPayload {
   Onboarded: number;
   Certified: number;
   Conversion: number;
+  Mail_Sent?: boolean;
 }
 
-export interface RecruitmentPartner { id: number; name: string; email: string }
+export interface RecruitmentPartner { id: number; name: string; email: string; company_name?: string; partner_name?: string }
 
 export interface CampaignLead {
   id: number;
@@ -92,9 +93,22 @@ const api = baseApi.enhanceEndpoints({ addTagTypes: ['RecruitmentCampaigns'] }).
     }),
     sendRecruitmentMail: builder.mutation<
       { sent_count: number; failed_count: number; failed: { email: string; error: string }[]; register_url: string },
-      { Recruitment_Campaign_ID: string; partners: Pick<RecruitmentPartner, 'id' | 'email'>[]; manual_emails: string[]; subject: string; message: string; body?: string; register_base_url: string }
+      { Recruitment_Campaign_ID: string; partners: Pick<RecruitmentPartner, 'id' | 'email'>[]; manual_emails: string[]; subject: string; message: string; recipient_contexts?: Record<string, { name: string; imported_name?: string }>; body?: string; register_base_url: string }
     >({
       query: (body) => ({ url: prefix + 'SendMail/', method: 'POST', body }),
+      invalidatesTags: (_r, error) => error ? [] : ['RecruitmentCampaigns'],
+    }),
+    sendRecruitmentWhatsApp: builder.mutation<
+      { sent_count: number; failed_count: number; failed: { phone: string; error: string }[]; register_url: string },
+      { Recruitment_Campaign_ID: string; partners: { id: number; phone: string }[]; manual_phones: string[]; message: string; template_name?: string; language_code?: string; recipient_contexts?: Record<string, { name: string }>; register_base_url: string }
+    >({
+      query: (body) => ({ url: prefix + 'SendWhatsApp/', method: 'POST', body }),
+    }),
+    sendRecruitmentLinkedIn: builder.mutation<
+      { status: boolean; Recruitment_Campaign_ID: string; post_id: string; register_url: string },
+      { Recruitment_Campaign_ID: string; message: string; title?: string; author_urn?: string; include_link?: boolean; register_base_url: string }
+    >({
+      query: (body) => ({ url: prefix + 'SendLinkedIn/', method: 'POST', body }),
     }),
     recruitmentPage: builder.query<CampaignPage, Filters & { page: number }>({
       query: (params) => ({
@@ -133,7 +147,7 @@ const api = baseApi.enhanceEndpoints({ addTagTypes: ['RecruitmentCampaigns'] }).
 });
 
 export const {
-  useCampaignLeadsQuery, useUpdateCampaignLeadMutation, useRecruitmentPartnersQuery, useSendRecruitmentMailMutation, useRecruitmentPageQuery, useRecruitmentKPIQuery, useRecruitmentDetailQuery,
+  useCampaignLeadsQuery, useUpdateCampaignLeadMutation, useRecruitmentPartnersQuery, useSendRecruitmentMailMutation, useSendRecruitmentWhatsAppMutation, useSendRecruitmentLinkedInMutation, useRecruitmentPageQuery, useRecruitmentKPIQuery, useRecruitmentDetailQuery,
   useRecruitmentApplicantsQuery, useSaveRecruitmentCampaignMutation,
   useDeleteRecruitmentCampaignMutation, useExportRecruitmentMutation,
 } = api;

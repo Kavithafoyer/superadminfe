@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import { useState } from 'react';
 import { skipToken } from '@reduxjs/toolkit/query';
 import { Button } from '@/components/ui/button';
@@ -104,7 +105,7 @@ export function PurchaseSubscriptionFields({ flow, locked, saved }: {
     <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
       <label className="block font-semibold">
         Customer / Tenant
-        <select required disabled={locked} value={customerId} onChange={(e) => flow.selectCustomer(e.target.value)} className={selectClass}>
+        <CustomerSelect required disabled={locked} value={customerId} onChange={(e) => flow.selectCustomer(e.target.value)} className={selectClass}>
           <option value="">{accounts.isFetching ? 'Loading customers…' : 'Select a customer'}</option>
           {showCustomerOption && <option value={customerId}>{saved?.customerTenant || customerId}</option>}
           {accounts.data?.map((customer) => (
@@ -113,11 +114,11 @@ export function PurchaseSubscriptionFields({ flow, locked, saved }: {
               {customer.Account_Id && (customer.Organization_Name || customer.Contact_Name) ? ` (${customer.Account_Id})` : ''}
             </option>
           ))}
-        </select>
+        </CustomerSelect>
       </label>
       <label className="block font-semibold">
         Subscription
-        <select
+        <CustomerSelect
           required
           value={subscriptionId}
           disabled={locked || !customerId || subscriptions.isFetching}
@@ -136,7 +137,7 @@ export function PurchaseSubscriptionFields({ flow, locked, saved }: {
               {row.Subscription_Id || row.id} · {row.Subscription_Name || row.Plan_Name || 'Subscription'}
             </option>
           ))}
-        </select>
+        </CustomerSelect>
       </label>
       {!locked && customerId && (page > 1 || subscriptions.currentData?.next) && (
         <div className="flex items-center justify-between gap-2">

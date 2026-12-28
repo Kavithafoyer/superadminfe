@@ -1,7 +1,9 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { CustomerActions } from "./CustomerActions";
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Users,
   Building2,
@@ -45,10 +47,8 @@ import {
   Tooltip,
 } from 'recharts';
 import { CustomerRecord } from '@/components/customer/customerData';
-import { normalizeApiUrl } from '@/service/baseApi';
 import {
   useGetAccountFullListQuery,
-  useGetSubscriptionsListQuery,
   useGetRenewalDueListQuery,
   useGetInvoiceFullListQuery,
   useGetCustomerDocumentListQuery,
@@ -57,7 +57,6 @@ import {
   useGetProductDropdownQuery,
   useGetCustomerOverviewAnalyticsQuery,
   useGetCustomerUsageHealthAnalyticsQuery,
-  useGetPurchaseActivationListWithoutPaginationQuery,
   buildUniqueProductLabels,
   downloadAccountsExportCsv,
   type CustomerUsageHealthFilterParams,
@@ -66,39 +65,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
-function resolveDocumentUrl(fileUrl: string): string {
-  const trimmed = String(fileUrl || '').trim();
-  if (!trimmed || trimmed === '#') return '';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  const host = normalizeApiUrl().replace(/\/+$/, '');
-  return `${host}/${trimmed.replace(/^\/+/, '')}`;
-}
-
-async function triggerDocumentDownload(fileUrl: string, fileName: string) {
-  const resolved = resolveDocumentUrl(fileUrl);
-  if (!resolved) {
-    toast.error('No downloadable file URL available');
-    return;
-  }
-  try {
-    const proxyUrl = `/api/download-document?url=${encodeURIComponent(resolved)}&name=${encodeURIComponent(fileName || 'document')}`;
-    const res = await fetch(proxyUrl);
-    if (!res.ok) {
-      throw new Error(`Download failed (${res.status})`);
-    }
-    const blob = await res.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = fileName || 'document';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : 'Failed to download document');
-  }
-}
+import { CustomerDocuments } from './CustomerDocuments';
 
 function buildUsageHealthFilterParams(
   customerPk: number | undefined,
@@ -131,13 +98,9 @@ function buildUsageHealthFilterParams(
       params.year = now.getFullYear();
       break;
     }
-    case 'All Time':
-      params.days = 365;
-      params.months = 24;
-      break;
     case 'Last 12 Months':
     default:
-      params.days = 30;
+      params.days = 365;
       params.months = 12;
       break;
   }
@@ -145,17 +108,6 @@ function buildUsageHealthFilterParams(
     params.product_id = Number(productId);
   }
   return params;
-}
-
-function getSubscriptionValue(val: unknown, nestedKey: string, fallback: string): string {
-  if (val && typeof val === 'object') {
-    const rec = val as Record<string, unknown>;
-    if (rec[nestedKey]) return String(rec[nestedKey]);
-  }
-  if (val !== null && val !== undefined && String(val).trim() !== '' && typeof val !== 'object') {
-    return String(val);
-  }
-  return fallback;
 }
 
 const mapAccountToCustomer = (acc: any): CustomerRecord => {
@@ -254,40 +206,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     return undefined;
   }, [liveCustomers, targetId]);
 
-  const daysUntilRenewal = useMemo(() => {
-    if (!customer?.nextRenewal) return null;
-    const renewalDate = new Date(customer.nextRenewal);
-    if (isNaN(renewalDate.getTime())) return null;
-    const diffTime = renewalDate.getTime() - new Date().getTime();
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  }, [customer?.nextRenewal]);
-
-  // 1. Live Subscriptions API - Filtered for the particular account
-  const {
-    data: allSubscriptions = [],
-    isLoading: isSubsLoading,
-    isFetching: isSubsFetching,
-    refetch: refetchSubscriptions,
-  } = useGetSubscriptionsListQuery(
-    customer?.customerId ? { customerId: customer.customerId } : undefined,
-    {
-      refetchOnMountOrArgChange: true,
-    }
-  );
-
-  const customerSubscriptions = useMemo(() => {
-    if (!customer || !Array.isArray(allSubscriptions)) return [];
-    return allSubscriptions.filter((sub: any) => {
-      const owner = sub.Customer_Id ?? sub.customer_id ?? sub.account_id;
-      const key = owner?.id ?? owner?.Account_Id ?? owner;
-      if (key != null && key !== '') return [customer.id, customer.customerId].includes(String(key));
-      return String(sub.customer_name || sub.Customer_Name || '').trim().toLowerCase() === customer.name.trim().toLowerCase();
-    });
-  }, [allSubscriptions, customer]);
-
   // 2. Live Renewal Schedule API
   const {
-    data: renewalsData = [],
+    currentData: renewalsData = [],
     isLoading: isRenewalsLoading,
     isFetching: isRenewalsFetching,
     refetch: refetchRenewals,
@@ -298,7 +219,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
   // 3. Live Invoices & Billing API
   const {
-    data: invoicesData = [],
+    currentData: invoicesData = [],
     isLoading: isInvoicesLoading,
     isFetching: isInvoicesFetching,
     refetch: refetchInvoices,
@@ -309,8 +230,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
   // 4. Live Customer Documents API
   const {
-    data: documentsData = [],
-    isLoading: isDocumentsLoading,
+    currentData: documentsData = [],
     isFetching: isDocumentsFetching,
     refetch: refetchDocuments,
   } = useGetCustomerDocumentListQuery(
@@ -320,7 +240,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
   // 5. Live Activity & Audit History API
   const {
-    data: auditData = [],
+    currentData: auditData = [],
     isLoading: isAuditLoading,
     isFetching: isAuditFetching,
     refetch: refetchAudit,
@@ -331,7 +251,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
   // 6. Live Tickets API
   const {
-    data: ticketsData = [],
+    currentData: ticketsData = [],
     isLoading: isTicketsLoading,
     isFetching: isTicketsFetching,
     refetch: refetchTickets,
@@ -351,7 +271,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     });
   }, [ticketsData, customer]);
 
-  const [dateRange, setDateRange] = useState('Last 12 Months');
+  const [dateRange, setDateRange] = useState('Last 30 Days');
   const [selectedProductId, setSelectedProductId] = useState<string>('all');
   const [showActionsMenu, setShowActionsMenu] = useState(false);
 
@@ -384,18 +304,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   );
 
   // 7. Live Customer Usage, Health & Usage Trend Analytics API
-  const { data: overviewAnalytics } = useGetCustomerOverviewAnalyticsQuery(
+  const { currentData: overviewAnalytics, refetch: refetchSubscriptions, isFetching: isSubsFetching, isError: subscriptionError } = useGetCustomerOverviewAnalyticsQuery(
     customerPk ? { customerId: String(customerPk) } : undefined,
     { skip: !customerPk, refetchOnMountOrArgChange: true }
   );
 
-  const { data: customerPurchases = [] } = useGetPurchaseActivationListWithoutPaginationQuery(
-    customerPk ? { Customer_Id: customerPk } : undefined,
-    { skip: !customerPk, refetchOnMountOrArgChange: true }
-  );
-
   const {
-    data: usageHealth,
+    currentData: usageHealth,
     isLoading: isUsageHealthLoading,
     isFetching: isUsageHealthFetching,
     isError: isUsageHealthError,
@@ -409,6 +324,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     }
   );
 
+  const path = usePathname();
+  const requestedTab = searchParams.get('tab') || (path?.endsWith('/usage') ? 'usage' : path?.endsWith('/subscription-management') ? 'subscriptions' : 'overview');
   const [activeTab, setActiveTab] = useState<
     | 'overview'
     | 'subscriptions'
@@ -417,7 +334,16 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     | 'billing'
     | 'documents'
     | 'activity'
-  >(searchParams.get('tab') === 'usage' ? 'usage' : searchParams.get('tab') === 'tickets' ? 'tickets' : 'overview');
+  >('overview');
+
+  React.useEffect(() => {
+    switch (requestedTab) {
+      case 'usage': case 'subscriptions': case 'tickets': case 'billing': case 'documents': case 'activity':
+        setActiveTab(requestedTab);
+        break;
+      default: setActiveTab('overview');
+    }
+  }, [requestedTab]);
 
   const [billingSubView, setBillingSubView] = useState<'schedule' | 'invoices'>('schedule');
   const [isExporting, setIsExporting] = useState(false);
@@ -566,17 +492,26 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     }));
   })();
 
+  const tenants = usageHealth?.linked_tenants;
+  const licenses = usageHealth?.licenses ?? [];
+  const assignment = usageHealth?.account_assignment;
+  const noActivity = !!usageHealth && (tenants === 0 || activeUsersMetric?.current === 0);
+  const setupMessage = tenants === 0
+    ? usageHealth?.product_id ? 'No tenant is linked for this product. Check the product filter or tenant assignment.'
+      : 'No tenant is linked to this customer. Link the correct tenant to start tracking usage.'
+    : 'No activity was recorded in this period. Check the date range and confirm the tenant is sending login and module events.';
+  const hasTrend = usageTrendData.some(point => point.active_users > 0);
   const trendDirection = usageHealth?.usage_trend?.direction || 'flat';
-  const trendGrowthLabel =
+  const trendGrowthLabel = noActivity && !hasTrend ? 'No comparison available' :
     usageHealth?.usage_trend?.growth_label ||
-    (isUsageHealthLoading ? 'Loading trend...' : '0% vs. previous period');
+    (isUsageHealthLoading ? 'Loading trend...' : 'No previous period available');
 
   // Customer Health Score, Status & Checklist directly from CustomerUsageHealthAnalytics API
-  const healthScore = usageHealth?.customer_health?.score ?? null;
-  const healthStatus =
+  const healthScore = noActivity ? null : usageHealth?.customer_health?.score ?? null;
+  const healthStatus = noActivity ? "Insufficient activity" :
     usageHealth?.customer_health?.status || (isUsageHealthLoading ? '...' : '—');
   const healthColor = usageHealth?.customer_health?.color;
-  const healthChecklist = usageHealth?.customer_health?.checklist ?? [];
+  const healthChecklist = noActivity ? [] : usageHealth?.customer_health?.checklist ?? [];
   const openCriticalTickets = usageHealth?.customer_health?.open_critical_tickets ?? 0;
   const strokeDashoffset =
     2 * Math.PI * 40 * (1 - Math.min(100, Math.max(0, healthScore ?? 0)) / 100);
@@ -595,114 +530,23 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       ? 'text-rose-600'
       : 'text-amber-600';
 
-  // Live Subscribed Products & Add-ons derived from customerSubscriptions when present
-  const liveSubscribedProducts = (() => {
-    if (customerSubscriptions.length > 0) {
-      return customerSubscriptions.map((sub: any) => ({
-        name: getSubscriptionValue(
-          sub.Product_Name || sub.Product_Id,
-          'Product_Name',
-          customer.product || 'Product Suite'
-        ),
-        edition: getSubscriptionValue(
-          sub.Plan_Name || sub.Plan_Id,
-          'Plan_Name',
-          customer.plan || '—'
-        ),
-        status: String(sub.status || customer.status || 'Active'),
-      }));
-    }
-    if (overviewAnalytics?.subscribed_products && overviewAnalytics.subscribed_products.length > 0) {
-      return overviewAnalytics.subscribed_products;
-    }
-    return customer.subscribedProducts || [];
-  })();
+  const customerSubscriptions = overviewAnalytics?.subscribed_products ?? [];
+  const scheduled = overviewAnalytics?.scheduled_products ?? [];
+  const accountPlan = overviewAnalytics?.account_assignment;
+  const liveAddonsList = overviewAnalytics?.addons ?? [];
+  const currentPlanDisplay = customerSubscriptions.length > 1
+    ? customerSubscriptions.length + ' current subscriptions'
+    : customerSubscriptions[0]?.edition || accountPlan?.plan || '—';
+  const emptySubscriptionText = subscriptionError ? 'Could not load subscriptions.'
+    : !overviewAnalytics ? 'Loading subscriptions…'
+    : accountPlan ? [accountPlan.product, accountPlan.plan, accountPlan.seats + ' seats'].filter(Boolean).join(' · ') + ' (account only)'
+    : 'No current subscriptions.';
 
-  const liveAddonsList = (() => {
-    const names = new Set<string>();
-    for (const sub of customerSubscriptions as any[]) {
-      if (Array.isArray(sub?.AllocatedAddons)) {
-        for (const addon of sub.AllocatedAddons) {
-          if (addon?.Addon_Name) names.add(String(addon.Addon_Name));
-        }
-      }
-    }
-    for (const pur of customerPurchases as any[]) {
-      if (Array.isArray(pur?.allocated_addons_details)) {
-        for (const addon of pur.allocated_addons_details) {
-          if (addon?.Addon_Name) names.add(String(addon.Addon_Name));
-        }
-      }
-    }
-    if (names.size === 0 && Array.isArray(overviewAnalytics?.addons)) {
-      overviewAnalytics.addons.forEach((a) => names.add(String(a)));
-    }
-    if (names.size > 0) return Array.from(names);
-    return customer.addonsList || [];
-  })();
-
-  // Live Subscription & Renewal summary derived from CustomerOverviewAnalytics + Subscriptions + Renewals + Purchases
-  const primarySubscription = customerSubscriptions[0] as any;
-  const primaryRenewal = renewalsData[0] as any;
-  const currentPlanDisplay =
-    overviewAnalytics?.kpis?.plan ||
-    (primarySubscription &&
-      getSubscriptionValue(
-        primarySubscription.Plan_Name || primarySubscription.Plan_Id,
-        'Plan_Name',
-        customer.plan || '—'
-      )) ||
-    primaryRenewal?.Plan_Name ||
-    (customerPurchases[0] as any)?.plan_edition_display ||
-    customer.plan ||
-    '—';
-
-  const subscriptionsTotal = (customerSubscriptions as any[]).reduce(
-    (sum, s) => sum + (Number(s?.NetAmount ?? s?.Total_Amount ?? s?.Amount ?? 0) || 0),
-    0
-  );
-  const renewalsTotal = (renewalsData as any[]).reduce(
-    (sum, r) => sum + (Number(r?.RenewalAmount ?? r?.PlanNetAmount ?? 0) || 0),
-    0
-  );
-  const purchasesTotal = (customerPurchases as any[])
-    .filter((p) => !/fail|cancel/i.test(String(p?.Activation_Status || '')) && !/fail|refund/i.test(String(p?.Payment_Status || '')))
-    .reduce((sum, p) => sum + (Number(p?.Amount ?? 0) || 0), 0);
-
-  const apiArr = Number(overviewAnalytics?.kpis?.arr ?? 0);
-  const rawRenewalOrSubAmt =
-    apiArr > 0
-      ? apiArr
-      : subscriptionsTotal > 0
-        ? subscriptionsTotal
-        : renewalsTotal > 0
-          ? renewalsTotal
-          : purchasesTotal > 0
-            ? purchasesTotal
-            : Number(customer.arrValue || 0);
-  const annualArrDisplay =
-    overviewAnalytics?.kpis?.arr_formatted ||
-    `₹${Math.round(rawRenewalOrSubAmt).toLocaleString('en-IN')}`;
-
-  const nextRenewalDisplay =
-    overviewAnalytics?.kpis?.next_renewal ||
-    (primaryRenewal?.RenewalDate ? String(primaryRenewal.RenewalDate).slice(0, 10) : null) ||
-    (primarySubscription?.end_date ? String(primarySubscription.end_date).slice(0, 10) : null) ||
-    customer.nextRenewal ||
-    'Not scheduled';
-
-  const daysUntilRenewalComputed = (() => {
-    if (
-      overviewAnalytics?.kpis?.days_until_renewal !== undefined &&
-      overviewAnalytics?.kpis?.days_until_renewal !== null
-    ) {
-      return overviewAnalytics.kpis.days_until_renewal;
-    }
-    if (!nextRenewalDisplay || nextRenewalDisplay === 'Not scheduled') return daysUntilRenewal;
-    const d = new Date(nextRenewalDisplay);
-    if (isNaN(d.getTime())) return daysUntilRenewal;
-    return Math.ceil((d.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  })();
+  const annualArrDisplay = overviewAnalytics?.kpis?.arr == null ? '—'
+    : '₹' + Number(overviewAnalytics.kpis.arr).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  const nextRenewalDisplay = overviewAnalytics ? overviewAnalytics.kpis.next_renewal || 'Not scheduled' : '—';
+  const daysUntilRenewalComputed = overviewAnalytics?.kpis?.days_until_renewal ?? null;
+  const displayStatus = overviewAnalytics?.kpis?.renewal_status || customer.status;
 
   const licensedSeatsDisplay =
     overviewAnalytics?.kpis?.licensed_seats !== undefined
@@ -717,9 +561,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   const renewalLikelihoodDisplay =
     healthScore !== null
       ? renewalLikelyPassed
-        ? `Renewal Likely (${healthScore}%)`
-        : `At Risk (${healthScore}%)`
-      : 'Evaluating...';
+        ? `Renewal Likely`
+        : `At Risk`
+      : noActivity ? 'Insufficient activity' : 'Evaluating...';
 
   const usageHealthErrMessage =
     (usageHealthError as { data?: { message?: string; detail?: string } })?.data?.message ||
@@ -738,8 +582,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             type="button"
             variant="outline"
             size="icon"
-            onClick={() => router.back()}
-            title="Go Back"
+            onClick={() => router.push('/customer/master')}
+            aria-label="Back to Customer Master"
             className="h-10 w-10 rounded-xl border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shrink-0 cursor-pointer shadow-xs"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -770,7 +614,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="relative">
             <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
               <Users className="h-3.5 w-3.5 text-[#6222cc]" />
-              <select
+              <CustomerSelect
                 value={customer.id}
                 onChange={(e) => {
                   router.push(`/customer/overview?id=${encodeURIComponent(e.target.value)}&tab=${activeTab}`);
@@ -782,8 +626,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     {c.name} ({c.customerId})
                   </option>
                 ))}
-              </select>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+              </CustomerSelect>
             </div>
           </div>
 
@@ -791,7 +634,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="relative">
             <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
               <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
-              <select
+              <CustomerSelect
                 value={selectedProductId}
                 onChange={(e) => {
                   setSelectedProductId(e.target.value);
@@ -804,8 +647,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     {prod.displayName}
                   </option>
                 ))}
-              </select>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+              </CustomerSelect>
             </div>
           </div>
 
@@ -813,7 +655,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="relative">
             <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
               <Calendar className="h-3.5 w-3.5 text-[#6222cc]" />
-              <select
+              <CustomerSelect
                 value={dateRange}
                 onChange={(e) => {
                   setDateRange(e.target.value);
@@ -826,9 +668,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <option value="Last 90 Days">Last 90 Days</option>
                 <option value="Last 30 Days">Last 30 Days</option>
                 <option value="Year to Date">Year to Date</option>
-                <option value="All Time">All Time</option>
-              </select>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
+              </CustomerSelect>
             </div>
           </div>
 
@@ -848,7 +688,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             }}
             disabled={isFetching || isUsageHealthFetching}
             className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
-            title="Refresh from Database"
+            aria-label="Refresh from Database"
           >
             <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isFetching || isUsageHealthFetching) && 'animate-spin')} />
             <span className="hidden sm:inline">Refresh</span>
@@ -1085,7 +925,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 {displayCustomerName}
               </h2>
               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-100 text-emerald-700">
-                {customer.status}
+                {displayStatus}
               </span>
             </div>
 
@@ -1146,36 +986,36 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         </div>
 
         {/* 3 Right Stat Cards (4 Cols) - Real, Non-redundant Business KPIs */}
-        <div className="xl:col-span-4 grid grid-cols-3 gap-2.5">
+        <div className="xl:col-span-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           {/* Card 1: Annual Contract Value (ARR) */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col items-center justify-between text-center">
             <div className="h-10 w-10 rounded-xl bg-purple-50 text-[#6222cc] flex items-center justify-center">
               <IndianRupee className="h-5 w-5" />
             </div>
-            <div className="mt-2 text-xs font-semibold text-slate-500">Annual ARR</div>
+            <div data-customer-tip="Annual recurring revenue for this customer" tabIndex={0} className="mt-2 text-xs font-semibold text-slate-500">Annual recurring revenue</div>
             <div className="text-lg md:text-xl font-extrabold text-slate-900 mt-1 truncate max-w-full">
               {annualArrDisplay}
             </div>
-            <div className="text-[11px] text-slate-400 font-medium mt-0.5">Billed Annually</div>
+            <div className="text-[11px] text-slate-400 font-medium mt-0.5">{overviewAnalytics?.kpis?.arr_review ? overviewAnalytics.kpis.arr_review_reason || 'Check billing period and currency' : overviewAnalytics?.kpis?.arr_source === 'account' ? 'Account value' : overviewAnalytics ? 'Current subscriptions' : ''}</div>
           </div>
 
-          {/* Card 2: Licensed Seats & Plan */}
+          {/* Card 2: Licensed Users & Plan */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col items-center justify-between text-center">
             <div className="h-10 w-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <Users className="h-5 w-5" />
             </div>
-            <div className="mt-2 text-xs font-semibold text-slate-500">Licensed Seats</div>
+            <div data-customer-tip="Number of users covered by the customer’s licenses" tabIndex={0} className="mt-2 text-xs font-semibold text-slate-500">Licensed Users</div>
             <div className="text-2xl md:text-3xl font-extrabold text-slate-900 mt-1">
               {licensedSeatsDisplay.toLocaleString()}
             </div>
-            <div className="text-[11px] text-slate-500 font-medium mt-0.5">{currentPlanDisplay} Plan</div>
+            <div className="text-[11px] text-slate-500 font-medium mt-0.5">{currentPlanDisplay}</div>
           </div>
 
           {/* Card 3: Contract Renewal & Countdown */}
           <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col items-center justify-between text-center">
             <div className={cn(
               'h-10 w-10 rounded-xl flex items-center justify-center',
-              customer.status === 'Overdue'
+              displayStatus === 'Overdue'
                 ? 'bg-rose-50 text-rose-600'
                 : daysUntilRenewalComputed !== null && daysUntilRenewalComputed <= 30
                 ? 'bg-amber-50 text-amber-600'
@@ -1183,9 +1023,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             )}>
               <Calendar className="h-5 w-5" />
             </div>
-            <div className="mt-2 text-xs font-semibold text-slate-500">Next Renewal</div>
+            <div data-customer-tip="Next scheduled subscription renewal date" tabIndex={0} className="mt-2 text-xs font-semibold text-slate-500">Next Renewal</div>
             <div className="text-lg md:text-xl font-extrabold text-slate-900 mt-1">
-              {daysUntilRenewalComputed !== null ? `${daysUntilRenewalComputed}d left` : 'Not scheduled'}
+              {daysUntilRenewalComputed == null ? nextRenewalDisplay : daysUntilRenewalComputed < 0 ? Math.abs(daysUntilRenewalComputed) + 'd overdue' : daysUntilRenewalComputed + 'd left'}
             </div>
             <div className="text-[11px] text-slate-500 font-medium mt-0.5">{nextRenewalDisplay}</div>
           </div>
@@ -1195,7 +1035,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       {/* ══════════════════════════════════════════════════════════════════════
           3. TAB NAVIGATION BAR
       ══════════════════════════════════════════════════════════════════════ */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+      <div className="flex flex-wrap items-center gap-2 pb-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1267,8 +1107,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 </div>
 
                 <div className="space-y-3">
-                  {liveSubscribedProducts && liveSubscribedProducts.length > 0 ? (
-                    liveSubscribedProducts.map((p: any, idx: number) => (
+                  {customerSubscriptions && customerSubscriptions.length > 0 ? (
+                    customerSubscriptions.map((p: any, idx: number) => (
                       <div
                         key={idx}
                         className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-b-0"
@@ -1292,20 +1132,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       </div>
                     ))
                   ) : (
-                    <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-b-0">
-                      <div className="flex items-center gap-2.5 font-semibold text-slate-900">
-                        <Layers className="h-4 w-4 text-[#6222cc]" />
-                        <span>{overviewAnalytics?.kpis?.product || customer.product || '—'}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-[#e0e7ff] text-[#4338ca] text-[11px] font-semibold">
-                          {customer.plan || '—'}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-md bg-[#dcfce7] text-[#15803d] text-[11px] font-semibold">
-                          {customer.status || 'Active'}
-                        </span>
-                      </div>
-                    </div>
+                    <p className="text-xs text-slate-600">{emptySubscriptionText}</p>
                   )}
 
                   {/* Add-ons */}
@@ -1341,6 +1168,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               </div>
 
               <div className="space-y-3.5">
+                {noActivity ? <p className="text-xs text-slate-600">{setupMessage}</p> : <>
                 {/* Metric 1: Active Users */}
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
@@ -1349,7 +1177,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <span>{activeUsersMetric?.label || 'Active Users'}</span>
                     </div>
                     <span className="font-bold text-slate-900">
-                      {isUsageHealthLoading && !usageHealth
+                      {!usageHealth
                         ? '...'
                         : `${activeUsersVal.toLocaleString()} / ${activeUsersTotal.toLocaleString()} (${activeUsersPct}%)`}
                     </span>
@@ -1376,19 +1204,19 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <span>{loginsLabel}</span>
                     </div>
                     <span className="font-bold text-slate-900">
-                      {isUsageHealthLoading && !usageHealth
+                      {!usageHealth
                         ? '...'
-                        : `${loginsVal.toLocaleString()} / ${loginsTotal.toLocaleString()} (${loginsPct}%)`}
+                        : !loginsTotal ? loginsVal.toLocaleString() + " logins" : `${loginsVal.toLocaleString()} / ${loginsTotal.toLocaleString()} (${loginsPct}%)`}
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                  {loginsTotal > 0 && <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
                       style={{
                         width: `${Math.min(100, Math.max(0, loginsPct))}%`,
                       }}
                     />
-                  </div>
+                  </div>}
                 </div>
 
                 {/* Metric 3: Key Modules Used */}
@@ -1399,26 +1227,27 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <span>{keyModulesMetric?.label || 'Key Modules Used'}</span>
                     </div>
                     <span className="font-bold text-slate-900">
-                      {isUsageHealthLoading && !usageHealth
+                      {!usageHealth
                         ? '...'
-                        : `${modulesUsedVal.toLocaleString()} / ${modulesUsedTotal.toLocaleString()} (${modulesUsedPct}%)`}
+                        : !modulesUsedTotal ? modulesUsedVal + " recorded" : `${modulesUsedVal.toLocaleString()} / ${modulesUsedTotal.toLocaleString()} (${modulesUsedPct}%)`}
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                  {modulesUsedTotal > 0 && <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                     <div
                       className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
                       style={{
                         width: `${Math.min(100, Math.max(0, modulesUsedPct))}%`,
                       }}
                     />
-                  </div>
+                  </div>}
                 </div>
 
+                </>}
                 <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
                   <span>
-                    {activeUsersVal === 0 && loginsVal === 0 && modulesUsedVal === 0
-                      ? `No telemetry activity recorded in the last ${usageHealth?.period_days ?? usageHealthParams?.days ?? 30} days`
-                      : `${customerSubscriptions.length} subscription(s) • ${trendGrowthLabel}`}
+                    {!usageHealth ? (isUsageHealthLoading ? "Loading activity…" : "Usage data unavailable") : activeUsersVal === 0 && loginsVal === 0 && modulesUsedVal === 0
+                      ? `No activity recorded in the last ${usageHealth?.period_days ?? usageHealthParams?.days ?? 30} days`
+                      : `${licenses.length} current subscription(s) • ${trendGrowthLabel}`}
                   </span>
                   <button
                     type="button"
@@ -1548,7 +1377,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
               {/* Area Line Chart */}
               <div className="h-48 w-full">
-                {usageTrendData.length === 0 ? (
+                {!hasTrend ? (
                   <div className="h-full flex items-center justify-center text-xs text-slate-400 font-medium">
                     {isUsageHealthLoading
                       ? 'Loading monthly usage trend...'
@@ -1617,19 +1446,19 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <div className="space-y-3 text-xs">
                     <div className="flex items-center gap-3">
-                      <span className="text-slate-600 font-medium w-28">Current Plan</span>
+                      <span className="text-slate-600 font-medium w-28">{accountPlan ? 'Account plan' : 'Current plan'}</span>
                       <span className="font-bold text-slate-900">{currentPlanDisplay}</span>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <span className="text-slate-600 font-medium w-28">Annual Fee (ARR)</span>
+                      <span data-customer-tip="Annual recurring revenue" tabIndex={0} className="text-slate-600 font-medium w-28">Annual Fee (ARR)</span>
                       <span className="font-extrabold text-slate-900">
                         {annualArrDisplay}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      <span className="text-slate-600 font-medium w-28">Next Renewal</span>
+                      <span data-customer-tip="Next scheduled subscription renewal date" tabIndex={0} className="text-slate-600 font-medium w-28">Next Renewal</span>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-slate-900">{nextRenewalDisplay}</span>
                         {daysUntilRenewalComputed !== null && (
@@ -1735,68 +1564,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <span>Quick Actions</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => router.push('/customer/additional-license?account=' + encodeURIComponent(customer.id) + '&customer=' + encodeURIComponent(customer.name))}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
-                >
-                  <Users className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  <span className="truncate">Manage User Licenses</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleAction('Change Plan')}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
-                >
-                  <Layers className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  <span className="truncate">Change Plan</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => router.push('/customer/addon-subscription?account=' + encodeURIComponent(customer.id) + '&customer=' + encodeURIComponent(customer.name))}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
-                >
-                  <ShoppingCart className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  <span className="truncate">Add/Manage Add-ons</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => router.push('/ticket-management/tickets/create?account=' + encodeURIComponent(customer.id))}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
-                >
-                  <Ticket className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  <span className="truncate">Raise Support Ticket</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isExporting}
-                  onClick={handleDownloadReport}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left disabled:opacity-50"
-                >
-                  {isExporting ? (
-                    <Loader2 className="h-4 w-4 text-[#6222cc] shrink-0 animate-spin" />
-                  ) : (
-                    <FileText className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  )}
-                  <span className="truncate">{isExporting ? 'Downloading...' : 'Download Reports'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!customer.email?.trim()}
-                title={customer.email?.trim() ? 'Open email app' : 'Add a customer email first'}
-                onClick={() => (window.location.href = 'mailto:' + encodeURIComponent(customer.email.trim()).replace('%40', '@'))}
-                  className="flex items-center gap-2 p-2.5 rounded-xl border border-slate-200/80 hover:border-[#6222cc] hover:bg-purple-50/30 text-xs font-semibold text-slate-800 transition-colors cursor-pointer text-left"
-                >
-                  <Mail className="h-4 w-4 text-[#6222cc] shrink-0" />
-                  <span className="truncate">Contact Customer</span>
-                </button>
-              </div>
+              <CustomerActions customer={customer} onTab={handleTabClick} />
             </div>
           </div>
         </div>
@@ -1810,7 +1578,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Layers className="h-5 w-5 text-[#6222cc]" />
-              Active Subscriptions &amp; Module Entitlements
+              Current subscriptions ({customerSubscriptions.length})
             </h3>
             <button
               type="button"
@@ -1821,64 +1589,42 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {customerSubscriptions.length > 0 ? (
-              customerSubscriptions.map((sub: any, idx: number) => (
-                <div
-                  key={sub.id || idx}
-                  className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">
-                      {sub.Product_Name || sub.Subscription_Name || customer.product}
-                    </span>
-                    <span
-                      className={cn(
-                        'px-2.5 py-0.5 rounded-full text-xs font-semibold',
-                        String(sub.status || '').toLowerCase() === 'active'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-800'
-                      )}
-                    >
-                      {sub.status || 'Active'}
-                    </span>
+          {[customerSubscriptions, scheduled].map((rows, group) => (
+            <React.Fragment key={group}>
+              {group === 1 && rows.length > 0 && (
+                <h4 className="text-sm font-bold">Scheduled subscriptions ({rows.length})</h4>
+              )}
+              {group === 0 && !rows.length && <p className="text-sm text-slate-600">{emptySubscriptionText}</p>}
+              {rows.length > 0 && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {rows.map(sub => (
+                  <div key={sub.id} className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm text-slate-900">{sub.name || '—'}</span>
+                      <span className={cn('px-2.5 py-0.5 rounded-full text-xs font-semibold',
+                        group ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800')}>
+                        {sub.status}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600">
+                      <span className="font-semibold">{sub.edition || '—'}</span>
+                      {sub.seats != null && <span> · {sub.seats} seats</span>}
+                    </div>
+                    <div className="text-xs text-slate-500 flex flex-wrap gap-4">
+                      <span>Start: {sub.start_date || '—'}</span>
+                      <span>End: {sub.end_date || '—'}</span>
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-600">
-                    Plan: <span className="font-semibold">{sub.Plan_Name || customer.plan}</span>
-                  </div>
-                  <div className="text-xs text-slate-500 flex items-center gap-4">
-                    <span>Start: {sub.start_date ? String(sub.start_date).slice(0, 10) : customer.startDate}</span>
-                    <span>End: {sub.end_date ? String(sub.end_date).slice(0, 10) : customer.nextRenewal}</span>
-                  </div>
-                </div>
-              ))
-            ) : (
-              customer.subscribedProducts.map((p, idx) => (
-                <div
-                  key={idx}
-                  className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm text-slate-900">{p.name}</span>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                      {p.status}
-                    </span>
-                  </div>
-                  <div className="text-xs text-slate-600">Edition: {p.edition}</div>
-                  <div className="text-xs text-slate-500">
-                    Includes full enterprise modules, cloud storage, user licenses, and SLA support.
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
+                ))}
+              </div>}
+            </React.Fragment>
+          ))}
 
           <div className="pt-3 border-t border-slate-100">
             <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-2">
               Enabled Add-ons
             </h4>
             <div className="flex flex-wrap gap-2">
-              {customer.addonsList.map((addon, idx) => (
+              {liveAddonsList.map((addon, idx) => (
                 <span
                   key={idx}
                   className="px-3 py-1 rounded-lg bg-purple-50 text-[#6222cc] border border-purple-100 text-xs font-semibold"
@@ -1891,20 +1637,42 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         </div>
       )}
 
-      {activeTab === 'usage' && (
+      {activeTab === 'usage' && !usageHealth && (
+        <p role="status">{isUsageHealthLoading ? 'Loading activity…' : 'Usage data unavailable.'}</p>
+      )}
+      {activeTab === 'usage' && usageHealth && (
         <div className="space-y-4">
           <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <BarChart2 className="h-5 w-5 text-[#6222cc]" />
-                Detailed System Telemetry &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
+                Usage &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
               </h3>
               <span className="text-xs font-semibold text-slate-500">
                 {trendDirection === 'up' ? '↑' : trendDirection === 'down' ? '↓' : '→'} {trendGrowthLabel}
               </span>
             </div>
 
+            {noActivity && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+                <span className="flex-1 min-w-[12rem]">{setupMessage}</span>
+                <button type="button" className="text-indigo-700 font-semibold hover:underline"
+                  onClick={() => router.push('/tenant-management/all')}>View tenants</button>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {noActivity ? [
+                ['Licensed seats', activeUsersTotal, assignment ? 'From customer profile' : 'Current subscriptions'],
+                ['Linked tenants', tenants ?? '—', 'For the current selection'],
+                ['Current subscriptions', licenses.length, 'Active or trial'],
+                ['Open critical tickets', openCriticalTickets, 'Health score pending activity'],
+              ].map(([label, value, note]) => (
+                <div key={label} className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
+                  <div className="text-xs text-slate-500">{label}</div>
+                  <div className="text-2xl font-bold text-slate-900">{value}</div>
+                  <div className="text-xs text-slate-600">{note}</div>
+                </div>
+              )) : <>
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
                 <div className="text-xs text-slate-500">{activeUsersMetric?.label || 'Active Users'}</div>
                 <div className="text-2xl font-bold text-slate-900">
@@ -1921,27 +1689,31 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
                 <div className="text-xs text-slate-500">{loginsLabel}</div>
                 <div className="text-2xl font-bold text-slate-900">
-                  {loginsVal.toLocaleString()} / {loginsTotal.toLocaleString()}
+                  {loginsVal.toLocaleString()}{loginsTotal ? " / " + loginsTotal.toLocaleString() : " logins"}
                 </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                {loginsTotal > 0 ? <>
+                                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                   <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, loginsPct))}%` }} />
                 </div>
                 <div className="text-xs text-[#6222cc] font-semibold">
                   {loginsPct}% of {usageHealth?.period_days ?? usageHealthParams?.days ?? 30}-day target
                 </div>
+                </> : <p className="text-xs text-slate-500">No login target configured</p>}
               </div>
 
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
                 <div className="text-xs text-slate-500">{keyModulesMetric?.label || 'Key Modules Used'}</div>
                 <div className="text-2xl font-bold text-slate-900">
-                  {modulesUsedVal.toLocaleString()} / {modulesUsedTotal.toLocaleString()}
+                  {modulesUsedVal.toLocaleString()}{modulesUsedTotal ? " / " + modulesUsedTotal.toLocaleString() : " recorded"}
                 </div>
+                {modulesUsedTotal > 0 ? <>
                 <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                   <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, modulesUsedPct))}%` }} />
                 </div>
                 <div className="text-xs text-[#6222cc] font-semibold">
                   {modulesUsedPct}% module adoption across {modulesUsedTotal} available
                 </div>
+                </> : <p className="text-xs text-slate-500">Plan module coverage unavailable</p>}
               </div>
 
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
@@ -1953,15 +1725,16 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   {openCriticalTickets} open critical tickets • {customer.industry}
                 </div>
               </div>
+              </>}
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
               <h4 className="text-sm font-bold text-slate-900 mb-3">Monthly Active Users Trend</h4>
-              {usageTrendData.length === 0 ? (
+              {!hasTrend ? (
                 <p className="py-10 text-center text-xs text-slate-400">
-                  No monthly usage trend recorded for this period.
+                  Monthly counts will appear when users generate activity for a linked tenant.
                 </p>
               ) : (
                 <div className="h-56 w-full">
@@ -1971,7 +1744,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                       <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="activeUsers" name="Active Users" stroke="#6222cc" strokeWidth={2} fill="#6222cc" fillOpacity={0.12} />
+                      <Area type="monotone" dataKey="active_users" name="Active Users" stroke="#6222cc" strokeWidth={2} fill="#6222cc" fillOpacity={0.12} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -1980,9 +1753,17 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
             <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
               <h4 className="text-sm font-bold text-slate-900 mb-3">
-                Product &amp; License Adoption ({customerSubscriptions.length})
+                {assignment ? 'Product & Plan on Account' : 'Current Product Licenses (' + licenses.length + ')'}
               </h4>
-              {customerSubscriptions.length === 0 ? (
+              {assignment ? (
+                <div className="space-y-2 text-sm">
+                  <p className="font-semibold">{assignment.product || 'Product unassigned'} · {assignment.plan || 'Plan unassigned'}</p>
+                  <p>{assignment.seats} seats on file</p>
+                  <p className="text-xs text-slate-600">No subscription record is linked to this account.</p>
+                  <button type="button" className="text-indigo-700 font-semibold hover:underline"
+                    onClick={() => router.push('/sales/subscriptions?account=' + encodeURIComponent(customer.id))}>Manage subscriptions</button>
+                </div>
+              ) : licenses.length === 0 ? (
                 <p className="py-10 text-center text-xs text-slate-400">
                   No active subscriptions found for this customer.
                 </p>
@@ -1991,18 +1772,18 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   <table className="w-full text-xs text-left">
                     <thead>
                       <tr className="border-b border-slate-100 text-slate-500">
-                        <th className="pb-2">Subscription</th>
+                        <th className="pb-2">Product</th>
                         <th className="pb-2">Plan</th>
                         <th className="pb-2">Seats</th>
                         <th className="pb-2">Status</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {customerSubscriptions.map((sub: any) => (
+                      {licenses.map(sub => (
                         <tr key={sub.id}>
-                          <td className="py-2 font-semibold text-slate-800">{sub.Subscription_Name || sub.Product_Name || '—'}</td>
-                          <td className="py-2 text-slate-600">{sub.Plan_Name || '—'}</td>
-                          <td className="py-2 text-slate-700">{sub.No_Of_Users ?? sub.Base_Users ?? '—'}</td>
+                          <td className="py-2 font-semibold text-slate-800">{sub.product || '—'}</td>
+                          <td className="py-2 text-slate-600">{sub.plan || '—'}</td>
+                          <td className="py-2 text-slate-700">{sub.seats ?? '—'}</td>
                           <td className="py-2 font-medium text-[#6222cc]">{sub.status || '—'}</td>
                         </tr>
                       ))}
@@ -2122,7 +1903,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 }}
                 disabled={isRenewalsFetching || isInvoicesFetching}
                 className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
-                title="Refresh Renewal &amp; Billing API"
+                aria-label="Refresh Renewal &amp; Billing API"
               >
                 <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isRenewalsFetching || isInvoicesFetching) && 'animate-spin')} />
                 <span className="hidden sm:inline">Refresh</span>
@@ -2146,8 +1927,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <th className="py-2.5 px-3">Renewal ID</th>
                       <th className="py-2.5 px-3">Customer Account</th>
                       <th className="py-2.5 px-3">Product &amp; Plan</th>
-                      <th className="py-2.5 px-3">Renewal Date</th>
-                      <th className="py-2.5 px-3">Annual Value (ARR)</th>
+                      <th data-customer-tip="Scheduled date for renewing the subscription" tabIndex={0} className="py-2.5 px-3">Renewal Date</th>
+                      <th data-customer-tip="Annual recurring revenue" tabIndex={0} className="py-2.5 px-3">Renewal amount</th>
                       <th className="py-2.5 px-3">Renewal Status</th>
                       <th className="py-2.5 px-3">Payment</th>
                     </tr>
@@ -2174,7 +1955,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                         const custName = item.Customer_Name || customer.name;
                         const prodPlan = `${item.Producttype || customer.product} - ${item.Plan_Name || customer.plan}`;
                         const dateStr = item.RenewalDate || customer.nextRenewal;
-                        const amt = item.RenewalAmount || item.PlanNetAmount || item.PlangrossAmount || customer.arr;
+                        const amt = item.RenewalAmount ?? item.PlanNetAmount ?? item.PlangrossAmount;
                         const st = String(item.Renewal_Status || item.status || customer.status).toUpperCase();
                         const paySt = item.Payment_Status || 'Unknown';
                         return (
@@ -2184,7 +1965,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                             <td className="py-2.5 px-3 font-semibold text-slate-800">{custName}</td>
                             <td className="py-2.5 px-3 text-slate-700">{prodPlan}</td>
                             <td className="py-2.5 px-3 font-medium text-slate-700">{dateStr}</td>
-                            <td className="py-2.5 px-3 font-bold text-slate-900">₹{typeof amt === 'number' ? amt.toLocaleString('en-IN') : amt}</td>
+                            <td className="py-2.5 px-3 font-bold text-slate-900">{amt == null ? '—' : '₹' + Number(amt).toLocaleString('en-IN')}</td>
                             <td className="py-2.5 px-3">
                               <span className={cn(
                                 'px-2 py-0.5 rounded text-[10px] font-bold uppercase',
@@ -2253,9 +2034,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     ) : (
                       invoicesData.map((inv: any, idx: number) => {
                         const invId = inv.Invoice_Id || inv.Invoice_Number || inv.id || `INV-${idx + 1}`;
-                        const baseAmt = inv.InvoiceAmount || inv.Amount || customer.arr;
+                        const baseAmt = inv.InvoiceAmount ?? inv.Amount ?? inv.NetAmount;
                         const taxAmt = inv.TaxAmount || 0;
-                        const netAmt = inv.NetAmount || baseAmt;
+                        const netAmt = inv.NetAmount ?? baseAmt;
                         const dateStr = inv.Invoice_Date || inv.InvoiceDate || inv.Created_Date ? String(inv.Invoice_Date || inv.InvoiceDate || inv.Created_Date).slice(0, 10) : '—';
                         const desc = inv.InvoiceFor || inv.Subscription_Name || customer.plan;
                         const payStatus = inv.Payment_Status || 'Unknown';
@@ -2264,9 +2045,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                             <td className="py-2.5 px-3 font-semibold text-slate-900">{invId}</td>
                             <td className="py-2.5 px-3 text-slate-700">{desc}</td>
                             <td className="py-2.5 px-3 text-slate-500">{dateStr}</td>
-                            <td className="py-2.5 px-3 text-slate-700">₹{Number(baseAmt).toLocaleString('en-IN')}</td>
+                            <td className="py-2.5 px-3 text-slate-700">{baseAmt == null ? '—' : '₹' + Number(baseAmt).toLocaleString('en-IN')}</td>
                             <td className="py-2.5 px-3 text-slate-500">₹{Number(taxAmt).toLocaleString('en-IN')}</td>
-                            <td className="py-2.5 px-3 font-bold text-slate-900">₹{Number(netAmt).toLocaleString('en-IN')}</td>
+                            <td className="py-2.5 px-3 font-bold text-slate-900">{netAmt == null ? '—' : '₹' + Number(netAmt).toLocaleString('en-IN')}</td>
                             <td className="py-2.5 px-3">
                               <span
                                 className={cn(
@@ -2294,97 +2075,12 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       )}
 
       {activeTab === 'documents' && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <FileText className="h-5 w-5 text-[#6222cc]" />
-                Customer Documents &amp; Contracts ({documentsData.length})
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Centralized repository for Master Service Agreements (MSA), NDAs, SLA contracts, and compliance certificates
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  refetchDocuments();
-                  toast.success('Refreshed customer documents from API');
-                }}
-                disabled={isDocumentsFetching}
-                className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
-                title="Refresh Documents API"
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', isDocumentsFetching && 'animate-spin')} />
-                <span className="hidden sm:inline">Refresh</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => router.push('/customer/master?documents=' + encodeURIComponent(customer.customerId))}
-                className="text-xs font-semibold text-white bg-[#6222cc] hover:bg-[#5046e5] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
-              >
-                Upload / Documents Portal &rarr;
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-1">
-            {isDocumentsLoading || isDocumentsFetching ? (
-              <div className="p-8 text-center text-slate-400 text-xs font-medium flex items-center justify-center gap-2">
-                <Loader2 className="h-5 w-5 animate-spin text-[#6222cc]" />
-                <span>Loading live documents from database...</span>
-              </div>
-            ) : documentsData.length === 0 ? (
-              <div className="p-8 text-center text-slate-400 text-xs font-medium border border-dashed border-slate-200 rounded-xl">
-                No contracts or documents attached to this customer account yet.
-              </div>
-            ) : (
-              documentsData.map((doc: any, idx: number) => {
-                const fileName = doc.FileName || doc.Document_Name || `Document-${idx + 1}.pdf`;
-                const fileSize = doc.File_Size || '—';
-                const createdDate = doc.Created_Date ? String(doc.Created_Date).slice(0, 10) : '—';
-                const fileUrl = doc.File || '#';
-                const fileType = doc.File_Type || 'Contract';
-                return (
-                  <div
-                    key={doc.id || idx}
-                    className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200/70 hover:bg-slate-50 text-xs transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="h-8 w-8 rounded-lg bg-purple-50 text-[#6222cc] flex items-center justify-center shrink-0">
-                        <FileText className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <div className="font-semibold text-slate-900 flex items-center gap-2">
-                          <span>{fileName}</span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded font-bold uppercase bg-slate-100 text-slate-600">
-                            {fileType}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Uploaded on {createdDate} • {fileSize}
-                        </div>
-                      </div>
-                    </div>
-                    {fileUrl && fileUrl !== '#' ? (
-                      <button
-                        type="button"
-                        onClick={() => void triggerDocumentDownload(fileUrl, fileName)}
-                        className="text-xs text-[#6222cc] font-semibold flex items-center gap-1 hover:underline cursor-pointer"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                        Download
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-slate-400 font-medium">On File</span>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+        <CustomerDocuments
+          key={customer.customerId}
+          fullCustomers={liveCustomers}
+          fixedCustomer={customer}
+          onBack={() => router.push('/customer/master')}
+        />
       )}
 
       {activeTab === 'activity' && (
@@ -2408,7 +2104,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 }}
                 disabled={isAuditFetching}
                 className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
-                title="Refresh Activity API"
+                aria-label="Refresh Activity API"
               >
                 <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', isAuditFetching && 'animate-spin')} />
                 <span className="hidden sm:inline">Refresh</span>

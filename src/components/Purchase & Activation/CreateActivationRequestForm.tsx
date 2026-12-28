@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import type { FormEvent } from 'react';
 import { Layers, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -85,7 +86,7 @@ export function CreateActivationRequestForm({ onClose, onSuccess, editRow }: Pro
       <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs text-slate-700 dark:text-slate-300">
         <label className="block font-semibold">
           Customer / Tenant
-          <select name="customer" disabled={Boolean(editRow)} required defaultValue={editRow?.Customer_Id ?? ""} className={fieldClassName}>
+          <CustomerSelect name="customer" disabled={Boolean(editRow)} required defaultValue={editRow?.Customer_Id ?? ""} className={fieldClassName}>
             <option value="" disabled>{isLoading ? 'Loading customers…' : 'Select a customer'}</option>
             {editRow?.Customer_Id && <option value={editRow.Customer_Id}>{editRow.customer_name || editRow.Customer_Id}</option>}
             {!editRow && customers.map((customer: { id: number; Organization_Name?: string; Contact_Name?: string; Account_Id: string }) => (
@@ -93,44 +94,44 @@ export function CreateActivationRequestForm({ onClose, onSuccess, editRow }: Pro
                 {customer.Organization_Name || customer.Contact_Name || customer.Account_Id}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="font-semibold">
             Product
-            <select name="product" disabled={Boolean(editRow)} required defaultValue={editRow?.Product_Id ?? ""} className={fieldClassName}>
+            <CustomerSelect name="product" disabled={Boolean(editRow)} required defaultValue={editRow?.Product_Id ?? ""} className={fieldClassName}>
               <option value="" disabled>Select a product</option>
               {editRow?.Product_Id && <option value={editRow.Product_Id}>{editRow.product_name || editRow.Product_Id}</option>}
             {!editRow && products.map((product: { id: number; Product_Name: string }) => (
                 <option key={product.id} value={product.id}>{product.Product_Name}</option>
               ))}
-            </select>
+            </CustomerSelect>
           </label>
           <label className="font-semibold">
             Plan / Edition
-            <select name="plan" disabled={Boolean(editRow)} defaultValue={editRow?.Plan_Id ?? ""} className={fieldClassName}>
+            <CustomerSelect name="plan" disabled={Boolean(editRow)} defaultValue={editRow?.Plan_Id ?? ""} className={fieldClassName}>
               <option value="">Select a plan (optional)</option>
               {editRow?.Plan_Id && <option value={editRow.Plan_Id}>{editRow.plan_edition_display || editRow.Plan_Id}</option>}
             {!editRow && plans.map((plan: { id: number; Plan_Name: string }) => (
                 <option key={plan.id} value={plan.id}>{plan.Plan_Name}</option>
               ))}
-            </select>
+            </CustomerSelect>
           </label>
           <label className="font-semibold">
             Request Type
-            <select name="requestType" disabled={Boolean(editRow)} defaultValue={editRow?.Request_Type || "Activation"} className={fieldClassName}>
+            <CustomerSelect name="requestType" disabled={Boolean(editRow)} defaultValue={editRow?.Request_Type || "Activation"} className={fieldClassName}>
               {(editRow?.Request_Type ? [editRow.Request_Type] : ['Activation', 'Add-on', 'Upgrade', 'Renewal']).map((type) => (
                 <option key={type}>{type}</option>
               ))}
-            </select>
+            </CustomerSelect>
           </label>
           <label className="font-semibold">
             Priority
-            <select name="priority" defaultValue={editRow?.Priority || "Medium"} className={fieldClassName}>
+            <CustomerSelect name="priority" defaultValue={editRow?.Priority || "Medium"} className={fieldClassName}>
               {['Low', 'Medium', 'High'].map((priority) => (
                 <option key={priority}>{priority}</option>
               ))}
-            </select>
+            </CustomerSelect>
           </label>
         </div>
         <label className="block font-semibold">
