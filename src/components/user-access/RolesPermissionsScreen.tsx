@@ -2,613 +2,555 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Users,
   CheckCircle2,
-  UserCheck,
+  Copy,
+  Edit2,
+  FileText,
+  Folder,
   KeyRound,
   Layers,
-  Search,
-  Plus,
-  Copy,
-  Pencil,
-  Trash2,
-  ChevronRight,
-  Shield,
-  TrendingUp,
-  Wrench,
-  Headphones,
-  Wallet,
-  Crown,
   Loader2,
-  RefreshCw,
-  AlertCircle,
-  Check,
+  Plus,
+  Save,
+  Search,
+  Settings2,
+  Shield,
+  Sparkles,
+  Trash2,
+  Users,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { UserAccessShell, KpiTile } from './UserAccessShell';
+import { SuperAdminMenuSetupPanel } from './SuperAdminMenuSetupPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
-import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
-import { useTicketIdentity } from '@/components/ticket-management/ticketUiHelpers';
+import { extractTicketApiError } from '@/service/api/ticketManagementApi';
 import {
-  extractTicketApiError,
-  useGetTicketSupportUsersQuery,
-} from '@/service/api/ticketManagementApi';
-import {
-  PermissionOptionRecord,
-  useGetAccessPermissionsListQuery,
-} from '@/service/api/accessGroupsApi';
-import {
-  BackendRoleRecord,
-  useCreateRoleMutation,
-  useDeleteRoleMutation,
-  useGetRolesListQuery,
-  useUpdateRoleMutation,
-} from '@/service/api/rolesPermissionsApi';
+  SuperAdminMenuTreeNode,
+  SuperAdminRoleRecord,
+  useCreateSuperAdminRoleMutation,
+  useDeleteSuperAdminRoleMutation,
+  useGetSuperAdminMenuTreeQuery,
+  useGetSuperAdminRolesQuery,
+  useSaveSuperAdminRolePermissionsMutation,
+  useSeedSuperAdminMenusMutation,
+  useUpdateSuperAdminRoleMutation,
+} from '@/service/api/superAdminMenuRoleApi';
 
-interface ModulePermRow {
-  modelKey: string;
-  label: string;
-  viewId?: number;
-  addId?: number;
-  changeId?: number;
-  deleteId?: number;
-}
+type ScreenMode = 'roles' | 'menu_setup';
+type RightPanelMode = 'view' | 'create' | 'edit';
+type ActionKey = 'view' | 'create' | 'edit' | 'delete';
+const ACTIONS: ActionKey[] = ['view', 'create', 'edit', 'delete'];
 
-function formatModelLabel(modelKey: string): string {
-  return modelKey
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_-]+/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-function buildPermissionMatrix(allPermissions: PermissionOptionRecord[]): ModulePermRow[] {
-  const map = new Map<string, ModulePermRow>();
-  allPermissions.forEach((p) => {
-    const code = (p.codename || '').toLowerCase();
-    let action: 'view' | 'add' | 'change' | 'delete' | null = null;
-    let modelKey = '';
-
-    if (code.startsWith('view_')) {
-      action = 'view';
-      modelKey = code.slice(5);
-    } else if (code.startsWith('add_')) {
-      action = 'add';
-      modelKey = code.slice(4);
-    } else if (code.startsWith('change_')) {
-      action = 'change';
-      modelKey = code.slice(7);
-    } else if (code.startsWith('delete_')) {
-      action = 'delete';
-      modelKey = code.slice(7);
-    } else {
-      return;
+function flattenMenuTree(
+  nodes: SuperAdminMenuTreeNode[],
+  depth = 0,
+): Array<{ node: SuperAdminMenuTreeNode; depth: number }> {
+  const result: Array<{ node: SuperAdminMenuTreeNode; depth: number }> = [];
+  for (const n of nodes) {
+    result.push({ node: n, depth });
+    if (n.children && n.children.length > 0) {
+      result.push(...flattenMenuTree(n.children, depth + 1));
     }
-
-    if (!modelKey) return;
-    let row = map.get(modelKey);
-    if (!row) {
-      row = {
-        modelKey,
-        label: formatModelLabel(modelKey),
-      };
-      map.set(modelKey, row);
-    }
-    if (action === 'view') row.viewId = p.id;
-    if (action === 'add') row.addId = p.id;
-    if (action === 'change') row.changeId = p.id;
-    if (action === 'delete') row.deleteId = p.id;
-  });
-
-  return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
-}
-
-const roleIcon = (role: string) => {
-  const low = role.toLowerCase();
-  if (low.includes('super') || low.includes('ceo')) return Crown;
-  if (low.includes('product')) return Layers;
-  if (low.includes('sales')) return TrendingUp;
-  if (low.includes('implementation')) return Wrench;
-  if (low.includes('support')) return Headphones;
-  if (low.includes('finance')) return Wallet;
-  return Shield;
-};
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+  }
+  return result;
 }
 
 export function RolesPermissionsScreen() {
-  const { currentUserId, currentOrgId } = useTicketIdentity();
-  const companyId = currentOrgId ?? 1;
-  const actorId = currentUserId ?? 1;
-
+  const [screenMode, setScreenMode] = useState<ScreenMode>('roles');
+  const [rightMode, setRightMode] = useState<RightPanelMode>('view');
+  const [viewSubTab, setViewSubTab] = useState<'overview' | 'permissions'>('overview');
+  const [roleSearch, setRoleSearch] = useState('');
   const [selectedRoleId, setSelectedRoleId] = useState<number | null>(null);
-  const [search, setSearch] = useState('');
-  const [rightTab, setRightTab] = useState<'permissions' | 'users' | 'details'>('permissions');
-  const [permSearch, setPermSearch] = useState('');
+  const [menuSearch, setMenuSearch] = useState('');
+  const [selectedPermCodes, setSelectedPermCodes] = useState<string[]>([]);
 
-  // Create / Edit inline panel state (matching old Roles Permission screen)
-  const [formMode, setFormMode] = useState<'create' | 'edit' | null>(null);
-  const [editingRole, setEditingRole] = useState<BackendRoleRecord | null>(null);
-  const [roleName, setRoleName] = useState('');
-  const [roleDesc, setRoleDesc] = useState('');
-  const [roleNameError, setRoleNameError] = useState('');
-  const [selectedPermIds, setSelectedPermIds] = useState<number[]>([]);
-  const [formPermSearch, setFormPermSearch] = useState('');
+  // Inline Create / Edit Role form state
+  const [editingRole, setEditingRole] = useState<SuperAdminRoleRecord | null>(null);
+  const [roleForm, setRoleForm] = useState({
+    name: '',
+    code: '',
+    description: '',
+    is_active: true,
+    permission_codes: [] as string[],
+  });
+  const [deleteTarget, setDeleteTarget] = useState<SuperAdminRoleRecord | null>(null);
 
-  const [deleteTarget, setDeleteTarget] = useState<BackendRoleRecord | null>(null);
+  const { data: roles = [], isLoading: isRolesLoading } = useGetSuperAdminRolesQuery({
+    search: roleSearch.trim() || undefined,
+  });
 
-  // Backend Queries
-  const rolesQuery = useGetRolesListQuery();
-  const permissionsQuery = useGetAccessPermissionsListQuery();
-  const usersQuery = useGetTicketSupportUsersQuery();
+  const { data: menuTree = [], isLoading: isMenuLoading } = useGetSuperAdminMenuTreeQuery({
+    is_active: true,
+  });
 
-  const [createRole, { isLoading: isCreating }] = useCreateRoleMutation();
-  const [updateRole, { isLoading: isUpdating }] = useUpdateRoleMutation();
-  const [deleteRole, { isLoading: isDeleting }] = useDeleteRoleMutation();
-  const isSaving = isCreating || isUpdating;
-
-  const roles = useMemo(() => {
-    return (rolesQuery.data || []).filter((r) => !r.Is_Deleted);
-  }, [rolesQuery.data]);
-
-  const permissionsList = permissionsQuery.data || [];
-  const allUsers = usersQuery.data || [];
-
-  const permissionMatrix = useMemo(
-    () => buildPermissionMatrix(permissionsList),
-    [permissionsList]
-  );
-
-  // Map roleId -> assigned users
-  const usersByRoleId = useMemo(() => {
-    const map = new Map<number, typeof allUsers>();
-    allUsers.forEach((u) => {
-      const groups = (u as any).groups;
-      if (Array.isArray(groups)) {
-        groups.forEach((gid: number) => {
-          const arr = map.get(gid) || [];
-          arr.push(u);
-          map.set(gid, arr);
-        });
-      }
-    });
-    return map;
-  }, [allUsers]);
-
-  const totalAssignedUsers = useMemo(() => {
-    const ids = new Set<number>();
-    allUsers.forEach((u) => {
-      const groups = (u as any).groups;
-      if (Array.isArray(groups) && groups.length > 0) {
-        ids.add(u.id);
-      }
-    });
-    return ids.size;
-  }, [allUsers]);
-
-  const filteredRoles = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return roles;
-    return roles.filter((r) => {
-      const name = (r.Role_Name || r.name || '').toLowerCase();
-      const code = (r.Role_Id || '').toLowerCase();
-      const desc = (r.Description || '').toLowerCase();
-      return name.includes(q) || code.includes(q) || desc.includes(q);
-    });
-  }, [roles, search]);
+  const [createRole, { isLoading: isCreatingRole }] = useCreateSuperAdminRoleMutation();
+  const [updateRole, { isLoading: isUpdatingRole }] = useUpdateSuperAdminRoleMutation();
+  const [deleteRole, { isLoading: isDeletingRole }] = useDeleteSuperAdminRoleMutation();
+  const [saveRolePermissions, { isLoading: isSavingPerms }] = useSaveSuperAdminRolePermissionsMutation();
+  const [seedMenus, { isLoading: isSeeding }] = useSeedSuperAdminMenusMutation();
 
   useEffect(() => {
     if (roles.length === 0) {
       setSelectedRoleId(null);
       return;
     }
-    if (!selectedRoleId || !roles.some((r) => r.id === selectedRoleId)) {
+    const exists = roles.some((r) => r.id === selectedRoleId);
+    if (!selectedRoleId || !exists) {
       setSelectedRoleId(roles[0].id);
     }
   }, [roles, selectedRoleId]);
 
-  const activeRole = useMemo(
-    () => roles.find((r) => r.id === selectedRoleId) || roles[0] || null,
-    [roles, selectedRoleId]
+  const selectedRole = useMemo(
+    () => roles.find((r) => r.id === selectedRoleId) || null,
+    [roles, selectedRoleId],
   );
 
-  const activeRolePermSet = useMemo(
-    () => new Set(activeRole?.permissions || []),
-    [activeRole]
-  );
+  useEffect(() => {
+    if (!selectedRole) {
+      setSelectedPermCodes([]);
+      return;
+    }
+    setSelectedPermCodes(selectedRole.permission_codes || []);
+  }, [selectedRole]);
 
-  const filteredViewPermMatrix = useMemo(() => {
-    const q = permSearch.trim().toLowerCase();
-    return permissionMatrix.filter((row) => {
-      const hasAny =
-        (row.viewId && activeRolePermSet.has(row.viewId)) ||
-        (row.addId && activeRolePermSet.has(row.addId)) ||
-        (row.changeId && activeRolePermSet.has(row.changeId)) ||
-        (row.deleteId && activeRolePermSet.has(row.deleteId));
-      if (q) {
-        return row.label.toLowerCase().includes(q) || row.modelKey.toLowerCase().includes(q);
-      }
-      return Boolean(hasAny);
-    });
-  }, [permissionMatrix, permSearch, activeRolePermSet]);
-
-  const filteredFormPermMatrix = useMemo(() => {
-    const q = formPermSearch.trim().toLowerCase();
-    if (!q) return permissionMatrix;
-    return permissionMatrix.filter(
-      (row) => row.label.toLowerCase().includes(q) || row.modelKey.toLowerCase().includes(q)
+  const flatMenus = useMemo(() => flattenMenuTree(menuTree), [menuTree]);
+  const visibleFlatMenus = useMemo(() => {
+    const q = menuSearch.trim().toLowerCase();
+    if (!q) return flatMenus;
+    return flatMenus.filter(
+      ({ node }) =>
+        node.name.toLowerCase().includes(q) ||
+        node.code.toLowerCase().includes(q) ||
+        (node.route && node.route.toLowerCase().includes(q)),
     );
-  }, [permissionMatrix, formPermSearch]);
+  }, [flatMenus, menuSearch]);
 
-  const openCreateForm = () => {
-    setFormMode('create');
-    setEditingRole(null);
-    setRoleName('');
-    setRoleDesc('');
-    setRoleNameError('');
-    setSelectedPermIds([]);
-    setFormPermSearch('');
+  const allPossibleCodes = useMemo(() => {
+    const codes: string[] = [];
+    for (const { node } of flatMenus) {
+      for (const act of ACTIONS) {
+        codes.push(`${node.code}:${act}`);
+      }
+    }
+    return codes;
+  }, [flatMenus]);
+
+  const activePermList = rightMode === 'view' ? selectedPermCodes : roleForm.permission_codes;
+
+  const setActivePermList = (updater: (prev: string[]) => string[]) => {
+    if (rightMode === 'view') {
+      setSelectedPermCodes(updater);
+    } else {
+      setRoleForm((f) => ({ ...f, permission_codes: updater(f.permission_codes) }));
+    }
   };
 
-  const openEditForm = (role: BackendRoleRecord) => {
-    setFormMode('edit');
+  const togglePermCode = (code: string) => {
+    setActivePermList((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code],
+    );
+  };
+
+  const toggleRowAll = (menuCode: string) => {
+    const rowCodes = ACTIONS.map((a) => `${menuCode}:${a}`);
+    const allChecked = rowCodes.every((c) => activePermList.includes(c));
+    setActivePermList((prev) =>
+      allChecked
+        ? prev.filter((c) => !rowCodes.includes(c))
+        : Array.from(new Set([...prev, ...rowCodes])),
+    );
+  };
+
+  const startCreateRole = () => {
+    setEditingRole(null);
+    setRoleForm({ name: '', code: '', description: '', is_active: true, permission_codes: [] });
+    setMenuSearch('');
+    setRightMode('create');
+  };
+
+  const startEditRole = (role: SuperAdminRoleRecord) => {
+    setSelectedRoleId(role.id);
     setEditingRole(role);
-    setRoleName(role.Role_Name || role.name || '');
-    setRoleDesc(role.Description || role.Role_Description || '');
-    setRoleNameError('');
-    setSelectedPermIds(Array.isArray(role.permissions) ? [...role.permissions] : []);
-    setFormPermSearch('');
+    setRoleForm({
+      name: role.name,
+      code: role.code,
+      description: role.description || '',
+      is_active: role.is_active,
+      permission_codes: role.permission_codes || [],
+    });
+    setMenuSearch('');
+    setRightMode('edit');
   };
 
-  const openDuplicateForm = (role: BackendRoleRecord) => {
-    setFormMode('create');
+  const handleSelectRole = (role: SuperAdminRoleRecord) => {
+    setSelectedRoleId(role.id);
+    setRightMode('view');
     setEditingRole(null);
-    setRoleName(`${role.Role_Name || role.name} Copy`);
-    setRoleDesc(role.Description || role.Role_Description || '');
-    setRoleNameError('');
-    setSelectedPermIds(Array.isArray(role.permissions) ? [...role.permissions] : []);
-    setFormPermSearch('');
   };
 
-  const togglePermId = (id: number) => {
-    setSelectedPermIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const toggleRowPerms = (row: ModulePermRow) => {
-    const rowIds = [row.viewId, row.addId, row.changeId, row.deleteId].filter(
-      (id): id is number => typeof id === 'number'
-    );
-    if (rowIds.length === 0) return;
-    const allChecked = rowIds.every((id) => selectedPermIds.includes(id));
-    setSelectedPermIds((prev) => {
-      if (allChecked) {
-        return prev.filter((id) => !rowIds.includes(id));
-      }
-      const next = new Set(prev);
-      rowIds.forEach((id) => next.add(id));
-      return Array.from(next);
-    });
-  };
-
-  const toggleAllVisiblePerms = () => {
-    const allVisibleIds = filteredFormPermMatrix.flatMap((row) =>
-      [row.viewId, row.addId, row.changeId, row.deleteId].filter(
-        (id): id is number => typeof id === 'number'
-      )
-    );
-    if (allVisibleIds.length === 0) return;
-    const allChecked = allVisibleIds.every((id) => selectedPermIds.includes(id));
-    setSelectedPermIds((prev) => {
-      if (allChecked) {
-        const drop = new Set(allVisibleIds);
-        return prev.filter((id) => !drop.has(id));
-      }
-      const next = new Set(prev);
-      allVisibleIds.forEach((id) => next.add(id));
-      return Array.from(next);
-    });
+  const handleDuplicateRole = async (role: SuperAdminRoleRecord) => {
+    try {
+      const created = await createRole({
+        name: `${role.name} (Copy)`,
+        description: role.description || '',
+        is_active: role.is_active,
+        permission_codes: role.permission_codes || [],
+      }).unwrap();
+      toast.success(`Role duplicated as "${created.name}".`);
+      setSelectedRoleId(created.id);
+      setRightMode('view');
+    } catch (err: any) {
+      toast.error(extractTicketApiError(err, 'Failed to duplicate role.'));
+    }
   };
 
   const handleSaveRole = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmedName = roleName.trim();
-    if (!trimmedName) {
-      setRoleNameError('Role name is required');
+    if (!roleForm.name.trim()) {
+      toast.error('Role Name is required.');
       return;
     }
-    setRoleNameError('');
-    const today = todayIsoDate();
-
     try {
-      if (formMode === 'edit' && editingRole) {
+      if (rightMode === 'edit' && editingRole) {
         const updated = await updateRole({
           id: editingRole.id,
-          Role_Id: editingRole.Role_Id,
-          name: trimmedName,
-          Role_Name: trimmedName,
-          Role_Description: roleDesc.trim(),
-          Description: roleDesc.trim(),
-          permissions: selectedPermIds,
-          FormNames: editingRole.FormNames || [],
-          Modelname: editingRole.Modelname || [],
-          RolePermissions: editingRole.RolePermissions || [],
-          FormPermissions: editingRole.FormPermissions || [],
-          Company_Id: editingRole.Company_Id || companyId,
-          Created_By: editingRole.Created_By || actorId,
-          Updated_By: actorId,
-          Updated_Date: today,
+          name: roleForm.name.trim(),
+          code: roleForm.code.trim() || undefined,
+          description: roleForm.description.trim() || undefined,
+          is_active: roleForm.is_active,
+          permission_codes: roleForm.permission_codes,
         }).unwrap();
-        toast.success(`Role "${trimmedName}" updated successfully`);
-        if (updated?.id) setSelectedRoleId(updated.id);
+        toast.success('Role and permissions updated.');
+        setSelectedRoleId(updated.id);
       } else {
         const created = await createRole({
-          name: trimmedName,
-          Role_Name: trimmedName,
-          Description: roleDesc.trim(),
-          permissions: selectedPermIds,
-          Company_Id: companyId,
-          Created_By: actorId,
-          Updated_By: actorId,
-          Created_Date: today,
-          Updated_Date: today,
+          name: roleForm.name.trim(),
+          code: roleForm.code.trim() || undefined,
+          description: roleForm.description.trim() || undefined,
+          is_active: roleForm.is_active,
+          permission_codes: roleForm.permission_codes,
         }).unwrap();
-        toast.success(`Role "${trimmedName}" created successfully`);
-        if (created?.id) setSelectedRoleId(created.id);
+        toast.success('Role and permissions created.');
+        setSelectedRoleId(created.id);
       }
-      setFormMode(null);
+      setRightMode('view');
       setEditingRole(null);
-      rolesQuery.refetch();
     } catch (err: any) {
-      toast.error(extractTicketApiError(err, 'Failed to save role'));
+      toast.error(extractTicketApiError(err, 'Failed to save role.'));
     }
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDeleteRole = async () => {
     if (!deleteTarget) return;
     try {
-      await deleteRole(deleteTarget.Role_Id).unwrap();
-      toast.success(`Deleted role "${deleteTarget.Role_Name || deleteTarget.name}"`);
-      if (selectedRoleId === deleteTarget.id) {
-        setSelectedRoleId(null);
+      await deleteRole(deleteTarget.id).unwrap();
+      toast.success('Role deleted.');
+      if (editingRole?.id === deleteTarget.id) {
+        setRightMode('view');
+        setEditingRole(null);
       }
       setDeleteTarget(null);
-      rolesQuery.refetch();
     } catch (err: any) {
-      toast.error(extractTicketApiError(err, 'Failed to delete role'));
+      toast.error(extractTicketApiError(err, 'Failed to delete role.'));
     }
   };
 
-  const allVisibleIds = useMemo(
-    () =>
-      filteredFormPermMatrix.flatMap((row) =>
-        [row.viewId, row.addId, row.changeId, row.deleteId].filter(
-          (id): id is number => typeof id === 'number'
-        )
-      ),
-    [filteredFormPermMatrix]
-  );
-  const allVisibleSelected =
-    allVisibleIds.length > 0 && allVisibleIds.every((id) => selectedPermIds.includes(id));
+  const handleSaveViewPermissions = async () => {
+    if (!selectedRole) return;
+    try {
+      await saveRolePermissions({
+        role_id: selectedRole.id,
+        permission_codes: selectedPermCodes,
+      }).unwrap();
+      toast.success(`Permissions saved for "${selectedRole.name}".`);
+    } catch (err: any) {
+      toast.error(extractTicketApiError(err, 'Failed to save permissions.'));
+    }
+  };
+
+  const activeRolesCount = useMemo(() => roles.filter((r) => r.is_active).length, [roles]);
+  const totalMenuNodes = flatMenus.length;
 
   return (
     <UserAccessShell
       activeTab="roles-permissions"
       title="Roles & Permissions"
-      description="Define roles, manage permissions, and control user access to modules, features and data."
+      description="Configure SuperAdmin Modules, Sub Modules & Forms, and assign role-based permissions."
     >
-      {/* 5 Live Backend KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <KpiTile label="Total Roles" value={roles.length} icon={Users} tone="purple" />
-        <KpiTile label="Active Roles" value={roles.length} icon={CheckCircle2} tone="green" />
-        <KpiTile label="Users Assigned" value={totalAssignedUsers} icon={UserCheck} tone="amber" />
-        <KpiTile label="Total Permissions" value={permissionsList.length} icon={KeyRound} tone="blue" />
-        <KpiTile label="Modules Covered" value={permissionMatrix.length} icon={Layers} tone="rose" />
+      {/* 5 KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        <KpiTile
+          label="Total Roles"
+          value={isRolesLoading ? '...' : String(roles.length)}
+          icon={Shield}
+          tone="purple"
+        />
+        <KpiTile
+          label="Active Roles"
+          value={isRolesLoading ? '...' : String(activeRolesCount)}
+          icon={CheckCircle2}
+          tone="green"
+        />
+        <KpiTile
+          label="Selected Role Perms"
+          value={String(activePermList.length)}
+          icon={KeyRound}
+          tone="amber"
+        />
+        <KpiTile
+          label="Configured Menus"
+          value={isMenuLoading ? '...' : String(totalMenuNodes)}
+          icon={Layers}
+          tone="blue"
+        />
+        <KpiTile
+          label="Top Modules"
+          value={isMenuLoading ? '...' : String(menuTree.length)}
+          icon={Users}
+          tone="rose"
+        />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left Role List */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-900">Roles ({roles.length})</h2>
-            <div className="flex items-center gap-1.5">
+      {/* Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-slate-200/80 p-2 shadow-xs">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setScreenMode('roles')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors',
+              screenMode === 'roles'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100',
+            )}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            Roles &amp; Permissions
+          </button>
+          <button
+            type="button"
+            onClick={() => setScreenMode('menu_setup')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors',
+              screenMode === 'menu_setup'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100',
+            )}
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            Menu &amp; Module Setup
+          </button>
+        </div>
+      </div>
+
+      {screenMode === 'menu_setup' ? (
+        <SuperAdminMenuSetupPanel />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT PANEL — ROLES LIST */}
+          <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-bold text-slate-900">Roles ({roles.length})</h2>
               <Button
-                type="button"
-                variant="outline"
                 size="sm"
-                onClick={() => rolesQuery.refetch()}
-                disabled={rolesQuery.isFetching}
-                className="h-8 text-xs px-2.5"
+                onClick={startCreateRole}
+                className="h-8 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold gap-1"
               >
-                <RefreshCw
-                  className={cn('h-3.5 w-3.5', rolesQuery.isFetching && 'animate-spin')}
-                />
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={openCreateForm}
-                className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1 cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add Role
+                <Plus className="w-3.5 h-3.5" />
+                Add Role
               </Button>
             </div>
-          </div>
 
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search roles..."
-              className="pl-8 h-9 text-xs bg-slate-50/70"
-            />
-          </div>
-
-          {rolesQuery.isError && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                {extractTicketApiError(rolesQuery.error, 'Failed to load roles')}
-              </span>
-              <button
-                type="button"
-                onClick={() => rolesQuery.refetch()}
-                className="font-semibold underline cursor-pointer"
-              >
-                Retry
-              </button>
+            <div className="relative mb-3">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                value={roleSearch}
+                onChange={(e) => setRoleSearch(e.target.value)}
+                placeholder="Search roles..."
+                className="pl-9 h-9 text-xs bg-slate-50/70 border-slate-200 rounded-xl"
+              />
             </div>
-          )}
 
-          <div className="divide-y divide-slate-100">
-            <div className="grid grid-cols-12 py-2 px-2 text-[11px] font-semibold text-slate-500">
-              <span className="col-span-6">Role Name</span>
-              <span className="col-span-2 text-center">Users</span>
-              <span className="col-span-4 text-right">Status</span>
-            </div>
-            {rolesQuery.isLoading ? (
-              <div className="py-10 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-                <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
-                <span>Loading roles...</span>
+            {isRolesLoading ? (
+              <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
+                Loading roles...
               </div>
-            ) : filteredRoles.length === 0 ? (
+            ) : roles.length === 0 ? (
               <div className="py-10 text-center text-xs text-slate-400">
-                No roles found.
+                No roles created yet. Click &ldquo;Add Role&rdquo; to create one.
               </div>
             ) : (
-              filteredRoles.map((role) => {
-                const roleLabel = role.Role_Name || role.name;
-                const Icon = roleIcon(roleLabel);
-                const isSelected = activeRole?.id === role.id && !formMode;
-                const assignedCount = (usersByRoleId.get(role.id) || []).length;
-                return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    onClick={() => {
-                      setFormMode(null);
-                      setSelectedRoleId(role.id);
-                    }}
-                    className={cn(
-                      'w-full grid grid-cols-12 items-center py-2.5 px-2 text-left text-xs rounded-lg transition-colors cursor-pointer',
-                      isSelected ? 'bg-indigo-50/80 text-indigo-950' : 'hover:bg-slate-50'
-                    )}
-                  >
-                    <span className="col-span-6 flex items-center gap-2 font-semibold truncate">
-                      <Icon className="h-4 w-4 text-[#6222cc] shrink-0" />
-                      <span className="truncate">{roleLabel}</span>
-                    </span>
-                    <span className="col-span-2 text-center font-semibold text-slate-700">
-                      {assignedCount}
-                    </span>
-                    <span className="col-span-4 flex items-center justify-end gap-1.5">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold">
-                        <CheckCircle2 className="h-3 w-3" /> Active
-                      </span>
-                    </span>
-                  </button>
-                );
-              })
+              <div className="space-y-1.5 max-h-[540px] overflow-y-auto pr-1">
+                {roles.map((r) => {
+                  const isSelected = r.id === selectedRoleId && rightMode !== 'create';
+                  return (
+                    <div
+                      key={r.id}
+                      onClick={() => handleSelectRole(r)}
+                      className={cn(
+                        'flex items-center justify-between px-3 py-2.5 rounded-xl border cursor-pointer transition-all',
+                        isSelected
+                          ? 'bg-purple-50/80 border-purple-300 shadow-xs'
+                          : 'bg-white border-transparent hover:bg-slate-50 hover:border-slate-200',
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className={cn('text-xs font-semibold truncate', isSelected ? 'text-purple-900' : 'text-slate-800')}>
+                          {r.name}
+                        </p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {r.code} • {(r.permission_codes || []).length} perms
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          title="Duplicate Role"
+                          onClick={() => handleDuplicateRole(r)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-purple-700 hover:bg-purple-50"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Edit Role"
+                          onClick={() => startEditRole(r)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete Role"
+                          onClick={() => setDeleteTarget(r)}
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
-        </div>
 
-        {/* Right Panel: Create/Edit Role OR Role Details & Matrix */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 space-y-4">
-          {formMode ? (
-            <form onSubmit={handleSaveRole} className="space-y-4 text-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-base font-bold text-[#6222cc]">
-                    {formMode === 'edit'
-                      ? `Edit Role — ${editingRole?.Role_Name || editingRole?.name}`
-                      : 'Roles Permission'}
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Enter role name and select module permissions ({selectedPermIds.length}{' '}
-                    selected)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => !isSaving && setFormMode(null)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Role Name <span className="text-rose-500">*</span>
-                  </label>
-                  <Input
-                    value={roleName}
-                    onChange={(e) => {
-                      setRoleName(e.target.value);
-                      if (e.target.value.trim()) setRoleNameError('');
+          {/* RIGHT PANEL — INLINE OVERVIEW / CREATE / EDIT */}
+          <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5">
+            {rightMode === 'create' || rightMode === 'edit' ? (
+              <form onSubmit={handleSaveRole} className="space-y-4 text-xs">
+                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900">
+                      {rightMode === 'edit' && editingRole
+                        ? `Edit Role — ${editingRole.name}`
+                        : 'Roles Permission — New Role'}
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Enter role details and configure Module, Sub Module &amp; Form permissions ({roleForm.permission_codes.length} selected).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRightMode('view');
+                      setEditingRole(null);
                     }}
-                    placeholder="Enter Role Name"
-                    className={cn('h-9 text-xs', roleNameError && 'border-rose-500')}
-                  />
-                  {roleNameError && (
-                    <p className="text-[11px] text-rose-600 mt-1">{roleNameError}</p>
-                  )}
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 block mb-1">
-                    Description
-                  </label>
-                  <Input
-                    value={roleDesc}
-                    onChange={(e) => setRoleDesc(e.target.value)}
-                    placeholder="Enter role description..."
-                    className="h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-slate-800">
-                    Module Permissions -{' '}
-                    {formMode === 'edit' ? roleName || 'Edit Role' : 'New Role'}
-                  </span>
-                  <Input
-                    value={formPermSearch}
-                    onChange={(e) => setFormPermSearch(e.target.value)}
-                    placeholder="Search module / form..."
-                    className="h-8 text-xs w-56"
-                  />
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-200 rounded-xl">
-                  {permissionsQuery.isLoading ? (
-                    <div className="py-10 text-center text-xs text-slate-500">
-                      Loading permissions...
-                    </div>
-                  ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Role Name *</label>
+                    <Input
+                      value={roleForm.name}
+                      onChange={(e) => setRoleForm((f) => ({ ...f, name: e.target.value }))}
+                      placeholder="Enter Role Name"
+                      required
+                      className="h-9 text-xs rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Description</label>
+                    <Input
+                      value={roleForm.description}
+                      onChange={(e) => setRoleForm((f) => ({ ...f, description: e.target.value }))}
+                      placeholder="Enter role description..."
+                      className="h-9 text-xs rounded-xl"
+                    />
+                  </div>
+                  <div className="flex items-end pb-2">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={roleForm.is_active}
+                        onChange={(e) => setRoleForm((f) => ({ ...f, is_active: e.target.checked }))}
+                        className="w-4 h-4 rounded text-purple-600"
+                      />
+                      <span className="font-semibold text-slate-700">Active</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="relative w-72">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={menuSearch}
+                      onChange={(e) => setMenuSearch(e.target.value)}
+                      placeholder="Search module / sub module / form..."
+                      className="pl-8 h-8 text-xs rounded-xl bg-slate-50/70"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setActivePermList(() => allPossibleCodes)}
+                      className="h-8 text-xs rounded-xl"
+                    >
+                      Select All
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setActivePermList(() => [])}
+                      className="h-8 text-xs rounded-xl"
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                </div>
+
+                {flatMenus.length === 0 ? (
+                  <div className="py-10 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50 space-y-2">
+                    <p className="text-xs text-slate-600">No SuperAdmin menus configured yet.</p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setScreenMode('menu_setup')}
+                      className="h-8 text-xs rounded-xl bg-purple-600 hover:bg-purple-700 text-white"
+                    >
+                      Open Menu &amp; Module Setup
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200/80 rounded-xl max-h-[420px] overflow-y-auto">
                     <table className="w-full text-left border-collapse text-xs">
-                      <thead className="sticky top-0 bg-slate-50 z-10 border-b border-slate-200 text-slate-700 font-semibold text-[11px]">
+                      <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 z-10">
                         <tr>
-                          <th className="py-2.5 px-3">
-                            <label className="inline-flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={allVisibleSelected}
-                                onChange={toggleAllVisiblePerms}
-                                className="h-4 w-4 rounded border-slate-300 accent-[#6222cc] cursor-pointer"
-                              />
-                              <span>Module / Form</span>
-                            </label>
-                          </th>
+                          <th className="py-2.5 px-3">Module / Sub Module / Form</th>
+                          <th className="py-2.5 px-3 text-center">Full</th>
                           <th className="py-2.5 px-3 text-center">View</th>
                           <th className="py-2.5 px-3 text-center">Create</th>
                           <th className="py-2.5 px-3 text-center">Edit</th>
@@ -616,332 +558,402 @@ export function RolesPermissionsScreen() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {filteredFormPermMatrix.map((row) => {
-                          const rowIds = [
-                            row.viewId,
-                            row.addId,
-                            row.changeId,
-                            row.deleteId,
-                          ].filter((id): id is number => typeof id === 'number');
-                          const rowChecked =
-                            rowIds.length > 0 &&
-                            rowIds.every((id) => selectedPermIds.includes(id));
-
+                        {visibleFlatMenus.map(({ node, depth }) => {
+                          const rowAllChecked = ACTIONS.every((a) =>
+                            activePermList.includes(`${node.code}:${a}`),
+                          );
                           return (
-                            <tr key={row.modelKey} className="hover:bg-slate-50/70">
-                              <td className="py-2.5 px-3 font-medium text-slate-800">
-                                <label className="inline-flex items-center gap-2 cursor-pointer">
-                                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                                  <input
-                                    type="checkbox"
-                                    checked={rowChecked}
-                                    onChange={() => toggleRowPerms(row)}
-                                    className="h-4 w-4 rounded border-slate-300 accent-[#6222cc] cursor-pointer"
-                                  />
-                                  <span>{row.label}</span>
-                                </label>
-                              </td>
-                              {[row.viewId, row.addId, row.changeId, row.deleteId].map(
-                                (permId, idx) => (
-                                  <td key={idx} className="py-2.5 px-3 text-center">
-                                    {permId ? (
-                                      <input
-                                        type="checkbox"
-                                        checked={selectedPermIds.includes(permId)}
-                                        onChange={() => togglePermId(permId)}
-                                        className="h-4 w-4 rounded border-slate-300 accent-[#6222cc] cursor-pointer"
-                                      />
-                                    ) : (
-                                      <span className="text-slate-300">—</span>
-                                    )}
-                                  </td>
-                                )
+                            <tr
+                              key={node.id}
+                              className={cn(
+                                'hover:bg-slate-50/70',
+                                node.menu_type === 'module' && 'bg-slate-50/40 font-semibold',
                               )}
+                            >
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-2" style={{ paddingLeft: depth * 18 }}>
+                                  {node.menu_type === 'module' ? (
+                                    <Folder className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                  ) : node.menu_type === 'submodule' ? (
+                                    <Layers className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                  )}
+                                  <span className="text-slate-800">{node.name}</span>
+                                  <span className="text-[10px] text-slate-400">({node.menu_type})</span>
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={rowAllChecked}
+                                  onChange={() => toggleRowAll(node.code)}
+                                  className="w-4 h-4 rounded text-purple-600 cursor-pointer"
+                                />
+                              </td>
+                              {ACTIONS.map((act) => {
+                                const code = `${node.code}:${act}`;
+                                const checked = activePermList.includes(code);
+                                return (
+                                  <td key={act} className="py-2 px-3 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => togglePermCode(code)}
+                                      className="w-4 h-4 rounded text-purple-600 cursor-pointer"
+                                    />
+                                  </td>
+                                );
+                              })}
                             </tr>
                           );
                         })}
                       </tbody>
                     </table>
-                  )}
-                </div>
-              </div>
+                  </div>
+                )}
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setFormMode(null)}
-                  disabled={isSaving}
-                  className="h-9 px-4 text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={isSaving}
-                  className="h-9 px-5 bg-[#6222cc] hover:bg-[#521cb0] text-white text-xs font-semibold cursor-pointer"
-                >
-                  {isSaving
-                    ? 'Saving...'
-                    : formMode === 'edit'
-                      ? 'Update Role'
-                      : 'Create Role'}
-                </Button>
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setRightMode('view');
+                      setEditingRole(null);
+                    }}
+                    className="h-9 px-4 rounded-xl text-xs"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isCreatingRole || isUpdatingRole}
+                    className="h-9 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold gap-1.5"
+                  >
+                    {(isCreatingRole || isUpdatingRole) && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    {rightMode === 'edit' ? 'Update Role' : 'Create Role'}
+                  </Button>
+                </div>
+              </form>
+            ) : !selectedRole ? (
+              <div className="py-16 text-center text-xs text-slate-400">
+                Select a role from the left or click &ldquo;Add Role&rdquo; to create a new role and configure permissions.
               </div>
-            </form>
-          ) : !activeRole ? (
-            <div className="py-16 text-center text-xs text-slate-400">
-              Select a role from the list or click &ldquo;+ Add Role&rdquo; to create a new role.
-            </div>
-          ) : (
-            (() => {
-              const activeLabel = activeRole.Role_Name || activeRole.name;
-              const ActiveIcon = roleIcon(activeLabel);
-              const assignedUsers = usersByRoleId.get(activeRole.id) || [];
-              return (
-                <>
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-xl bg-indigo-50 text-[#6222cc] flex items-center justify-center">
-                        <ActiveIcon className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-base font-bold text-slate-900">{activeLabel}</h3>
-                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                            {activeRole.Role_Id}
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-bold text-slate-900">{selectedRole.name}</h2>
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-purple-50 text-purple-700 border border-purple-200">
+                        {selectedRole.code}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {selectedRole.description || 'Configure View, Create, Edit, and Delete permissions across SuperAdmin menus.'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => startEditRole(selectedRole)}
+                      className="h-8 text-xs rounded-xl gap-1"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                      Edit Role
+                    </Button>
+                    {viewSubTab === 'permissions' && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setActivePermList(() => allPossibleCodes)}
+                          className="h-8 text-xs rounded-xl"
+                        >
+                          Select All
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setActivePermList(() => [])}
+                          className="h-8 text-xs rounded-xl"
+                        >
+                          Clear
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={isSavingPerms}
+                          onClick={handleSaveViewPermissions}
+                          className="h-8 px-3.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold gap-1.5"
+                        >
+                          {isSavingPerms ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                          Save Permissions
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sub-tabs: Overview | Permissions */}
+                <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setViewSubTab('overview')}
+                    className={cn(
+                      'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors',
+                      viewSubTab === 'overview'
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100',
+                    )}
+                  >
+                    Overview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewSubTab('permissions')}
+                    className={cn(
+                      'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors',
+                      viewSubTab === 'permissions'
+                        ? 'bg-purple-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100',
+                    )}
+                  >
+                    Permissions ({selectedPermCodes.length})
+                  </button>
+                </div>
+
+                {viewSubTab === 'overview' ? (
+                  <div className="space-y-4 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2">
+                        <h4 className="font-bold text-slate-900">Role Details</h4>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Role Name</span>
+                          <span className="font-semibold text-slate-900">{selectedRole.name}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Role Code</span>
+                          <span className="font-medium text-purple-700">{selectedRole.code}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Status</span>
+                          <span
+                            className={cn(
+                              'px-2 py-0.5 rounded-full text-[11px] font-medium',
+                              selectedRole.is_active
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'bg-slate-100 text-slate-600',
+                            )}
+                          >
+                            {selectedRole.is_active ? 'Active' : 'Inactive'}
                           </span>
                         </div>
-                        <p className="text-xs text-slate-500">
-                          {activeRole.Description ||
-                            activeRole.Role_Description ||
-                            'No description provided.'}
-                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-xl border border-slate-200/80 bg-slate-50/50 space-y-2">
+                        <h4 className="font-bold text-slate-900">Summary &amp; Audit</h4>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Granted Permissions</span>
+                          <span className="font-semibold text-slate-900">{selectedPermCodes.length}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Created Date</span>
+                          <span className="font-medium text-slate-800">
+                            {selectedRole.created_at ? String(selectedRole.created_at).slice(0, 10) : '-'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">Updated Date</span>
+                          <span className="font-medium text-slate-800">
+                            {selectedRole.updated_at ? String(selectedRole.updated_at).slice(0, 10) : '-'}
+                          </span>
+                        </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openDuplicateForm(activeRole)}
-                        className="h-8 text-xs gap-1 cursor-pointer"
-                      >
-                        <Copy className="h-3.5 w-3.5" /> Duplicate
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => openEditForm(activeRole)}
-                        className="h-8 text-xs gap-1 cursor-pointer"
-                      >
-                        <Pencil className="h-3.5 w-3.5" /> Edit
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setDeleteTarget(activeRole)}
-                        className="h-8 text-xs gap-1 text-rose-600 border-rose-200 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </Button>
-                    </div>
-                  </div>
 
-                  {/* Sub Tabs */}
-                  <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                    {[
-                      {
-                        id: 'permissions',
-                        label: `Permissions (${activeRole.permissions?.length ?? 0})`,
-                      },
-                      { id: 'users', label: `Assigned Users (${assignedUsers.length})` },
-                      { id: 'details', label: 'Role Details' },
-                    ].map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setRightTab(t.id as any)}
-                        className={cn(
-                          'px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer',
-                          rightTab === t.id
-                            ? 'bg-[#6222cc] text-white'
-                            : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
-                        )}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {rightTab === 'permissions' && (
-                    <div className="space-y-2.5">
-                      <div className="relative max-w-xs">
-                        <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                        <Input
-                          value={permSearch}
-                          onChange={(e) => setPermSearch(e.target.value)}
-                          placeholder="Search configured permissions..."
-                          className="pl-8 h-8 text-xs"
-                        />
+                    <div className="p-4 rounded-xl border border-slate-200/80 bg-white space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-bold text-slate-900">Assigned Menu Permissions</h4>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setViewSubTab('permissions')}
+                          className="h-7 text-[11px] rounded-lg"
+                        >
+                          Configure Permissions
+                        </Button>
                       </div>
-                      {permissionsQuery.isLoading ? (
-                        <div className="py-8 text-center text-xs text-slate-500">
-                          Loading permissions...
-                        </div>
-                      ) : filteredViewPermMatrix.length === 0 ? (
-                        <div className="py-8 text-center text-xs text-slate-400 bg-slate-50 rounded-xl border border-slate-100">
-                          No permissions assigned to this role. Click <strong>Edit</strong> to
-                          configure permissions.
-                        </div>
-                      ) : (
-                        <div className="overflow-x-auto max-h-[380px] overflow-y-auto border border-slate-100 rounded-xl">
-                          <table className="w-full text-left border-collapse text-xs">
-                            <thead className="sticky top-0 bg-slate-50 z-10 border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                              <tr>
-                                <th className="py-2.5 px-3">Module / Form</th>
-                                <th className="py-2.5 px-3 text-center">View</th>
-                                <th className="py-2.5 px-3 text-center">Create</th>
-                                <th className="py-2.5 px-3 text-center">Edit</th>
-                                <th className="py-2.5 px-3 text-center">Delete</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {filteredViewPermMatrix.map((row) => (
-                                <tr key={row.modelKey} className="hover:bg-slate-50/70">
-                                  <td className="py-2.5 px-3 font-medium text-slate-800">
-                                    {row.label}
-                                  </td>
-                                  {[row.viewId, row.addId, row.changeId, row.deleteId].map(
-                                    (permId, idx) => {
-                                      const checked = Boolean(
-                                        permId && activeRolePermSet.has(permId)
-                                      );
-                                      return (
-                                        <td key={idx} className="py-2.5 px-3 text-center">
-                                          {permId ? (
-                                            <span
-                                              className={cn(
-                                                'inline-flex h-4 w-4 rounded border items-center justify-center',
-                                                checked
-                                                  ? 'bg-[#6222cc] border-[#6222cc] text-white'
-                                                  : 'border-slate-300 bg-white'
-                                              )}
-                                            >
-                                              {checked && <Check className="h-3 w-3" />}
-                                            </span>
-                                          ) : (
-                                            <span className="text-slate-300">—</span>
-                                          )}
-                                        </td>
-                                      );
-                                    }
-                                  )}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {rightTab === 'users' && (
-                    <div className="overflow-x-auto border border-slate-100 rounded-xl">
-                      {assignedUsers.length === 0 ? (
-                        <div className="py-8 text-center text-xs text-slate-400">
-                          No users currently assigned to <strong>{activeLabel}</strong>.
-                        </div>
-                      ) : (
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold text-[11px]">
-                            <tr>
-                              <th className="py-2.5 px-3">Name</th>
-                              <th className="py-2.5 px-3">Email</th>
-                              <th className="py-2.5 px-3 text-right">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100">
-                            {assignedUsers.map((u) => (
-                              <tr key={u.id} className="hover:bg-slate-50/70">
-                                <td className="py-2.5 px-3 font-semibold text-slate-900">
-                                  {u.name}
-                                </td>
-                                <td className="py-2.5 px-3 text-slate-600">
-                                  {u.email || '—'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right">
-                                  <span
-                                    className={cn(
-                                      'px-2 py-0.5 rounded-full text-[10px] font-semibold',
-                                      u.is_active !== false
-                                        ? 'bg-emerald-50 text-emerald-700'
-                                        : 'bg-slate-100 text-slate-600'
-                                    )}
-                                  >
-                                    {u.is_active !== false ? 'Active' : 'Inactive'}
+                      {(() => {
+                        const grantedRows = flatMenus.filter(({ node }) =>
+                          ACTIONS.some((a) => selectedPermCodes.includes(`${node.code}:${a}`)),
+                        );
+                        if (grantedRows.length === 0) {
+                          return (
+                            <p className="text-slate-400 py-3 text-center">
+                              No menu permissions assigned to this role yet.
+                            </p>
+                          );
+                        }
+                        return (
+                          <div className="divide-y divide-slate-100 border border-slate-100 rounded-lg">
+                            {grantedRows.map(({ node }) => {
+                              const acts = ACTIONS.filter((a) =>
+                                selectedPermCodes.includes(`${node.code}:${a}`),
+                              );
+                              return (
+                                <div key={node.id} className="flex items-center justify-between px-3 py-2">
+                                  <span className="font-medium text-slate-800">
+                                    {node.name}{' '}
+                                    <span className="text-[10px] text-slate-400">({node.menu_type})</span>
                                   </span>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
+                                  <div className="flex items-center gap-1">
+                                    {acts.map((a) => (
+                                      <span
+                                        key={a}
+                                        className="px-2 py-0.5 rounded bg-purple-50 text-purple-700 text-[10px] font-semibold uppercase"
+                                      >
+                                        {a}
+                                      </span>
+                                    ))}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                     </div>
-                  )}
+                  </div>
+                ) : (
+                  <>
 
-                  {rightTab === 'details' && (
-                    <div className="grid grid-cols-2 gap-3 text-xs p-4 bg-slate-50 rounded-xl border border-slate-200/80">
-                      <div>
-                        <span className="text-slate-500">Role ID:</span>{' '}
-                        <strong className="text-slate-900">{activeRole.Role_Id}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">Role Name:</span>{' '}
-                        <strong className="text-slate-900">{activeLabel}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">Created Date:</span>{' '}
-                        <strong className="text-slate-900">
-                          {activeRole.Created_Date || '—'}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">Updated Date:</span>{' '}
-                        <strong className="text-slate-900">
-                          {activeRole.Updated_Date || '—'}
-                        </strong>
-                      </div>
-                      <div className="col-span-2">
-                        <span className="text-slate-500">Description:</span>{' '}
-                        <span className="text-slate-800">
-                          {activeRole.Description ||
-                            activeRole.Role_Description ||
-                            'No description provided.'}
-                        </span>
-                      </div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="relative w-72">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={menuSearch}
+                      onChange={(e) => setMenuSearch(e.target.value)}
+                      placeholder="Filter modules, sub modules, forms..."
+                      className="pl-8 h-8 text-xs rounded-xl bg-slate-50/70"
+                    />
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    {selectedPermCodes.length} permissions selected
+                  </span>
+                </div>
+
+                {flatMenus.length === 0 ? (
+                  <div className="py-10 text-center border border-dashed border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5">
+                    <p className="text-xs font-medium text-slate-600">
+                      No SuperAdmin menus configured yet. Go to <strong>Menu &amp; Module Setup</strong> or load default menus.
+                    </p>
+                    <div className="flex items-center justify-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={isSeeding}
+                        onClick={() => seedMenus()}
+                        className="h-8 text-xs rounded-xl gap-1.5"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-purple-600" />
+                        Load Default SuperAdmin Menus
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => setScreenMode('menu_setup')}
+                        className="h-8 text-xs rounded-xl bg-purple-600 hover:bg-purple-700 text-white"
+                      >
+                        Open Menu &amp; Module Setup
+                      </Button>
                     </div>
-                  )}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border border-slate-200/80 rounded-xl max-h-[460px] overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600 z-10">
+                        <tr>
+                          <th className="py-2.5 px-3">Module / Sub Module / Form</th>
+                          <th className="py-2.5 px-3 text-center">Full</th>
+                          <th className="py-2.5 px-3 text-center">View</th>
+                          <th className="py-2.5 px-3 text-center">Create</th>
+                          <th className="py-2.5 px-3 text-center">Edit</th>
+                          <th className="py-2.5 px-3 text-center">Delete</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {visibleFlatMenus.map(({ node, depth }) => {
+                          const rowAllChecked = ACTIONS.every((a) =>
+                            activePermList.includes(`${node.code}:${a}`),
+                          );
+                          return (
+                            <tr
+                              key={node.id}
+                              className={cn(
+                                'hover:bg-slate-50/70',
+                                node.menu_type === 'module' && 'bg-slate-50/40 font-semibold',
+                              )}
+                            >
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-2" style={{ paddingLeft: depth * 18 }}>
+                                  {node.menu_type === 'module' ? (
+                                    <Folder className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                                  ) : node.menu_type === 'submodule' ? (
+                                    <Layers className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                  ) : (
+                                    <FileText className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                  )}
+                                  <span className="text-slate-800">{node.name}</span>
+                                  <span className="text-[10px] text-slate-400">({node.menu_type})</span>
+                                </div>
+                              </td>
+                              <td className="py-2 px-3 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={rowAllChecked}
+                                  onChange={() => toggleRowAll(node.code)}
+                                  className="w-4 h-4 rounded text-purple-600 cursor-pointer"
+                                />
+                              </td>
+                              {ACTIONS.map((act) => {
+                                const code = `${node.code}:${act}`;
+                                const checked = activePermList.includes(code);
+                                return (
+                                  <td key={act} className="py-2 px-3 text-center">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() => togglePermCode(code)}
+                                      className="w-4 h-4 rounded text-purple-600 cursor-pointer"
+                                    />
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
                 </>
-              );
-            })()
-          )}
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <ConfirmDeleteDialog
-        isOpen={Boolean(deleteTarget)}
-        onClose={() => !isDeleting && setDeleteTarget(null)}
-        onConfirm={handleConfirmDelete}
-        isDeleting={isDeleting}
-        title="Delete Role"
-        description={`Are you sure you want to delete role "${
-          deleteTarget?.Role_Name || deleteTarget?.name
-        }"?`}
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="Delete SuperAdmin Role"
+        description={`Are you sure you want to delete "${deleteTarget?.name || ''}"?`}
+        onConfirm={handleConfirmDeleteRole}
+        isLoading={isDeletingRole}
       />
     </UserAccessShell>
   );

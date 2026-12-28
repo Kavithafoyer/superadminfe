@@ -38,7 +38,7 @@ export const USER_ACCESS_TABS: Array<{
   { id: 'product-admin-access', label: 'Product Admin Access', href: '/user-access/product-admin-access', icon: Layers },
   { id: 'partner-admin-access', label: 'Partner Admin Access', href: '/user-access/partner-admin-access', icon: UserCog },
   { id: 'access-groups', label: 'Access Groups', href: '/user-access/access-groups', icon: UserCheck },
-  { id: 'approval-workflows', label: 'Approval Workflows', href: '/user-access/approval-workflows', icon: GitBranch },
+  // { id: 'approval-workflows', label: 'Approval Workflows', href: '/user-access/approval-workflows', icon: GitBranch },
   { id: 'login-security', label: 'Login & Security', href: '/user-access/login-security', icon: Lock },
   { id: 'mfa-sso-policies', label: 'MFA & SSO Policies', href: '/user-access/mfa-sso-policies', icon: KeyRound },
   { id: 'access-reviews', label: 'Access Reviews', href: '/user-access/access-reviews', icon: ShieldCheck },

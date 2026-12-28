@@ -20,6 +20,16 @@ export interface BackendRoleRecord {
   Modelname?: any[];
 }
 
+export interface RolesPermissionsDashboardKpiResponse {
+  status?: boolean;
+  total_roles: number;
+  active_roles: number;
+  users_assigned: number;
+  total_permissions: number;
+  modules_covered: number;
+  role_user_counts?: Record<string, number>;
+}
+
 export interface CreateRolePayload {
   name: string;
   Role_Name: string;
@@ -95,6 +105,18 @@ export const rolesPermissionsApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_res, err) => (err ? [] : ['Roles', 'AccessGroups']),
     }),
+
+    getRolesPermissionsDashboardKpi: builder.query<
+      RolesPermissionsDashboardKpiResponse,
+      { Organization_Id?: number | string } | void
+    >({
+      query: (params) => ({
+        url: 'useradmin/RolesPermissionsDashboardKPI/',
+        method: 'GET',
+        ...(params?.Organization_Id ? { params: { Organization_Id: params.Organization_Id } } : {}),
+      }),
+      providesTags: ['Roles', 'User'],
+    }),
   }),
 });
 
@@ -103,4 +125,5 @@ export const {
   useCreateRoleMutation,
   useUpdateRoleMutation,
   useDeleteRoleMutation,
+  useGetRolesPermissionsDashboardKpiQuery,
 } = rolesPermissionsApi;

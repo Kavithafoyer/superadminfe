@@ -31,15 +31,21 @@ export interface AccessGroupPermissionSummary {
   model?: string | null;
 }
 
+export type AccessGroupAccessType = 'Existing' | 'Role_Based' | 'Custom';
+
 export interface AccessGroupDetailRecord {
   id: number;
   Organization_Id: number | Record<string, any>;
   Group_Name: string;
   Description?: string | null;
+  Access_Type?: AccessGroupAccessType;
   Users: number[];
   Roles: number[];
+  SuperAdmin_Roles?: number[];
   Products: number[];
   Permissions: number[];
+  Effective_Group_Permission_Ids?: number[];
+  SuperAdmin_Roles_Details?: Array<{ id: number; name: string; code: string; permission_codes: string[] }>;
   Status?: string | null;
   is_active: boolean;
   Is_Deleted?: boolean;
@@ -70,11 +76,32 @@ export interface CreateAccessGroupPayload {
   Organization_Id: number;
   Group_Name: string;
   Description?: string | null;
+  Access_Type?: AccessGroupAccessType;
   Users: number[];
   Roles: number[];
+  SuperAdmin_Roles?: number[];
   Products: number[];
   Permissions: number[];
   is_active: boolean;
+}
+
+export interface AccessGroupEffectivePreviewPayload {
+  User_Id: number;
+  Organization_Id?: number;
+  Product_Id?: number;
+  Group_Id?: number;
+  Access_Type: AccessGroupAccessType;
+  Roles?: number[];
+  Permissions?: number[];
+}
+
+export interface AccessGroupEffectivePreviewResponse {
+  User_Id: number;
+  Individual_Roles: string[];
+  Individual_Permission_Ids: number[];
+  Other_Groups_Permission_Ids: number[];
+  Proposed_Group_Permission_Ids: number[];
+  Effective_Permission_Ids: number[];
 }
 
 export interface UpdateAccessGroupPayload extends Partial<CreateAccessGroupPayload> {
@@ -301,6 +328,17 @@ export const accessGroupsApi = baseApi.injectEndpoints({
       }),
       transformResponse: (res: any) => normalizeArray<ProductFeatureRecord>(res),
     }),
+
+    previewAccessGroupEffectivePermissions: builder.mutation<
+      AccessGroupEffectivePreviewResponse,
+      AccessGroupEffectivePreviewPayload
+    >({
+      query: (body) => ({
+        url: 'superadmin/AccessGroupEffectivePreview/',
+        method: 'POST',
+        body,
+      }),
+    }),
   }),
 });
 
@@ -317,4 +355,5 @@ export const {
   useGetAccessPermissionsListQuery,
   useGetAccessProductModulesQuery,
   useGetAccessProductFeaturesQuery,
+  usePreviewAccessGroupEffectivePermissionsMutation,
 } = accessGroupsApi;
