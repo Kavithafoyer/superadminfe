@@ -12,6 +12,8 @@ interface SettingsTenantContextValue {
   setTenant: (name: string) => void;
   tenants: string[];
   tenantId: number | null;
+  tenantDb?: string;
+  tenantUrl?: string;
 }
 
 const SettingsTenant = createContext<SettingsTenantContextValue>({
@@ -19,13 +21,26 @@ const SettingsTenant = createContext<SettingsTenantContextValue>({
   setTenant: (_name: string) => { },
   tenants: TENANTS,
   tenantId: null,
+  tenantDb: undefined,
+  tenantUrl: undefined,
 });
 
 export function SettingsTenantProvider({ children }: { children: ReactNode }) {
-  const { tenants, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
+  const { tenants, tenantRecords, selectedTenant, setSelectedTenant, selectedTenantId, selectedTenantDb } = usePlatformTenants();
 
   const effectiveTenants = tenants.length > 0 ? tenants : TENANTS;
   const effectiveTenant = effectiveTenants.includes(selectedTenant) ? selectedTenant : effectiveTenants[0];
+  const activeRecord = tenantRecords.find((t: any) =>
+    selectedTenantId ? Number(t?.id) === Number(selectedTenantId) : String(t?.Tenant_Name || '').trim() === effectiveTenant
+  );
+  const rawDomain = String(activeRecord?.Domain_URL || activeRecord?.Subdomain || activeRecord?.Domain || '').trim();
+  const tenantUrl = rawDomain
+    ? /^https?:\/\//i.test(rawDomain)
+      ? rawDomain
+      : rawDomain.includes('.')
+        ? `https://${rawDomain}`
+        : `https://${rawDomain}.pegatto.com`
+    : undefined;
 
   function selectTenant(name: string) {
     sessionStorage.setItem('settings-master:tenant', name);
@@ -39,6 +54,8 @@ export function SettingsTenantProvider({ children }: { children: ReactNode }) {
         setTenant: selectTenant,
         tenants: effectiveTenants,
         tenantId: selectedTenantId,
+        tenantDb: selectedTenantDb,
+        tenantUrl,
       }}
     >
       <Fragment key={`${effectiveTenant}:${selectedTenantId ?? 'global'}`}>{children}</Fragment>

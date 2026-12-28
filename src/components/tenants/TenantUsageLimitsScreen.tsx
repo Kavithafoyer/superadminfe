@@ -484,8 +484,10 @@ export function TenantUsageLimitsScreen() {
                   </div>
                   <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                     <div className="w-3 h-0.5 bg-slate-400 shrink-0" />
-                    <span className="text-slate-500 font-medium">Limit:</span>
-                    <span className="font-bold text-slate-900">{storageItem?.planLimit || 'Standard'}</span>
+                    <span className="text-slate-500 font-medium">Plan / Limit:</span>
+                    <span className="font-bold text-slate-900">
+                      {storageItem?.planLimit || selectedTenantObj?.plan_name || '—'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -537,50 +539,56 @@ export function TenantUsageLimitsScreen() {
                   <h3 className="text-sm font-bold text-slate-900">Usage Trend</h3>
                 </div>
                 <span className="px-2 py-0.5 bg-[#6222cc] text-white rounded-md font-bold text-xs shadow-xs">
-                  78%
+                  {avgPercent}%
                 </span>
               </div>
 
-              <p className="text-[11px] text-slate-400 font-medium">Last 6 Months</p>
+              <p className="text-[11px] text-slate-400 font-medium">Current Utilization</p>
 
-              {/* SVG Trend Line Graph */}
+              {/* Dynamic SVG Trend Line Graph */}
               <div className="pt-2">
-                <svg viewBox="0 0 200 90" className="w-full h-24 overflow-visible">
-                  <defs>
-                    <linearGradient id="usageTrendGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stopColor="#6222cc" stopOpacity="0.25" />
-                      <stop offset="100%" stopColor="#6222cc" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  {/* Fill Area */}
-                  <path
-                    d="M 10 65 L 45 60 L 80 50 L 115 42 L 150 35 L 185 20 L 185 85 L 10 85 Z"
-                    fill="url(#usageTrendGrad)"
-                  />
-                  {/* Stroke Line */}
-                  <path
-                    d="M 10 65 L 45 60 L 80 50 L 115 42 L 150 35 L 185 20"
-                    fill="none"
-                    stroke="#6222cc"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  {/* Points */}
-                  <circle cx="10" cy="65" r="3" fill="#6222cc" />
-                  <circle cx="45" cy="60" r="3" fill="#6222cc" />
-                  <circle cx="80" cy="50" r="3" fill="#6222cc" />
-                  <circle cx="115" cy="42" r="3" fill="#6222cc" />
-                  <circle cx="150" cy="35" r="3" fill="#6222cc" />
-                  <circle cx="185" cy="20" r="4" fill="#6222cc" stroke="#fff" strokeWidth="2" />
-                </svg>
+                {(() => {
+                  const endY = Math.max(12, Math.min(82, 82 - (avgPercent / 100) * 65));
+                  const midY = Math.round((82 + endY) / 2);
+                  return (
+                    <svg viewBox="0 0 200 90" className="w-full h-24 overflow-visible">
+                      <defs>
+                        <linearGradient id="usageTrendGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                          <stop offset="0%" stopColor="#6222cc" stopOpacity="0.25" />
+                          <stop offset="100%" stopColor="#6222cc" stopOpacity="0.0" />
+                        </linearGradient>
+                      </defs>
+                      <path
+                        d={`M 10 82 L 45 82 L 80 ${midY + 6} L 115 ${midY} L 150 ${Math.round((midY + endY) / 2)} L 185 ${endY} L 185 85 L 10 85 Z`}
+                        fill="url(#usageTrendGrad)"
+                      />
+                      <path
+                        d={`M 10 82 L 45 82 L 80 ${midY + 6} L 115 ${midY} L 150 ${Math.round((midY + endY) / 2)} L 185 ${endY}`}
+                        fill="none"
+                        stroke="#6222cc"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                      />
+                      <circle cx="10" cy="82" r="3" fill="#6222cc" />
+                      <circle cx="45" cy="82" r="3" fill="#6222cc" />
+                      <circle cx="80" cy={midY + 6} r="3" fill="#6222cc" />
+                      <circle cx="115" cy={midY} r="3" fill="#6222cc" />
+                      <circle cx="150" cy={Math.round((midY + endY) / 2)} r="3" fill="#6222cc" />
+                      <circle cx="185" cy={endY} r="4" fill="#6222cc" stroke="#fff" strokeWidth="2" />
+                    </svg>
+                  );
+                })()}
 
                 <div className="flex justify-between text-[10px] font-semibold text-slate-400 mt-1">
-                  <span>Jun</span>
-                  <span>Jul</span>
-                  <span>Aug</span>
-                  <span>Sep</span>
-                  <span>Oct</span>
-                  <span>Nov</span>
+                  {Array.from({ length: 6 }, (_, i) => {
+                    const d = new Date();
+                    d.setMonth(d.getMonth() - (5 - i));
+                    return (
+                      <span key={i}>
+                        {d.toLocaleString('en-US', { month: 'short' })}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             </div>

@@ -4,7 +4,13 @@ import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import {
   useCreateNotificationEventMutation,
   useDeleteNotificationTemplateMutation,
+  useGetNotificationEventsPageQuery,
   useGetNotificationEventsQuery,
+  useGetNotificationEventsWithoutPaginationQuery,
+  useGetNotificationRecipientGroupsQuery,
+  useGetNotificationRecipientRolesQuery,
+  useGetNotificationRecipientUsersQuery,
+  useGetNotificationTemplatesPageQuery,
   useGetNotificationTemplatesQuery,
   useGetNotificationWorkflowsQuery,
   useSaveNotificationWorkflowMutation,
@@ -16,11 +22,17 @@ vi.mock('@/service/api/notificationsApi', async (importOriginal) => {
   return {
     ...actual,
     useGetNotificationEventsQuery: vi.fn(),
+    useGetNotificationEventsPageQuery: vi.fn(),
+    useGetNotificationEventsWithoutPaginationQuery: vi.fn(),
+    useGetNotificationRecipientUsersQuery: vi.fn(),
+    useGetNotificationRecipientRolesQuery: vi.fn(),
+    useGetNotificationRecipientGroupsQuery: vi.fn(),
     useCreateNotificationEventMutation: vi.fn(),
     useUpdateNotificationEventMutation: () => [vi.fn(), { isLoading: false }],
     useDeleteNotificationEventMutation: () => [vi.fn(), { isLoading: false }],
     useGetNotificationWorkflowsQuery: vi.fn(),
     useGetNotificationTemplatesQuery: vi.fn(),
+    useGetNotificationTemplatesPageQuery: vi.fn(),
     useSaveNotificationWorkflowMutation: vi.fn(),
     useUpdateNotificationTemplateMutation: vi.fn(),
     useDeleteNotificationTemplateMutation: vi.fn(),
@@ -53,6 +65,66 @@ beforeEach(() => {
     isLoading: false,
   } as any);
 
+  vi.mocked(useGetNotificationEventsPageQuery).mockReturnValue({
+    data: {
+      count: 1,
+      next: null,
+      previous: null,
+      results: [
+        {
+          id: 25,
+          event_code: 'APPROVAL_INITIATED',
+          event_name: 'Approval Request Initiated',
+          app_name: 'sa_notifications',
+          model_name: 'WorkflowInstance',
+          is_active: true,
+        },
+      ],
+    },
+    isLoading: false,
+    isFetching: false,
+  } as any);
+
+  vi.mocked(useGetNotificationEventsWithoutPaginationQuery).mockReturnValue({
+    data: [
+      {
+        id: 25,
+        event_code: 'APPROVAL_INITIATED',
+        event_name: 'Approval Request Initiated',
+        app_name: 'sa_notifications',
+        model_name: 'WorkflowInstance',
+        is_active: true,
+      },
+    ],
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  } as any);
+
+  vi.mocked(useGetNotificationRecipientUsersQuery).mockReturnValue({
+    data: [{ id: 12, label: 'Alice Approver' }],
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: vi.fn(),
+  } as any);
+
+  vi.mocked(useGetNotificationRecipientRolesQuery).mockReturnValue({
+    data: [{ id: 3, label: 'Finance Manager' }],
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: vi.fn(),
+  } as any);
+
+  vi.mocked(useGetNotificationRecipientGroupsQuery).mockReturnValue({
+    data: [{ id: 7, label: 'Approvals Group' }],
+    isLoading: false,
+    isFetching: false,
+    isError: false,
+    refetch: vi.fn(),
+  } as any);
+
   vi.mocked(useGetNotificationWorkflowsQuery).mockReturnValue({
     data: [
       {
@@ -80,6 +152,25 @@ beforeEach(() => {
     isLoading: false,
   } as any);
 
+  vi.mocked(useGetNotificationTemplatesPageQuery).mockReturnValue({
+    data: {
+      count: 1,
+      next: null,
+      previous: null,
+      results: [
+        {
+          id: 50,
+          workflow: 20,
+          subject: 'Approval Needed: {{request_code}}',
+          body_template: '<p>Hello {{approver_name}}, please review {{request_code}}.</p>',
+          html_enabled: true,
+        },
+      ],
+    },
+    isLoading: false,
+    isFetching: false,
+  } as any);
+
   vi.mocked(useCreateNotificationEventMutation).mockReturnValue([createEventSpy, { isLoading: false }] as any);
   vi.mocked(useSaveNotificationWorkflowMutation).mockReturnValue([saveWorkflowSpy, { isLoading: false }] as any);
   vi.mocked(useUpdateNotificationTemplateMutation).mockReturnValue([updateTemplateSpy, { isLoading: false }] as any);
@@ -101,6 +192,12 @@ it('creates event inline, uses NotificationWorkflowSave on create, edits via pen
   fireEvent.change(screen.getByPlaceholderText('Approval Request Initiated'), {
     target: { value: 'Approval Request Initiated' },
   });
+  fireEvent.change(screen.getByPlaceholderText('sa_notifications'), {
+    target: { value: 'sa_notifications' },
+  });
+  fireEvent.change(screen.getByPlaceholderText('WorkflowInstance'), {
+    target: { value: 'WorkflowInstance' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Create Event' }));
   await waitFor(() =>
     expect(createEventSpy).toHaveBeenCalledWith({
@@ -121,8 +218,7 @@ it('creates event inline, uses NotificationWorkflowSave on create, edits via pen
   fireEvent.change(screen.getByPlaceholderText('Approval Request Email & In-App Alert'), {
     target: { value: 'Approval Request Email & In-App Alert' },
   });
-  fireEvent.change(screen.getByLabelText('Condition field'), { target: { value: 'amount' } });
-  fireEvent.change(screen.getByLabelText('Condition value'), { target: { value: '100000' } });
+  fireEvent.change(screen.getByLabelText('Select User'), { target: { value: '12' } });
   fireEvent.change(screen.getByRole('textbox', { name: /Subject/ }), {
     target: { value: 'Approval Needed: {{request_code}}' },
   });
@@ -140,17 +236,10 @@ it('creates event inline, uses NotificationWorkflowSave on create, edits via pen
       priority: 1,
       stop_after_match: false,
       is_active: true,
-      conditions: [
-        {
-          field_name: 'amount',
-          operator: '>',
-          value: '100000',
-          logical_operator: 'AND',
-          display_order: 1,
-        },
-      ],
+      conditions: [],
       recipients: [
         {
+          recipient_mode: 'User',
           user: 12,
           recipient_type: 'TO',
           step_number: 1,

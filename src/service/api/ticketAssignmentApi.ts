@@ -31,15 +31,53 @@ export interface PaginatedResponse<T> {
 // 1. SUPPORT TEAM
 // ----------------------------------------------------------------------------
 
+export interface AccessGroupRecord {
+  id: number;
+  Organization_Id: number | Record<string, any>;
+  Group_Name: string;
+  Description?: string | null;
+  Users?: Array<number | Record<string, any>>;
+  Roles?: Array<number | Record<string, any>>;
+  Products?: Array<number | Record<string, any>>;
+  Permissions?: Array<number | Record<string, any>>;
+  Status?: string;
+  is_active: boolean;
+  Is_Deleted?: boolean;
+  Created_Date?: string | null;
+}
+
+export interface SupportTeamMemberSummary {
+  id: number;
+  Name: string;
+  Email?: string | null;
+  is_active: boolean;
+}
+
 export interface SupportTeamRecord {
   id: number;
   Organization_Id: number | Record<string, any>;
+  AccessGroup_Id?: number | Record<string, any> | null;
+  AccessGroup_Details?: {
+    id: number;
+    Group_Name: string;
+    Description?: string | null;
+    Status?: string;
+    is_active: boolean;
+  } | null;
   Team_Name: string;
   Product_Id: number | Record<string, any>;
+  Product_Details?: {
+    id: number;
+    Product_Name: string;
+    Product_Code?: string | null;
+  } | null;
   Ticket_Level: SupportTeamLevel | string;
   Description?: string | null;
   Team_Lead: number | Record<string, any>;
+  Team_Lead_Details?: SupportTeamMemberSummary | null;
   Team_Members?: Array<number | Record<string, any>>;
+  Eligible_Members?: SupportTeamMemberSummary[];
+  Eligible_Members_Count?: number;
   is_active: boolean;
   Is_Deleted?: boolean;
   Created_By?: number | Record<string, any> | null;
@@ -50,12 +88,13 @@ export interface SupportTeamRecord {
 
 export interface CreateSupportTeamPayload {
   Organization_Id: number;
-  Team_Name: string;
+  AccessGroup_Id: number;
+  Team_Name?: string;
   Product_Id: number;
   Ticket_Level: SupportTeamLevel | string;
   Description?: string | null;
   Team_Lead: number;
-  Team_Members: number[];
+  Team_Members?: number[];
   is_active: boolean;
   Created_By?: number | null;
   Updated_By?: number | null;
@@ -68,6 +107,7 @@ export interface UpdateSupportTeamPayload extends Partial<CreateSupportTeamPaylo
 export interface SupportTeamFilterPayload {
   page?: number;
   Team_Name?: string;
+  AccessGroup_Id?: number | string;
   Product_Id?: number | string;
   Ticket_Level?: string;
   Team_Lead?: number | string;
@@ -261,6 +301,7 @@ export interface EligibleWorkflowStepItem {
   Workflow_Name: string;
   Step_Order: number;
   Team_Id: number;
+  AccessGroup_Id?: number | null;
   Team_Name: string;
   Ticket_Level: string;
   Team_Lead: WorkflowStepTeamLeadInfo;
@@ -527,6 +568,17 @@ export function extractWorkflowStepFilterId(
 export const ticketAssignmentApi = baseApi.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
+    // ------------------------------------------------------------------------
+    // 0. ACCESS GROUPS (SINGLE SOURCE OF TRUTH FOR SUPPORT GROUP MEMBERSHIP)
+    // ------------------------------------------------------------------------
+    getAccessGroupsWithoutPagination: builder.query<AccessGroupRecord[], void>({
+      query: () => ({
+        url: 'superadmin/AccessGrouplistwithoutpaginaton/',
+        method: 'GET',
+      }),
+      transformResponse: (res: any) => normalizeArray<AccessGroupRecord>(res),
+    }),
+
     // ------------------------------------------------------------------------
     // 1. SUPPORT TEAM (5 ENDPOINTS)
     // ------------------------------------------------------------------------
@@ -1212,6 +1264,8 @@ export const ticketAssignmentApi = baseApi.injectEndpoints({
 });
 
 export const {
+  // Access Groups
+  useGetAccessGroupsWithoutPaginationQuery,
   // Support Team
   useCreateSupportTeamMutation,
   useGetSupportTeamByIdQuery,

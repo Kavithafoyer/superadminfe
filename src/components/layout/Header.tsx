@@ -21,7 +21,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useRouter, usePathname } from 'next/navigation';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navigation } from './Navigation';
 import MailConfigurationModal from './MailConfigurationModal';
 import {
@@ -48,8 +48,15 @@ export function Header() {
   const logout = useAuthStore((state) => state.logout);
   const router = useRouter();
   const pathname = usePathname() || '';
+  const [fromOverview, setFromOverview] = useState(false);
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isMailConfigOpen, setIsMailConfigOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setFromOverview(new URLSearchParams(window.location.search).get('from') === 'overview');
+    }
+  }, [pathname]);
 
   const {
     data: notificationFeed,
@@ -108,15 +115,87 @@ export function Header() {
     }
   };
 
-  const getBreadcrumbs = () => {
+  const getBreadcrumbs = (): string[] | null => {
+    const withOverview = (trail: string[]) =>
+      fromOverview ? ['Platform Configuration', 'Platform Overview', ...trail] : trail;
+
+    if (pathname === '/platform-configuration') {
+      return ['Platform Configuration', 'Platform Overview'];
+    }
+    if (pathname === '/general-settings') {
+      return withOverview(fromOverview ? ['General Settings'] : ['Platform Configuration', 'General Settings']);
+    }
+    if (pathname === '/settings-master/organization-settings') {
+      return withOverview(fromOverview ? ['Organization Settings'] : ['Platform Configuration', 'Organization Settings']);
+    }
+    if (pathname.startsWith('/tenant-management')) {
+      const slug = pathname.split('/')[2] || 'all';
+      const labels: Record<string, string> = {
+        registration: 'Tenant Application',
+        onboarding: 'Tenant Onboarding',
+        all: 'All Tenants',
+        usage: 'Tenant Health & Usage',
+        'export-deletion': 'Tenant Data Export & Deletion',
+        create: 'Add Tenant',
+        edit: 'Edit Tenant',
+      };
+      const sub = labels[slug] || 'All Tenants';
+      return withOverview(fromOverview ? ['Tenant Settings', sub] : ['Platform Configuration', 'Tenant Settings', sub]);
+    }
+    if (pathname.startsWith('/user-access-setup')) {
+      const slug = pathname.split('/')[2] || 'users';
+      const labels: Record<string, string> = {
+        users: 'Users',
+        'roles-access': 'Roles & Access',
+        'access-profiles': 'Access Profiles',
+        'user-setup': 'User Setup',
+      };
+      const sub = labels[slug] || 'Users';
+      return withOverview(fromOverview ? ['User Access & Setup', sub] : ['Platform Configuration', 'User Access & Setup', sub]);
+    }
+    if (pathname.startsWith('/branding-ui')) {
+      return withOverview(fromOverview ? ['Branding & UI'] : ['Platform Configuration', 'Branding & UI']);
+    }
+    if (pathname.startsWith('/notification-setting')) {
+      return withOverview(fromOverview ? ['Notification Setting'] : ['Platform Configuration', 'Notification Setting']);
+    }
+    if (pathname.startsWith('/integrations')) {
+      return withOverview(fromOverview ? ['Integration Management'] : ['Platform Configuration', 'Integration Management']);
+    }
+    if (pathname.startsWith('/data-retention-policy')) {
+      return withOverview(fromOverview ? ['Data & Retention'] : ['Platform Configuration', 'Data & Retention']);
+    }
+    if (['/general-security', '/authentication', '/access-control', '/session-access'].includes(pathname)) {
+      const label = pathname.replace('/', '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      return withOverview(fromOverview ? ['Security & Compliance', label] : ['Platform Configuration', 'Security & Compliance', label]);
+    }
+    if (pathname === '/system-parameters') {
+      return withOverview(fromOverview ? ['System Parameters'] : ['Platform Configuration', 'System Parameters']);
+    }
+    if (['/scheduler-jobs', '/background-workers', '/job-queues', '/job-history', '/failed-jobs', '/job-alerts'].includes(pathname)) {
+      return withOverview(fromOverview ? ['Scheduler & Jobs'] : ['Platform Configuration', 'Scheduler & Jobs']);
+    }
+    if (pathname === '/products/modules') {
+      return withOverview(['Product Management', 'Module Master']);
+    }
+    if (pathname === '/products/features') {
+      return withOverview(['Product Management', 'Feature Master']);
+    }
+    if (pathname === '/products/plans-pricing') {
+      return withOverview(['Product Management', 'Plans & Pricing']);
+    }
+    if (pathname === '/subscriptions/plans') {
+      return withOverview(['Subscriptions', 'Subscription Plans']);
+    }
+
     if (pathname === '/approvals') {
-      return { parent: 'Administration', current: 'Document Approvals' };
+      return ['Administration', 'Document Approvals'];
     }
     if (pathname.startsWith('/approvals/')) {
-      return { parent: 'Document Approvals', current: `#${pathname.split('/')[2] || 'Detail'}` };
+      return ['Document Approvals', `#${pathname.split('/')[2] || 'Detail'}`];
     }
     if (pathname === '/notifications') {
-      return { parent: 'Administration', current: 'Notifications' };
+      return ['Administration', 'Notifications'];
     }
     if (pathname.includes('/addon-marketplace')) {
       let pageTitle = 'Add-on Master';
@@ -127,13 +206,13 @@ export function Header() {
       else if (pathname.includes('/discounts-coupons')) pageTitle = 'Discounts & Coupons';
       else if (pathname.includes('/price-history')) pageTitle = 'Price History';
       else if (pathname.includes('/compatibility')) pageTitle = 'Product Compatibility';
-      return { parent: 'Add-on Marketplace', current: pageTitle };
+      return ['Add-on Marketplace', pageTitle];
     }
     if (pathname.includes('/extension-marketplace')) {
       let pageTitle = 'Extension Master';
       if (pathname.includes('/pricing')) pageTitle = 'Extension Pricing';
       else if (pathname.includes('/purchases')) pageTitle = 'Extension Purchases';
-      return { parent: 'Extension Marketplace', current: pageTitle };
+      return ['Extension Marketplace', pageTitle];
     }
     if (pathname.startsWith('/growth/')) {
       const slug = pathname.split('/')[2] || '';
@@ -146,17 +225,17 @@ export function Header() {
         'sales-pipeline': 'Sales Pipeline',
         'conversion-analytics': 'Conversion Analytics',
       };
-      return {
-        parent: 'Sales & Marketing',
-        current: titles[slug] || slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-      };
+      return [
+        'Sales & Marketing',
+        titles[slug] || slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      ];
     }
     const parts = pathname.split('/').filter(Boolean);
     if (parts.length >= 2) {
-      return {
-        parent: parts[0].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-        current: parts[1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-      };
+      return [
+        parts[0].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        parts[1].replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      ];
     }
     return null;
   };
@@ -223,11 +302,27 @@ export function Header() {
           </Button>
 
           {/* Desktop Breadcrumbs */}
-          {breadcrumbs ? (
+          {breadcrumbs && breadcrumbs.length > 0 ? (
             <div className="flex min-w-0 items-center gap-1.5 sm:gap-2 text-xs">
-              <span className="hidden sm:inline truncate font-medium text-slate-500 dark:text-slate-400">{breadcrumbs.parent}</span>
-              <span className="hidden sm:inline text-slate-300 dark:text-slate-600 font-semibold">&gt;</span>
-              <span className="truncate font-semibold text-slate-900 dark:text-slate-100">{breadcrumbs.current}</span>
+              {breadcrumbs.map((crumb, idx) => {
+                const isLast = idx === breadcrumbs.length - 1;
+                return (
+                  <React.Fragment key={`${crumb}-${idx}`}>
+                    {idx > 0 && (
+                      <span className="hidden sm:inline text-slate-300 dark:text-slate-600 font-semibold">&gt;</span>
+                    )}
+                    <span
+                      className={
+                        isLast
+                          ? 'truncate font-semibold text-slate-900 dark:text-slate-100'
+                          : 'hidden sm:inline truncate font-medium text-slate-500 dark:text-slate-400'
+                      }
+                    >
+                      {crumb}
+                    </span>
+                  </React.Fragment>
+                );
+              })}
             </div>
           ) : (
             <div className="flex min-w-0 items-center gap-2">

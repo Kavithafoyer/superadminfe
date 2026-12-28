@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React from 'react';
 import {
   Users,
   Shield,
@@ -12,8 +11,6 @@ import {
   KeyRound,
   ShieldCheck,
   ClipboardList,
-  Building2,
-  ChevronDown,
   UserCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -48,13 +45,6 @@ export const USER_ACCESS_TABS: Array<{
   { id: 'admin-activity-logs', label: 'Admin Activity Logs', href: '/user-access/admin-activity-logs', icon: ClipboardList },
 ];
 
-const TENANTS = [
-  'Foyer Technology Pvt. Ltd.',
-  'Aana Solutions',
-  'NOVAC Technologies',
-  'Vyabi Solutions',
-];
-
 interface UserAccessShellProps {
   activeTab: UserAccessTabId;
   title: string;
@@ -62,9 +52,7 @@ interface UserAccessShellProps {
   children: React.ReactNode;
 }
 
-export function UserAccessShell({ activeTab, title, description, children }: UserAccessShellProps) {
-  const [selectedTenant, setSelectedTenant] = useState(TENANTS[0]);
-
+export function UserAccessShell({ title, description, children }: UserAccessShellProps) {
   return (
     <div className="min-h-screen bg-[#f8f9fc] p-4 md:p-6 space-y-4">
       {/* Header Row */}
@@ -80,47 +68,6 @@ export function UserAccessShell({ activeTab, title, description, children }: Use
             <p className="text-xs text-slate-500 mt-0.5">{description}</p>
           </div>
         </div>
-
-        {/* Tenant Selector Pill */}
-        <div className="relative inline-flex items-center">
-          <Building2 className="h-3.5 w-3.5 text-[#6222cc] absolute left-3 pointer-events-none" />
-          <select
-            value={selectedTenant}
-            onChange={(e) => setSelectedTenant(e.target.value)}
-            aria-label="Select Tenant"
-            className="appearance-none bg-white border border-slate-200/90 rounded-xl pl-8 pr-8 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
-          >
-            {TENANTS.map((t) => (
-              <option key={t} value={t}>
-                Tenant: {t}
-              </option>
-            ))}
-          </select>
-          <ChevronDown className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 pointer-events-none" />
-        </div>
-      </div>
-
-      {/* Horizontal Sub-Page Navigation Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
-        {USER_ACCESS_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = tab.id === activeTab;
-          return (
-            <Link
-              key={tab.id}
-              href={tab.href}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold whitespace-nowrap transition-all border',
-                isActive
-                  ? 'bg-gradient-to-r from-[#6222cc] to-[#7c3aed] text-white border-transparent shadow-md shadow-indigo-500/20'
-                  : 'bg-white text-slate-600 border-slate-100 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)] hover:bg-slate-50 hover:text-slate-900'
-              )}
-            >
-              <Icon className={cn('h-3.5 w-3.5 shrink-0', isActive ? 'text-white' : 'text-slate-500')} />
-              <span>{tab.label}</span>
-            </Link>
-          );
-        })}
       </div>
 
       {/* Page Body */}

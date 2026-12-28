@@ -170,10 +170,10 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Module Master',
             path: '/products/modules',
           },
-          // {
-          //   label: 'Feature Master',
-          //   path: '/products/features',
-          // },
+          {
+            label: 'Feature Master',
+            path: '/products/features',
+          },
           {
             label: 'Plans & Pricing',
             path: '/products/plans-pricing',
@@ -218,11 +218,10 @@ export const getMenuGroups = (): MenuSection[] => [
         label: 'Subscriptions',
         path: '/subscriptions/plans',
         subItems: [
-          // Hidden from top-level Subscriptions (moved under Platform Configuration)
-          // {
-          //   label: 'Subscription Plans',
-          //   path: '/subscriptions/plans',
-          // },
+          {
+            label: 'Subscription Plans',
+            path: '/subscriptions/plans',
+          },
           {
             label: 'Subscription Lifecycle',
             path: '/subscriptions/lifecycle',
@@ -235,10 +234,11 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Discounts & Coupons',
             path: '/subscriptions/discounts-coupons',
           },
-          {
-            label: 'Tenant Trials',
-            path: '/subscriptions/trials',
-          },
+          // Temporarily hidden from Subscriptions sidebar
+          // {
+          //   label: 'Tenant Trials',
+          //   path: '/subscriptions/trials',
+          // },
         ],
       },
     ],
@@ -246,33 +246,6 @@ export const getMenuGroups = (): MenuSection[] => [
   {
     title: 'Customer Management',
     items: [
-      {
-        icon: CreditCard,
-        label: 'Purchase & Activation',
-        path: '/purchase-activation/purchases',
-        subItems: [
-          {
-            label: 'Purchases',
-            path: '/purchase-activation/purchases',
-          },
-          {
-            label: 'Invoices',
-            path: '/purchase-activation/invoices',
-          },
-          {
-            label: 'Payment Transactions',
-            path: '/purchase-activation/payment-transactions',
-          },
-          {
-            label: 'Activation Queue',
-            path: '/purchase-activation/activation-queue',
-          },
-          {
-            label: 'Activations',
-            path: '/purchase-activation/activations',
-          },
-        ],
-      },
       {
         icon: Users,
         label: 'Customer Management',
@@ -592,11 +565,6 @@ export const getMenuGroups = (): MenuSection[] => [
         path: '/approvals',
       },
       {
-        icon: User,
-        label: 'Profile',
-        path: '/profile',
-      },
-      {
         icon: Settings,
         label: 'Platform Configuration',
         path: '/platform-configuration',
@@ -610,11 +578,6 @@ export const getMenuGroups = (): MenuSection[] => [
             icon: Settings,
             label: 'General Settings',
             path: '/general-settings',
-          },
-          {
-            icon: Building2,
-            label: 'Organization Settings',
-            path: '/settings-master/organization-settings',
           },
           {
             icon: Building2,
@@ -644,40 +607,47 @@ export const getMenuGroups = (): MenuSection[] => [
             ],
           },
           {
-            icon: Layers,
-            label: 'Module Configuration',
-            path: '/module-configuration',
-            subItems: [
-              {
-                label: 'Module List',
-                path: '/module-configuration',
-              },
-              {
-                label: 'Create Module',
-                path: '/module-configuration/create',
-              },
-            ],
+            icon: Building2,
+            label: 'Organization Settings',
+            path: '/settings-master/organization-settings',
           },
-          {
-            icon: Sliders,
-            label: 'Feature Configuration',
-            path: '/feature-configuration',
-          },
-          {
-            icon: CreditCard,
-            label: 'Plan Configuration',
-            path: '/subscription-plans',
-            subItems: [
-              {
-                label: 'Plan List',
-                path: '/subscription-plans',
-              },
-              {
-                label: 'Create Plan',
-                path: '/subscription-plans/create',
-              },
-            ],
-          },
+          // Hidden from Platform Configuration (kept under Product Management)
+          // {
+          //   icon: Layers,
+          //   label: 'Module Configuration',
+          //   path: '/module-configuration',
+          //   subItems: [
+          //     {
+          //       label: 'Module List',
+          //       path: '/module-configuration',
+          //     },
+          //     {
+          //       label: 'Create Module',
+          //       path: '/module-configuration/create',
+          //     },
+          //   ],
+          // },
+          // {
+          //   icon: Sliders,
+          //   label: 'Feature Configuration',
+          //   path: '/feature-configuration',
+          // },
+          // Hidden from Platform Configuration (restored under top-level Subscriptions)
+          // {
+          //   icon: CreditCard,
+          //   label: 'Plan Configuration',
+          //   path: '/subscription-plans',
+          //   subItems: [
+          //     {
+          //       label: 'Plan List',
+          //       path: '/subscription-plans',
+          //     },
+          //     {
+          //       label: 'Create Plan',
+          //       path: '/subscription-plans/create',
+          //     },
+          //   ],
+          // },
           {
             icon: UserCheck,
             label: 'User Access & Setup',
@@ -1010,14 +980,8 @@ export const getMenuGroups = (): MenuSection[] => [
       },
       {
         icon: Settings,
-        label: 'Settings',
+        label: 'Team Configuration',
         path: '/ticket-management/settings/team-configuration',
-        subItems: [
-          {
-            label: 'Team Configuration',
-            path: '/ticket-management/settings/team-configuration',
-          },
-        ],
       },
     ],
   },

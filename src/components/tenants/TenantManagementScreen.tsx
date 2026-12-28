@@ -73,6 +73,7 @@ import {
   useDeleteTenantExportDeletionJobMutation,
   useGetTenantDashboardSummaryQuery,
   useGetProductDropdownQuery,
+  useGetPlanListQuery,
   useGetProductSqlBackupsQuery,
   useUploadProductSqlBackupMutation,
   useDeleteProductSqlBackupMutation,
@@ -116,6 +117,21 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
   const [updateApplicationApi, { isLoading: isUpdatingApp }] = useUpdateTenantApplicationMutation();
   const [reviewApplicationApi] = useReviewTenantApplicationMutation();
   const { data: apiProducts } = useGetProductDropdownQuery();
+  const { data: apiPlansRes } = useGetPlanListQuery({});
+  const dynamicPlanOptions = React.useMemo(() => {
+    const raw = Array.isArray(apiPlansRes)
+      ? apiPlansRes
+      : ((apiPlansRes as any)?.results || (apiPlansRes as any)?.data || []);
+    const names = Array.from(
+      new Set(
+        raw
+          .filter((p: any) => p && p.Is_Active !== false && p.Status !== 'Inactive')
+          .map((p: any) => String(p.Plan_Name || p.plan_name || p.name || '').trim())
+          .filter(Boolean)
+      )
+    ) as string[];
+    return names;
+  }, [apiPlansRes]);
   const { data: apiProductSqlBackups, refetch: refetchSqlBackups } = useGetProductSqlBackupsQuery();
   const [uploadProductSqlApi, { isLoading: isUploadingProductSql }] = useUploadProductSqlBackupMutation();
   const [deleteProductSqlApi] = useDeleteProductSqlBackupMutation();
@@ -574,7 +590,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
   }, [apiExports]);
 
   // Filters & Sub-Tabs
-  const [selectedProductFilter, setSelectedProductFilter] = useState('Pegatto Education');
+  const [selectedProductFilter, setSelectedProductFilter] = useState('All Products');
   const [selectedEditionFilter, setSelectedEditionFilter] = useState('Standard');
   const [searchPending, setSearchPending] = useState('');
   const [searchLifecycle, setSearchLifecycle] = useState('');
@@ -1027,9 +1043,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     onChange={(e) => setSelectedProductFilter(e.target.value)}
                     className="bg-transparent border-none outline-hidden cursor-pointer"
                   >
-                    <option value="Pegatto Education">Pegatto Education</option>
-                    <option value="Pegatto IT">Pegatto IT</option>
-                    <option value="Pegatto Retail">Pegatto Retail</option>
+                    <option value="ALL">All Products</option>
+                    {productOptions.map((opt) => (
+                      <option key={`${opt.id ?? 'p'}-${opt.name}`} value={opt.name}>
+                        {opt.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -1041,9 +1060,12 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   onChange={(e) => setSelectedEditionFilter(e.target.value)}
                   className="bg-transparent border-none outline-hidden font-semibold text-slate-800 cursor-pointer"
                 >
-                  <option value="Standard">Standard</option>
-                  <option value="Core (Free)">Core (Free)</option>
-                  <option value="Enterprise">Enterprise</option>
+                  <option value="ALL">All Editions</option>
+                  {dynamicPlanOptions.map((planName) => (
+                    <option key={planName} value={planName}>
+                      {planName}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -1127,8 +1149,15 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                 <Clock className="h-5 w-5" />
               </div>
               <div>
-                <p className="text-xs font-semibold text-slate-500">Avg. Onboarding</p>
-                <p className="text-2xl font-bold text-slate-900 mt-0.5">&lt; 1 Day</p>
+                <p className="text-xs font-semibold text-slate-500">Avg. Progress</p>
+                <p className="text-2xl font-bold text-slate-900 mt-0.5">
+                  {onboardingList.length > 0
+                    ? `${Math.round(
+                        onboardingList.reduce((sum: number, t: any) => sum + (Number(t?.step_progress) || 0), 0) /
+                          onboardingList.length
+                      )}%`
+                    : '0%'}
+                </p>
               </div>
             </div>
           </div>
@@ -1485,16 +1514,19 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
 
                         <div>
                           <label className="text-[10px] font-semibold text-slate-600 mb-0.5 block">Frontend Server IP (GoDaddy A Record)</label>
-                          <select
+                          <Input
+                            list="godaddy-ip-suggestions"
                             value={godaddyIpInput}
                             onChange={(e) => setGodaddyIpInput(e.target.value)}
-                            className="w-full h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-mono text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
-                          >
-                            <option value="69.30.247.77">69.30.247.77 (CRM - Education / Realestate / Retails / IT)</option>
+                            placeholder="Enter server IP..."
+                            className="w-full h-8 text-xs font-mono"
+                          />
+                          <datalist id="godaddy-ip-suggestions">
+                            <option value="69.30.247.77">69.30.247.77 (CRM)</option>
                             <option value="69.197.176.205">69.197.176.205 (HRM)</option>
                             <option value="209.209.40.238">209.209.40.238 (BoltMM)</option>
                             <option value="163.123.181.180">163.123.181.180 (Qintra)</option>
-                          </select>
+                          </datalist>
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
@@ -2073,7 +2105,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div>
                 <p className="text-xs font-semibold text-slate-500">New Registrations</p>
                 <div className="flex items-center gap-2 mt-0.5">
-                  <span className="text-2xl font-bold text-slate-900">12</span>
+                  <span className="text-2xl font-bold text-slate-900">
+                    {pendingTenants.filter((t) => t.status !== 'Approved' && t.status !== 'Rejected').length}
+                  </span>
                   <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-[#ede9fe] text-[#6d28d9]">
                     Pending Approval
                   </span>
@@ -2202,7 +2236,9 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
                   <Clock className="h-4.5 w-4.5 text-[#6222cc]" />
-                  <h3 className="text-sm font-bold text-slate-900">Pending Tenant Approvals (12)</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Tenant Applications ({pendingTenants.length})
+                  </h3>
                 </div>
 
                 <div className="flex items-center gap-2 max-w-xs ml-auto">
@@ -2289,22 +2325,26 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                             >
                               <Edit2 className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleApproveTenant(pt.id, pt.name)}
-                              className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                              title="Approve"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRejectTenant(pt.id, pt.name)}
-                              className="p-1 text-rose-500 hover:bg-rose-50 rounded"
-                              title="Reject"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
+                            {pt.status !== 'Approved' && pt.status !== 'Rejected' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveTenant(pt.id, pt.name)}
+                                  className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
+                                  title="Approve"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRejectTenant(pt.id, pt.name)}
+                                  className="p-1 text-rose-500 hover:bg-rose-50 rounded"
+                                  title="Reject"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2354,7 +2394,10 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     <div className="grid grid-cols-3 gap-2">
                       <span className="text-slate-500 font-medium">Product (Edition)</span>
                       <span className="col-span-2 font-semibold text-slate-900">
-                        Pegatto {selectedPendingTenant.product} ({selectedPendingTenant.plan})
+                        {selectedPendingTenant.product.toLowerCase().startsWith('pegatto')
+                          ? selectedPendingTenant.product
+                          : `Pegatto ${selectedPendingTenant.product}`}{' '}
+                        ({selectedPendingTenant.plan})
                       </span>
                     </div>
 
@@ -2370,25 +2413,29 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => handleApproveTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
-                      className="flex-1 h-8.5 text-xs font-semibold text-emerald-700 border-emerald-500 hover:bg-emerald-50 gap-1 rounded-lg"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                      <span>Approve</span>
-                    </Button>
+                    {selectedPendingTenant.status !== 'Approved' && selectedPendingTenant.status !== 'Rejected' && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleApproveTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
+                          className="flex-1 h-8.5 text-xs font-semibold text-emerald-700 border-emerald-500 hover:bg-emerald-50 gap-1 rounded-lg"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>Approve</span>
+                        </Button>
 
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => handleRejectTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
-                      className="flex-1 h-8.5 text-xs font-semibold text-rose-700 border-rose-300 hover:bg-rose-50 gap-1 rounded-lg"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                      <span>Reject</span>
-                    </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => handleRejectTenant(selectedPendingTenant.id, selectedPendingTenant.name)}
+                          className="flex-1 h-8.5 text-xs font-semibold text-rose-700 border-rose-300 hover:bg-rose-50 gap-1 rounded-lg"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>Reject</span>
+                        </Button>
+                      </>
+                    )}
 
                     <Button
                       type="button"
@@ -3250,7 +3297,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           }
                           className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
-                        <span>Users &amp; Roles (42)</span>
+                        <span>Users &amp; Roles</span>
                       </label>
 
                       <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-medium pl-2">
@@ -3263,7 +3310,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           }
                           className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
-                        <span>Business Data (Leads, Deals, Projects etc.) (1,248,360)</span>
+                        <span>Business Data (Leads, Deals, Projects etc.)</span>
                       </label>
 
                       <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-medium pl-2">
@@ -3276,7 +3323,7 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                           }
                           className="rounded border-slate-300 text-[#6222cc] focus:ring-[#6222cc] h-3.5 w-3.5"
                         />
-                        <span>Documents &amp; Attachments (2.4 GB)</span>
+                        <span>Documents &amp; Attachments</span>
                       </label>
 
                       <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-medium pl-2">
@@ -4232,10 +4279,20 @@ export function TenantManagementScreen({ initialTab = 'onboarding', initialSubTa
                     onChange={(e) => setAppForm((prev) => ({ ...prev, plan_name: e.target.value }))}
                     className="w-full h-9 rounded-md border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="Starter">Starter</option>
-                    <option value="Standard">Standard</option>
-                    <option value="Growth">Growth</option>
-                    <option value="Enterprise">Enterprise</option>
+                    {dynamicPlanOptions.length === 0 ? (
+                      <option value={appForm.plan_name}>{appForm.plan_name || 'Select Plan'}</option>
+                    ) : (
+                      dynamicPlanOptions.map((planName) => (
+                        <option key={planName} value={planName}>
+                          {planName}
+                        </option>
+                      ))
+                    )}
+                    {appForm.plan_name &&
+                      dynamicPlanOptions.length > 0 &&
+                      !dynamicPlanOptions.includes(appForm.plan_name) && (
+                        <option value={appForm.plan_name}>{appForm.plan_name}</option>
+                      )}
                   </select>
                 </div>
 

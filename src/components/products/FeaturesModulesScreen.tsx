@@ -88,7 +88,7 @@ function RecordTabs({ id, active, moduleId, onLocalTab }: {
   ];
   return <nav aria-label="Catalog record types" className="grid grid-cols-3 gap-1.5 border-b border-indigo-100">
     {tabs.map(tab => {
-      const className = 'rounded-t-lg px-2 py-3 text-center text-xs font-semibold ' +
+      const className = 'rounded-t-lg px-1.5 sm:px-2 py-2.5 sm:py-3 text-center text-[11px] sm:text-xs font-semibold leading-tight ' +
         (active === tab.key ? productPrimary : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-100');
       if (onLocalTab && (tab.key !== 'features' || !moduleId)) {
         const key = tab.key;
@@ -202,23 +202,46 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
 }) {
   const router = useRouter();
   const isModule = label === 'Module';
-  const [categoryId, setCategoryId] = useState('');
+  const [categoryId, setCategoryId] = useState<string | null>(null);
   const products = useGetEditionProductsQuery(undefined, { skip: !isModule });
   const categories = useGetEditionProductCategoriesQuery(undefined, { skip: !isModule });
-  const listProduct = products.currentData?.find(item => item.id === filterProduct);
+  const listProduct = products.currentData?.find(item => toId(item.id) === filterProduct);
   const transferProductId = filterProduct ?? selection.product.id;
   const requestedModule = useSearchParams().get('module');
   const [draft, setDraft] = useState<Draft | null>(initialCreate ? blank : null);
+  const dropdownProduct = products.currentData?.find(item => toId(item.id) === draft?.productId);
+  const rawDropdownCategoryId = dropdownProduct && 'Category_id' in dropdownProduct ? dropdownProduct.Category_id : undefined;
+  const dropdownCategoryName = dropdownProduct && 'Category' in dropdownProduct ? dropdownProduct.Category : undefined;
+  const matchedCategoryByName = !toId(rawDropdownCategoryId) && dropdownCategoryName
+    ? categories.currentData?.find(
+      item => (item.Category_Name ?? '').trim().toLowerCase() === dropdownCategoryName.trim().toLowerCase(),
+    )
+    : undefined;
+  const initialCategoryId = toId(rawDropdownCategoryId) ?? matchedCategoryByName?.id;
+  const selectedCategoryId = categoryId ?? (draft?.id && initialCategoryId != null ? String(initialCategoryId) : '');
   const productLookups = useGetProductMasterLookupsQuery(
-    !isModule || showFeatures ? skipToken : categoryId && !draft?.id ? { Category_id: Number(categoryId) } : undefined,
+    !isModule || showFeatures ? skipToken : selectedCategoryId ? { Category_id: Number(selectedCategoryId) } : undefined,
   );
   const availableProducts = productLookups.currentData ?? [];
+  const lookupProduct = availableProducts.find(item => toId(item.id) === draft?.productId);
+  const editorProduct = dropdownProduct ?? lookupProduct;
+  const editorCategoryName =
+    dropdownCategoryName ??
+    (lookupProduct && 'Category' in lookupProduct ? lookupProduct.Category : undefined);
+  const rawLookupCategoryId = lookupProduct && 'Category_id' in lookupProduct ? lookupProduct.Category_id : undefined;
+  const matchedLookupCategoryByName = !initialCategoryId && !toId(rawLookupCategoryId) && editorCategoryName
+    ? categories.currentData?.find(
+      item => (item.Category_Name ?? '').trim().toLowerCase() === editorCategoryName.trim().toLowerCase(),
+    )
+    : undefined;
+  const editorCategoryId = initialCategoryId ?? toId(rawLookupCategoryId) ?? matchedLookupCategoryByName?.id;
+  const displayCategoryId = categoryId ?? (draft?.id && editorCategoryId != null ? String(editorCategoryId) : '');
+  const editorCategory = categories.currentData?.find(item => item.id === editorCategoryId)?.Category_Name || editorCategoryName;
+  const isUnchangedExistingProduct = !!draft?.id && draft.productId === rows?.find(row => row.id === draft.id)?.productId;
   const canSaveModule = !!draft?.productId && (
-    !!draft.id || (!productLookups.isFetching && !productLookups.isError && availableProducts.some(item => item.id === draft.productId))
+    isUnchangedExistingProduct ||
+    (!productLookups.isFetching && !productLookups.isError && availableProducts.some(item => toId(item.id) === draft.productId))
   );
-  const editorProduct = availableProducts.find(item => item.id === draft?.productId) ?? products.currentData?.find(item => item.id === draft?.productId);
-  const editorCategoryId = editorProduct && 'Category_id' in editorProduct ? editorProduct.Category_id : undefined;
-  const editorCategory = categories.currentData?.find(item => item.id === editorCategoryId)?.Category_Name || (editorProduct && 'Category' in editorProduct ? editorProduct.Category : undefined);
   const [busy, setBusy] = useState(false);
   const [editorTab, setEditorTab] = useState<Tab>('details');
   const [featureEditor, setFeatureEditor] = useState<{ index?: number; value: FeatureDraft } | null>(null);
@@ -234,7 +257,7 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
 
   function open(value: Draft | null) {
     setDraft(value);
-    setCategoryId('');
+    setCategoryId(null);
     setFeatureEditor(null);
     setEditorTab('details');
     if (showFeatures) router.push(productHref('/products/features-modules', selection.product.id), { scroll: false });
@@ -272,6 +295,7 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
         toast.success(label + ' created successfully.');
       } else {
         setDraft(typeof savedId === 'number' ? { ...updated, id: savedId, features: undefined, featureEditions: undefined } : null);
+        setCategoryId(null);
         toast.success(label + ' updated successfully.');
       }
     } catch (failure) {
@@ -366,42 +390,48 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
     {(!isModule || active === 'details') && <fieldset disabled={busy} className="space-y-3">
       {isModule && <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Product Category">
-          <select className={control} value={draft.id ? String(editorCategoryId ?? '') : categoryId} disabled={categories.isLoading || !!draft.id} onChange={event => {
-            setCategoryId(event.target.value);
-            updateFeatureDraft({ editionIds: undefined });
-            setDraft({ ...draft, productId: undefined, features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })) });
+          <select className={control} value={displayCategoryId} disabled={categories.isLoading} onChange={event => {
+            const nextCategoryId = event.target.value;
+            const categoryChanged = nextCategoryId !== displayCategoryId;
+            setCategoryId(nextCategoryId);
+            if (categoryChanged && nextCategoryId !== '') {
+              updateFeatureDraft({ editionIds: undefined });
+              setDraft({
+                ...draft,
+                productId: undefined,
+                featureEditions: undefined,
+                features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })),
+              });
+            }
           }}>
-            {draft.id ? (
-              !categories.currentData?.some(item => String(item.id) === String(editorCategoryId ?? '')) && (
-                <option value={String(editorCategoryId ?? '')}>{editorCategory || 'No category'}</option>
-              )
-            ) : (
-              <option value="">{categories.isLoading ? 'Loading categories...' : 'All categories'}</option>
+            <option value="">{categories.isLoading ? 'Loading categories...' : 'All categories'}</option>
+            {draft.id && displayCategoryId && !categories.currentData?.some(item => String(item.id) === displayCategoryId) && (
+              <option value={displayCategoryId}>{editorCategory || `Category ${displayCategoryId}`}</option>
             )}
-            {categories.currentData?.map(item => <option key={item.id} value={item.id}>{item.Category_Name || item.Category_Code || item.id}</option>)}
+            {categories.currentData?.map(item => <option key={item.id} value={String(item.id)}>{item.Category_Name || item.Category_Code || item.id}</option>)}
           </select>
         </Field>
         <Field label="Product">
-          <select className={control} required value={draft.productId ?? ''} disabled={!!draft.id || productLookups.isFetching || productLookups.isError || !availableProducts.length}
+          <select className={control} required value={draft.productId ?? ''} disabled={productLookups.isFetching || productLookups.isError || !availableProducts.length}
             onChange={event => {
+              const nextProductId = Number(event.target.value) || undefined;
               updateFeatureDraft({ editionIds: undefined });
               setDraft({
-                ...draft, productId: Number(event.target.value) || undefined,
+                ...draft,
+                productId: nextProductId,
+                featureEditions: nextProductId === draft.productId ? draft.featureEditions : undefined,
                 features: draft.features?.map(feature => ({ ...feature, editionIds: undefined })),
               });
             }}>
-            {draft.id ? (
-              !availableProducts.some(item => item.id === draft.productId) && (
-                <option value={draft.productId}>{editorProduct?.Product_Name || editorProduct?.Product_Code || `Product ${draft.productId}`}</option>
-              )
-            ) : (
-              <option value="">{productLookups.isFetching ? 'Loading products...' : productLookups.isError ? 'Could not load products' : availableProducts.length ? 'Select product' : 'No products available'}</option>
+            <option value="">{productLookups.isFetching ? 'Loading products...' : productLookups.isError ? 'Could not load products' : availableProducts.length ? 'Select product' : 'No products available'}</option>
+            {draft.productId != null && !availableProducts.some(item => toId(item.id) === draft.productId) && (
+              <option value={draft.productId}>{editorProduct?.Product_Name || editorProduct?.Product_Code || `Product ${draft.productId}`}</option>
             )}
             {availableProducts.map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
           </select>
         </Field>
-        {!draft.id && categories.isError && <Button type="button" variant="outline" onClick={() => void categories.refetch()}>Retry loading categories</Button>}
-        {!draft.id && productLookups.isError && <Button type="button" variant="outline" onClick={() => void productLookups.refetch()}>Retry loading products</Button>}
+        {categories.isError && <Button type="button" variant="outline" onClick={() => void categories.refetch()}>Retry loading categories</Button>}
+        {productLookups.isError && <Button type="button" variant="outline" onClick={() => void productLookups.refetch()}>Retry loading products</Button>}
       </div>}
       <div className="grid items-end gap-3 sm:grid-cols-2">
         <Field label={label + ' Name *'}><Input className={control} required maxLength={250} value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
@@ -506,21 +536,21 @@ function Records({ selection, label, rows, failed, retry, save, remove, initialC
   </section>;
 
   const list = <>
-    <header className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+    <header className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-3">
         <Layers className="size-8 shrink-0 text-[#6222cc]" />
-        <div><h2 className="text-lg font-bold">{isModule ? 'Modules & Features' : 'Features (' + count + ')'}</h2>
+        <div className="min-w-0"><h2 className="text-lg font-bold">{isModule ? 'Modules & Features' : 'Features (' + count + ')'}</h2>
           {isModule && <p className="text-xs">Manage modules, features, and edition availability.</p>}
         </div>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         {embedded && <Button variant="outline" size="sm" className={outline + ' shrink-0 whitespace-nowrap'} disabled={!rows || busy} onClick={() => { setError(''); setDialog('transfer'); }}><Upload />Import / Export</Button>}
-        {isModule && <select aria-label="Filter by product" className="h-9 w-36 sm:w-44 shrink-0 rounded-md border border-input bg-background px-2 text-sm" value={filterProduct ?? ''}
+        {isModule && <select aria-label="Filter by product" className="h-9 flex-1 sm:flex-none sm:w-44 min-w-[140px] rounded-md border border-input bg-background px-2 text-sm" value={filterProduct ?? ''}
           onChange={event => { setFilterProduct?.(Number(event.target.value) || undefined); setPage(0); }}>
           <option value="">All Products</option>
-          {(availableProducts.length ? availableProducts : products.currentData ?? []).map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
+          {(products.currentData?.length ? products.currentData : availableProducts).map(item => <option key={item.id} value={item.id}>{item.Product_Name || item.Product_Code || item.id}</option>)}
         </select>}
-        <Button className={productPrimary + ' shrink-0 whitespace-nowrap'} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
+        <Button className={productPrimary + ' flex-1 sm:flex-none justify-center whitespace-nowrap'} disabled={busy} onClick={() => open(blank)}><Plus />Add {label}</Button>
       </div>
     </header>
     {embedded && form}

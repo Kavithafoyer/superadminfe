@@ -18,6 +18,9 @@ export interface NestedEntitlementPayload {
   Used_Value?: number;
   Unit?: string;
   Status?: 'Enabled' | 'Disabled' | 'Suspended';
+  Scope?: string;
+  Description?: string;
+  Is_Active?: boolean;
 }
 
 export interface LicenseMasterRecord {
@@ -71,13 +74,24 @@ export interface LicenseMasterRecord {
 
 export type LicenseItem = LicenseMasterRecord;
 
+export interface CrmUserOption {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  username?: string;
+}
+
 export interface NestedAssignmentPayload {
   id?: number | string;
+  Assigned_User_Id?: number | string | null;
+  Customer_Id?: number | string | null;
   Assignee_Name: string;
   Assignee_Email?: string;
   Role_Name?: string;
   Seats_Allocated: number;
   Status?: string;
+  Is_Active?: boolean;
 }
 
 export interface CreateLicenseMasterPayload {
@@ -568,6 +582,82 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
       invalidatesTags: ['LicenseEntitlements'],
     }),
 
+    // 10. Plan & Edition Lookup (POST /superadmin/ProductPlanEditionListWithoutPagination/)
+    getProductPlanEditions: builder.query<
+      { plans: any[]; editions: any[]; selected_plan?: any },
+      { Product_Id: number | string; Plan_Id?: number | string }
+    >({
+      query: ({ Product_Id, Plan_Id }) => ({
+        url: 'superadmin/ProductPlanEditionListWithoutPagination/',
+        method: 'POST',
+        body: {
+          Product_Id: Number(Product_Id),
+          ...(Plan_Id ? { Plan_Id: Number(Plan_Id) } : {}),
+        },
+      }),
+      transformResponse: (res: any): { plans: any[]; editions: any[]; selected_plan?: any } => {
+        const data = res?.data ?? res;
+        return {
+          plans: Array.isArray(data?.plans) ? data.plans : Array.isArray(data) ? data : [],
+          editions: Array.isArray(data?.editions) ? data.editions : [],
+          selected_plan: data?.selected_plan ?? null,
+        };
+      },
+      providesTags: ['Plans', 'ProductEditions'],
+    }),
+
+    // 11. Customer Products Lookup (POST or GET /superadmin/CustomerProductListWithoutPagination/)
+    getCustomerProducts: builder.query<
+      Array<{ id: number; name: string }>,
+      { Customer_Id: number | string }
+    >({
+      async queryFn({ Customer_Id }, _queryApi, _extraOptions, fetchWithBQ) {
+        const cid = Number(Customer_Id);
+        let result = await fetchWithBQ({
+          url: 'superadmin/CustomerProductListWithoutPagination/',
+          method: 'POST',
+          body: { Customer_Id: cid },
+        });
+        if (result.error && (result.error as any).status === 405) {
+          result = await fetchWithBQ({
+            url: 'superadmin/CustomerProductListWithoutPagination/',
+            method: 'GET',
+            params: { Customer_Id: cid },
+          });
+        }
+        if (result.error) return { error: result.error };
+        const res: any = result.data;
+        const raw = res?.results || res?.data || res?.products || res;
+        const list = Array.isArray(raw) ? raw : [];
+        const seen = new Set<string>();
+        const normalized: Array<{ id: number; name: string }> = [];
+        for (const item of list) {
+          const numericId = Number(
+            Number.isFinite(Number(item?.Product_Id)) && Number(item?.Product_Id) > 0
+              ? item.Product_Id
+              : Number.isFinite(Number(item?.product_id)) && Number(item?.product_id) > 0
+                ? item.product_id
+                : item?.id
+          );
+          if (!Number.isFinite(numericId) || numericId <= 0) continue;
+          const key = String(numericId);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          normalized.push({
+            id: numericId,
+            name:
+              item?.Product_Name ||
+              item?.product_name ||
+              item?.name ||
+              item?.Product_Code ||
+              `Product #${numericId}`,
+          });
+        }
+        return { data: normalized };
+      },
+      providesTags: ['LicenseEntitlements'],
+    }),
+
     // ------------------------------------------------------------------------
     // PART 2: LICENSE ENTITLEMENT ENDPOINTS
     // ------------------------------------------------------------------------
@@ -852,6 +942,50 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
       providesTags: ['LicenseEntitlements'],
     }),
 
+    // 25. CRM Users Lookup (GET /useradmin/CRMUserlist/)
+    getLicenseCrmUsers: builder.query<CrmUserOption[], void>({
+      query: () => ({
+        url: 'useradmin/CRMUserlist/',
+        method: 'GET',
+      }),
+      transformResponse: (res: any): CrmUserOption[] => {
+        const raw = Array.isArray(res)
+          ? res
+          : Array.isArray(res?.results)
+            ? res.results
+            : Array.isArray(res?.data)
+              ? res.data
+              : [];
+        const seen = new Set<number>();
+        const users: CrmUserOption[] = [];
+        for (const u of raw) {
+          const id = Number(u?.id ?? u?.user_id ?? 0);
+          if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+          seen.add(id);
+          const fullName = [u?.first_name, u?.last_name].filter(Boolean).join(' ').trim();
+          const email = String(u?.email ?? u?.Email ?? '').trim();
+          const name = String(
+            fullName || u?.name || u?.full_name || u?.username || email || `User #${id}`
+          ).trim();
+          const roleRaw =
+            u?.role_name ??
+            u?.Role_Name ??
+            (typeof u?.role === 'object' && u?.role !== null
+              ? u.role.Role_Name ?? u.role.role_name ?? u.role.name
+              : u?.role);
+          const role = String(roleRaw || 'Standard User').trim();
+          users.push({
+            id,
+            name,
+            email,
+            role,
+            username: u?.username ? String(u.username) : undefined,
+          });
+        }
+        return users;
+      },
+    }),
+
     searchLicenseRenewals: builder.query<
       { count: number; results: LicenseRenewalRecord[] },
       { search: string; page?: number; page_size?: number }
@@ -904,6 +1038,8 @@ export const {
   useDeleteLicenseEntitlementMutation,
 
   // Lookups, Actions, Compliance, Assignments, Renewals
+  useGetProductPlanEditionsQuery,
+  useGetCustomerProductsQuery,
   useGetLicenseLookupsQuery,
   useLicenseActionMutation,
   useGetLicenseUsageComplianceQuery,
@@ -915,6 +1051,7 @@ export const {
   useGetLicenseRenewalsPaginatedQuery,
   useSearchLicenseRenewalsQuery,
   useCreateLicenseRenewalMutation,
+  useGetLicenseCrmUsersQuery,
 } = licenseEntitlementsApi;
 
 /**

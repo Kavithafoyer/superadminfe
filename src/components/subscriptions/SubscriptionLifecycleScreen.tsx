@@ -207,6 +207,7 @@ export function SubscriptionLifecycleScreen() {
     status: true,
   });
   const isSubsBusy = isListLoading || isListFetching;
+  const isInitialKpiLoading = isListLoading && !lifecycleKpi && subscriptions.length === 0;
 
   const [activateSubscription, { isLoading: isActivating }] = useActivateSubscriptionMutation();
   const [changeSubscriptionPlan, { isLoading: isChangingPlan }] = useChangeSubscriptionPlanMutation();
@@ -483,8 +484,8 @@ export function SubscriptionLifecycleScreen() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Total Subscriptions</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              {isSubsBusy ? '...' : kpiStats.total.toLocaleString()}
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+              {isInitialKpiLoading ? '...' : kpiStats.total.toLocaleString()}
             </h3>
           </div>
         </div>
@@ -496,8 +497,8 @@ export function SubscriptionLifecycleScreen() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Active</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              {isSubsBusy ? '...' : kpiStats.active.toLocaleString()}{' '}
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+              {isInitialKpiLoading ? '...' : kpiStats.active.toLocaleString()}{' '}
               <span className="text-xs font-medium text-slate-500">({kpiStats.pct(kpiStats.active)}%)</span>
             </h3>
           </div>
@@ -510,8 +511,8 @@ export function SubscriptionLifecycleScreen() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Trial</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              {isSubsBusy ? '...' : kpiStats.trial.toLocaleString()}{' '}
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+              {isInitialKpiLoading ? '...' : kpiStats.trial.toLocaleString()}{' '}
               <span className="text-xs font-medium text-slate-500">({kpiStats.pct(kpiStats.trial)}%)</span>
             </h3>
           </div>
@@ -524,8 +525,8 @@ export function SubscriptionLifecycleScreen() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Expiring / Due</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              {isSubsBusy ? '...' : kpiStats.expiring.toLocaleString()}{' '}
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+              {isInitialKpiLoading ? '...' : kpiStats.expiring.toLocaleString()}{' '}
               <span className="text-xs font-medium text-slate-500">({kpiStats.pct(kpiStats.expiring)}%)</span>
             </h3>
           </div>
@@ -538,8 +539,8 @@ export function SubscriptionLifecycleScreen() {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500">Retention Rate</span>
-            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5">
-              {isSubsBusy ? '...' : `${kpiStats.renewalRate}%`}
+            <h3 className="text-xl sm:text-2xl font-bold text-slate-900 mt-0.5 tabular-nums">
+              {isInitialKpiLoading ? '...' : `${kpiStats.renewalRate}%`}
             </h3>
           </div>
         </div>

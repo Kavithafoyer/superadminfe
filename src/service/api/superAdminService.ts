@@ -357,6 +357,7 @@ export interface PlanRecord {
   isYearly?: boolean;
   is_active?: boolean;
   features?: string[];
+  Product_Feature?: Array<number | { id: number; Feature_Name?: string | null; Feature_Code?: string | null; [key: string]: any }>;
   AllocatedAddons?: any[];
   Created_Date?: string;
   [key: string]: any;
@@ -2994,12 +2995,13 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
     getProductFeaturesList: builder.query<
       any[],
-      { product?: string | number } | void
+      { product?: string | number; Product_Id?: string | number } | void
     >({
       query: (params) => {
+        const pid = params?.Product_Id ?? params?.product;
         const q =
-          params?.product && String(params.product) !== "ALL"
-            ? `?product=${encodeURIComponent(String(params.product))}`
+          pid != null && String(pid) !== "" && String(pid) !== "ALL"
+            ? `?Product_Id=${encodeURIComponent(String(pid))}`
             : "";
         return `superadmin/ProductFeaturelistwithoutpaginaton/${q}`;
       },
@@ -6066,6 +6068,76 @@ export const superAdminApi = baseApi.injectEndpoints({
       transformResponse: (res: any) => res?.Data ?? res?.data ?? res,
       providesTags: ["Subscriptions", "RenewalDues"],
     }),
+    previewRenewal: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Coupon_Code?: string;
+        Billing_Cycle?: string;
+        New_Plan_Id?: number | string;
+        Discount_Amount?: number;
+        Payment_Date?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalPreview/",
+        method: "POST",
+        body,
+      }),
+    }),
+    initiateRenewal: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Coupon_Code?: string;
+        Billing_Cycle?: string;
+        New_Plan_Id?: number | string;
+        Discount_Amount?: number;
+        Renewal_Mode?: "manual" | "automatic";
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalInitiate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "SuperAdmin", "Invoices"],
+    }),
+    sendRenewalPaymentLink: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Coupon_Code?: string;
+        Send_Email?: boolean;
+        Remarks?: string;
+        [key: string]: any;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalPaymentLink/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues", "Invoices"],
+    }),
+    extendGracePeriod: builder.mutation<
+      any,
+      {
+        Subscription_Id: number | string;
+        Extension_Days: number;
+        Reason: string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/SubscriptionGracePeriodExtend/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Subscriptions", "RenewalDues"],
+    }),
     processRenewal: builder.mutation<
       any,
       {
@@ -6497,6 +6569,10 @@ export const {
   useFilterRenewalsQuery,
   useGetRenewalKPIQuery,
   useGetRenewalDetailQuery,
+  usePreviewRenewalMutation,
+  useInitiateRenewalMutation,
+  useSendRenewalPaymentLinkMutation,
+  useExtendGracePeriodMutation,
   useProcessRenewalMutation,
   useScheduleSubscriptionRenewalMutation,
   useBatchProcessRenewalsMutation,

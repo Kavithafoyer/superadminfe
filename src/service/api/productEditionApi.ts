@@ -34,6 +34,7 @@ export interface ProductEdition {
 export interface ProductModule {
   id: number;
   Product_Id: number;
+  ProductCategory_id?: number | null;
   Product_Edition_id: number[];
   feature_count: number;
   edition_count: number;
@@ -41,8 +42,16 @@ export interface ProductModule {
   Module_Code: string | null;
   Module_Type: string | null;
   Description: string | null;
+  Parent_Module?: number | null;
+  Display_Order?: number | null;
+  Icon?: string | null;
+  Icon_Color?: string | null;
   Is_active: boolean;
+  Is_Draft?: boolean;
   Status: string | null;
+  Permissions?: Record<string, any> | null;
+  Config_JSON?: Record<string, any> | null;
+  features?: any[];
 }
 
 export interface ProductFeature {
@@ -53,7 +62,12 @@ export interface ProductFeature {
   Feature_Name: string | null;
   Feature_Code: string | null;
   Description: string | null;
+  Display_Order?: number | null;
   Is_Active: boolean;
+  Is_Draft?: boolean;
+  Status?: string | null;
+  Key_Configuration?: Record<string, any> | null;
+  Config_JSON?: Record<string, any> | null;
 }
 
 type EditionInput = Pick<ProductEdition, 'Product_Id' | 'Edition_Name' | 'Edition_Code' | 'Description' | 'Is_Active'>;
@@ -72,9 +86,16 @@ function toNumericId(value: unknown): number {
   return Number(value);
 }
 
-type ModuleInput = Pick<ProductModule, 'Module_name' | 'Module_Type' | 'Description' | 'Status'>;
+type ModuleInput = Partial<Pick<ProductModule,
+  'Module_name' | 'Module_Code' | 'Module_Type' | 'Description' | 'Status' |
+  'ProductCategory_id' | 'Product_Edition_id' | 'Parent_Module' | 'Display_Order' |
+  'Icon' | 'Icon_Color' | 'Is_active' | 'Is_Draft' | 'Permissions' | 'Config_JSON'
+>>;
 type FeatureScope = { Product_Id: number; Module_Id?: number };
-type FeatureFields = Pick<ProductFeature, 'Feature_Name' | 'Description' | 'Is_Active'> & { Edition_Ids?: number[] };
+type FeatureFields = Partial<Pick<ProductFeature,
+  'Feature_Name' | 'Feature_Code' | 'Description' | 'Is_Active' | 'Is_Draft' |
+  'Display_Order' | 'Status' | 'Key_Configuration' | 'Config_JSON'
+>> & { Feature_Name: string; Edition_Ids?: number[] };
 type FeatureInput = FeatureScope & FeatureFields;
 const editionList = 'superadmin/ProductEditionListwithPagination/';
 const editionCrud = 'superadmin/ProductEditionCRUD/';
