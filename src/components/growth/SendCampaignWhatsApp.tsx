@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
-import { ContactRound, ExternalLink, Eye, EyeOff, MessageCircle, Plus, Send, Settings, X } from 'lucide-react';
+import { ContactRound, Eye, MessageCircle, Plus, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,7 +11,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import {
   type Audience, type Campaign, useCampaignContactsQuery, useCampaignTemplatesAllQuery,
-  useGetWhatsAppConfigQuery, useSaveWhatsAppConfigMutation, useSendCampaignWhatsAppMutation,
+  useGetWhatsAppConfigQuery, useSendCampaignWhatsAppMutation,
 } from '@/service/api/campaignApi';
 import {
   type RecruitmentCampaign, useRecruitmentPartnersQuery, useSendRecruitmentWhatsAppMutation,
@@ -34,21 +33,8 @@ function normalizePhone(raw: string): string {
 export function SendCampaignWhatsApp({ campaign, close }: { campaign: Campaign | RecruitmentCampaign; close: () => void }) {
   const partner = 'Recruitment_Campaign_ID' in campaign;
   const module = partner ? 'partner_recruitment' : 'campaign';
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [showToken, setShowToken] = useState(false);
-  const [phoneIdInput, setPhoneIdInput] = useState('');
-  const [wabaIdInput, setWabaIdInput] = useState('3166049346937528');
-  const [versionInput, setVersionInput] = useState('v27.0');
-  const [tokenInput, setTokenInput] = useState('');
 
   const waConfig = useGetWhatsAppConfigQuery(undefined, { refetchOnMountOrArgChange: true });
-  const [saveConfig, savingConfig] = useSaveWhatsAppConfigMutation();
-  useEffect(() => {
-    if (!waConfig.data) return;
-    if (waConfig.data.phone_number_id) setPhoneIdInput(waConfig.data.phone_number_id);
-    if (waConfig.data.waba_id) setWabaIdInput(waConfig.data.waba_id);
-    if (waConfig.data.graph_api_version) setVersionInput(waConfig.data.graph_api_version);
-  }, [waConfig.data]);
 
   type MetaTemplate = {
     id: string;
@@ -88,8 +74,8 @@ export function SendCampaignWhatsApp({ campaign, close }: { campaign: Campaign |
 
   useEffect(() => {
     void loadMetaTemplates(
-      waConfig.data?.waba_id || wabaIdInput,
-      waConfig.data?.graph_api_version || versionInput,
+      waConfig.data?.waba_id || '3166049346937528',
+      waConfig.data?.graph_api_version || 'v27.0',
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waConfig.data?.waba_id, waConfig.data?.graph_api_version]);
@@ -128,29 +114,6 @@ export function SendCampaignWhatsApp({ campaign, close }: { campaign: Campaign |
   const [sendSalesWa, salesWaState] = useSendCampaignWhatsAppMutation();
   const [sendPartnerWa, partnerWaState] = useSendRecruitmentWhatsAppMutation();
   const sending = salesWaState.isLoading || partnerWaState.isLoading;
-
-  async function handleSaveCredentials(e: React.FormEvent) {
-    e.preventDefault();
-    if (!phoneIdInput.trim()) return toast.error('Enter Phone Number ID');
-    if (!versionInput.trim()) return toast.error('Enter Graph API Version (e.g. v27.0)');
-    if (!waConfig.data?.has_token && !tokenInput.trim()) return toast.error('Enter Access Token');
-    try {
-      const savedToken = tokenInput.trim();
-      await saveConfig({
-        phone_number_id: phoneIdInput.trim(),
-        ...(wabaIdInput.trim() ? { waba_id: wabaIdInput.trim() } : {}),
-        graph_api_version: versionInput.trim(),
-        ...(savedToken ? { token: savedToken } : {}),
-      }).unwrap();
-      void loadMetaTemplates(wabaIdInput.trim(), versionInput.trim(), savedToken);
-      setTokenInput('');
-      setSettingsOpen(false);
-      toast.success('WhatsApp credentials saved');
-    } catch (err) {
-      const msg = (err as { data?: { Error?: string } })?.data?.Error || 'Could not save WhatsApp credentials';
-      toast.error(msg);
-    }
-  }
 
   function addManualPhone() {
     const normalized = normalizePhone(manualPhone);
@@ -226,69 +189,9 @@ export function SendCampaignWhatsApp({ campaign, close }: { campaign: Campaign |
           <p className="truncate text-xs text-slate-600">{campaign.Campaign_Name}</p>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button type="button" size="sm" variant="outline" className={secondary} onClick={() => setSettingsOpen(o => !o)}>
-            <Settings className="h-3.5 w-3.5" /> Settings
-          </Button>
           <Button type="button" size="sm" variant="outline" className={secondary} onClick={close}>Cancel</Button>
         </div>
       </header>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-5 py-2 text-xs">
-        <div className="flex items-center gap-2 text-slate-600">
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${waConfig.data?.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-            {waConfig.data?.configured ? 'Configured' : 'Not configured'}
-          </span>
-          {waConfig.data?.phone_number_id && (
-            <span className="font-mono text-[11px] text-slate-500">
-              Phone: {waConfig.data.phone_number_id}
-              {waConfig.data.waba_id ? ` · WABA: ${waConfig.data.waba_id}` : ''}
-            </span>
-          )}
-        </div>
-        <Link
-          href="/integrations/whatsapp-email?tab=settings"
-          className="inline-flex items-center gap-1 font-medium text-[#6222cc] hover:underline"
-        >
-          Manage in Integration Management <ExternalLink className="h-3 w-3" />
-        </Link>
-      </div>
-
-      {settingsOpen && (
-        <form onSubmit={handleSaveCredentials} className="space-y-3 border-b border-purple-100 bg-[#fbfaff] p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#6222cc]">WhatsApp Cloud API Credentials</span>
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${waConfig.data?.configured ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-              {waConfig.data?.configured ? 'Configured' : 'Not configured'}
-            </span>
-          </div>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <label className="space-y-1 text-xs font-medium text-slate-700">Phone Number ID
-              <Input value={phoneIdInput} onChange={e => setPhoneIdInput(e.target.value)} placeholder="e.g. 1334768803044747" className="h-8 bg-white text-xs" />
-            </label>
-            <label className="space-y-1 text-xs font-medium text-slate-700">WABA ID
-              <Input value={wabaIdInput} onChange={e => setWabaIdInput(e.target.value)} placeholder="e.g. 3166049346937528" className="h-8 bg-white text-xs" />
-            </label>
-            <label className="space-y-1 text-xs font-medium text-slate-700">Graph API Version
-              <Input value={versionInput} onChange={e => setVersionInput(e.target.value)} placeholder="e.g. v27.0" className="h-8 bg-white text-xs" />
-            </label>
-          </div>
-          <label className="block space-y-1 text-xs font-medium text-slate-700">Access Token {waConfig.data?.token_masked ? `(Saved: ${waConfig.data.token_masked})` : ''}
-            <div className="flex gap-1.5">
-              <Input type={showToken ? 'text' : 'password'} value={tokenInput} onChange={e => setTokenInput(e.target.value)}
-                placeholder={waConfig.data?.has_token ? 'Leave blank to keep saved token' : 'Paste Meta Graph API token'} className="h-8 bg-white text-xs" />
-              <Button type="button" size="sm" variant="outline" className={secondary} onClick={() => setShowToken(s => !s)}>
-                {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-              </Button>
-            </div>
-          </label>
-          <div className="flex justify-end gap-2">
-            <Button type="button" size="sm" variant="outline" className={secondary} onClick={() => setSettingsOpen(false)}>Close</Button>
-            <Button type="submit" size="sm" className={primary} disabled={savingConfig.isLoading}>
-              {savingConfig.isLoading ? 'Saving...' : 'Save Credentials'}
-            </Button>
-          </div>
-        </form>
-      )}
 
       <div className="space-y-4 p-4">
         <div className="space-y-2">

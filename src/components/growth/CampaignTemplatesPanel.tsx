@@ -467,11 +467,15 @@ export function TemplateSidePanel(props: PanelProps) {
   const [source, setSource] = useState<CampaignTemplate | null | undefined>(template ?? undefined);
   const [preview, setPreview] = useState<CampaignTemplate | null>(null);
   const { growth, defaults } = lookup.data ?? {};
-  const channels = (growth?.template_channels ?? []) as TemplateChannel[];
+  const channels = ((growth?.template_channels ?? []) as TemplateChannel[]).filter((ch) => ch !== 'WhatsApp') as TemplateChannel[];
   const categories = growth?.template_categories ?? [];
   const statuses = (growth?.template_statuses ?? []) as TemplateStatus[];
   const [chosen, setChosen] = useState<TemplateChannel>();
-  const channel = template?.Channel ?? chosen ?? props.defaultChannel ?? (defaults?.template_channels as TemplateChannel | undefined) ?? channels[0];
+  const defaultCh = props.defaultChannel && props.defaultChannel !== 'WhatsApp' ? props.defaultChannel : undefined;
+  const lookupDefaultCh = defaults?.template_channels && defaults.template_channels !== 'WhatsApp'
+    ? (defaults.template_channels as TemplateChannel)
+    : undefined;
+  const channel = template?.Channel ?? chosen ?? defaultCh ?? lookupDefaultCh ?? channels[0];
   const choosing = mode === 'create' && source === undefined;
   const library = useCampaignTemplatesAllQuery({ module, channel, status: 'Active' },
     { skip: !choosing || !channel, refetchOnMountOrArgChange: true });
@@ -876,7 +880,7 @@ function TemplateBuilder({ module, mode, dirtyRef, source, channel, categories, 
 
 export function CampaignTemplatesPanel({ module, dirtyRef }: Pick<PanelProps, 'module' | 'dirtyRef'>) {
   const lookups = useGetLeadsLookupsQuery().data?.growth;
-  const templateChannels = lookups?.template_channels ?? [];
+  const templateChannels = (lookups?.template_channels ?? []).filter((ch) => ch !== 'WhatsApp');
   const templateStatuses = Array.from(new Set([...(lookups?.template_statuses ?? []), 'Draft']));
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');

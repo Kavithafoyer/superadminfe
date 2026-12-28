@@ -6,6 +6,7 @@ import { ChevronDown, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { WritableSelect } from '@/components/ui/WritableSelect';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import {
   type RecruitmentCampaign, type RecruitmentPayload, type RecruitmentStatus,
@@ -21,7 +22,7 @@ const channelLabels: Record<string, string> = {
   linkedin: 'LinkedIn', facebook: 'Facebook', mail: 'Mail', instagram: 'Instagram', whatsapp: 'WhatsApp', youtube: 'YouTube',
 };
 
-function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: RecruitmentCampaign; close: (reset?: boolean) => void; onOverlayChange?: (overlay: React.ReactNode | null) => void }) {
+function CampaignForm({ campaign, regions = [], close, onOverlayChange }: { campaign?: RecruitmentCampaign; regions?: string[]; close: (reset?: boolean) => void; onOverlayChange?: (overlay: React.ReactNode | null) => void }) {
   const [form, setForm] = useState<RecruitmentPayload>({
     Campaign_Name: campaign?.Campaign_Name ?? '',
     Target_Region: campaign?.Target_Region ?? '',
@@ -84,7 +85,14 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
           <label className="font-semibold text-slate-700 block">Target Region</label>
-          <Input maxLength={250} value={form.Target_Region} onChange={e => setForm({ ...form, Target_Region: e.target.value })} placeholder="e.g. India, APAC, Global" className="h-9 text-xs bg-white" />
+          <WritableSelect
+            aria-label="Target Region"
+            value={form.Target_Region ?? ''}
+            onChange={value => setForm({ ...form, Target_Region: value })}
+            options={Array.from(new Set([...regions, form.Target_Region].filter(Boolean)))}
+            placeholder="e.g. India, APAC, Global"
+            inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+          />
         </div>
         <div className="space-y-1">
           <label className="font-semibold text-slate-700 block">Campaign Period</label>
@@ -152,7 +160,7 @@ function CampaignForm({ campaign, close, onOverlayChange }: { campaign?: Recruit
   );
 }
 
-export function RecruitmentCampaignDialog({ action, close }: { action: RecruitmentAction; close: (reset?: boolean) => void }) {
+export function RecruitmentCampaignDialog({ action, regions = [], close }: { action: RecruitmentAction; regions?: string[]; close: (reset?: boolean) => void }) {
   const [page, setPage] = useState(1);
   const [templateOverlay, setTemplateOverlay] = useState<React.ReactNode | null>(null);
   const id = action.mode === 'create' ? 0 : action.id;
@@ -186,9 +194,9 @@ export function RecruitmentCampaignDialog({ action, close }: { action: Recruitme
       </div>
 
       <div className="p-4 max-h-[75vh] overflow-y-auto">
-        {action.mode === 'create' ? <CampaignForm close={close} onOverlayChange={setTemplateOverlay} /> : detail.isError ? <p role="alert" className="text-xs text-rose-600">Could not load campaign.</p>
+        {action.mode === 'create' ? <CampaignForm regions={regions} close={close} onOverlayChange={setTemplateOverlay} /> : detail.isError ? <p role="alert" className="text-xs text-rose-600">Could not load campaign.</p>
           : !campaign || detail.isFetching ? <p className="text-xs text-slate-500">Loading campaign…</p>
-          : action.mode === 'edit' ? <CampaignForm campaign={campaign} close={close} onOverlayChange={setTemplateOverlay} /> : (
+          : action.mode === 'edit' ? <CampaignForm campaign={campaign} regions={regions} close={close} onOverlayChange={setTemplateOverlay} /> : (
             <div className="space-y-3 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

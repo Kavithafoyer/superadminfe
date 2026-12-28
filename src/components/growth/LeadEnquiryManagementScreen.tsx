@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { WritableSelect } from '@/components/ui/WritableSelect';
 import {
   Users,
   CheckCircle2,
@@ -604,23 +605,25 @@ export function LeadEnquiryManagementScreen() {
       {/* 5 Live KPI Cards from LeadsKPIAPI */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Leads / Enquiries', value: kpi?.total_leads ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Qualified Leads', value: kpi?.qualified_leads ?? 0, icon: CheckCircle2, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Open / Active Pipeline', value: kpi?.open_leads ?? 0, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Converted (Deals)', value: kpi?.deal_created ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Partner Leads', value: kpi?.partner_leads ?? 0, icon: Briefcase, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
+          { label: 'Total Leads / Enquiries', tip: 'Total captured leads and enquiries matching current filters', value: kpi?.total_leads ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
+          { label: 'Qualified Leads', tip: 'Leads marked qualified or in proposal/conversion stages', value: kpi?.qualified_leads ?? 0, icon: CheckCircle2, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
+          { label: 'Open / Active Pipeline', tip: 'Leads currently active in the sales funnel', value: kpi?.open_leads ?? 0, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
+          { label: 'Converted (Deals)', tip: 'Leads converted into pipeline deals', value: kpi?.deal_created ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
+          { label: 'Partner Leads', tip: 'Leads sourced from or tagged as partner leads', value: kpi?.partner_leads ?? 0, icon: Briefcase, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
         ].map((k) => (
-          <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-            <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-              <k.icon className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-[22px] font-bold text-slate-900 leading-none">
-                {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
+          <ActionTooltip key={k.label} label={k.tip}>
+            <div tabIndex={0} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
+              <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
+                <k.icon className="h-5 w-5" />
               </div>
-              <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+              <div>
+                <div className="text-[22px] font-bold text-slate-900 leading-none">
+                  {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+              </div>
             </div>
-          </div>
+          </ActionTooltip>
         ))}
       </div>
 
@@ -642,22 +645,23 @@ export function LeadEnquiryManagementScreen() {
             ]).map((s, idx) => {
               const widthPct = Math.max(32, Math.min(100, s.percentage || (100 - idx * 12)));
               return (
-                <button
-                  key={s.key}
-                  type="button"
-                  onClick={() => handleFunnelClick(s.key)}
-                  className="w-full flex items-center gap-2 rounded-lg hover:bg-slate-50 p-0.5 text-left transition-colors cursor-pointer"
-                >
-                  <div
-                    className={cn('h-7 rounded-md flex items-center justify-center text-xs font-bold shrink-0 mx-auto', FUNNEL_COLORS[idx % FUNNEL_COLORS.length])}
-                    style={{ width: `${widthPct}%`, maxWidth: '140px' }}
+                <ActionTooltip key={s.key} label={`${s.label}: ${s.count.toLocaleString()} (${s.percentage}%) — Click to filter`}>
+                  <button
+                    type="button"
+                    onClick={() => handleFunnelClick(s.key)}
+                    className="w-full flex items-center gap-2 rounded-lg hover:bg-slate-50 p-0.5 text-left transition-colors cursor-pointer"
                   >
-                    {s.count.toLocaleString()}
-                  </div>
-                  <span className="flex items-center gap-1.5 text-xs text-slate-700 font-medium flex-1 truncate">
-                    {s.label} ({s.percentage}%)
-                  </span>
-                </button>
+                    <div
+                      className={cn('h-7 rounded-md flex items-center justify-center text-xs font-bold shrink-0 mx-auto', FUNNEL_COLORS[idx % FUNNEL_COLORS.length])}
+                      style={{ width: `${widthPct}%`, maxWidth: '140px' }}
+                    >
+                      {s.count.toLocaleString()}
+                    </div>
+                    <span className="flex items-center gap-1.5 text-xs text-slate-700 font-medium flex-1 truncate">
+                      {s.label} ({s.percentage}%)
+                    </span>
+                  </button>
+                </ActionTooltip>
               );
             })}
           </div>
@@ -666,24 +670,29 @@ export function LeadEnquiryManagementScreen() {
         <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900">Leads by Source</div>
           <div className="flex items-center gap-4 pt-1">
-            <div
-              className="relative h-28 w-28 rounded-full shrink-0"
-              style={{ background: `conic-gradient(${donutGradient})` }}
-            >
-              <div className="absolute inset-3.5 rounded-full bg-white flex flex-col items-center justify-center">
-                <span className="text-lg font-bold text-slate-900">{totalSourceCount.toLocaleString()}</span>
-                <span className="text-[10px] text-slate-500">Leads</span>
+            <ActionTooltip label={`Total Leads: ${totalSourceCount.toLocaleString()} across ${sourceItems.length} source(s)`}>
+              <div
+                tabIndex={0}
+                className="relative h-28 w-28 rounded-full shrink-0"
+                style={{ background: `conic-gradient(${donutGradient})` }}
+              >
+                <div className="absolute inset-3.5 rounded-full bg-white flex flex-col items-center justify-center">
+                  <span className="text-lg font-bold text-slate-900">{totalSourceCount.toLocaleString()}</span>
+                  <span className="text-[10px] text-slate-500">Leads</span>
+                </div>
               </div>
-            </div>
+            </ActionTooltip>
             <div className="flex-1 space-y-1 text-xs">
               {(sourceItems.length ? sourceItems : [{ source: 'No data yet', count: 0, percentage: 0 }]).slice(0, 6).map((item, idx) => (
-                <div key={item.source} className="flex items-center justify-between gap-2 text-slate-700 font-medium">
-                  <span className="flex items-center gap-2 truncate">
-                    <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: SOURCE_COLORS[idx % SOURCE_COLORS.length] }} />
-                    <span className="truncate">{item.source}</span>
-                  </span>
-                  <span className="text-slate-900 font-semibold">{item.percentage}%</span>
-                </div>
+                <ActionTooltip key={item.source} label={`${item.source}: ${item.count.toLocaleString()} leads (${item.percentage}%)`}>
+                  <div tabIndex={0} className="flex items-center justify-between gap-2 text-slate-700 font-medium rounded-md hover:bg-slate-50 px-1 py-0.5">
+                    <span className="flex items-center gap-2 truncate">
+                      <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: SOURCE_COLORS[idx % SOURCE_COLORS.length] }} />
+                      <span className="truncate">{item.source}</span>
+                    </span>
+                    <span className="text-slate-900 font-semibold">{item.percentage}%</span>
+                  </div>
+                </ActionTooltip>
               ))}
             </div>
           </div>
@@ -692,7 +701,7 @@ export function LeadEnquiryManagementScreen() {
 
       {/* Table Card + Right Side Panel */}
       <div className={cn(panelMode !== 'closed' ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-        <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panelMode !== 'closed' && 'lg:col-span-7')}>
+        <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panelMode !== 'closed' && 'hidden lg:block lg:col-span-7')}>
           <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
             {[
               { key: 'All Leads', label: `All Leads (${kpi?.total_leads ?? totalCount})` },
@@ -849,17 +858,19 @@ export function LeadEnquiryManagementScreen() {
                         </td>
                         <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{l.Next_Followup_Date || '—'}</td>
                         <td className="py-3 px-2 text-center">
-                          <span className={cn('px-2 py-0.5 rounded-md text-[11px] font-bold', (l.LeadScore ?? 0) >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
-                            {l.LeadScore ?? 0}
-                          </span>
+                          <ActionTooltip label={`Lead Score: ${l.LeadScore ?? 0} (${(l.LeadScore ?? 0) >= 70 ? 'High priority' : 'Needs nurturing'})`}>
+                            <span className={cn('px-2 py-0.5 rounded-md text-[11px] font-bold inline-block', (l.LeadScore ?? 0) >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
+                              {l.LeadScore ?? 0}
+                            </span>
+                          </ActionTooltip>
                         </td>
-                        <td className="py-3 px-2 text-right" onClick={(e) => e.stopPropagation()}>
+                        <td className="py-3 px-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
                             <ActionTooltip label="View Lead">
-                              <button type="button" onClick={() => openViewPanel(l)} aria-label="View Lead" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                              <button type="button" onClick={() => openViewPanel(l)} aria-label="View Lead" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5 shrink-0" /></button>
                             </ActionTooltip>
                             <ActionTooltip label="Edit Lead">
-                              <button type="button" onClick={() => openEditPanel(l)} aria-label="Edit Lead" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Edit3 className="h-3.5 w-3.5" /></button>
+                              <button type="button" onClick={() => openEditPanel(l)} aria-label="Edit Lead" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer"><Edit3 className="h-3.5 w-3.5 shrink-0" /></button>
                             </ActionTooltip>
                             <DropdownMenu>
                               <ActionTooltip label="Quick Actions">
@@ -868,11 +879,11 @@ export function LeadEnquiryManagementScreen() {
                                     <button
                                       type="button"
                                       aria-label="Quick Actions"
-                                      className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer rounded"
+                                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer"
                                     />
                                   }
                                 >
-                                  <MoreVertical className="h-3.5 w-3.5" />
+                                  <MoreVertical className="h-3.5 w-3.5 shrink-0" />
                                 </DropdownMenuTrigger>
                               </ActionTooltip>
                               <DropdownMenuContent align="end" className="w-48 text-xs">
@@ -976,67 +987,68 @@ export function LeadEnquiryManagementScreen() {
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Industry</label>
-                    <Input
+                    <WritableSelect
+                      aria-label="Industry"
                       value={form.industry}
-                      onChange={(e) => setForm({ ...form, industry: e.target.value })}
-                      list="lead-industry-suggestions"
-                      className="h-9 text-xs"
+                      onChange={(value) => setForm({ ...form, industry: value })}
+                      options={industryOptions}
+                      placeholder="Search or type industry..."
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
                     />
-                    <datalist id="lead-industry-suggestions">
-                      {industryOptions.map((ind) => (
-                        <option key={ind} value={ind} />
-                      ))}
-                    </datalist>
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Product Interest</label>
-                    <select
+                    <WritableSelect
+                      aria-label="Product Interest"
                       value={form.product}
-                      onChange={(e) => {
-                        const matched = productOptions.find((p) => p.label === e.target.value);
-                        setForm({ ...form, product: e.target.value, productId: matched?.id });
+                      allowCustom={false}
+                      onChange={(value) => {
+                        const matched = productOptions.find((p) => p.label === value);
+                        setForm({ ...form, product: value, productId: matched?.id });
                       }}
-                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                    >
-                      <option value="">{productDropdownQuery.isLoading ? 'Loading products...' : 'Select product'}</option>
-                      {Array.from(new Set([...productOptions.map((p) => p.label), form.product].filter(Boolean))).map((prod) => (
-                        <option key={prod} value={prod}>{prod}</option>
-                      ))}
-                    </select>
+                      placeholder={productDropdownQuery.isLoading ? 'Loading products...' : 'Search product...'}
+                      options={Array.from(new Set([...productOptions.map((p) => p.label), form.product].filter(Boolean)))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Lead Source</label>
-                    <select value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option value="">{leadsLookupsQuery.isLoading ? 'Loading sources...' : 'Select source'}</option>
-                      {Array.from(new Set([...sourceOptions, form.source].filter(Boolean))).map((src) => (
-                        <option key={src} value={src}>{src}</option>
-                      ))}
-                    </select>
+                    <WritableSelect
+                      aria-label="Lead Source"
+                      value={form.source}
+                      allowCustom={false}
+                      onChange={(value) => setForm({ ...form, source: value })}
+                      placeholder={leadsLookupsQuery.isLoading ? 'Loading sources...' : 'Search source...'}
+                      options={Array.from(new Set([...sourceOptions, form.source].filter(Boolean)))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Assigned Owner</label>
-                    <select
+                    <WritableSelect
+                      aria-label="Assigned Owner"
                       value={form.ownerName}
-                      onChange={(e) => {
-                        const matched = ownerOptions.find((o) => o.label === e.target.value);
-                        setForm({ ...form, ownerName: e.target.value, ownerId: matched?.id });
+                      allowCustom={false}
+                      onChange={(value) => {
+                        const matched = ownerOptions.find((o) => o.label === value);
+                        setForm({ ...form, ownerName: value, ownerId: matched?.id });
                       }}
-                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                    >
-                      <option value="">{ownersDropdownQuery.isLoading ? 'Loading owners...' : 'Select owner'}</option>
-                      {Array.from(new Set([...ownerOptions.map((o) => o.label), form.ownerName].filter(Boolean))).map((own) => (
-                        <option key={own} value={own}>{own}</option>
-                      ))}
-                    </select>
+                      placeholder={ownersDropdownQuery.isLoading ? 'Loading owners...' : 'Search owner...'}
+                      options={Array.from(new Set([...ownerOptions.map((o) => o.label), form.ownerName].filter(Boolean)))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Lead Stage</label>
-                    <select value={form.stage} onChange={(e) => setForm({ ...form, stage: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option value="">{leadsLookupsQuery.isLoading ? 'Loading stages...' : 'Select stage'}</option>
-                      {Array.from(new Set([...stageOptions, form.stage].filter(Boolean))).map((stg) => (
-                        <option key={stg} value={stg}>{stg}</option>
-                      ))}
-                    </select>
+                    <WritableSelect
+                      aria-label="Lead Stage"
+                      value={form.stage}
+                      allowCustom={false}
+                      onChange={(value) => setForm({ ...form, stage: value })}
+                      placeholder={leadsLookupsQuery.isLoading ? 'Loading stages...' : 'Search stage...'}
+                      options={Array.from(new Set([...stageOptions, form.stage].filter(Boolean)))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Follow-up Date</label>
@@ -1094,12 +1106,16 @@ export function LeadEnquiryManagementScreen() {
               <form onSubmit={handleAssignSubmit} className="p-4 space-y-3 text-xs">
                 <div>
                   <label className="font-semibold text-slate-700 block mb-1">Assign Lead Owner *</label>
-                  <select required value={assignOwner} onChange={(e) => setAssignOwner(e.target.value)} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                    <option value="">{ownersDropdownQuery.isLoading ? 'Loading owners...' : 'Select owner'}</option>
-                    {Array.from(new Set([...ownerOptions.map((o) => o.label), assignOwner].filter(Boolean))).map((own) => (
-                      <option key={own} value={own}>{own}</option>
-                    ))}
-                  </select>
+                  <WritableSelect
+                    aria-label="Assign Lead Owner"
+                    required
+                    allowCustom={false}
+                    value={assignOwner}
+                    onChange={setAssignOwner}
+                    placeholder={ownersDropdownQuery.isLoading ? 'Loading owners...' : 'Search owner...'}
+                    options={Array.from(new Set([...ownerOptions.map((o) => o.label), assignOwner].filter(Boolean)))}
+                    inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                  />
                 </div>
                 <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button type="button" variant="outline" size="sm" onClick={() => setPanelMode('closed')}>Cancel</Button>

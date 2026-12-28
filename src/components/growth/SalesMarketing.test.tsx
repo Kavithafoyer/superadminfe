@@ -81,7 +81,7 @@ for (const [title, Screen, endpoint] of cases) {
         const reward = screen.getByRole('spinbutton', { name: 'Reward / Payout (on Conversion)' });
         const company = screen.getByRole('textbox', { name: 'Referred Company' });
         const person = screen.getByRole('textbox', { name: 'Contact Person' });
-        const referrer = screen.getByRole('combobox', { name: 'Referrer Name' }) as HTMLSelectElement;
+        const referrer = screen.getByRole('combobox', { name: 'Referrer Name' }) as HTMLInputElement;
         const product = screen.getByRole('combobox', { name: 'Product / Edition' });
         const date = document.getElementById('referral-referral-date')!;
         const change = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
@@ -97,16 +97,16 @@ for (const [title, Screen, endpoint] of cases) {
         for (const type of ['Partner', 'Employee', 'Customer']) {
           change(source, type);
           expect(referrer.value).toBe('');
-          await waitFor(() => expect(referrer.options[1]?.text).toBe('Test ' + type + ' (#1)'));
-          change(referrer, '1');
-          expect(referrer.value).toBe('1');
+          fireEvent.focus(referrer);
+          const optionBtn = await screen.findByRole('button', { name: 'Test ' + type + ' (#1)' });
+          fireEvent.mouseDown(optionBtn);
+          expect(referrer.value).toBe('Test ' + type + ' (#1)');
         }
         change(source, 'Other');
         for (const path of Object.keys(referralLists)) expect(requests).toContain(path);
         expect(requests).not.toContain('/demo/superadmin/ReferralOptions/');
         expect(referrer.value).toBe('');
-        change(referrer, 'new');
-        change(screen.getByRole('textbox', { name: 'New referrer name' }), 'New name');
+        change(referrer, 'New name');
         change(stage, 'Submitted');
         change(date, '2026-11-01');
         expect(screen.queryByText(/Required field/)).toBeNull();

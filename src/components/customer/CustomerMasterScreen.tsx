@@ -3118,7 +3118,8 @@ export function CustomerMasterScreen({
                 />
                 {kpiMetrics.total > 0 && kpiMetrics.activePct > 0 && (
                   <path
-                    className="text-emerald-500"
+                    data-customer-tip={`Active: ${kpiMetrics.active} (${kpiMetrics.activePct}%)`}
+                    className="text-emerald-500 cursor-pointer transition-opacity hover:opacity-85"
                     strokeDasharray={`${kpiMetrics.activePct}, 100`}
                     strokeWidth="3.8"
                     strokeLinecap="round"
@@ -3129,7 +3130,8 @@ export function CustomerMasterScreen({
                 )}
                 {kpiMetrics.total > 0 && kpiMetrics.expiringPct > 0 && (
                   <path
-                    className="text-amber-500"
+                    data-customer-tip={`Expiring: ${kpiMetrics.expiring} (${kpiMetrics.expiringPct}%)`}
+                    className="text-amber-500 cursor-pointer transition-opacity hover:opacity-85"
                     strokeDasharray={`${kpiMetrics.expiringPct}, 100`}
                     strokeDashoffset={`-${kpiMetrics.activePct}`}
                     strokeWidth="3.8"
@@ -3140,7 +3142,8 @@ export function CustomerMasterScreen({
                 )}
                 {kpiMetrics.total > 0 && kpiMetrics.overduePct > 0 && (
                   <path
-                    className="text-rose-500"
+                    data-customer-tip={`Overdue: ${kpiMetrics.overdue} (${kpiMetrics.overduePct}%)`}
+                    className="text-rose-500 cursor-pointer transition-opacity hover:opacity-85"
                     strokeDasharray={`${kpiMetrics.overduePct}, 100`}
                     strokeDashoffset={`-${kpiMetrics.activePct + kpiMetrics.expiringPct}`}
                     strokeWidth="3.8"
@@ -3150,7 +3153,7 @@ export function CustomerMasterScreen({
                   />
                 )}
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="text-xl font-extrabold text-slate-900 leading-none">
                   {kpiMetrics.total}
                 </span>
@@ -3160,19 +3163,28 @@ export function CustomerMasterScreen({
 
             {/* Legend */}
             <div className="space-y-2 text-xs">
-              <div className="flex items-center gap-2">
+              <div
+                data-customer-tip={`Active: ${kpiMetrics.active} (${kpiMetrics.activePct}%)`}
+                className="flex items-center gap-2 cursor-default"
+              >
                 <span className="w-3 h-3 rounded-sm bg-emerald-500 shrink-0" />
                 <span className="text-slate-700 font-medium">
                   Active ({kpiMetrics.active}) – {kpiMetrics.activePct}%
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div
+                data-customer-tip={`Expiring: ${kpiMetrics.expiring} (${kpiMetrics.expiringPct}%)`}
+                className="flex items-center gap-2 cursor-default"
+              >
                 <span className="w-3 h-3 rounded-sm bg-amber-500 shrink-0" />
                 <span className="text-slate-700 font-medium">
                   Expiring ({kpiMetrics.expiring}) – {kpiMetrics.expiringPct}%
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div
+                data-customer-tip={`Overdue: ${kpiMetrics.overdue} (${kpiMetrics.overduePct}%)`}
+                className="flex items-center gap-2 cursor-default"
+              >
                 <span className="w-3 h-3 rounded-sm bg-rose-500 shrink-0" />
                 <span className="text-slate-700 font-medium">
                   Overdue ({kpiMetrics.overdue}) – {kpiMetrics.overduePct}%

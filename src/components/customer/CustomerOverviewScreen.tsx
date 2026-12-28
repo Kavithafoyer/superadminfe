@@ -59,56 +59,112 @@ function CustomerHealthCard({ health, loading }: {
   health?: CustomerOverviewAnalyticsData['customer_health'];
   loading: boolean;
 }) {
-  // Older API versions included adoption in the score and had no available weight.
-  const result = health?.available_weight != null ? health : undefined;
-  // Older overview responses normalized partial results to 100%.
-  const score = result && result.available_weight && result.score != null && result.available_weight < 100
-    ? result.checklist.reduce((sum, item) => sum + (item.passed ? item.weight ?? 0 : 0), 0)
-    : result?.score;
+  const validHealth = health && ((health.checklist?.length ?? 0) > 0 || health.available_weight != null)
+    ? health
+    : undefined;
+  const score = validHealth && validHealth.available_weight && validHealth.score != null && validHealth.available_weight < 100
+    ? validHealth.checklist.reduce((sum, item) => sum + (item.passed ? item.weight ?? 0 : 0), 0)
+    : validHealth?.score;
   const status = score == null ? 'Insufficient data' : score >= 80
     ? 'Healthy' : score >= 50 ? 'Needs Attention' : 'At Risk';
-  const color = score == null ? 'text-slate-500' : score >= 80
-    ? 'text-emerald-700' : score >= 50 ? 'text-amber-700' : 'text-rose-700';
+  const color = score == null ? 'text-slate-400' : score >= 80
+    ? 'text-emerald-600' : score >= 50 ? 'text-amber-500' : 'text-rose-600';
+  const badgeTone = score == null
+    ? 'border-slate-200 bg-slate-50 text-slate-600'
+    : score >= 80
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      : score >= 50
+        ? 'border-amber-200 bg-amber-50 text-amber-700'
+        : 'border-rose-200 bg-rose-50 text-rose-700';
+  const checklist = validHealth?.checklist ?? [];
+
   return (
-    <section aria-label="Customer Health" className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-      <h3 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-900">
-        <HeartPulse className="h-4 w-4 text-[#6222cc]" /> Customer Health
-      </h3>
-      {!result ? (
-        <p role="status" className="text-sm text-slate-500">
+    <section aria-label="Customer Health" className="flex h-full flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+      <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc]">
+            <HeartPulse className="h-4 w-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Customer Health</h3>
+            <p className="text-[11px] text-slate-500">Billing, subscription &amp; support standing</p>
+          </div>
+        </div>
+        {validHealth && (
+          <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold', badgeTone)}>
+            {status}
+          </span>
+        )}
+      </div>
+      {!validHealth ? (
+        <p role="status" className="flex flex-1 items-center justify-center py-6 text-sm text-slate-500">
           {loading ? 'Loading customer health…' : 'Business health score unavailable.'}
         </p>
       ) : (
-        <>
-          <div className="flex flex-wrap items-center gap-4">
-            <div className={cn('relative grid h-28 w-28 shrink-0 place-items-center', color)}>
+        <div className="flex flex-1 flex-col justify-center">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <div className={cn('relative grid h-28 w-28 shrink-0 self-center place-items-center', color)}>
               <svg aria-hidden="true" viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
-                <circle cx="50" cy="50" r="44" fill="none" strokeWidth="10" stroke="#f1f5f9" />
-                {score != null && <circle cx="50" cy="50" r="44" fill="none" strokeWidth="10"
-                  stroke="currentColor" pathLength="100" strokeDasharray={`${score} 100`} />}
+                <circle cx="50" cy="50" r="42" fill="none" strokeWidth="8" stroke="#f1f5f9" />
+                {score != null && (
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="42"
+                    fill="none"
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    stroke="currentColor"
+                    pathLength="100"
+                    strokeDasharray={`${score} 100`}
+                  />
+                )}
               </svg>
-              <div className="w-20 text-center" aria-label={score == null ? status : score + " out of 100"}>
-                <div className="text-xl font-bold text-slate-900">{score == null ? '—' : `${score}%`}</div>
-                <div className="text-xs font-semibold">{status}</div>
+              <div className="w-20 text-center" aria-label={score == null ? status : `${score} out of 100`}>
+                <div className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                  {score == null ? '—' : `${score}%`}
+                </div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {score == null ? 'No data' : 'Health'}
+                </div>
               </div>
             </div>
-            <ul className="min-w-44 flex-1 space-y-2 text-xs text-slate-700">
-              {result.checklist.map(item => {
-                const Icon = item.passed == null ? CircleMinus : item.passed ? CircleCheck : CircleX;
-                return (
-                  <li key={item.key || item.label} className="flex items-center gap-2">
-                    <Icon aria-hidden="true" className={cn('h-4 w-4 shrink-0', item.passed == null
-                      ? 'text-slate-400' : item.passed ? 'text-emerald-600' : 'text-rose-600')} />
-                    <span className="sr-only">{item.passed == null ? 'Unknown' : item.passed ? 'Passed' : 'Failed'} </span>
-                    <span>{item.label}</span>
-                    {item.passed == null && <span className="ml-auto text-slate-500">Unknown</span>}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
 
-        </>
+            {checklist.length > 0 && (
+              <ul className="min-w-44 flex-1 space-y-2 text-xs">
+                {checklist.map((item) => {
+                  const Icon = item.passed == null ? CircleMinus : item.passed ? CircleCheck : CircleX;
+                  return (
+                    <li
+                      key={item.key || item.label}
+                      title={item.weight != null ? `Weight: ${item.weight}%` : undefined}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Icon
+                          aria-hidden="true"
+                          className={cn(
+                            'h-4 w-4 shrink-0',
+                            item.passed == null ? 'text-slate-300' : item.passed ? 'text-emerald-500' : 'text-rose-500',
+                          )}
+                        />
+                        <span className="sr-only">{item.passed == null ? 'Unknown' : item.passed ? 'Passed' : 'Failed'} </span>
+                        <span className={cn('truncate', item.passed === false ? 'font-semibold text-rose-700' : 'font-medium text-slate-700')}>
+                          {item.label}
+                        </span>
+                      </div>
+                      {item.passed == null && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                          Unknown
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
       )}
     </section>
   );

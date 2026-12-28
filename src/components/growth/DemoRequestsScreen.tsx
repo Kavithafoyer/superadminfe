@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { WritableSelect } from '@/components/ui/WritableSelect';
 import { ActionTooltip } from './ActionTooltip';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkAssignmentBar, useBulkAssignment } from './BulkAssignment';
@@ -365,29 +366,31 @@ export function DemoRequestsScreen() {
       {/* 5 Live KPI Cards from DemoRequestKPIAPI */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Demo Requests', value: kpi?.total_requests ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Scheduled', value: kpi?.scheduled_requests ?? 0, icon: CalendarCheck, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Completed', value: kpi?.completed_requests ?? 0, icon: PlayCircle, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Converted (Won)', value: kpi?.converted_requests ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'New Requests', value: kpi?.new_requests ?? 0, icon: FileText, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
+          { label: 'Total Demo Requests', tip: 'Total demo requests matching current filters', value: kpi?.total_requests ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
+          { label: 'Scheduled', tip: 'Demo sessions with a confirmed date and time slot', value: kpi?.scheduled_requests ?? 0, icon: CalendarCheck, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
+          { label: 'Completed', tip: 'Product demos that have already been delivered', value: kpi?.completed_requests ?? 0, icon: PlayCircle, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
+          { label: 'Converted (Won)', tip: 'Demo requests that converted into a won deal', value: kpi?.converted_requests ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
+          { label: 'New Requests', tip: 'Newly submitted demo requests awaiting scheduling', value: kpi?.new_requests ?? 0, icon: FileText, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
         ].map((k) => (
-          <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-            <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-              <k.icon className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-[22px] font-bold text-slate-900 leading-none">
-                {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
+          <ActionTooltip key={k.label} label={k.tip}>
+            <div tabIndex={0} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
+              <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
+                <k.icon className="h-5 w-5" />
               </div>
-              <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+              <div>
+                <div className="text-[22px] font-bold text-slate-900 leading-none">
+                  {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+              </div>
             </div>
-          </div>
+          </ActionTooltip>
         ))}
       </div>
 
       {/* Table Card + Optional Right Side Panel */}
       <div className={cn(panelMode !== 'closed' ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-        <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panelMode !== 'closed' && 'lg:col-span-7')}>
+        <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panelMode !== 'closed' && 'hidden lg:block lg:col-span-7')}>
           <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
             {[
               { id: 'All', label: `All Requests (${kpi?.total_requests ?? totalCount})` },
@@ -553,22 +556,22 @@ export function DemoRequestsScreen() {
                             {d.Status}
                           </span>
                         </td>
-                        <td className="py-3 px-2 text-right" onClick={(e) => e.stopPropagation()}>
+                        <td className="py-3 px-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
                             <ActionTooltip label="View Demo Request">
-                              <button type="button" onClick={() => openViewPanel(d)} aria-label="View Demo Request" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5" /></button>
+                              <button type="button" onClick={() => openViewPanel(d)} aria-label="View Demo Request" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5 shrink-0" /></button>
                             </ActionTooltip>
                             <ActionTooltip label="Edit Demo Request">
-                              <button type="button" onClick={() => openEditPanel(d)} aria-label="Edit Demo Request" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"><Edit3 className="h-3.5 w-3.5" /></button>
+                              <button type="button" onClick={() => openEditPanel(d)} aria-label="Edit Demo Request" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer"><Edit3 className="h-3.5 w-3.5 shrink-0" /></button>
                             </ActionTooltip>
                             <DropdownMenu>
                               <ActionTooltip label="Quick Actions">
                                 <DropdownMenuTrigger
                                   render={
-                                    <button type="button" aria-label="Quick Actions" className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer rounded" />
+                                    <button type="button" aria-label="Quick Actions" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer" />
                                   }
                                 >
-                                  <MoreVertical className="h-3.5 w-3.5" />
+                                  <MoreVertical className="h-3.5 w-3.5 shrink-0" />
                                 </DropdownMenuTrigger>
                               </ActionTooltip>
                               <DropdownMenuContent align="end" className="w-44 text-xs">
@@ -664,28 +667,31 @@ export function DemoRequestsScreen() {
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Product Interested</label>
-                    <select
+                    <WritableSelect
+                      aria-label="Product Interested"
                       value={form.product}
-                      onChange={(e) => {
-                        const matched = productOptions.find((p) => p.label === e.target.value);
-                        setForm({ ...form, product: e.target.value, productId: matched?.id });
+                      allowCustom={false}
+                      onChange={(value) => {
+                        const matched = productOptions.find((p) => p.label === value);
+                        setForm({ ...form, product: value, productId: matched?.id });
                       }}
-                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                    >
-                      <option value="">{productDropdownQuery.isLoading ? 'Loading products...' : 'Select product'}</option>
-                      {Array.from(new Set([...productOptions.map((p) => p.label), form.product].filter(Boolean))).map((prod) => (
-                        <option key={prod} value={prod}>{prod}</option>
-                      ))}
-                    </select>
+                      placeholder={productDropdownQuery.isLoading ? 'Loading products...' : 'Search product...'}
+                      options={Array.from(new Set([...productOptions.map((p) => p.label), form.product].filter(Boolean)))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Request Source *</label>
-                    <select required value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
-                      <option value="">Select source</option>
-                      {Array.from(new Set([...sourceOptions, form.source].filter(Boolean))).map((src) => (
-                        <option key={src} value={src}>{src}</option>
-                      ))}
-                    </select>
+                    <WritableSelect
+                      aria-label="Request Source"
+                      required
+                      allowCustom={false}
+                      value={form.source}
+                      onChange={(value) => setForm({ ...form, source: value })}
+                      placeholder="Search source..."
+                      options={Array.from(new Set([...sourceOptions, form.source].filter(Boolean)))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Demo Mode *</label>
@@ -707,16 +713,15 @@ export function DemoRequestsScreen() {
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Assigned Specialist</label>
-                    <select
-                      value={form.assignedSpecialistId ?? ''}
-                      onChange={(e) => setForm({ ...form, assignedSpecialistId: e.target.value ? Number(e.target.value) : undefined })}
-                      className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                    >
-                      <option value="">Unassigned</option>
-                      {specialistOptions.map((sp) => (
-                        <option key={sp.id} value={sp.id}>{sp.name}</option>
-                      ))}
-                    </select>
+                    <WritableSelect
+                      aria-label="Assigned Specialist"
+                      allowCustom={false}
+                      value={form.assignedSpecialistId != null ? String(form.assignedSpecialistId) : ''}
+                      onChange={(value) => setForm({ ...form, assignedSpecialistId: value ? Number(value) : undefined })}
+                      placeholder="Search specialist..."
+                      options={specialistOptions.map((sp) => ({ value: String(sp.id), label: sp.name }))}
+                      inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Status *</label>

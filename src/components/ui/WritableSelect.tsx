@@ -10,6 +10,7 @@ export interface WritableSelectOption {
 }
 
 interface WritableSelectProps {
+  id?: string;
   value: string;
   onChange: (value: string) => void;
   options: (string | WritableSelectOption)[];
@@ -18,6 +19,8 @@ interface WritableSelectProps {
   inputClassName?: string;
   allowCustom?: boolean;
   disabled?: boolean;
+  required?: boolean;
+  pattern?: string;
   'aria-label'?: string;
 }
 
@@ -26,6 +29,7 @@ interface WritableSelectProps {
  * or type/write a custom value directly.
  */
 export function WritableSelect({
+  id,
   value,
   onChange,
   options,
@@ -34,6 +38,8 @@ export function WritableSelect({
   inputClassName,
   allowCustom = true,
   disabled = false,
+  required,
+  pattern,
   'aria-label': ariaLabel,
 }: WritableSelectProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -79,6 +85,10 @@ export function WritableSelect({
   const handleInputChange = (next: string) => {
     setText(next);
     setOpen(true);
+    if (!next) {
+      onChange('');
+      return;
+    }
     const exact = normalized.find(
       (o) => o.label.toLowerCase() === next.trim().toLowerCase() || o.value === next
     );
@@ -98,9 +108,14 @@ export function WritableSelect({
   return (
     <div ref={containerRef} className={cn('relative w-full', className)}>
       <input
+        id={id}
         type="text"
+        role="combobox"
+        aria-expanded={open}
         value={text}
         disabled={disabled}
+        required={required}
+        pattern={pattern}
         placeholder={placeholder}
         aria-label={ariaLabel}
         onFocus={() => setOpen(true)}

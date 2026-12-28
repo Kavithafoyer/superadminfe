@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { ActionTooltip } from './ActionTooltip';
 import { useGetLeadProductDropdownQuery, useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
 import {
   conversionDimensions, useConversionBreakdownQuery, useConversionComparisonQuery, useConversionExportMutation,
@@ -46,13 +47,15 @@ function RateBreakdown({ rows, empty }: { rows: ConversionRow[]; empty: string }
   return rows.length ? (
     <ul className="space-y-2 pt-2">
       {rows.map((row) => (
-        <li key={row.name} className="grid grid-cols-[minmax(0,1fr)_3rem] items-center gap-x-2 text-xs">
-          <span className="truncate font-medium text-slate-700" title={row.name}>{row.name}</span>
-          <span className="text-right font-semibold text-slate-900">{numbers.format(row.conversion_rate)}%</span>
-          <div className="col-span-2 mt-1 h-1.5 rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-violet-500" style={{ width: `${Math.min(100, row.conversion_rate)}%` }} />
-          </div>
-        </li>
+        <ActionTooltip key={row.name} label={`${row.name}: ${numbers.format(row.conversion_rate)}% conversion (${numbers.format(row.customers)} / ${numbers.format(row.leads)} leads)`}>
+          <li tabIndex={0} className="grid grid-cols-[minmax(0,1fr)_3rem] items-center gap-x-2 text-xs rounded-md hover:bg-slate-50 px-1 py-0.5">
+            <span className="truncate font-medium text-slate-700">{row.name}</span>
+            <span className="text-right font-semibold text-slate-900">{numbers.format(row.conversion_rate)}%</span>
+            <div className="col-span-2 mt-1 h-1.5 rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-violet-500" style={{ width: `${Math.min(100, row.conversion_rate)}%` }} />
+            </div>
+          </li>
+        </ActionTooltip>
       ))}
     </ul>
   ) : <p className="pt-2 text-xs text-slate-500">{empty}</p>;
@@ -183,11 +186,13 @@ export function ConversionAnalyticsScreen() {
             const Icon = style?.icon ?? BarChart3;
             const delta = comparisonData?.metrics[card.key]?.delta;
             return (
-              <div key={card.key} className={cn('rounded-2xl border border-white bg-gradient-to-br p-3 shadow-sm', style?.tone)}>
-                <div className="flex items-center gap-2"><Icon className="h-4 w-4 shrink-0" /><span className="text-[11px] font-semibold">{card.label}</span></div>
-                <div className="my-1 text-lg font-bold text-slate-900">{formatMetric(card.key, card.value)}</div>
-                {delta !== undefined && <div className={cn('text-[11px] font-semibold', delta < 0 ? 'text-red-700' : delta > 0 ? 'text-emerald-700' : 'text-slate-600')}>{formatDelta(card.key, delta)} vs previous</div>}
-              </div>
+              <ActionTooltip key={card.key} label={`${card.label}: ${formatMetric(card.key, card.value)}`}>
+                <div tabIndex={0} className={cn('rounded-2xl border border-white bg-gradient-to-br p-3 shadow-sm', style?.tone)}>
+                  <div className="flex items-center gap-2"><Icon className="h-4 w-4 shrink-0" /><span className="text-[11px] font-semibold">{card.label}</span></div>
+                  <div className="my-1 text-lg font-bold text-slate-900">{formatMetric(card.key, card.value)}</div>
+                  {delta !== undefined && <div className={cn('text-[11px] font-semibold', delta < 0 ? 'text-red-700' : delta > 0 ? 'text-emerald-700' : 'text-slate-600')}>{formatDelta(card.key, delta)} vs previous</div>}
+                </div>
+              </ActionTooltip>
             );
           })}
         </div>
@@ -198,10 +203,12 @@ export function ConversionAnalyticsScreen() {
             <p className="pt-1 text-[11px] text-slate-500">Stage totals for the selected period. Customers count at their first linked win in scope.</p>
             <ul className="space-y-2 pt-2">
               {data.funnel.map((stage) => (
-                <li key={stage.key} className="text-xs text-slate-700">
-                  <div className="flex justify-between gap-2"><span>{stage.label}</span><span className="font-semibold">{numbers.format(stage.count)} ({numbers.format(stage.percentage)}%)</span></div>
-                  <div className="mt-1 h-2 rounded bg-slate-100"><div className="h-full rounded bg-violet-500" style={{ width: `${Math.min(100, stage.percentage)}%` }} /></div>
-                </li>
+                <ActionTooltip key={stage.key} label={`${stage.label}: ${numbers.format(stage.count)} (${numbers.format(stage.percentage)}%)`}>
+                  <li tabIndex={0} className="text-xs text-slate-700 rounded-md hover:bg-slate-50 px-1 py-0.5">
+                    <div className="flex justify-between gap-2"><span>{stage.label}</span><span className="font-semibold">{numbers.format(stage.count)} ({numbers.format(stage.percentage)}%)</span></div>
+                    <div className="mt-1 h-2 rounded bg-slate-100"><div className="h-full rounded bg-violet-500" style={{ width: `${Math.min(100, stage.percentage)}%` }} /></div>
+                  </li>
+                </ActionTooltip>
               ))}
             </ul>
           </section>
@@ -241,10 +248,12 @@ export function ConversionAnalyticsScreen() {
                 ['Demo to Proposal', data.key_conversion_metrics.demo_to_proposal],
                 ['Proposal to Customer', data.key_conversion_metrics.proposal_to_customer],
               ] as const).map(([label, percent]) => (
-                <div key={label} className="rounded-xl border border-slate-100 bg-slate-50 p-2 text-center">
-                  <dt className="text-[11px] text-slate-600">{label}</dt>
-                  <dd className="text-base font-bold">{numbers.format(percent)}%</dd>
-                </div>
+                <ActionTooltip key={label} label={`${label}: ${numbers.format(percent)}%`}>
+                  <div tabIndex={0} className="rounded-xl border border-slate-100 bg-slate-50 p-2 text-center hover:border-purple-200">
+                    <dt className="text-[11px] text-slate-600">{label}</dt>
+                    <dd className="text-base font-bold">{numbers.format(percent)}%</dd>
+                  </div>
+                </ActionTooltip>
               ))}
             </dl>
           </section>
