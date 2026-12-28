@@ -28,10 +28,17 @@ import { toast } from "sonner";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const PLATFORM_TABS = [
   { label: "General Settings", href: "/general-settings", icon: Settings, active: true },
-  { label: "Tenant Settings", href: "/tenant-settings", icon: Building2, active: false },
+  { label: "Tenant Settings", href: "/tenant-management/registration", icon: Building2, active: false },
   { label: "Module Configuration", href: "/module-configuration", icon: Layers, active: false },
   { label: "Feature Controls", href: "/feature-configuration", icon: Puzzle, active: false },
   { label: "Branding & UI", href: "/branding-ui", icon: Palette, active: false },
@@ -233,78 +240,190 @@ function EditableSelect({
   );
 }
 
+const TENANT_FIELD_MAP: Array<[keyof GeneralSettingsState, string]> = [
+  ["platformName", "Platform_Name"],
+  ["defaultLanguage", "Default_Language"],
+  ["defaultTimeZone", "Default_Time_Zone"],
+  ["dateFormat", "Date_Format"],
+  ["timeFormat", "Time_Format"],
+  ["currency", "Currency"],
+  ["weekStartDay", "Week_Start_Day"],
+  ["enableLocalization", "Enable_Localization"],
+  ["allowUserProfileCustomization", "Allow_User_Profile_Customization"],
+  ["enableThemes", "Enable_Themes"],
+  ["sessionTimeout", "Session_Timeout"],
+  ["idleTimeout", "Idle_Timeout"],
+  ["rememberMe", "Remember_Me"],
+  ["allowConcurrentSessions", "Allow_Concurrent_Sessions"],
+  ["forcePasswordChange", "Force_Password_Change"],
+  ["forcePasswordDays", "Password_Change_Days"],
+];
+
+function mapApiToForm(res: any): GeneralSettingsState {
+  if (!res) return { ...DEFAULT_SETTINGS };
+  const cfg = res.Config_JSON && typeof res.Config_JSON === "object" ? res.Config_JSON : {};
+  return {
+    platformName: res.Platform_Name ?? cfg.platformName ?? DEFAULT_SETTINGS.platformName,
+    platformUrl: res.Platform_URL ?? cfg.platformUrl ?? DEFAULT_SETTINGS.platformUrl,
+    defaultLanguage: res.Default_Language ?? cfg.defaultLanguage ?? DEFAULT_SETTINGS.defaultLanguage,
+    defaultTimeZone: res.Default_Time_Zone ?? cfg.defaultTimeZone ?? DEFAULT_SETTINGS.defaultTimeZone,
+    dateFormat: res.Date_Format ?? cfg.dateFormat ?? DEFAULT_SETTINGS.dateFormat,
+    timeFormat: res.Time_Format ?? cfg.timeFormat ?? DEFAULT_SETTINGS.timeFormat,
+    currency: res.Currency ?? cfg.currency ?? DEFAULT_SETTINGS.currency,
+    weekStartDay: res.Week_Start_Day ?? cfg.weekStartDay ?? DEFAULT_SETTINGS.weekStartDay,
+    enableMultiTenant: res.Enable_Multi_Tenant ?? cfg.enableMultiTenant ?? DEFAULT_SETTINGS.enableMultiTenant,
+    enableSelfRegistration: res.Enable_Self_Registration ?? cfg.enableSelfRegistration ?? DEFAULT_SETTINGS.enableSelfRegistration,
+    enableLocalization: res.Enable_Localization ?? cfg.enableLocalization ?? DEFAULT_SETTINGS.enableLocalization,
+    allowUserProfileCustomization: res.Allow_User_Profile_Customization ?? cfg.allowUserProfileCustomization ?? DEFAULT_SETTINGS.allowUserProfileCustomization,
+    enableThemes: res.Enable_Themes ?? cfg.enableThemes ?? DEFAULT_SETTINGS.enableThemes,
+    showProductAnnouncements: res.Show_Product_Announcements ?? cfg.showProductAnnouncements ?? DEFAULT_SETTINGS.showProductAnnouncements,
+    enableAutoUpdates: res.Enable_Auto_Updates ?? cfg.enableAutoUpdates ?? DEFAULT_SETTINGS.enableAutoUpdates,
+    sessionTimeout: Number(res.Session_Timeout ?? cfg.sessionTimeout ?? DEFAULT_SETTINGS.sessionTimeout),
+    idleTimeout: Number(res.Idle_Timeout ?? cfg.idleTimeout ?? DEFAULT_SETTINGS.idleTimeout),
+    rememberMe: res.Remember_Me ?? cfg.rememberMe ?? DEFAULT_SETTINGS.rememberMe,
+    allowConcurrentSessions: res.Allow_Concurrent_Sessions ?? cfg.allowConcurrentSessions ?? DEFAULT_SETTINGS.allowConcurrentSessions,
+    forcePasswordChange: res.Force_Password_Change ?? cfg.forcePasswordChange ?? DEFAULT_SETTINGS.forcePasswordChange,
+    forcePasswordDays: Number(res.Password_Change_Days ?? cfg.forcePasswordDays ?? DEFAULT_SETTINGS.forcePasswordDays),
+  };
+}
+
 export function GeneralSettingsScreen() {
   const { tenants: tenantList, selectedTenant, setSelectedTenant, selectedTenantId } = usePlatformTenants();
+  const isSingleTenant = Boolean(selectedTenantId);
   const [form, setForm] = useState<GeneralSettingsState>(DEFAULT_SETTINGS);
+  const [loaded, setLoaded] = useState<GeneralSettingsState>(DEFAULT_SETTINGS);
+  const [initialCurrency, setInitialCurrency] = useState<string>(DEFAULT_SETTINGS.currency);
   const [lastUpdated, setLastUpdated] = useState("—");
   const [settingId, setSettingId] = useState<number | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [apiStatus, setApiStatus] = useState<"Operational" | "Loading..." | "API Unreachable">("Loading...");
+
+  const applyResponse = (res: any) => {
+    setSettingId(res?.id ?? null);
+    const nextForm = mapApiToForm(res);
+    setForm(nextForm);
+    setLoaded(nextForm);
+    setInitialCurrency(nextForm.currency);
+    if (res?.Updated_Date) {
+      setLastUpdated(new Date(res.Updated_Date).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
+    } else {
+      setLastUpdated("Not saved yet");
+    }
+  };
 
   useEffect(() => {
     let active = true;
+    setApiStatus("Loading...");
     (async () => {
       try {
-        const res = await platformConfigApi.getGeneralSetting(selectedTenantId ?? undefined);
+        const res = isSingleTenant
+          ? await platformConfigApi.getEffectiveTenantGeneralSettings(selectedTenant)
+          : await platformConfigApi.getGlobalGeneralSettings();
         if (!active) return;
-        if (!res) {
-          setApiStatus("Operational");
-          return;
-        }
         setApiStatus("Operational");
-        setSettingId(res.id ?? null);
-        const cfg = res.Config_JSON && Object.keys(res.Config_JSON).length > 0
-          ? res.Config_JSON
-          : {
-              platformName: res.Platform_Name || DEFAULT_SETTINGS.platformName,
-              platformUrl: res.Platform_URL || DEFAULT_SETTINGS.platformUrl,
-              defaultLanguage: res.Default_Language || DEFAULT_SETTINGS.defaultLanguage,
-              defaultTimeZone: res.Default_Time_Zone || DEFAULT_SETTINGS.defaultTimeZone,
-              dateFormat: res.Date_Format || DEFAULT_SETTINGS.dateFormat,
-              timeFormat: res.Time_Format || DEFAULT_SETTINGS.timeFormat,
-              currency: res.Currency || DEFAULT_SETTINGS.currency,
-              weekStartDay: res.Week_Start_Day || DEFAULT_SETTINGS.weekStartDay,
-            };
-        setForm({ ...DEFAULT_SETTINGS, ...cfg });
-        if (res.Updated_Date) {
-          setLastUpdated(new Date(res.Updated_Date).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
-        } else {
-          setLastUpdated("Not saved yet");
-        }
+        applyResponse(res);
       } catch (err) {
         if (active) setApiStatus("API Unreachable");
         console.warn("Failed to load general settings:", err);
       }
     })();
     return () => { active = false; };
-  }, [selectedTenantId]);
+  }, [isSingleTenant, selectedTenant]);
 
   const handleSave = async () => {
+    if (Number(form.sessionTimeout) < 1) {
+      toast.error("Session Timeout must be at least 1 minute.");
+      return;
+    }
+    if (Number(form.idleTimeout) < 1) {
+      toast.error("Idle Timeout must be at least 1 minute.");
+      return;
+    }
+    if (Number(form.forcePasswordDays) < 1) {
+      toast.error("Force Password Change days must be at least 1.");
+      return;
+    }
+    setSaving(true);
     try {
-      const saved = await platformConfigApi.saveGeneralSetting({
-        ...(settingId ? { id: settingId } : {}),
-        Tenant_Id: selectedTenantId,
-        Platform_Name: form.platformName,
-        Platform_URL: form.platformUrl,
-        Default_Language: form.defaultLanguage,
-        Default_Time_Zone: form.defaultTimeZone,
-        Date_Format: form.dateFormat,
-        Time_Format: form.timeFormat,
-        Currency: form.currency,
-        Week_Start_Day: form.weekStartDay,
-        Config_JSON: form,
-      });
-      if (saved?.id) setSettingId(saved.id);
-      setApiStatus("Operational");
-      setLastUpdated(new Date().toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }));
-      toast.success("General platform settings saved to database");
+      if (isSingleTenant) {
+        const diff: Record<string, any> = {};
+        for (const [formKey, apiKey] of TENANT_FIELD_MAP) {
+          if (form[formKey] !== loaded[formKey]) {
+            diff[apiKey] =
+              formKey === "sessionTimeout" || formKey === "idleTimeout" || formKey === "forcePasswordDays"
+                ? Number(form[formKey])
+                : form[formKey];
+          }
+        }
+        if (Object.keys(diff).length === 0) {
+          toast.info(`No changes to save for ${selectedTenant}`);
+          return;
+        }
+        const saved = await platformConfigApi.saveTenantGeneralSettings(
+          {
+            tenant: selectedTenant,
+            ...(settingId ? { id: settingId } : {}),
+            ...diff,
+          },
+          settingId === null
+        );
+        applyResponse(saved);
+        setApiStatus("Operational");
+        toast.success(`General settings saved for ${selectedTenant} (${Object.keys(diff).length} field(s) updated)`);
+      } else {
+        const saved = await platformConfigApi.saveGlobalGeneralSettings(
+          {
+            ...(settingId ? { id: settingId } : {}),
+            Platform_Name: form.platformName,
+            Platform_URL: form.platformUrl,
+            Default_Language: form.defaultLanguage,
+            Default_Time_Zone: form.defaultTimeZone,
+            Date_Format: form.dateFormat,
+            Time_Format: form.timeFormat,
+            Currency: form.currency,
+            Week_Start_Day: form.weekStartDay,
+            Enable_Multi_Tenant: form.enableMultiTenant,
+            Enable_Self_Registration: form.enableSelfRegistration,
+            Enable_Localization: form.enableLocalization,
+            Allow_User_Profile_Customization: form.allowUserProfileCustomization,
+            Enable_Themes: form.enableThemes,
+            Show_Product_Announcements: form.showProductAnnouncements,
+            Enable_Auto_Updates: form.enableAutoUpdates,
+            Session_Timeout: Number(form.sessionTimeout),
+            Idle_Timeout: Number(form.idleTimeout),
+            Remember_Me: form.rememberMe,
+            Allow_Concurrent_Sessions: form.allowConcurrentSessions,
+            Force_Password_Change: form.forcePasswordChange,
+            Password_Change_Days: Number(form.forcePasswordDays),
+            Config_JSON: form,
+          },
+          settingId === null
+        );
+        applyResponse(saved);
+        setApiStatus("Operational");
+        toast.success("Default general settings saved for all tenants");
+      }
     } catch (err: any) {
       toast.error(err?.message || "Failed to save general platform settings");
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleReset = () => {
-    setForm(DEFAULT_SETTINGS);
-    toast.info("Reset to default platform settings");
+  const confirmResetTenant = async () => {
+    setConfirmResetOpen(false);
+    setSaving(true);
+    try {
+      await platformConfigApi.resetTenantGeneralSettings(selectedTenant, settingId);
+      const eff = await platformConfigApi.getEffectiveTenantGeneralSettings(selectedTenant);
+      applyResponse(eff);
+      toast.success(`Removed custom overrides for ${selectedTenant}; restored All Tenants defaults`);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to reset settings for ${selectedTenant}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -321,7 +440,9 @@ export function GeneralSettingsScreen() {
               <span className="text-[#6222cc] dark:text-purple-400">General Settings</span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Configure core platform preferences, organizational defaults and global settings.
+              {isSingleTenant
+                ? `These settings are saved for ${selectedTenant}.`
+                : "These are the default settings for every tenant."}
             </p>
           </div>
 
@@ -430,17 +551,19 @@ export function GeneralSettingsScreen() {
                   className="h-9 w-full rounded-lg border border-border bg-background px-3"
                 />
               </div>
-              <div>
-                <label className="mb-1 block font-medium">
-                  Platform URL <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={form.platformUrl}
-                  onChange={(e) => setForm({ ...form, platformUrl: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-border bg-background px-3"
-                />
-              </div>
+              {!isSingleTenant && (
+                <div>
+                  <label className="mb-1 block font-medium">
+                    Platform URL <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={form.platformUrl}
+                    onChange={(e) => setForm({ ...form, platformUrl: e.target.value })}
+                    className="h-9 w-full rounded-lg border border-border bg-background px-3"
+                  />
+                </div>
+              )}
               <div>
                 <label className="mb-1 block font-medium">
                   Default Language <span className="text-rose-500">*</span>
@@ -495,6 +618,11 @@ export function GeneralSettingsScreen() {
                   options={CURRENCY_OPTIONS}
                   placeholder="Type or select currency"
                 />
+                {form.currency !== initialCurrency && (
+                  <p className="mt-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                    Warning: Changing currency does not convert existing amounts.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block font-medium">
@@ -509,37 +637,39 @@ export function GeneralSettingsScreen() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
-              <div className="flex items-start gap-2.5 rounded-lg border border-border p-2.5">
-                <ToggleSwitch
-                  checked={form.enableMultiTenant}
-                  onCheckedChange={(v) => setForm({ ...form, enableMultiTenant: v })}
-                />
-                <div>
-                  <p className="font-semibold">Enable Multi-Tenant</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Allow multiple organizations (tenants) on the platform
-                  </p>
+            {!isSingleTenant && (
+              <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+                <div className="flex items-start gap-2.5 rounded-lg border border-border p-2.5">
+                  <ToggleSwitch
+                    checked={form.enableMultiTenant}
+                    onCheckedChange={(v) => setForm({ ...form, enableMultiTenant: v })}
+                  />
+                  <div>
+                    <p className="font-semibold">Enable Multi-Tenant</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Allow multiple organizations (tenants) on the platform
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2.5 rounded-lg border border-border p-2.5">
+                  <ToggleSwitch
+                    checked={form.enableSelfRegistration}
+                    onCheckedChange={(v) => setForm({ ...form, enableSelfRegistration: v })}
+                  />
+                  <div>
+                    <p className="font-semibold">Enable Self Registration</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Allow users/tenants to sign up
+                    </p>
+                  </div>
                 </div>
               </div>
-              <div className="flex items-start gap-2.5 rounded-lg border border-border p-2.5">
-                <ToggleSwitch
-                  checked={form.enableSelfRegistration}
-                  onCheckedChange={(v) => setForm({ ...form, enableSelfRegistration: v })}
-                />
-                <div>
-                  <p className="font-semibold">Enable Self Registration</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Allow users/tenants to sign up
-                  </p>
-                </div>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Right: Platform Preferences + System Information + Session & Access */}
           <div className="space-y-4 lg:col-span-6">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className={`grid grid-cols-1 gap-4 ${!isSingleTenant ? "md:grid-cols-2" : ""}`}>
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2.5 text-xs">
                 <h2 className="flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">
                   <Sliders className="h-4 w-4 text-[#6222cc]" />
@@ -562,16 +692,20 @@ export function GeneralSettingsScreen() {
                     val: form.enableThemes,
                     onChange: (v: boolean) => setForm({ ...form, enableThemes: v }),
                   },
-                  {
-                    label: "Show Product Announcements",
-                    val: form.showProductAnnouncements,
-                    onChange: (v: boolean) => setForm({ ...form, showProductAnnouncements: v }),
-                  },
-                  {
-                    label: "Enable Auto Updates",
-                    val: form.enableAutoUpdates,
-                    onChange: (v: boolean) => setForm({ ...form, enableAutoUpdates: v }),
-                  },
+                  ...(!isSingleTenant
+                    ? [
+                        {
+                          label: "Show Product Announcements",
+                          val: form.showProductAnnouncements,
+                          onChange: (v: boolean) => setForm({ ...form, showProductAnnouncements: v }),
+                        },
+                        {
+                          label: "Enable Auto Updates",
+                          val: form.enableAutoUpdates,
+                          onChange: (v: boolean) => setForm({ ...form, enableAutoUpdates: v }),
+                        },
+                      ]
+                    : []),
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between gap-2">
                     <span>{row.label}</span>
@@ -580,34 +714,36 @@ export function GeneralSettingsScreen() {
                 ))}
               </div>
 
-              <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2.5 text-xs">
-                <h2 className="flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">
-                  <Info className="h-4 w-4 text-[#6222cc]" />
-                  System Information
-                </h2>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Platform Version</span>
-                  <span className="rounded bg-[#6222cc]/10 px-2 py-0.5 font-semibold text-[#6222cc]">
-                    v2.0.0
-                  </span>
+              {!isSingleTenant && (
+                <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2.5 text-xs">
+                  <h2 className="flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">
+                    <Info className="h-4 w-4 text-[#6222cc]" />
+                    System Information
+                  </h2>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Platform Version</span>
+                    <span className="rounded bg-[#6222cc]/10 px-2 py-0.5 font-semibold text-[#6222cc]">
+                      v2.0.0
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Last Updated</span>
+                    <strong>{lastUpdated}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Database</span>
+                    <strong>PostgreSQL 16</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Environment</span>
+                    <strong>Production</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Uptime</span>
+                    <strong className="text-emerald-600">99.9%</strong>
+                  </div>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Last Updated</span>
-                  <strong>{lastUpdated}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Database</span>
-                  <strong>PostgreSQL 16</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Environment</span>
-                  <strong>Production</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Uptime</span>
-                  <strong className="text-emerald-600">99.9%</strong>
-                </div>
-              </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3 text-xs">
@@ -625,10 +761,15 @@ export function GeneralSettingsScreen() {
                       type="number"
                       value={form.sessionTimeout}
                       onChange={(e) =>
-                        setForm({ ...form, sessionTimeout: Number(e.target.value) || 30 })
+                        setForm({ ...form, sessionTimeout: e.target.value === "" ? 0 : Number(e.target.value) })
                       }
                       className="h-9 w-full rounded-lg border border-border bg-background px-3"
                     />
+                    {Number(form.sessionTimeout) < 1 && (
+                      <p className="mt-1 text-[11px] font-medium text-rose-500">
+                        Session Timeout must be at least 1 minute.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1 block font-medium">
@@ -638,7 +779,7 @@ export function GeneralSettingsScreen() {
                       type="number"
                       value={form.idleTimeout}
                       onChange={(e) =>
-                        setForm({ ...form, idleTimeout: Number(e.target.value) || 15 })
+                        setForm({ ...form, idleTimeout: e.target.value === "" ? 0 : Number(e.target.value) })
                       }
                       className="h-9 w-full rounded-lg border border-border bg-background px-3"
                     />
@@ -675,7 +816,7 @@ export function GeneralSettingsScreen() {
                       type="number"
                       value={form.forcePasswordDays}
                       onChange={(e) =>
-                        setForm({ ...form, forcePasswordDays: Number(e.target.value) || 90 })
+                        setForm({ ...form, forcePasswordDays: e.target.value === "" ? 0 : Number(e.target.value) })
                       }
                       className="h-8 w-16 rounded border border-border bg-background px-2 text-center"
                     />
@@ -690,22 +831,53 @@ export function GeneralSettingsScreen() {
         <div className="flex items-center gap-3">
           <button
             type="button"
+            disabled={saving}
             onClick={handleSave}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0]"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0] disabled:opacity-50"
           >
             <Save className="h-3.5 w-3.5" />
-            Save Changes
+            {saving ? "Saving..." : "Save Changes"}
           </button>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-xs font-medium hover:bg-muted"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset to Defaults
-          </button>
+          {isSingleTenant && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setConfirmResetOpen(true)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-4 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset to Defaults
+            </button>
+          )}
         </div>
       </div>
+
+      <Dialog open={confirmResetOpen} onOpenChange={setConfirmResetOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reset {selectedTenant} to Defaults</DialogTitle>
+            <DialogDescription>
+              This will remove all custom General Settings overrides saved for {selectedTenant} so it inherits All Tenants defaults again.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmResetOpen(false)}
+              className="inline-flex h-9 items-center rounded-lg border border-border bg-card px-4 text-xs font-medium hover:bg-muted"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmResetTenant}
+              className="inline-flex h-9 items-center rounded-lg bg-[#6222cc] px-4 text-xs font-medium text-white shadow-sm hover:bg-[#521bb0]"
+            >
+              Confirm Reset
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

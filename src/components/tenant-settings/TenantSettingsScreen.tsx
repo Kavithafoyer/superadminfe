@@ -74,6 +74,9 @@ export function TenantSettingsScreen({
   const [deleteLifecycleTenant] = useDeleteTenantLifecycleMutation();
   const { tenants: tenantList, selectedTenant: selectedTenantScope, setSelectedTenant: setSelectedTenantScope } = usePlatformTenants();
   const [view, setView] = useState<"list" | "defaults">("list");
+  const [selectedSettingsTenant, setSelectedSettingsTenant] = useState<TenantSettingsItem | null>(null);
+  const [analyticsTenant, setAnalyticsTenant] = useState<TenantSettingsItem | null>(null);
+  const [analyticsUsersCount, setAnalyticsUsersCount] = useState<number | null>(null);
   const [tenants, setTenants] = useState<TenantSettingsItem[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "Active" | "Trial" | "Suspended">("ALL");
@@ -294,22 +297,6 @@ export function TenantSettingsScreen({
                 : "Configure tenant provisioning, defaults, access limits and lifecycle policies."}
             </p>
           </div>
-
-          <div className="relative shrink-0">
-            <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6222cc]" />
-            <select
-              value={selectedTenantScope}
-              onChange={(e) => setSelectedTenantScope(e.target.value)}
-              className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
-            >
-              {tenantList.map((t) => (
-                <option key={t} value={t}>
-                  Tenant: {t}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          </div>
         </div>
 
         {/* 8-Tab Platform Strip */}
@@ -520,28 +507,54 @@ export function TenantSettingsScreen({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => router.push(targetAddPath)}
+                            title="Edit tenant"
+                            aria-label={`Edit ${t.tenantName}`}
+                            onClick={() => router.push(`${targetAddPath}?id=${encodeURIComponent(t.id)}`)}
                             className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => setView("defaults")}
+                            title="Tenant settings"
+                            aria-label={`Settings for ${t.tenantName}`}
+                            onClick={() => {
+                              setSelectedSettingsTenant(t);
+                              setView("defaults");
+                            }}
                             className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
                           >
                             <Settings className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => toast.info(`Analytics for ${t.tenantName}`)}
+                            title="Tenant analytics"
+                            aria-label={`Analytics for ${t.tenantName}`}
+                            onClick={() => {
+                              setAnalyticsTenant(t);
+                              setAnalyticsUsersCount(null);
+                              const slug = String(t.domain || "").split(".")[0] || undefined;
+                              platformConfigApi
+                                .getUsersList(/^\d+$/.test(String(t.id)) ? Number(t.id) : undefined, slug)
+                                .then((res) => {
+                                  const arr = Array.isArray(res) ? res : (res?.results || res?.data || []);
+                                  setAnalyticsUsersCount(Array.isArray(arr) ? arr.length : 0);
+                                })
+                                .catch(() => setAnalyticsUsersCount(0));
+                            }}
                             className="rounded p-1 hover:bg-muted hover:text-[#6222cc]"
                           >
                             <BarChart3 className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDelete(t.id)}
+                            title="Delete tenant"
+                            aria-label={`Delete ${t.tenantName}`}
+                            onClick={() => {
+                              if (window.confirm(`Delete tenant "${t.tenantName}"?`)) {
+                                handleDelete(t.id);
+                              }
+                            }}
                             className="rounded p-1 text-muted-foreground hover:text-rose-600"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -570,6 +583,34 @@ export function TenantSettingsScreen({
         {/* View 2: Configuration & Defaults (Screenshot 9) */}
         {view === "defaults" && (
           <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#6222cc]/25 bg-[#6222cc]/5 px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <Building2 className="h-4 w-4 text-[#6222cc]" />
+                <span>
+                  {selectedSettingsTenant ? (
+                    <>
+                      Configuring settings for Tenant:{" "}
+                      <strong className="text-foreground">
+                        {selectedSettingsTenant.tenantName}
+                      </strong>{" "}
+                      ({selectedSettingsTenant.tenantId})
+                    </>
+                  ) : (
+                    "Global Tenant Configuration & Defaults"
+                  )}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSettingsTenant(null);
+                  setView("list");
+                }}
+                className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted"
+              >
+                Back to All Tenants
+              </button>
+            </div>
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
                 <h2 className="flex items-center gap-2 border-b border-border pb-2 text-sm font-semibold">
@@ -852,6 +893,62 @@ export function TenantSettingsScreen({
           </div>
         )}
       </div>
+      {/* Tenant Analytics Modal */}
+      {analyticsTenant && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setAnalyticsTenant(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-xl space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="h-4 w-4 text-[#6222cc]" />
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Analytics — {analyticsTenant.tenantName}
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    {analyticsTenant.tenantId} • {analyticsTenant.domain}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnalyticsTenant(null)}
+                className="rounded-lg border border-border px-2.5 py-1 text-xs hover:bg-muted"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-border bg-muted/25 p-3">
+                <p className="text-[11px] text-muted-foreground">Subscription Plan</p>
+                <p className="mt-1 text-sm font-bold text-foreground">{analyticsTenant.plan}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/25 p-3">
+                <p className="text-[11px] text-muted-foreground">Status</p>
+                <p className="mt-1 text-sm font-bold text-foreground">{analyticsTenant.status}</p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/25 p-3">
+                <p className="text-[11px] text-muted-foreground">Users (Live / Limit)</p>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {analyticsUsersCount === null ? "Loading..." : analyticsUsersCount} /{" "}
+                  {analyticsTenant.maxUsers > 0 ? analyticsTenant.maxUsers : "—"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/25 p-3">
+                <p className="text-[11px] text-muted-foreground">Storage &amp; Valid Till</p>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {analyticsTenant.storageLimit || "—"} • {analyticsTenant.validTill || "—"}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

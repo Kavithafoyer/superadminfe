@@ -45,12 +45,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { InfoHint, ToggleSwitch } from '@/components/branding-ui/sharedControls';
 import { platformConfigApi } from '@/service/api/platformConfigApi';
+import { usePlatformTenants } from '@/hooks/usePlatformTenants';
 import {
   DEFAULT_RETENTION_DRAFT,
   EXCLUDE_DATA_OPTIONS,
   MODULE_DATA_TYPES,
   RETENTION_MODULES,
-  TENANT_SCOPE_OPTIONS,
   type PostActionType,
   type RetentionRuleDraft,
   type RetentionScopeType,
@@ -75,7 +75,7 @@ const MODULE_ICONS: Record<string, React.ElementType> = {
 };
 
 export function DataRetentionScreen() {
-  const [selectedTenant, setSelectedTenant] = useState('foyer-tech');
+  const { tenants, selectedTenant, setSelectedTenant } = usePlatformTenants();
   const [rules, setRules] = useState<RetentionRuleDraft[]>([]);
   const [viewMode, setViewMode] = useState<'wizard' | 'list'>('wizard');
   const [step, setStep] = useState<number>(1);
@@ -386,9 +386,9 @@ export function DataRetentionScreen() {
               aria-label="Select tenant scope"
               className="h-9 rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-semibold text-foreground shadow-xs focus:outline-none focus:ring-2 focus:ring-ring"
             >
-              {TENANT_SCOPE_OPTIONS.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
+              {tenants.map((t) => (
+                <option key={t} value={t}>
+                  Tenant: {t}
                 </option>
               ))}
             </select>

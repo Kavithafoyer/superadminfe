@@ -40,21 +40,20 @@ import {
 } from "@/components/ui/dialog";
 
 const TOP_TABS = [
-  { label: "Platform Configuration", href: "/platform-configuration", icon: Layers, active: true },
-  { label: "System Settings", href: "/general-settings", icon: Settings, active: false },
-  { label: "Global Masters", href: "/settings-master/organization-settings", icon: Globe, active: false },
-  { label: "Feature Controls", href: "/feature-configuration", icon: Puzzle, active: false },
-  { label: "Integrations", href: "/integrations/registry", icon: Webhook, active: false },
-  { label: "Branding & UI", href: "/branding-ui", icon: Palette, active: false },
-  { label: "Email & Notifications", href: "/notification-setting", icon: Bell, active: false },
-  // { label: "Audit & Logs", href: "/audit-monitoring", icon: FileText, active: false },
+  { label: "Platform Overview", href: "/platform-configuration", icon: Layers, active: true },
+  { label: "General Settings", href: "/general-settings?from=overview", icon: Settings, active: false },
+  { label: "Organization Settings", href: "/settings-master/organization-settings?from=overview", icon: Globe, active: false },
+  { label: "Feature Master", href: "/products/features?from=overview", icon: Puzzle, active: false },
+  { label: "Integrations", href: "/integrations/registry?from=overview", icon: Webhook, active: false },
+  { label: "Branding & UI", href: "/branding-ui/branding-appearance?from=overview", icon: Palette, active: false },
+  { label: "Email & Notifications", href: "/notification-setting?from=overview", icon: Bell, active: false },
 ];
 
 const MODULE_CARDS = [
   {
     title: "General Settings",
     description: "Platform name, time zone, language, date & number formats",
-    href: "/general-settings",
+    href: "/general-settings?from=overview",
     icon: Monitor,
     bg: "bg-blue-50/70 border-blue-200 dark:bg-blue-950/30 dark:border-blue-900/50",
     iconColor: "text-blue-600 dark:text-blue-400",
@@ -62,23 +61,23 @@ const MODULE_CARDS = [
   {
     title: "Tenant Settings",
     description: "Tenant provisioning, limits and default configuration",
-    href: "/tenant-settings",
+    href: "/tenant-management/registration?from=overview",
     icon: Building2,
     bg: "bg-amber-50/70 border-amber-200 dark:bg-amber-950/30 dark:border-amber-900/50",
     iconColor: "text-amber-600 dark:text-amber-400",
   },
   {
     title: "Module Configuration",
-    description: "Enable, configure and sequence platform modules",
-    href: "/module-configuration",
+    description: "Enable, configure and sequence platform modules (Module Master)",
+    href: "/products/modules?from=overview",
     icon: Layers,
     bg: "bg-purple-50/70 border-purple-200 dark:bg-purple-950/30 dark:border-purple-900/50",
     iconColor: "text-[#6222cc] dark:text-purple-400",
   },
   {
     title: "Feature Management",
-    description: "Turn features on/off, set limits and dependencies",
-    href: "/feature-configuration",
+    description: "Turn features on/off, set limits and dependencies (Feature Master)",
+    href: "/products/features?from=overview",
     icon: Sliders,
     bg: "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50",
     iconColor: "text-emerald-600 dark:text-emerald-400",
@@ -86,15 +85,15 @@ const MODULE_CARDS = [
   {
     title: "User & Access Setup",
     description: "Default roles, access levels and permission templates",
-    href: "/user-access-setup/users",
+    href: "/user-access-setup/users?from=overview",
     icon: Users,
     bg: "bg-indigo-50/70 border-indigo-200 dark:bg-indigo-950/30 dark:border-indigo-900/50",
     iconColor: "text-indigo-600 dark:text-indigo-400",
   },
   {
     title: "Plan Configuration",
-    description: "Plans, pricing, trial, usage limits and entitlements",
-    href: "/subscription-plans",
+    description: "Plans, pricing, trial, usage limits and entitlements (Subscription Plans)",
+    href: "/subscriptions/plans?from=overview",
     icon: Tag,
     bg: "bg-sky-50/70 border-sky-200 dark:bg-sky-950/30 dark:border-sky-900/50",
     iconColor: "text-sky-600 dark:text-sky-400",
@@ -102,7 +101,7 @@ const MODULE_CARDS = [
   {
     title: "Branding & Appearance",
     description: "Logo, theme, colors, login and portal branding",
-    href: "/branding-ui",
+    href: "/branding-ui/branding-appearance?from=overview",
     icon: Palette,
     bg: "bg-rose-50/70 border-rose-200 dark:bg-rose-950/30 dark:border-rose-900/50",
     iconColor: "text-rose-600 dark:text-rose-400",
@@ -110,7 +109,7 @@ const MODULE_CARDS = [
   {
     title: "Data & Retention",
     description: "Backup, data retention and purge policies",
-    href: "/data-retention-policy",
+    href: "/data-retention-policy?from=overview",
     icon: Database,
     bg: "bg-orange-50/70 border-orange-200 dark:bg-orange-950/30 dark:border-orange-900/50",
     iconColor: "text-orange-600 dark:text-orange-400",
@@ -118,7 +117,7 @@ const MODULE_CARDS = [
   {
     title: "Notification Settings",
     description: "Email, in-app and WhatsApp notification templates",
-    href: "/notification-setting",
+    href: "/notification-setting?from=overview",
     icon: Bell,
     bg: "bg-violet-50/70 border-violet-200 dark:bg-violet-950/30 dark:border-violet-900/50",
     iconColor: "text-[#6222cc] dark:text-purple-400",
@@ -126,7 +125,7 @@ const MODULE_CARDS = [
   {
     title: "Security Configuration",
     description: "Password policy, MFA, SSO and session controls",
-    href: "/general-security",
+    href: "/general-security?from=overview",
     icon: Shield,
     bg: "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-900/50",
     iconColor: "text-emerald-600 dark:text-emerald-400",
@@ -134,7 +133,7 @@ const MODULE_CARDS = [
   {
     title: "System Parameters",
     description: "Global values, thresholds and system defaults",
-    href: "/system-parameters",
+    href: "/system-parameters?from=overview",
     icon: Sliders,
     bg: "bg-cyan-50/70 border-cyan-200 dark:bg-cyan-950/30 dark:border-cyan-900/50",
     iconColor: "text-cyan-600 dark:text-cyan-400",
@@ -142,43 +141,44 @@ const MODULE_CARDS = [
   {
     title: "Scheduler & Jobs",
     description: "Configure background jobs, alerts and periodic tasks",
-    href: "/scheduler-jobs",
+    href: "/scheduler-jobs?from=overview",
     icon: CalendarClock,
     bg: "bg-purple-50/70 border-purple-200 dark:bg-purple-950/30 dark:border-purple-900/50",
     iconColor: "text-[#6222cc] dark:text-purple-400",
   },
 ];
 
-function readArrayCount(key: string, fallback: number): number {
-  try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.length : fallback;
-  } catch {
-    return fallback;
-  }
+function extractList(res: any): any[] {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.results)) return res.results;
+  if (Array.isArray(res?.data)) return res.data;
+  if (Array.isArray(res?.items)) return res.items;
+  return [];
 }
 
 export function PlatformConfigurationHub() {
-  const [selectedTenant, setSelectedTenant] = useState("");
-  const [tenantOptions, setTenantOptions] = useState<string[]>([]);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [loadingMetrics, setLoadingMetrics] = useState(true);
+  const fetchSeqRef = React.useRef(0);
   const [statusDetails, setStatusDetails] = useState<
-    Array<{ label: string; href: string; configured: boolean; detail: string }>
+    Array<{ label: string; href: string; configured: boolean; detail: string; count?: number }>
   >([]);
   const [metrics, setMetrics] = useState({
-    modules: 0,
-    tenants: 0,
-    users: 0,
-    features: 0,
+    totalTenants: 0,
+    organizations: 0,
+    profiles: 0,
+    retentionRules: 0,
     workersAndQueues: 0,
     health: "Checking...",
     configuredPct: 0,
   });
 
   const refreshAllMetrics = async (showToast = false) => {
-    let tenantsCount = 0;
+    const seq = ++fetchSeqRef.current;
+    setLoadingMetrics(true);
+    let totalTenantsCount = 0;
+    let activeTenantsCount = 0;
+    let orgsCount = 0;
     let profilesCount = 0;
     let workersCount = 0;
     let modulesCount = 0;
@@ -191,11 +191,11 @@ export function PlatformConfigurationHub() {
     let notificationsCount = 0;
     let generalId: number | null = null;
     let healthStatus = "Healthy";
-    const dynamicTenants: string[] = [];
 
     try {
       const [
         tenantsRes,
+        orgsRes,
         profilesRes,
         workersRes,
         queuesRes,
@@ -207,6 +207,7 @@ export function PlatformConfigurationHub() {
         notifRes,
       ] = await Promise.allSettled([
         platformConfigApi.getPlatformTenants(),
+        platformConfigApi.getOrganizationSetting(),
         platformConfigApi.getAccessProfiles(),
         platformConfigApi.getBackgroundWorkers(),
         platformConfigApi.getJobQueues(),
@@ -218,68 +219,92 @@ export function PlatformConfigurationHub() {
         platformConfigApi.getNotificationEvents(),
       ]);
 
-      if (tenantsRes.status === "fulfilled" && Array.isArray(tenantsRes.value)) {
-        tenantsCount = tenantsRes.value.length;
-        tenantsRes.value.forEach((t: any) => {
-          if (t?.Tenant_Name) dynamicTenants.push(String(t.Tenant_Name));
-        });
+      const tenantList = tenantsRes.status === "fulfilled" ? extractList(tenantsRes.value) : [];
+      if (tenantsRes.status === "fulfilled") {
+        totalTenantsCount = tenantList.length;
+        activeTenantsCount = tenantList.filter(
+          (t: any) =>
+            t?.Is_Active !== false &&
+            !["inactive", "suspended", "deleted"].includes(String(t?.Status || "active").toLowerCase())
+        ).length;
       } else {
         healthStatus = "API Unreachable";
       }
-      if (profilesRes.status === "fulfilled" && Array.isArray(profilesRes.value)) {
-        profilesCount = profilesRes.value.length;
+
+      if (orgsRes.status === "fulfilled" && orgsRes.value) {
+        const orgList = extractList(orgsRes.value);
+        if (orgList.length > 0) {
+          orgsCount = orgList.length;
+        } else if (orgsRes.value?.id || orgsRes.value?.Organization_Name) {
+          orgsCount = 1;
+        }
       }
-      if (workersRes.status === "fulfilled" && Array.isArray(workersRes.value)) {
-        workersCount += workersRes.value.length;
+
+      if (profilesRes.status === "fulfilled") {
+        profilesCount = extractList(profilesRes.value).length;
       }
-      if (queuesRes.status === "fulfilled" && Array.isArray(queuesRes.value)) {
-        workersCount += queuesRes.value.length;
+      if (workersRes.status === "fulfilled") {
+        workersCount += extractList(workersRes.value).length;
+      }
+      if (queuesRes.status === "fulfilled") {
+        workersCount += extractList(queuesRes.value).length;
       }
       if (modulesRes.status === "fulfilled") {
-        const list = Array.isArray(modulesRes.value) ? modulesRes.value : (modulesRes.value?.results || modulesRes.value?.data || []);
-        modulesCount = Array.isArray(list) ? list.length : 0;
+        const list = extractList(modulesRes.value);
+        modulesCount = list.filter(
+          (m: any) =>
+            m?.Is_Active !== false &&
+            String(m?.Status || "active").toLowerCase() !== "inactive"
+        ).length;
       }
       if (usersRes.status === "fulfilled") {
-        const list = Array.isArray(usersRes.value) ? usersRes.value : (usersRes.value?.results || usersRes.value?.data || []);
-        usersCount = Array.isArray(list) ? list.length : 0;
+        const list = extractList(usersRes.value);
+        usersCount = list.filter(
+          (u: any) =>
+            u?.is_active !== false &&
+            u?.Is_Active !== false &&
+            String(u?.Status || "active").toLowerCase() !== "inactive"
+        ).length;
       }
       if (featuresRes.status === "fulfilled") {
-        const list = Array.isArray(featuresRes.value) ? featuresRes.value : (featuresRes.value?.results || featuresRes.value?.data || []);
-        featuresCount = Array.isArray(list) ? list.length : 0;
+        const list = extractList(featuresRes.value);
+        featuresCount = list.filter(
+          (f: any) =>
+            f?.Is_Enabled !== false &&
+            f?.is_enabled !== false &&
+            !["disabled", "inactive"].includes(String(f?.Status || "active").toLowerCase())
+        ).length;
       }
-    if (generalRes.status === "fulfilled" && generalRes.value?.id) {
-      hasGeneral = true;
-      generalId = Number(generalRes.value.id);
-    }
-    if (retentionRes.status === "fulfilled") {
-      const list = Array.isArray(retentionRes.value) ? retentionRes.value : (retentionRes.value?.data || retentionRes.value?.results || []);
-      retentionCount = Array.isArray(list) ? list.length : 0;
-      hasRetention = retentionCount > 0;
-    }
-    if (notifRes.status === "fulfilled") {
-      const list = Array.isArray(notifRes.value) ? notifRes.value : (notifRes.value?.results || notifRes.value?.data || []);
-      notificationsCount = Array.isArray(list) ? list.length : 0;
-      hasNotifications = notificationsCount > 0;
-    }
+      if (generalRes.status === "fulfilled" && generalRes.value?.id) {
+        hasGeneral = true;
+        generalId = Number(generalRes.value.id);
+      }
+      if (retentionRes.status === "fulfilled") {
+        retentionCount = extractList(retentionRes.value).length;
+        hasRetention = retentionCount > 0;
+      }
+      if (notifRes.status === "fulfilled") {
+        notificationsCount = extractList(notifRes.value).length;
+        hasNotifications = notificationsCount > 0;
+      }
     } catch {
       healthStatus = "API Unreachable";
+    } finally {
+      if (seq === fetchSeqRef.current) {
+        setLoadingMetrics(false);
+      }
     }
 
-    const uniqueTenants = Array.from(new Set(dynamicTenants));
-    setTenantOptions(uniqueTenants);
-    setSelectedTenant((prev) =>
-      uniqueTenants.includes(prev) ? prev : uniqueTenants[0] ?? ""
-    );
+    if (seq !== fetchSeqRef.current) return;
 
     const detailItems = [
-      { label: "Module Configuration", href: "/module-configuration", configured: modulesCount > 0, detail: `${modulesCount} modules in DB` },
-      { label: "Tenant Settings", href: "/tenant-settings", configured: tenantsCount > 0, detail: `${tenantsCount} tenants in DB` },
-      { label: "Users", href: "/user-access-setup/users", configured: usersCount > 0, detail: `${usersCount} users in DB` },
-      { label: "Access Profiles", href: "/user-access-setup/access-profiles", configured: profilesCount > 0, detail: `${profilesCount} access profiles in DB` },
-      { label: "Feature Configuration", href: "/feature-configuration", configured: featuresCount > 0, detail: `${featuresCount} feature configs in DB` },
-      { label: "General Settings", href: "/general-settings", configured: hasGeneral, detail: hasGeneral ? `Configured (Record #${generalId})` : "Not configured" },
-      { label: "Data & Retention", href: "/data-retention-policy", configured: hasRetention, detail: `${retentionCount} retention rules in DB` },
-      { label: "Notification Settings", href: "/notification-setting", configured: hasNotifications, detail: `${notificationsCount} notification events in DB` },
+      { label: "Tenant Settings", href: "/tenant-management/registration?from=overview", configured: totalTenantsCount > 0, detail: `${activeTenantsCount} active / ${totalTenantsCount} total tenants`, count: totalTenantsCount },
+      { label: "Organization Settings", href: "/settings-master/organization-settings?from=overview", configured: orgsCount > 0, detail: `${orgsCount} organization(s) in DB`, count: orgsCount },
+      { label: "Access Profiles", href: "/user-access-setup/access-profiles?from=overview", configured: profilesCount > 0, detail: `${profilesCount} access profiles in DB`, count: profilesCount },
+      { label: "General Settings", href: "/general-settings?from=overview", configured: hasGeneral, detail: hasGeneral ? `Configured (Record #${generalId})` : "Not configured", count: hasGeneral ? 1 : 0 },
+      { label: "Data & Retention", href: "/data-retention-policy?from=overview", configured: hasRetention, detail: `${retentionCount} retention rules in DB`, count: retentionCount },
+      { label: "Notification Settings", href: "/notification-setting?from=overview", configured: hasNotifications, detail: `${notificationsCount} notification events in DB`, count: notificationsCount },
+      { label: "Workers & Queues", href: "/scheduler-jobs?from=overview", configured: workersCount > 0, detail: `${workersCount} workers & queues`, count: workersCount },
     ];
     setStatusDetails(detailItems);
 
@@ -287,11 +312,11 @@ export function PlatformConfigurationHub() {
     const pct = Math.min(100, Math.round((configuredChecks.filter(Boolean).length / configuredChecks.length) * 100));
 
     setMetrics({
-      modules: modulesCount,
-      tenants: tenantsCount,
-      users: usersCount,
-      features: featuresCount,
-      workersAndQueues: workersCount || profilesCount,
+      totalTenants: totalTenantsCount,
+      organizations: orgsCount,
+      profiles: profilesCount,
+      retentionRules: retentionCount,
+      workersAndQueues: workersCount,
       health: healthStatus,
       configuredPct: pct,
     });
@@ -319,24 +344,8 @@ export function PlatformConfigurationHub() {
               <span className="text-[#6222cc] dark:text-purple-400">Platform Configuration</span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
-              Configure and manage the core platform settings, behavior, and system defaults for Pegatto.
+              Configure and manage the core platform settings, behavior, and system defaults for Pegatto (platform-wide totals across all tenants).
             </p>
-          </div>
-
-          <div className="relative shrink-0">
-            <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6222cc]" />
-            <select
-              value={selectedTenant}
-              onChange={(e) => setSelectedTenant(e.target.value)}
-              className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm focus:border-[#6222cc] focus:outline-none"
-            >
-              {tenantOptions.map((t) => (
-                <option key={t} value={t}>
-                  Tenant: {t}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
         </div>
 
@@ -361,41 +370,48 @@ export function PlatformConfigurationHub() {
           })}
         </div>
 
-        {/* 6 Live KPI Cards */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {/* 7 Live Tenant-Based KPI Cards */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           <div className="flex items-center gap-3 rounded-xl border border-purple-200 bg-purple-50/70 p-3 dark:border-purple-900/50 dark:bg-purple-950/30">
-            <Wrench className="h-5 w-5 text-[#6222cc]" />
+            <Layers className="h-5 w-5 text-[#6222cc]" />
             <div>
-              <p className="text-[11px] text-muted-foreground">Configured Modules</p>
-              <p className="text-lg font-bold">{metrics.modules}</p>
+              <p className="text-[11px] text-muted-foreground">Total Tenants</p>
+              <p className="text-lg font-bold">{loadingMetrics ? "..." : metrics.totalTenants}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-3 dark:border-blue-900/50 dark:bg-blue-950/30">
-            <Layers className="h-5 w-5 text-blue-600" />
+            <Building2 className="h-5 w-5 text-blue-600" />
             <div>
-              <p className="text-[11px] text-muted-foreground">Active Tenants</p>
-              <p className="text-lg font-bold">{metrics.tenants}</p>
+              <p className="text-[11px] text-muted-foreground">Total Organizations</p>
+              <p className="text-lg font-bold">{loadingMetrics ? "..." : metrics.organizations}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 rounded-xl border border-teal-200 bg-teal-50/70 p-3 dark:border-teal-900/50 dark:bg-teal-950/30">
+            <Activity className="h-5 w-5 text-teal-600" />
+            <div>
+              <p className="text-[11px] text-muted-foreground">Config Progress</p>
+              <p className="text-lg font-bold">{loadingMetrics ? "..." : `${metrics.configuredPct}%`}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
-            <Users className="h-5 w-5 text-amber-600" />
+            <Shield className="h-5 w-5 text-amber-600" />
             <div>
-              <p className="text-[11px] text-muted-foreground">Active Users</p>
-              <p className="text-lg font-bold">{metrics.users}</p>
+              <p className="text-[11px] text-muted-foreground">Total Access Profiles</p>
+              <p className="text-lg font-bold">{loadingMetrics ? "..." : metrics.profiles}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 dark:border-indigo-900/50 dark:bg-indigo-950/30">
-            <Puzzle className="h-5 w-5 text-indigo-600" />
+            <Database className="h-5 w-5 text-indigo-600" />
             <div>
-              <p className="text-[11px] text-muted-foreground">Enabled Features</p>
-              <p className="text-lg font-bold">{metrics.features}</p>
+              <p className="text-[11px] text-muted-foreground">Total Retention Rules</p>
+              <p className="text-lg font-bold">{loadingMetrics ? "..." : metrics.retentionRules}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-violet-200 bg-violet-50/70 p-3 dark:border-violet-900/50 dark:bg-violet-950/30">
             <Sliders className="h-5 w-5 text-[#6222cc]" />
             <div>
               <p className="text-[11px] text-muted-foreground">Workers &amp; Queues</p>
-              <p className="text-lg font-bold">{metrics.workersAndQueues}</p>
+              <p className="text-lg font-bold">{loadingMetrics ? "..." : metrics.workersAndQueues}</p>
             </div>
           </div>
           <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/30">
@@ -439,86 +455,139 @@ export function PlatformConfigurationHub() {
           </div>
 
           <div className="space-y-4 xl:col-span-3">
-            {/* Configuration Status Donut */}
+            {/* Configuration Breakdown Multi-Segment SVG Donut Chart */}
             <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <Activity className="h-4 w-4 text-[#6222cc]" />
-                Configuration Status
+                Configuration Breakdown
               </h2>
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-[10px] border-emerald-500">
-                  <div className="text-center">
-                    <p className="text-lg font-bold">{metrics.configuredPct}%</p>
-                    <p className="text-[10px] text-muted-foreground">Configured</p>
+              {(() => {
+                const segments = [
+                  { label: "Tenants", count: metrics.totalTenants, color: "#6222cc", dot: "bg-[#6222cc]" },
+                  { label: "Notifications", count: statusDetails.find((d) => d.label === "Notification Settings")?.count ?? 0, color: "#10b981", dot: "bg-emerald-500" },
+                  { label: "Access Profiles", count: metrics.profiles, color: "#f59e0b", dot: "bg-amber-500" },
+                  { label: "Workers & Jobs", count: metrics.workersAndQueues, color: "#3b82f6", dot: "bg-blue-500" },
+                  { label: "Retention Rules", count: metrics.retentionRules, color: "#ec4899", dot: "bg-pink-500" },
+                ];
+                const totalItems = segments.reduce((sum, s) => sum + s.count, 0);
+                const radius = 36;
+                const circumference = 2 * Math.PI * radius;
+                let cumulativeOffset = 0;
+
+                return (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-4">
+                      <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+                        <svg className="h-24 w-24 -rotate-90" viewBox="0 0 96 96">
+                          <circle
+                            cx="48"
+                            cy="48"
+                            r={radius}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="12"
+                            className="text-slate-200 dark:text-slate-700"
+                          />
+                          {!loadingMetrics &&
+                            totalItems > 0 &&
+                            segments.map((seg) => {
+                              if (seg.count <= 0) return null;
+                              const segLen = (seg.count / totalItems) * circumference;
+                              const dashArray = `${segLen} ${circumference - segLen}`;
+                              const dashOffset = -cumulativeOffset;
+                              cumulativeOffset += segLen;
+                              return (
+                                <circle
+                                  key={seg.label}
+                                  cx="48"
+                                  cy="48"
+                                  r={radius}
+                                  fill="none"
+                                  stroke={seg.color}
+                                  strokeWidth="12"
+                                  strokeDasharray={dashArray}
+                                  strokeDashoffset={dashOffset}
+                                  className="transition-all duration-500"
+                                />
+                              );
+                            })}
+                        </svg>
+                        <div className="absolute text-center">
+                          <p className="text-base font-bold leading-none">
+                            {loadingMetrics ? "..." : totalItems}
+                          </p>
+                          <p className="mt-0.5 text-[10px] text-muted-foreground">Records</p>
+                        </div>
+                      </div>
+                      <div className="flex-1 space-y-1 text-[11px]">
+                        {segments.map((seg) => (
+                          <div key={seg.label} className="flex items-center justify-between">
+                            <span className="flex items-center gap-1.5 truncate">
+                              <span className={`h-2 w-2 shrink-0 rounded-full ${seg.dot}`} />
+                              <span className="truncate">{seg.label}</span>
+                            </span>
+                            <strong className="ml-2 shrink-0">
+                              {loadingMetrics ? "..." : seg.count}
+                            </strong>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDetailsOpen(true)}
+                      className="inline-flex w-full items-center justify-center rounded-lg border border-border py-1.5 text-xs font-medium hover:bg-muted cursor-pointer"
+                    >
+                      View Details
+                    </button>
                   </div>
-                </div>
-                <div className="flex-1 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                      Configured
-                    </span>
-                    <strong>{metrics.configuredPct}%</strong>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-slate-400" />
-                      Pending
-                    </span>
-                    <strong>{pendingPct}%</strong>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setDetailsOpen(true)}
-                    className="mt-2 inline-flex w-full items-center justify-center rounded-lg border border-border py-1.5 text-xs font-medium hover:bg-muted cursor-pointer"
-                  >
-                    View Details
-                  </button>
-                </div>
-              </div>
+                );
+              })()}
             </div>
 
-            {/* Quick Actions */}
-            <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2.5">
+            {/* Quick Actions (Live & Working Only) */}
+            <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-2">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <Zap className="h-4 w-4 text-[#6222cc]" />
                 Quick Actions
               </h2>
-              {[
-                {
-                  label: "Run System Health Check",
-                  icon: Play,
-                  onClick: () => refreshAllMetrics(true),
-                },
-                {
-                  label: "Clear Application Cache",
-                  icon: RefreshCw,
-                  onClick: () => toast.success("Application cache cleared"),
-                },
-                {
-                  label: "Sync Configurations",
-                  icon: BarChart3,
-                  onClick: () => refreshAllMetrics(true),
-                },
-                {
-                  label: "Backup Now",
-                  icon: HardDrive,
-                  onClick: () => toast.success("Snapshot backup started"),
-                },
-              ].map((action) => {
-                const Icon = action.icon;
-                return (
-                  <button
-                    key={action.label}
-                    type="button"
-                    onClick={action.onClick}
-                    className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted"
-                  >
-                    <Icon className="h-3.5 w-3.5 text-[#6222cc]" />
-                    <span>{action.label}</span>
-                  </button>
-                );
-              })}
+              <button
+                type="button"
+                onClick={() => refreshAllMetrics(true)}
+                className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted cursor-pointer"
+              >
+                <Play className="h-3.5 w-3.5 text-[#6222cc]" />
+                <span>Run System Health Check</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => refreshAllMetrics(true)}
+                className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-[#6222cc]" />
+                <span>Sync Configurations</span>
+              </button>
+              <Link
+                href="/tenant-management/registration?from=overview"
+                className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted"
+              >
+                <Building2 className="h-3.5 w-3.5 text-[#6222cc]" />
+                <span>Review Tenant Applications</span>
+              </Link>
+              <Link
+                href="/tenant-management/export-deletion?from=overview"
+                className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted"
+              >
+                <HardDrive className="h-3.5 w-3.5 text-[#6222cc]" />
+                <span>Export Tenant Data</span>
+              </Link>
+              <Link
+                href="/scheduler-jobs?from=overview"
+                className="flex w-full items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2 text-xs font-medium hover:bg-muted"
+              >
+                <CalendarClock className="h-3.5 w-3.5 text-[#6222cc]" />
+                <span>Manage Scheduled Jobs</span>
+              </Link>
             </div>
           </div>
         </div>

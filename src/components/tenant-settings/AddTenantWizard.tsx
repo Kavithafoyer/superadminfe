@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -27,8 +27,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
+import { fetchFromApi } from "@/service/apiClient";
 import {
   useCreateTenantLifecycleMutation,
+  useGetPlanListQuery,
   useGetProductMasterListQuery,
 } from "@/service/api/superAdminService";
 import { ToggleSwitch } from "@/components/branding-ui/sharedControls";
@@ -84,6 +86,20 @@ export interface TenantSettingsItem {
   status: "Active" | "Onboarding" | "Trial" | "Suspended" | "Draft";
 }
 
+const formatValidityDate = (d: Date) =>
+  d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+const computePlanValidity = (billingCycle: string) => {
+  const start = new Date();
+  const end = new Date(start);
+  if (String(billingCycle).toLowerCase().includes("month")) {
+    end.setMonth(end.getMonth() + 1);
+  } else {
+    end.setFullYear(end.getFullYear() + 1);
+  }
+  return `${formatValidityDate(start)} - ${formatValidityDate(end)}`;
+};
+
 export const INITIAL_TENANTS: TenantSettingsItem[] = [
   {
     id: "ten-1",
@@ -99,7 +115,7 @@ export const INITIAL_TENANTS: TenantSettingsItem[] = [
     pinCode: "600042",
     plan: "Professional",
     billingCycle: "Yearly (Save 20%)",
-    planValidity: "02 Dec 2026 - 01 Dec 2027",
+    planValidity: computePlanValidity("Yearly (Save 20%)"),
     maxUsers: 200,
     storageGb: 100,
     storageLimit: "100 GB",
@@ -314,6 +330,8 @@ export function AddTenantWizard({
   backPath?: string;
 } = {}) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const editTenantId = searchParams?.get("id") || null;
   const isLifecycleMode = apiMode === "tenant-management";
   const targetBackPath = backPath || (isLifecycleMode ? "/tenant-management/all" : "/tenant-settings");
   const [createLifecycleTenant] = useCreateTenantLifecycleMutation();
@@ -330,7 +348,55 @@ export function AddTenantWizard({
     }>
   >(MODULE_CARDS);
   const [featureTabs, setFeatureTabs] = useState<string[]>(FEATURE_TABS);
-  const [planOptions, setPlanOptions] = useState(PLAN_OPTIONS);
+  const { data: rtkPlans = [] } = useGetPlanListQuery({});
+  const planOptions = React.useMemo(() => {
+    if (!Array.isArray(rtkPlans) || rtkPlans.length === 0) return PLAN_OPTIONS;
+    const mapped = rtkPlans
+      .filter((p: any) => p && p.Is_Active !== false && p.Status !== "Inactive")
+      .map((p: any, idx: number) => {
+        const name = String(p.Plan_Name || p.Plan_name || p.plan_name || p.name || p.Edition || p.Description || `Plan ${idx + 1}`).trim();
+        const priceNum = Number(p.Planmonth_price ?? p.Plan_price ?? 0);
+        const yearlyPrice = priceNum > 0 ? `₹ ${priceNum.toLocaleString("en-IN")} / mo` : "Custom";
+        return {
+          name,
+          subtitle: p.Description || p.product_name || "Subscription plan",
+          price: yearlyPrice,
+          effective: yearlyPrice,
+          users: Number(p.Max_Users ?? p.max_users ?? 100),
+          storageGb: Number(p.Storage_Limit_GB ?? p.storage_gb ?? 50),
+          products: Number(p.Max_Products ?? p.max_products ?? 6),
+          addons: Number(p.Max_Addons ?? p.max_addons ?? 15),
+          api: Number(p.API_Rate_Limit ?? 5000),
+          emails: Number(p.Email_Sends_Per_Month ?? 50000),
+          whatsapp: Number(p.WhatsApp_Messages_Per_Month ?? 10000),
+        };
+      });
+    return mapped.length > 0 ? mapped : PLAN_OPTIONS;
+  }, [rtkPlans]);
+
+  useEffect(() => {
+    if (!Array.isArray(rtkPlans) || rtkPlans.length === 0) return;
+    const pNames = Array.from(
+      new Set(rtkPlans.map((p: any) => String(p.product_name || "").trim()).filter(Boolean))
+    );
+    if (pNames.length > 0) setPlanProductNames(pNames);
+    setForm((prev) => {
+      const matched = planOptions.find((p: { name: string }) => p.name === prev.plan);
+      const chosen = matched || planOptions[0];
+      if (!chosen) return prev;
+      return {
+        ...prev,
+        plan: chosen.name,
+        maxUsers: chosen.users,
+        storageGb: chosen.storageGb,
+        maxProducts: chosen.products,
+        maxAddons: chosen.addons,
+        apiRateLimit: chosen.api,
+        emailSendsPerMonth: chosen.emails,
+        whatsappMessagesPerMonth: chosen.whatsapp,
+      };
+    });
+  }, [rtkPlans, planOptions]);
   const [planProductNames, setPlanProductNames] = useState<string[]>([]);
   const [moduleFeaturesByTab, setModuleFeaturesByTab] = useState<Record<string, string[]>>({});
   const [activeFeatureTab, setActiveFeatureTab] = useState("CRM");
@@ -362,7 +428,7 @@ export function AddTenantWizard({
     adminMobile: "",
     modules: [],
     logo: "",
-    productName: "Pegatto CRM",
+    productName: "",
     cloudProvider: "AWS (Amazon Web Services)",
     cloudRegion: "ap-south-1 (Mumbai)",
     dedicatedDb: false,
@@ -374,12 +440,17 @@ export function AddTenantWizard({
     let active = true;
     (async () => {
       try {
-        const [modRes, planRes, roleRes] = await Promise.all([
+        const [modRes, roleRes, prodRes] = await Promise.all([
           platformConfigApi.getModuleMasters().catch(() => null),
-          platformConfigApi.getSubscriptionPlans().catch(() => null),
           platformConfigApi.getRolesMaster().catch(() => null),
+          fetchFromApi('superadmin/ProductDropdownAPI/').catch(() => platformConfigApi.getProductMasters().catch(() => null)),
         ]);
+        const planRes = null;
         if (!active) return;
+        const prodList = Array.isArray(prodRes) ? prodRes : (prodRes?.results || prodRes?.data || []);
+        if (Array.isArray(prodList) && prodList.length > 0) {
+          setProductMasterList(prodList);
+        }
 
         const modList = Array.isArray(modRes) ? modRes : (modRes?.results || modRes?.data || []);
         if (Array.isArray(modList) && modList.length > 0) {
@@ -444,7 +515,7 @@ export function AddTenantWizard({
           const mappedPlans = planList
             .filter((p: any) => p.Is_Active !== false && p.Status !== "Inactive")
             .map((p: any, idx: number) => {
-              const name = p.Plan_Name || p.Plan_name || p.Edition || p.Description || `Plan ${idx + 1}`;
+              const name = String(p.Plan_Name || p.Plan_name || p.plan_name || p.name || p.Edition || p.Description || `Plan ${idx + 1}`).trim();
               const priceNum = Number(p.Planmonth_price ?? p.Plan_price ?? 0);
               const yearlyPrice = priceNum > 0 ? `₹ ${priceNum.toLocaleString("en-IN")} / mo` : "Custom";
               return {
@@ -471,11 +542,22 @@ export function AddTenantWizard({
               )
             );
             if (pNames.length > 0) setPlanProductNames(pNames);
-            setForm((prev) =>
-              mappedPlans.some((p: { name: string }) => p.name === prev.plan)
-                ? prev
-                : { ...prev, plan: mappedPlans[0].name }
-            );
+            setForm((prev) => {
+              const matched = mappedPlans.find((p: { name: string }) => p.name === prev.plan);
+              const chosen = matched || mappedPlans[0];
+              if (!chosen) return prev;
+              return {
+                ...prev,
+                plan: chosen.name,
+                maxUsers: chosen.users,
+                storageGb: chosen.storageGb,
+                maxProducts: chosen.products,
+                maxAddons: chosen.addons,
+                apiRateLimit: chosen.api,
+                emailSendsPerMonth: chosen.emails,
+                whatsappMessagesPerMonth: chosen.whatsapp,
+              };
+            });
           }
         }
 
@@ -629,13 +711,72 @@ export function AddTenantWizard({
     ])
   );
 
+  useEffect(() => {
+    if (!editTenantId) return;
+    let active = true;
+    platformConfigApi
+      .getPlatformTenants()
+      .then((res) => {
+        if (!active) return;
+        const list = Array.isArray(res) ? res : (res?.results || res?.data || []);
+        const found = list.find((t: any) => String(t?.id) === String(editTenantId));
+        if (!found) return;
+        const cs = found.custom_settings && typeof found.custom_settings === "object" ? found.custom_settings : {};
+        setForm((prev) => ({
+          ...prev,
+          tenantName: found.tenant_name || found.Tenant_Name || prev.tenantName,
+          tenantId: found.tenant_code || found.Tenant_Code || cs.tenant_code || prev.tenantId,
+          domain: found.subdomain || found.domain || found.Domain_URL || prev.domain,
+          productName: found.product_name || prev.productName,
+          industry: cs.industry || found.Industry_Edition || prev.industry,
+          orgType: cs.org_type || found.Organization_Type || prev.orgType,
+          address: cs.address || found.Address || prev.address,
+          city: cs.city || found.City || prev.city,
+          state: cs.state || found.State || prev.state,
+          country: cs.country || found.Country || prev.country,
+          pinCode: cs.pin_code || found.PIN_Code || prev.pinCode,
+          adminName: found.primary_contact_name || found.Admin_Name || prev.adminName,
+          adminEmail: found.primary_contact_email || found.Admin_Email || prev.adminEmail,
+          adminMobile: found.primary_contact_phone || found.Admin_Mobile || prev.adminMobile,
+          plan: found.plan_name || found.Plan_Name || prev.plan,
+          billingCycle: cs.billing_cycle || found.Billing_Cycle || prev.billingCycle,
+          maxUsers: Number(cs.max_users ?? found.Max_Users ?? prev.maxUsers) || prev.maxUsers,
+          storageGb: Number(cs.storage_gb ?? found.Storage_Limit_GB ?? prev.storageGb) || prev.storageGb,
+          status: (found.status || found.Status || prev.status) as any,
+          primaryColor: cs.primary_color || prev.primaryColor,
+          secondaryColor: cs.secondary_color || prev.secondaryColor,
+          theme: cs.theme || prev.theme,
+        }));
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [editTenantId]);
+
   const handleSave = async (asDraft = false) => {
     if (!form.tenantName.trim() || !form.adminEmail.trim()) {
       toast.error("Tenant Name and Admin Email are required");
       return;
     }
     try {
-      if (isLifecycleMode) {
+      if (editTenantId && /^\d+$/.test(String(editTenantId))) {
+        await platformConfigApi.updatePlatformTenant({
+          id: Number(editTenantId),
+          tenant_name: form.tenantName.trim(),
+          Tenant_Name: form.tenantName.trim(),
+          tenant_code: form.tenantId.trim() || undefined,
+          product_name: form.productName || form.industry || "Pegatto CRM",
+          plan_name: form.plan || "Enterprise",
+          subdomain:
+            form.domain.trim().replace(/^https?:\/\//i, "").split(".")[0] ||
+            form.tenantName.trim().toLowerCase().replace(/[^a-z0-9]/g, ""),
+          status: asDraft ? "Draft" : (form.status || "Active"),
+          primary_contact_name: form.adminName.trim() || form.tenantName.trim(),
+          primary_contact_email: form.adminEmail.trim(),
+          primary_contact_phone: form.adminMobile.trim(),
+        });
+      } else if (isLifecycleMode) {
         const cleanSubdomain =
           form.domain.trim().replace(/^https?:\/\//i, "").split(".")[0] ||
           form.tenantName.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -726,7 +867,23 @@ export function AddTenantWizard({
         });
       }
     } catch (err: any) {
-      if (isLifecycleMode) {
+      if (editTenantId && /^\d+$/.test(String(editTenantId))) {
+        await platformConfigApi.updatePlatformTenant({
+          id: Number(editTenantId),
+          tenant_name: form.tenantName.trim(),
+          Tenant_Name: form.tenantName.trim(),
+          tenant_code: form.tenantId.trim() || undefined,
+          product_name: form.productName || form.industry || "Pegatto CRM",
+          plan_name: form.plan || "Enterprise",
+          subdomain:
+            form.domain.trim().replace(/^https?:\/\//i, "").split(".")[0] ||
+            form.tenantName.trim().toLowerCase().replace(/[^a-z0-9]/g, ""),
+          status: asDraft ? "Draft" : (form.status || "Active"),
+          primary_contact_name: form.adminName.trim() || form.tenantName.trim(),
+          primary_contact_email: form.adminEmail.trim(),
+          primary_contact_phone: form.adminMobile.trim(),
+        });
+      } else if (isLifecycleMode) {
         toast.error(err?.data?.message || err?.message || "Failed to create tenant");
         return;
       }
@@ -764,24 +921,13 @@ export function AddTenantWizard({
               <span className="text-muted-foreground">&gt;</span>
               <span>Tenant Settings</span>
               <span className="text-muted-foreground">&gt;</span>
-              <span className="text-[#6222cc] dark:text-purple-400">Add Tenant</span>
+              <span className="text-[#6222cc] dark:text-purple-400">
+                {editTenantId ? "Edit Tenant" : "Add Tenant"}
+              </span>
             </div>
             <p className="mt-1 text-xs text-muted-foreground">
               Create a new tenant (organization) on the Pegatto platform with plan, access, storage and branding settings.
             </p>
-          </div>
-
-          <div className="relative shrink-0">
-            <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6222cc]" />
-            <select
-              value={selectedTenantScope}
-              onChange={(e) => setSelectedTenantScope(e.target.value)}
-              className="h-9 appearance-none rounded-lg border border-border bg-card pl-9 pr-8 text-xs font-medium shadow-sm"
-            >
-              <option value="Foyer Technology Pvt. Ltd.">Tenant: Foyer Technology Pvt. Ltd.</option>
-              <option value="Galaxy International School">Tenant: Galaxy International School</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           </div>
         </div>
 
@@ -798,7 +944,9 @@ export function AddTenantWizard({
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#6222cc]/10 text-[#6222cc]">
               <Building2 className="h-4 w-4" />
             </div>
-            <h1 className="text-base font-semibold">Add Tenant</h1>
+            <h1 className="text-base font-semibold">
+              {editTenantId ? "Edit Tenant" : "Add Tenant"}
+            </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-4">
