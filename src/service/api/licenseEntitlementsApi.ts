@@ -288,7 +288,61 @@ export interface PaginatedLicenseMasterResponse {
 // PART 2: LICENSE ENTITLEMENT TYPES & INTERFACES (EXACT BACKEND CONTRACT)
 // ============================================================================
 
-export type EntitlementType = 'Feature' | 'Addon' | 'Module' | 'Storage' | 'API';
+export interface PlanEntitlementLookupItem {
+  id: number;
+  name: string;
+  code?: string;
+}
+
+export interface PlanAddonsModulesFeaturesResponse {
+  addons: PlanEntitlementLookupItem[];
+  modules: PlanEntitlementLookupItem[];
+  features: PlanEntitlementLookupItem[];
+}
+
+function normalizePlanEntitlementItems(
+  raw: unknown,
+  kind: 'addon' | 'module' | 'feature'
+): PlanEntitlementLookupItem[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  const items: PlanEntitlementLookupItem[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const rec = row as Record<string, any>;
+    const rawId =
+      rec.id ??
+      (kind === 'addon'
+        ? rec.Addon_Id
+        : kind === 'module'
+          ? rec.Module_Id ?? rec.ModuleMasterId
+          : rec.Feature_Id);
+    const id = Number(rawId);
+    if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    const name = String(
+      kind === 'addon'
+        ? rec.Addon_Name ?? rec.addon_name ?? rec.name ?? rec.Addon_Code ?? `Addon #${id}`
+        : kind === 'module'
+          ? rec.Module_name ?? rec.Module_Name ?? rec.module_name ?? rec.name ?? rec.Module_Code ?? `Module #${id}`
+          : rec.Feature_Name ?? rec.feature_name ?? rec.name ?? rec.Feature_Code ?? `Feature #${id}`
+    ).trim();
+    const codeRaw =
+      kind === 'addon'
+        ? rec.Addon_Code ?? rec.addon_code
+        : kind === 'module'
+          ? rec.Module_Code ?? rec.module_code
+          : rec.Feature_Code ?? rec.feature_code;
+    items.push({
+      id,
+      name,
+      ...(codeRaw ? { code: String(codeRaw) } : {}),
+    });
+  }
+  return items;
+}
+
+export type EntitlementType = 'Feature' | 'Addon' | 'Module';
 export type QtyLimitType = 'Included' | 'Unlimited' | 'Limited';
 export type EntitlementStatus = 'Enabled' | 'Disabled' | 'Suspended';
 export type EntitlementScope = 'Global Catalog' | 'Product Specific' | 'Plan Specific' | 'Tenant Specific';
@@ -942,7 +996,37 @@ export const licenseEntitlementsApi = baseApi.injectEndpoints({
       providesTags: ['LicenseEntitlements'],
     }),
 
-    // 25. CRM Users Lookup (GET /useradmin/CRMUserlist/)
+    // 25. Plan Add-ons, Modules & Features Lookup (GET /superadmin/PlanAddonsModulesFeaturesWithoutPagination/?plan_id=...)
+    getPlanAddonsModulesFeatures: builder.query<
+      PlanAddonsModulesFeaturesResponse,
+      { plan_id: number | string }
+    >({
+      query: ({ plan_id }) => ({
+        url: 'superadmin/PlanAddonsModulesFeaturesWithoutPagination/',
+        method: 'GET',
+        params: { plan_id: Number(plan_id) },
+      }),
+      transformResponse: (res: any): PlanAddonsModulesFeaturesResponse => {
+        const data = res?.data ?? res ?? {};
+        return {
+          addons: normalizePlanEntitlementItems(
+            data?.addons ?? data?.allocated_addons ?? data?.AllocatedAddons ?? data?.addon_list,
+            'addon'
+          ),
+          modules: normalizePlanEntitlementItems(
+            data?.modules ?? data?.module_list ?? data?.Modules,
+            'module'
+          ),
+          features: normalizePlanEntitlementItems(
+            data?.features ?? data?.product_features ?? data?.Product_Feature ?? data?.feature_list,
+            'feature'
+          ),
+        };
+      },
+      providesTags: ['Plans', 'LicenseEntitlements'],
+    }),
+
+    // 26. CRM Users Lookup (GET /useradmin/CRMUserlist/)
     getLicenseCrmUsers: builder.query<CrmUserOption[], void>({
       query: () => ({
         url: 'useradmin/CRMUserlist/',
@@ -1051,6 +1135,7 @@ export const {
   useGetLicenseRenewalsPaginatedQuery,
   useSearchLicenseRenewalsQuery,
   useCreateLicenseRenewalMutation,
+  useGetPlanAddonsModulesFeaturesQuery,
   useGetLicenseCrmUsersQuery,
 } = licenseEntitlementsApi;
 
