@@ -6,6 +6,7 @@ import {
   useCreateSLAPolicyMutation,
   useDeleteSLAPolicyMutation,
   useEvaluateSLAEscalationMutation,
+  useGetBusinessHoursDropdownListQuery,
   useGetSLAEscalationLevelsWithoutPaginationQuery,
   useGetSLAPoliciesWithoutPaginationQuery,
   useLazyExportSLAEscalationLevelsQuery,
@@ -16,6 +17,7 @@ import {
 vi.mock('@/service/api/slaEscalationsApi', () => ({
   useGetSLAPoliciesWithoutPaginationQuery: vi.fn(),
   useGetSLAEscalationLevelsWithoutPaginationQuery: vi.fn(),
+  useGetBusinessHoursDropdownListQuery: vi.fn(),
   useCreateSLAPolicyMutation: vi.fn(),
   useUpdateSLAPolicyMutation: vi.fn(),
   useDeleteSLAPolicyMutation: vi.fn(),
@@ -86,6 +88,13 @@ beforeEach(() => {
     isLoading: false,
   } as any);
 
+  vi.mocked(useGetBusinessHoursDropdownListQuery).mockReturnValue({
+    data: [
+      { id: 1, label: 'Mon-Fri, 9:00 AM-6:00 PM', value: 'Mon-Fri, 9:00 AM-6:00 PM' },
+      { id: 2, label: '24 x 7', value: '24 x 7' },
+    ],
+    isLoading: false,
+  } as any);
   vi.mocked(useCreateSLAPolicyMutation).mockReturnValue([createPolicySpy, { isLoading: false }] as any);
   vi.mocked(useUpdateSLAPolicyMutation).mockReturnValue([updatePolicySpy, { isLoading: false }] as any);
   vi.mocked(useDeleteSLAPolicyMutation).mockReturnValue([deletePolicySpy, { isLoading: false }] as any);

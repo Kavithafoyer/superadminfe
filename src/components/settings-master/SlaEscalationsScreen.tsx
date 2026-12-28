@@ -32,6 +32,7 @@ import {
   useCreateSLAPolicyMutation,
   useDeleteSLAPolicyMutation,
   useEvaluateSLAEscalationMutation,
+  useGetBusinessHoursDropdownListQuery,
   useGetSLAEscalationLevelsWithoutPaginationQuery,
   useGetSLAPoliciesWithoutPaginationQuery,
   useLazyExportSLAEscalationLevelsQuery,
@@ -84,7 +85,7 @@ const policySchema = recordSchema.extend({
   priority: z.enum(priorities),
   response: durationSchema,
   resolution: durationSchema,
-  businessHours: z.enum(hours),
+  businessHours: z.string().trim().min(1),
   levels: z.array(z.object({ role: z.string().trim().min(1, 'Enter an escalation recipient.'), delay: durationSchema })),
   alerts: z.array(z.enum(alerts)),
   warning: z.enum(['5 Minutes', '15 Minutes', '30 Minutes', '1 Hour']),
@@ -179,9 +180,7 @@ function mapApiPolicyToUi(apiPolicy: SLAPolicyRecord, apiLevels: SLAEscalationLe
     priority: normalizePriority(apiPolicy.Priority),
     response: duration(String(apiPolicy.Response_Time || 30), normalizeUnit(apiPolicy.Response_Unit)),
     resolution: duration(String(apiPolicy.Resolution_Time || 24), normalizeUnit(apiPolicy.Resolution_Unit)),
-    businessHours: hours.includes(apiPolicy.Business_Hours_Label as Policy['businessHours'])
-      ? (apiPolicy.Business_Hours_Label as Policy['businessHours'])
-      : 'Mon–Fri, 9:00 AM–6:00 PM',
+    businessHours: apiPolicy.Business_Hours_Label?.trim() || 'Mon–Fri, 9:00 AM–6:00 PM',
     levels: matchedLevels,
     alerts: activeAlerts,
     warning: normalizeWarning(apiPolicy.Warning_Minutes),
@@ -240,6 +239,7 @@ export function SlaEscalationsScreen() {
 
   const { data: apiPolicies = [] } = useGetSLAPoliciesWithoutPaginationQuery();
   const { data: apiLevels = [] } = useGetSLAEscalationLevelsWithoutPaginationQuery();
+  const businessHoursQuery = useGetBusinessHoursDropdownListQuery?.();
   const [createSLAPolicy, { isLoading: creatingPolicy }] = useCreateSLAPolicyMutation();
   const [updateSLAPolicy, { isLoading: updatingPolicy }] = useUpdateSLAPolicyMutation();
   const [deleteSLAPolicy] = useDeleteSLAPolicyMutation();
@@ -274,6 +274,15 @@ export function SlaEscalationsScreen() {
       changeLocal(fields);
     }
   }
+
+  const businessHourOptions = useMemo(() => {
+    const apiLabels = (businessHoursQuery?.data ?? []).map(item => item.label).filter(Boolean);
+    const base = apiLabels.length > 0 ? apiLabels : [...hours];
+    if (activeRow?.businessHours && !base.includes(activeRow.businessHours)) {
+      return [activeRow.businessHours, ...base];
+    }
+    return base;
+  }, [businessHoursQuery?.data, activeRow?.businessHours]);
 
   async function handleCreatePolicy() {
     if (!newDraft.name.trim()) {
@@ -490,8 +499,8 @@ export function SlaEscalationsScreen() {
                 <SettingsField label="Business Hours">
                   <SettingsSelect
                     value={activeRow.businessHours}
-                    options={hours}
-                    onChange={e => updateActiveRow({ businessHours: e.target.value as Policy['businessHours'] })}
+                    options={businessHourOptions}
+                    onChange={e => updateActiveRow({ businessHours: e.target.value })}
                   />
                 </SettingsField>
                 <SwitchRow label="Status" checked={activeRow.active} onChange={active => updateActiveRow({ active })}>
