@@ -1,26 +1,32 @@
 'use client';
 
+import { overviewPosition } from './customerReturn';
 import { useRouter } from 'next/navigation';
-import { Layers, Users, Headphones, Package, Mail } from 'lucide-react';
+import React, { useState } from 'react';
+import { CustomerQuickEmail, type EmailContext } from './CustomerQuickEmail';
+import { Layers, Headphones, Package, Mail } from 'lucide-react';
 import type { CustomerRecord } from './customerData';
 
-export function CustomerActions({ customer, onTab }: {
+export function CustomerActions({ customer, onTab, emailContext }: {
+  emailContext: EmailContext;
   customer?: CustomerRecord | null;
   onTab?: (tab: 'subscriptions' | 'tickets') => void;
 }) {
   const router = useRouter();
+  const [compose, setCompose] = useState(false);
   const id = encodeURIComponent(customer?.id ?? '');
   const view = (tab: 'subscriptions' | 'tickets') => onTab
     ? onTab(tab) : router.push(`/customer/overview?id=${id}&tab=${tab}`);
+  function openRequests(page: 'addon-subscription') {
+    const position = overviewPosition();
+    router.push('/customer/' + page + '?account=' + id + '&overviewScroll=' + position);
+  }
   const email = customer?.email?.trim();
   const actions = [
     { label: 'View Plan', icon: Layers, run: () => view('subscriptions') },
-    { label: 'View Additional Users', icon: Users, run: () => router.push('/customer/additional-license?account=' + id) },
     { label: 'View Tickets', icon: Headphones, run: () => view('tickets') },
-    { label: 'View Add-ons', icon: Package, run: () => router.push('/customer/addon-subscription?account=' + id) },
-    { label: 'Quick Email', icon: Mail, disabled: !email, run: () => {
-      if (email) window.location.href = 'mailto:' + encodeURIComponent(email).replace('%40', '@');
-    } },
+    { label: 'View Add-ons', icon: Package, run: () => openRequests('addon-subscription') },
+    { label: 'Quick Email', icon: Mail, disabled: !email, run: () => setCompose(true) },
   ];
   return (
     <div className="grid min-w-0 gap-2">
@@ -32,6 +38,7 @@ export function CustomerActions({ customer, onTab }: {
           <Icon className="size-4 shrink-0 text-indigo-600" />{label}
         </button>
       ))}
+      {compose && customer && email && <CustomerQuickEmail customer={customer} context={emailContext} close={() => setCompose(false)} />}
     </div>
   );
 }

@@ -24,7 +24,7 @@ vi.mock('@/service/api/superAdminService', () => {
     useGetProductDropdownQuery: () => ({data: products}), useGetAccountLookupsQuery: empty,
     useSearchCustomerAccountsPaginatedQuery: empty, useGetCustomerKpiAnalyticsQuery: vi.fn(empty),
     useGetCustomerAuditHistoryQuery: empty, useGetRenewalDueListQuery: empty,
-    useGetInvoiceFullListQuery: empty, useCreateAccountMutation: mutation,
+    useGetPurchaseInvoiceListWithoutPaginationQuery: empty, useGetInvoiceFullListQuery: empty, useCreateAccountMutation: mutation,
     useUpdateAccountMutation: mutation, useDeleteAccountMutation: mutation,
   };
 });
@@ -118,7 +118,7 @@ test('Master keeps its original quick actions separate from Overview', () => {
   expect(screen.queryByText('Quick Email')).toBeNull();
   expect(screen.getByText('Download Customer List')).toBeTruthy();
   fireEvent.click(screen.getByText('Manage Subscription'));
-  expect(push).toHaveBeenLastCalledWith('/sales/subscriptions?account=1');
+  expect(push).toHaveBeenLastCalledWith('/subscriptions/lifecycle?account=1');
   fireEvent.click(screen.getByText('Renewal Reminder'));
   expect(push).toHaveBeenLastCalledWith('/subscriptions/renewals?tab=reminders');
   fireEvent.click(screen.getByText('View Usage'));

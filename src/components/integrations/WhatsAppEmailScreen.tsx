@@ -846,6 +846,14 @@ export function WhatsAppEmailScreen({ defaultTab = 'overview' }: { defaultTab?: 
                   )}
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Body *</Label>
+                    {tplForm.Channel === 'Email' && (
+                      <p className="text-xs leading-5 text-slate-500">
+                        Quick Email placeholders for subject and body
+                        <code className="mt-1 block break-words">
+                          {'{{customer_name}}, {{contact_name}}, {{customer_email}}, {{product_name}}, {{plan_name}}, {{end_date}}, {{renewal_date}}, {{renewal_amount}}, {{invoice_number}}, {{invoice_total}}, {{additional_seats}}, {{sender_name}}, {{sender_email}}, {{designation}}, {{company_name}}, {{company_email}}, {{company_phone}}, {{email_signature}}'}
+                        </code>
+                      </p>
+                    )}
                     <Textarea required rows={4} value={tplForm.Body_Template} onChange={(e) => setTplForm((f) => ({ ...f, Body_Template: e.target.value }))} className="text-xs" />
                   </div>
                   <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">

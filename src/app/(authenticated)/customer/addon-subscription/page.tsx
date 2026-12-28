@@ -1,5 +1,6 @@
 'use client';
 
+import { customerReturn } from '@/components/customer/customerReturn';
 import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
@@ -63,6 +64,7 @@ export default function AddonSubscriptionPage() {
   const pathname = usePathname();
   const params = useParams();
   const searchParams = useSearchParams();
+  const { overviewUrl, suffix } = customerReturn(searchParams);
 
   const isCreateRoute = pathname?.endsWith('/create') || searchParams.get('mode') === 'create' || searchParams.get('action') === 'create';
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
@@ -142,7 +144,7 @@ export default function AddonSubscriptionPage() {
     setFormData(initialFormState);
     setFormErrors({});
     setInternalViewMode('create');
-    router.push('/customer/addon-subscription/create' + (searchParams.get('account') ? '?account=' + encodeURIComponent(searchParams.get('account')!) : ''));
+    router.push('/customer/addon-subscription/create' + suffix);
   };
 
   const handleOpenEdit = (rec: any) => {
@@ -161,12 +163,12 @@ export default function AddonSubscriptionPage() {
     });
     setFormErrors({});
     setInternalViewMode('edit');
-    router.push(`/customer/addon-subscription/edit/${rec.id}`);
+    router.push(`/customer/addon-subscription/edit/${rec.id}` + suffix);
   };
 
   const handleBackToList = () => {
     setInternalViewMode('list');
-    router.push('/customer/addon-subscription');
+    router.replace('/customer/addon-subscription' + suffix);
   };
 
   const handleOpenView = (rec: any) => {
@@ -596,7 +598,12 @@ export default function AddonSubscriptionPage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {overviewUrl ? (
+            <Link href={overviewUrl} replace className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+              <ArrowLeft className="size-4" />Back to Customer Overview
+            </Link>
+          ) : (
           <Button
             type="button"
             variant="outline"
@@ -607,6 +614,7 @@ export default function AddonSubscriptionPage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
+          )}
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
@@ -646,7 +654,7 @@ export default function AddonSubscriptionPage() {
       {/* Navigation sub-tabs */}
       <div className="flex items-center gap-2 border-b border-border pb-2 text-sm font-medium">
         <Link
-          href="/customer/additional-license"
+          href={'/customer/additional-license' + suffix}
           className="px-3 py-1.5 rounded-md text-muted-foreground hover:text-foreground"
         >
           Additional Licenses
@@ -658,7 +666,7 @@ export default function AddonSubscriptionPage() {
           Additional Storage
         </Link>
         <Link
-          href="/customer/addon-subscription"
+          href={'/customer/addon-subscription' + suffix}
           className="px-3 py-1.5 rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
         >
           Addon Subscriptions

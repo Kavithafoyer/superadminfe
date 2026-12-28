@@ -446,20 +446,28 @@ export function StandardInvoiceTemplate({ invoice, companyDetails }: StandardInv
 }
 
 export function printStandardInvoice(invoice: StandardInvoiceData, companyDetails?: CompanyDetailsRecord | null) {
-  const v = normalizeInvoiceView(invoice, companyDetails);
   const win = window.open('', '_blank', 'width=900,height=1000');
   if (!win) {
     window.print();
     return;
   }
 
+  win.document.write(invoicePrintHtml(invoice, companyDetails));
+  win.document.close();
+  win.focus();
+  win.print();
+}
+
+export function invoicePrintHtml(invoice: StandardInvoiceData, companyDetails?: CompanyDetailsRecord | null) {
+  const v = normalizeInvoiceView(invoice, companyDetails);
+  const escapeText = (value: unknown) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const rowsHtml = v.lineItems
     .map(
       (item, idx) => `
       <tr>
         <td>${item.sno ?? idx + 1}</td>
-        <td><strong>${item.productName}</strong></td>
-        <td>${item.sku || '-'}</td>
+        <td><strong>${escapeText(item.productName)}</strong></td>
+        <td>${escapeText(item.sku || '-')}</td>
         <td class="num">${item.qty}</td>
         <td class="num">${formatMoney(item.unitPrice, v.sym)}</td>
         <td class="num">${formatMoney(item.discount, v.sym)}</td>
@@ -471,15 +479,15 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
 
   const taxRowsHtml =
     v.taxMode !== 'CGST_SGST'
-      ? `<div><span>${v.taxMode === 'IGST' ? 'IGST' : 'Tax'} (${v.taxPct}%)</span><span>${formatMoney(v.taxAmt, v.sym)}</span></div>`
+      ? `<div><span>${v.taxMode === 'IGST' ? 'IGST' : 'Tax'} (${escapeText(v.taxPct)}%)</span><span>${formatMoney(v.taxAmt, v.sym)}</span></div>`
       : `<div><span>CGST (${v.taxPct / 2}%)</span><span>${formatMoney(v.halfTax, v.sym)}</span></div>
          <div><span>SGST (${v.taxPct / 2}%)</span><span>${formatMoney(v.taxAmt - v.halfTax, v.sym)}</span></div>`;
 
-  win.document.write(`
+  return (`
     <!doctype html>
     <html>
       <head>
-        <title>Invoice ${v.invNo}</title>
+        <title>Invoice ${escapeText(v.invNo)}</title>
         <style>
           @page { size: A4; margin: 14mm; }
           body { font-family: Arial, Helvetica, sans-serif; color: #1e293b; font-size: 12px; line-height: 1.5; margin: 0; }
@@ -505,33 +513,33 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
         <div class="wrap">
           <div class="header">
             <div>
-              <div class="brand">${v.companyName}</div>
-              <div>${v.companyAddress}</div>
-              <div>Phone: ${v.companyPhone} | Email: ${v.companyEmail} | GSTIN: ${v.companyGstin}</div>
+              <div class="brand">${escapeText(v.companyName)}</div>
+              <div>${escapeText(v.companyAddress)}</div>
+              <div>Phone: ${escapeText(v.companyPhone)} | Email: ${escapeText(v.companyEmail)} | GSTIN: ${escapeText(v.companyGstin)}</div>
             </div>
             <div style="text-align:right">
               <div class="inv-title">Tax Invoice</div>
-              <div><strong>${v.invNo}</strong></div>
-              <div>Status: <strong>${v.status}</strong></div>
+              <div><strong>${escapeText(v.invNo)}</strong></div>
+              <div>Status: <strong>${escapeText(v.status)}</strong></div>
             </div>
           </div>
 
           <div class="grid2">
             <div>
               <div class="box-title">Billed To (Customer)</div>
-              <div style="font-size:13px;font-weight:700;color:#0f172a">${v.customerName}</div>
-              ${v.customerAddress ? `<div>${v.customerAddress}</div>` : ''}
-              ${v.customerPhone ? `<div>Phone: ${v.customerPhone}</div>` : ''}
-              ${v.customerEmail ? `<div>Email: ${v.customerEmail}</div>` : ''}
-              ${v.customerGstin ? `<div>GSTIN: ${v.customerGstin}</div>` : ''}
+              <div style="font-size:13px;font-weight:700;color:#0f172a">${escapeText(v.customerName)}</div>
+              ${v.customerAddress ? `<div>${escapeText(v.customerAddress)}</div>` : ''}
+              ${v.customerPhone ? `<div>Phone: ${escapeText(v.customerPhone)}</div>` : ''}
+              ${v.customerEmail ? `<div>Email: ${escapeText(v.customerEmail)}</div>` : ''}
+              ${v.customerGstin ? `<div>GSTIN: ${escapeText(v.customerGstin)}</div>` : ''}
             </div>
             <div class="box">
               <div class="box-title">Invoice Details</div>
-              <div class="kv"><span>Invoice Number</span><strong>${v.invNo}</strong></div>
-              <div class="kv"><span>Invoice Date</span><strong>${v.invDate}</strong></div>
-              <div class="kv"><span>Due Date</span><strong>${v.dueDate}</strong></div>
-              <div class="kv"><span>Payment Status</span><strong>${v.status}</strong></div>
-              <div class="kv"><span>Payment Method</span><strong>${v.paymentMethod}</strong></div>
+              <div class="kv"><span>Invoice Number</span><strong>${escapeText(v.invNo)}</strong></div>
+              <div class="kv"><span>Invoice Date</span><strong>${escapeText(v.invDate)}</strong></div>
+              <div class="kv"><span>Due Date</span><strong>${escapeText(v.dueDate)}</strong></div>
+              <div class="kv"><span>Payment Status</span><strong>${escapeText(v.status)}</strong></div>
+              <div class="kv"><span>Payment Method</span><strong>${escapeText(v.paymentMethod)}</strong></div>
             </div>
           </div>
 
@@ -544,7 +552,7 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
                 <th class="num">Qty</th>
                 <th class="num">Unit Price</th>
                 <th class="num">Discount</th>
-                <th class="num">Tax (${v.taxPct}%)</th>
+                <th class="num">Tax (${escapeText(v.taxPct)}%)</th>
                 <th class="num">Total</th>
               </tr>
             </thead>
@@ -554,11 +562,11 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
           <div class="grid2">
             <div class="box">
               <div class="box-title">Payment Information</div>
-              <div class="kv"><span>Payment Method</span><span>${v.paymentMethod}</span></div>
-              <div class="kv"><span>Transaction ID / Ref</span><span>${v.paymentRef}</span></div>
-              <div class="kv"><span>Payment Date</span><span>${v.paymentDate}</span></div>
-              <div class="kv"><span>Payment Status</span><strong>${v.status}</strong></div>
-              ${v.notes ? `<div style="margin-top:8px;border-top:1px solid #e2e8f0;padding-top:6px;"><strong>Notes:</strong> ${v.notes}</div>` : ''}
+              <div class="kv"><span>Payment Method</span><span>${escapeText(v.paymentMethod)}</span></div>
+              <div class="kv"><span>Transaction ID / Ref</span><span>${escapeText(v.paymentRef)}</span></div>
+              <div class="kv"><span>Payment Date</span><span>${escapeText(v.paymentDate)}</span></div>
+              <div class="kv"><span>Payment Status</span><strong>${escapeText(v.status)}</strong></div>
+              ${v.notes ? `<div style="margin-top:8px;border-top:1px solid #e2e8f0;padding-top:6px;"><strong>Notes:</strong> ${escapeText(v.notes)}</div>` : ''}
             </div>
             <div class="box">
               <div class="box-title">Invoice Summary</div>
@@ -586,11 +594,11 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
               </div>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:flex-end;">
-              <div><strong>Thank you for your business!</strong><br/>${v.companyName} • ${v.companyEmail}</div>
+              <div><strong>Thank you for your business!</strong><br/>${escapeText(v.companyName)} • ${escapeText(v.companyEmail)}</div>
               <div class="sig">
                 <div class="sig-line"></div><br/>
                 <strong>Authorized Signature</strong><br/>
-                <span style="font-size:10px;">For ${v.companyName}</span>
+                <span style="font-size:10px;">For ${escapeText(v.companyName)}</span>
               </div>
             </div>
           </div>
@@ -598,7 +606,4 @@ export function printStandardInvoice(invoice: StandardInvoiceData, companyDetail
       </body>
     </html>
   `);
-  win.document.close();
-  win.focus();
-  win.print();
 }

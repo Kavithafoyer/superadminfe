@@ -10,7 +10,6 @@ import {
   RefreshCw,
   Download,
   DollarSign,
-  Printer,
   Eye,
   CheckCircle2,
   Clock,
@@ -30,14 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { SalesInvoiceStatement, invoiceAmount } from '@/components/customer/SalesInvoiceStatement';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import {
@@ -161,9 +153,6 @@ export default function InvoicesPage() {
     setIsViewOpen(true);
   };
 
-  const handlePrint = () => {
-    window.print();
-  };
 
   const customerSubscriptions = useMemo(() => {
     if (!formData.Customer_Name) return subscriptions;
@@ -680,12 +669,12 @@ export default function InvoicesPage() {
                     </td>
 
                     <td className="py-3.5 px-4 text-xs">
-                      <div>${Number(inv.InvoiceAmount || 0).toLocaleString()}</div>
-                      <div className="text-[11px] text-muted-foreground">+ ${Number(inv.TaxAmount || 0).toLocaleString()} tax</div>
+                      <div>{invoiceAmount(inv.InvoiceAmount, inv.Currency)}</div>
+                      <div className="text-[11px] text-muted-foreground">+ {invoiceAmount(inv.TaxAmount, inv.Currency)} tax</div>
                     </td>
 
                     <td className="py-3.5 px-4 font-bold text-foreground">
-                      ${Number(inv.NetAmount || inv.InvoiceAmount || 0).toLocaleString()}
+                      {invoiceAmount(inv.NetAmount, inv.Currency)}
                     </td>
 
                     <td className="py-3.5 px-4 text-center">
@@ -765,81 +754,10 @@ export default function InvoicesPage() {
         </div>
       </Card>
 
-      {/* VIEW INVOICE DIALOG */}
-      <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-blue-600" />
-                Invoice {selectedInvoice?.Invoice_Id}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handlePrint}
-                className="gap-1.5 text-xs mr-6"
-              >
-                <Printer className="h-3.5 w-3.5" />
-                Print Statement
-              </Button>
-            </DialogTitle>
-          </DialogHeader>
-
-          {selectedInvoice && (
-            <div className="space-y-4 pt-2 text-sm">
-              <div className="grid grid-cols-2 gap-3 bg-muted/30 p-4 rounded-xl border border-border">
-                <div>
-                  <span className="text-xs text-muted-foreground block">Customer</span>
-                  <span className="font-semibold text-foreground">{selectedInvoice.Customer_Name}</span>
-                </div>
-                <div>
-                  <span className="text-xs text-muted-foreground block">Contract</span>
-                  <span className="font-semibold text-foreground">{selectedInvoice.Subscription_Name || 'Enterprise'}</span>
-                </div>
-                <div>
-                  <span className="text-xs text-muted-foreground block">Invoice Date</span>
-                  <span className="font-semibold text-foreground">{selectedInvoice.Invoice_Date?.split('T')[0]}</span>
-                </div>
-                <div>
-                  <span className="text-xs text-muted-foreground block">Payment Status</span>
-                  <span className="font-semibold text-foreground">{selectedInvoice.Is_Archived ? 'Settled / Paid' : 'Pending'}</span>
-                </div>
-              </div>
-
-              <div className="border border-border rounded-xl p-4 space-y-2">
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Base Commercial Amount</span>
-                  <span>${Number(selectedInvoice.InvoiceAmount || 0).toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>Applicable Tax</span>
-                  <span>+ ${Number(selectedInvoice.TaxAmount || 0).toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between font-bold text-base text-foreground pt-2 border-t border-border">
-                  <span>Net Amount</span>
-                  <span>${Number(selectedInvoice.NetAmount || selectedInvoice.InvoiceAmount || 0).toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsViewOpen(false)}>
-              Close
-            </Button>
-            <Button
-              className="bg-blue-600 hover:bg-blue-700 text-white"
-              onClick={() => {
-                setIsViewOpen(false);
-                if (selectedInvoice) handleOpenEdit(selectedInvoice);
-              }}
-            >
-              Edit This Invoice
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {isViewOpen && selectedInvoice && (
+        <SalesInvoiceStatement invoice={selectedInvoice} onClose={() => setIsViewOpen(false)}
+          onEdit={() => { setIsViewOpen(false); handleOpenEdit(selectedInvoice); }} />
+      )}
     </div>
   );
 }
