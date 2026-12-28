@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -356,7 +357,7 @@ export function InvoicesScreen() {
             <FileText className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Invoices</p>
+            <p data-customer-tip="Number of invoices issued" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Invoices</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.total_invoices ?? 0).toLocaleString()}
             </p>
@@ -368,7 +369,7 @@ export function InvoicesScreen() {
             <Check className="h-6 w-6 stroke-[3]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Paid</p>
+            <p data-customer-tip="Invoices marked as paid" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Paid</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.paid_count ?? 0).toLocaleString()}
             </p>
@@ -380,7 +381,7 @@ export function InvoicesScreen() {
             <Clock className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending</p>
+            <p data-customer-tip="Invoices awaiting payment" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Pending</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.pending_count ?? 0).toLocaleString()}
             </p>
@@ -392,7 +393,7 @@ export function InvoicesScreen() {
             <XCircle className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Overdue</p>
+            <p data-customer-tip="Unpaid invoices past their due date" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Overdue</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {(kpiData?.overdue_count ?? 0).toLocaleString()}
             </p>
@@ -404,7 +405,7 @@ export function InvoicesScreen() {
             <Coins className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Invoiced Amount</p>
+            <p data-customer-tip="Combined value of issued invoices" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Invoiced Amount</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {kpiData?.total_invoiced_amount_formatted ?? '₹0'}
             </p>
@@ -457,7 +458,7 @@ export function InvoicesScreen() {
       <div className="grid grid-cols-2 items-end gap-3 text-xs xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_auto]">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
-          <select
+          <CustomerSelect
             value={productFilter}
             onChange={(e) => setProductFilter(e.target.value)}
             className="text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-slate-800 dark:text-slate-200 shadow-2xs font-medium cursor-pointer"
@@ -468,12 +469,12 @@ export function InvoicesScreen() {
                 {p.Product_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Plan / Edition</span>
-          <select
+          <CustomerSelect
             value={planFilter}
             onChange={(e) => {
               setPlanFilter(e.target.value);
@@ -487,12 +488,12 @@ export function InvoicesScreen() {
                 {pl.Plan_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
-          <select
+          <CustomerSelect
             value={tenantFilter}
             onChange={(e) => {
               setTenantFilter(e.target.value);
@@ -506,7 +507,7 @@ export function InvoicesScreen() {
                 {c.Organization_Name || c.Contact_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="relative min-w-0">
@@ -910,7 +911,7 @@ export function InvoicesScreen() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select
+                <CustomerSelect
                   value={rowsPerPage}
                   onChange={(e) => {
                     setRowsPerPage(e.target.value);
@@ -921,11 +922,11 @@ export function InvoicesScreen() {
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
-                </select>
+                </CustomerSelect>
               </div>
 
               <div className="flex items-center gap-1">
-                <button
+                <button aria-label="First page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage(1)}
@@ -933,7 +934,7 @@ export function InvoicesScreen() {
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Previous page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -944,7 +945,7 @@ export function InvoicesScreen() {
                 <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-[#6222cc] text-white shadow-xs">
                   {currentPage} / {totalPages}
                 </span>
-                <button
+                <button aria-label="Next page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
@@ -952,7 +953,7 @@ export function InvoicesScreen() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Last page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(totalPages)}
@@ -1242,7 +1243,7 @@ export function InvoicesScreen() {
                   <Printer className="h-3.5 w-3.5" />
                   Print / Save PDF
                 </Button>
-                <button
+                <button aria-label="Close"
                   type="button"
                   onClick={() => setPdfPreviewInvoice(null)}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"

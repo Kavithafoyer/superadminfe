@@ -16,6 +16,7 @@ import {
   X,
   Loader2,
   RefreshCw,
+  RotateCcw,
   AlertCircle,
   Shield,
   Percent,
@@ -195,6 +196,7 @@ interface TrialPlansDirectoryProps {
   isPanelOpen: boolean;
   isListLoading: boolean;
   isListFetching: boolean;
+  isListError: boolean;
   searchQuery: string;
   debouncedSearch: string;
   statusFilter: 'All' | TrialStatus;
@@ -206,6 +208,8 @@ interface TrialPlansDirectoryProps {
   onToggleFilterBar: () => void;
   onStatusFilterChange: (val: 'All' | TrialStatus) => void;
   onProductFilterChange: (val: 'All' | string | number) => void;
+  onResetFilters: () => void;
+  onRefresh: () => void;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
   onSelectRow: (trial: TrialConfigurationRecord) => void;
@@ -224,6 +228,7 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
   isPanelOpen,
   isListLoading,
   isListFetching,
+  isListError,
   searchQuery,
   debouncedSearch,
   statusFilter,
@@ -235,12 +240,19 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
   onToggleFilterBar,
   onStatusFilterChange,
   onProductFilterChange,
+  onResetFilters,
+  onRefresh,
   onPageChange,
   onPageSizeChange,
   onSelectRow,
   onDeleteClick,
   onCreateNewClick,
 }: TrialPlansDirectoryProps) {
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || debouncedSearch.trim() || statusFilter !== 'All' || productFilter !== 'All'
+  );
+  const activeFilterCount = (statusFilter !== 'All' ? 1 : 0) + (productFilter !== 'All' ? 1 : 0);
+
   return (
     <div className={cn(isPanelOpen ? 'lg:col-span-6' : 'lg:col-span-12', 'space-y-3')}>
       <div className="flex items-center justify-between pb-1">
@@ -256,18 +268,19 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
 
       {/* Search & Filter Bar */}
       <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search plan name, product or edition..."
-              className="pl-9 h-9 text-xs rounded-xl border-slate-200/90 bg-white"
+              className="pl-9 pr-8 h-9 text-xs rounded-xl border-slate-200/90 bg-white"
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label="Clear search"
                 onClick={onClearSearch}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
               >
@@ -281,29 +294,56 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
             variant="outline"
             onClick={onToggleFilterBar}
             className={cn(
-              'bg-white text-xs h-9 px-3 rounded-xl border-slate-200 gap-1.5 shadow-2xs cursor-pointer',
-              showFilterBar || statusFilter !== 'All' || productFilter !== 'All'
+              'bg-white text-xs h-9 px-3 rounded-xl border-slate-200 gap-1.5 shadow-2xs cursor-pointer shrink-0',
+              showFilterBar || activeFilterCount > 0
                 ? 'border-[#6222cc] text-[#6222cc] bg-purple-50/50'
                 : 'hover:bg-slate-50 text-slate-700'
             )}
           >
             <Filter className="h-3.5 w-3.5" />
             <span>Filters</span>
-            {(statusFilter !== 'All' || productFilter !== 'All') && (
-              <span className="h-1.5 w-1.5 rounded-full bg-[#6222cc]" />
+            {activeFilterCount > 0 && (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#6222cc] px-1 text-[10px] font-bold text-white">
+                {activeFilterCount}
+              </span>
             )}
+          </Button>
+
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onResetFilters}
+              className="bg-white text-xs h-9 px-3 rounded-xl border-purple-200 text-[#6222cc] hover:bg-purple-50 gap-1.5 shadow-2xs cursor-pointer shrink-0"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset</span>
+            </Button>
+          )}
+
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Refresh trial plans"
+            title="Refresh list"
+            disabled={isListFetching}
+            onClick={onRefresh}
+            className="bg-white text-xs h-9 w-9 p-0 rounded-xl border-slate-200 text-slate-600 hover:text-[#6222cc] hover:border-purple-200 hover:bg-purple-50/50 shadow-2xs cursor-pointer shrink-0"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', isListFetching && 'animate-spin')} />
           </Button>
         </div>
 
         {/* Filter Dropdown Bar */}
         {showFilterBar && (
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 gap-3 text-xs">
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-3 text-xs">
             <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">Status</label>
+              <label htmlFor="trial-status-filter" className="text-[11px] font-semibold text-slate-600 block mb-1">Status</label>
               <select
+                id="trial-status-filter"
                 value={statusFilter}
                 onChange={(e) => onStatusFilterChange(e.target.value as any)}
-                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800"
+                className="w-full h-8.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800"
               >
                 <option value="All">All Statuses</option>
                 <option value="Active">Active</option>
@@ -313,26 +353,52 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
             </div>
 
             <div>
-              <label className="text-[11px] font-semibold text-slate-600 block mb-1">Product</label>
+              <label htmlFor="trial-product-filter" className="text-[11px] font-semibold text-slate-600 block mb-1">Product</label>
               <select
-                value={productFilter}
+                id="trial-product-filter"
+                value={productFilter === 'All' ? 'All' : String(productFilter)}
                 onChange={(e) => {
                   const val = e.target.value;
                   onProductFilterChange(val === 'All' ? 'All' : Number(val) || val);
                 }}
-                className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800"
+                className="w-full h-8.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800"
               >
                 <option value="All">All Products</option>
                 {productDropdownList.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <option key={p.id} value={String(p.id)}>
                     {p.name}
                   </option>
                 ))}
               </select>
             </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!hasActiveFilters}
+              onClick={onResetFilters}
+              className={cn(
+                'h-8.5 px-3 rounded-lg text-xs font-semibold gap-1.5 shrink-0 cursor-pointer',
+                hasActiveFilters
+                  ? 'border-purple-200 bg-white text-[#6222cc] hover:bg-purple-50'
+                  : 'border-slate-200 bg-slate-100 text-slate-400'
+              )}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Reset Filters</span>
+            </Button>
           </div>
         )}
       </div>
+
+      {isListError && trialList.length > 0 && (
+        <div role="alert" className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <span>Could not refresh trial plans. Showing the last loaded list.</span>
+          <button type="button" onClick={onRefresh} className="font-semibold underline cursor-pointer">
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Table Container */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
@@ -357,26 +423,74 @@ const TrialPlansDirectory = React.memo(function TrialPlansDirectory({
                     <span>Loading trial plans...</span>
                   </td>
                 </tr>
+              ) : isListError && trialList.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                    <AlertCircle className="h-8 w-8 mx-auto text-rose-400 mb-2" />
+                    <p className="font-semibold text-slate-700">Could not load trial plans</p>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Please try again or reset your active filters.
+                    </p>
+                    <div className="mt-3 flex items-center justify-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={onRefresh}
+                        className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                        <span>Retry</span>
+                      </Button>
+                      {hasActiveFilters && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={onResetFilters}
+                          className="text-xs text-[#6222cc] border-purple-200 hover:bg-purple-50 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                          <span>Reset Filters</span>
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
               ) : trialList.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
                     <AlertCircle className="h-8 w-8 mx-auto text-slate-300 mb-2" />
                     <p className="font-semibold text-slate-700">No trial plans found</p>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      {debouncedSearch || statusFilter !== 'All' || productFilter !== 'All'
+                      {hasActiveFilters
                         ? 'Try clearing your filters or search query.'
                         : 'Click "Create Trial Plan" to configure your first trial.'}
                     </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={onCreateNewClick}
-                      className="mt-3 text-xs text-[#6222cc] border-purple-200 hover:bg-purple-50 cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5 mr-1" />
-                      <span>Create Trial Plan</span>
-                    </Button>
+                    <div className="mt-3 flex items-center justify-center gap-2">
+                      {hasActiveFilters && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={onResetFilters}
+                          className="text-xs text-[#6222cc] border-purple-200 hover:bg-purple-50 cursor-pointer"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                          <span>Reset Filters</span>
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={onCreateNewClick}
+                        className="text-xs text-[#6222cc] border-purple-200 hover:bg-purple-50 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5 mr-1" />
+                        <span>Create Trial Plan</span>
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ) : (
@@ -598,6 +712,7 @@ export function TrialConfigurationScreen() {
   const paginatedResponse = activeQuery.data;
   const isListLoading = activeQuery.isLoading;
   const isListFetching = activeQuery.isFetching;
+  const isListError = activeQuery.isError;
 
   const refetchList = useCallback(() => {
     if (isSearching) {
@@ -665,6 +780,19 @@ export function TrialConfigurationScreen() {
     setProductFilter(val);
     setCurrentPage(1);
   }, []);
+
+  const handleResetFilters = useCallback(() => {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    setStatusFilter('All');
+    setProductFilter('All');
+    setCurrentPage(1);
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    refetchList();
+    refetchKpi();
+  }, [refetchList, refetchKpi]);
 
   const handlePageChange = useCallback((page: number) => {
     setCurrentPage(page);
@@ -929,6 +1057,7 @@ export function TrialConfigurationScreen() {
           isPanelOpen={isPanelOpen}
           isListLoading={isListLoading}
           isListFetching={isListFetching}
+          isListError={isListError}
           searchQuery={searchQuery}
           debouncedSearch={debouncedSearch}
           statusFilter={statusFilter}
@@ -940,6 +1069,8 @@ export function TrialConfigurationScreen() {
           onToggleFilterBar={handleToggleFilterBar}
           onStatusFilterChange={handleStatusFilterChange}
           onProductFilterChange={handleProductFilterChange}
+          onResetFilters={handleResetFilters}
+          onRefresh={handleRefresh}
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
           onSelectRow={handleSelectRow}
@@ -1074,7 +1205,7 @@ export function TrialConfigurationScreen() {
                 {/* SECTION 1: Basic Information */}
                 <div className="space-y-3 text-xs">
                   <h4 className="font-bold text-xs text-[#6222cc]">Basic Information</h4>
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Trial Plan Name *</label>
                       <Input
@@ -1114,7 +1245,7 @@ export function TrialConfigurationScreen() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Edition *</label>
                       <div className="relative">
@@ -1310,7 +1441,7 @@ export function TrialConfigurationScreen() {
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">User Limit</label>
                       <Input
@@ -1406,7 +1537,7 @@ export function TrialConfigurationScreen() {
                     </div>
                   </label>
 
-                  <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Max Exports Per Day</label>
                       <Input
@@ -1457,7 +1588,7 @@ export function TrialConfigurationScreen() {
                 </div>
 
                 <div className="space-y-3 p-4 bg-slate-50/70 border border-slate-200 rounded-xl">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Discount Percentage (%)</label>
                       <Input
@@ -1623,7 +1754,7 @@ export function TrialConfigurationScreen() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                     <div className="bg-white/90 p-2 rounded-lg border border-purple-100/60 shadow-2xs">
                       <span className="text-slate-400 block text-[10px]">Plan Name</span>
                       <span className="font-semibold text-slate-800 truncate block">

@@ -1,8 +1,8 @@
 'use client';
 
 import React from 'react';
-import { FeaturesModulesScreen } from '@/components/products/FeaturesModulesScreen';
+import { ModuleMasterScreen } from '@/components/products/ModuleMasterScreen';
 
 export default function ModuleMasterPage() {
-  return <FeaturesModulesScreen initialTab="details" />;
+  return <ModuleMasterScreen />;
 }

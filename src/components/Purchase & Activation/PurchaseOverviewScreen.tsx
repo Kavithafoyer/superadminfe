@@ -126,7 +126,7 @@ function PurchaseOverviewContent() {
             <Edit2 className="h-3.5 w-3.5" />
             <span>Edit Purchase</span>
           </Button>
-          <Button
+          <Button aria-label="Delete item"
             type="button"
             variant="outline"
             onClick={() => setIsDeleteDialogOpen(true)}

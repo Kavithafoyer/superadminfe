@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -24,6 +25,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
 import {
   useCreateAccountMutation,
@@ -193,7 +195,7 @@ export function CustomerCreateScreen({
       Currency: formData.currency,
       Payment_Terms: formData.paymentTerms,
       GST_Number: formData.taxId.trim(),
-      Status: formData.status,
+      Status: mode === 'create' ? 'Active' : (formData.status || 'Active'),
       Description: formData.notes.trim(),
     };
     try {
@@ -299,7 +301,7 @@ export function CustomerCreateScreen({
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Industry / Domain</label>
-              <select
+              <CustomerSelect
                 value={formData.industry}
                 onChange={(e) => setFormData({ ...formData, industry: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
@@ -310,12 +312,12 @@ export function CustomerCreateScreen({
                     {ind}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
             </div>
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Account Classification</label>
-              <select
+              <CustomerSelect
                 value={formData.accountType}
                 onChange={(e) => setFormData({ ...formData, accountType: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
@@ -326,7 +328,7 @@ export function CustomerCreateScreen({
                     {cls}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
             </div>
           </div>
         </div>
@@ -390,7 +392,7 @@ export function CustomerCreateScreen({
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Country</label>
-              <select
+              <CustomerSelect
                 value={formData.country}
                 onChange={(e) => setFormData({ ...formData, country: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
@@ -401,7 +403,7 @@ export function CustomerCreateScreen({
                     {c}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
             </div>
           </div>
         </div>
@@ -418,21 +420,25 @@ export function CustomerCreateScreen({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Assigned Account Owner</label>
-              <Input
-                value={
-                  mode === 'create'
-                    ? currentAccountOwner
-                    : formData.accountOwner || currentAccountOwner
-                }
-                readOnly
-                disabled
-                className="h-9 text-xs bg-slate-50 text-slate-700 cursor-not-allowed"
+              <SearchableSelect
+                value={formData.accountOwner || currentAccountOwner || ''}
+                options={(() => {
+                  const opts = accountOwners.map((o) => ({ value: o.label, label: o.label }));
+                  const currentVal = formData.accountOwner || currentAccountOwner;
+                  if (currentVal && !opts.some((o) => o.value === currentVal)) {
+                    opts.unshift({ value: currentVal, label: currentVal });
+                  }
+                  return opts;
+                })()}
+                onChange={(owner) => setFormData({ ...formData, accountOwner: owner })}
+                placeholder="Select Account Owner"
+                triggerClassName="flex items-center justify-between w-full h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg font-medium text-slate-800 outline-none focus:ring-1 focus:ring-[#5046e5]"
               />
             </div>
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Support SLA Tier</label>
-              <select
+              <CustomerSelect
                 value={formData.slaTier}
                 onChange={(e) => setFormData({ ...formData, slaTier: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
@@ -447,7 +453,7 @@ export function CustomerCreateScreen({
                     {policy.Policy_Name} ({policy.Priority} · {policy.Response_Time} {policy.Response_Unit} / {policy.Resolution_Time} {policy.Resolution_Unit})
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
             </div>
           </div>
         </div>
@@ -464,7 +470,7 @@ export function CustomerCreateScreen({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Billing Currency</label>
-              <select
+              <CustomerSelect
                 value={formData.currency}
                 onChange={(e) => setFormData({ ...formData, currency: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
@@ -475,12 +481,12 @@ export function CustomerCreateScreen({
                     {cur}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
             </div>
 
             <div className="space-y-1.5">
               <label className="font-semibold text-slate-700">Payment Terms</label>
-              <select
+              <CustomerSelect
                 value={formData.paymentTerms}
                 onChange={(e) => setFormData({ ...formData, paymentTerms: e.target.value })}
                 className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
@@ -491,7 +497,7 @@ export function CustomerCreateScreen({
                     {pt}
                   </option>
                 ))}
-              </select>
+              </CustomerSelect>
             </div>
 
             <div className="space-y-1.5">
@@ -557,20 +563,22 @@ export function CustomerCreateScreen({
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="font-semibold text-slate-700 block">Account Relationship Status</label>
-              <select
-                value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
-              >
-                {(lookups?.statuses ?? []).map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {mode === 'edit' && (
+              <div className="space-y-1.5">
+                <label className="font-semibold text-slate-700 block">Account Relationship Status</label>
+                <CustomerSelect
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#5046e5]"
+                >
+                  {(lookups?.statuses ?? []).map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </CustomerSelect>
+              </div>
+            )}
           </div>
         </div>
 

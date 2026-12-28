@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   IndianRupee,
@@ -373,7 +374,7 @@ export function PaymentTransactionsScreen() {
             <Layers className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Transactions</p>
+            <p data-customer-tip="Number of payment transactions" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Transactions</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {Number(kpiData?.total_transactions ?? 0).toLocaleString('en-IN')}
             </p>
@@ -385,7 +386,7 @@ export function PaymentTransactionsScreen() {
             <IndianRupee className="h-6 w-6 stroke-[2.5]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Received</p>
+            <p data-customer-tip="Amount received from customer payments" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Received</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {kpiData?.total_received_formatted || '₹0'}
             </p>
@@ -397,7 +398,7 @@ export function PaymentTransactionsScreen() {
             <RefreshCw className="h-5 w-5 stroke-[2.5]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Refunded</p>
+            <p data-customer-tip="Payments returned to customers" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Refunded</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {kpiData?.refunded_amount_formatted || '₹0'}
             </p>
@@ -409,7 +410,7 @@ export function PaymentTransactionsScreen() {
             <XCircle className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
+            <p data-customer-tip="Records marked as failed" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Failed</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {Number(kpiData?.failed_count ?? 0).toLocaleString('en-IN')}
             </p>
@@ -421,7 +422,7 @@ export function PaymentTransactionsScreen() {
             <TrendingUp className="h-6 w-6 stroke-[2]" />
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Net Revenue</p>
+            <p data-customer-tip="Revenue after refunds" tabIndex={0} className="text-xs font-semibold text-slate-500 dark:text-slate-400">Net Revenue</p>
             <p className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 mt-0.5">
               {kpiData?.net_revenue_formatted || '₹0'}
             </p>
@@ -470,7 +471,7 @@ export function PaymentTransactionsScreen() {
       <div className="flex flex-wrap items-end gap-3 text-xs">
         <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Product</span>
-          <select
+          <CustomerSelect
             value={productFilter}
             onChange={(e) => {
               setProductFilter(e.target.value);
@@ -484,12 +485,12 @@ export function PaymentTransactionsScreen() {
                 {p.Product_Name}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[120px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Transaction Type</span>
-          <select
+          <CustomerSelect
             value={typeFilter}
             onChange={(e) => {
               setTypeFilter(e.target.value);
@@ -503,12 +504,12 @@ export function PaymentTransactionsScreen() {
             <option value="Add-on">Add-on</option>
             <option value="Upgrade">Upgrade</option>
             <option value="Refund">Refund</option>
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[135px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Payment Method</span>
-          <select
+          <CustomerSelect
             value={methodFilter}
             onChange={(e) => {
               setMethodFilter(e.target.value);
@@ -522,12 +523,12 @@ export function PaymentTransactionsScreen() {
             <option value="Net Banking">Net Banking</option>
             <option value="UPI">UPI</option>
             <option value="Bank Transfer">Bank Transfer</option>
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[145px]">
           <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">Tenant / Customer</span>
-          <select
+          <CustomerSelect
             value={tenantFilter}
             onChange={(e) => {
               setTenantFilter(e.target.value);
@@ -541,7 +542,7 @@ export function PaymentTransactionsScreen() {
                 {c.Organization_Name || c.Contact_Name || c.Account_Id}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </div>
 
         <div className="flex flex-col gap-1 min-w-[135px]">
@@ -804,12 +805,12 @@ export function PaymentTransactionsScreen() {
                                 setEditing(null);
                                 setIsCreateOpen(false);
                               }}
-                              title="View Details"
+                              aria-label="View Details"
                               className="p-1 rounded-md text-slate-500 hover:text-[#6222cc] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                             >
                               <Eye className="h-4 w-4" />
                             </button>
-                            <button
+                            <button aria-label="More actions"
                               type="button"
                               onClick={(e) => {
                                 const rect = e.currentTarget.getBoundingClientRect();
@@ -920,7 +921,7 @@ export function PaymentTransactionsScreen() {
             <div className="flex items-center gap-4">
               <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
                 <span>Rows per page:</span>
-                <select
+                <CustomerSelect
                   value={rowsPerPage}
                   onChange={(e) => {
                     setRowsPerPage(e.target.value);
@@ -931,11 +932,11 @@ export function PaymentTransactionsScreen() {
                   <option value="10">10</option>
                   <option value="25">25</option>
                   <option value="50">50</option>
-                </select>
+                </CustomerSelect>
               </div>
 
               <div className="flex items-center gap-1">
-                <button
+                <button aria-label="First page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage(1)}
@@ -943,7 +944,7 @@ export function PaymentTransactionsScreen() {
                 >
                   <ChevronsLeft className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Previous page"
                   type="button"
                   disabled={currentPage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
@@ -966,7 +967,7 @@ export function PaymentTransactionsScreen() {
                     {pageNum}
                   </button>
                 ))}
-                <button
+                <button aria-label="Next page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
@@ -974,7 +975,7 @@ export function PaymentTransactionsScreen() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
-                <button
+                <button aria-label="Last page"
                   type="button"
                   disabled={currentPage >= totalPages}
                   onClick={() => setCurrentPage(totalPages)}

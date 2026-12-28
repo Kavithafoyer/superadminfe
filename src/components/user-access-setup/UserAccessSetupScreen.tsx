@@ -24,6 +24,7 @@ import {
   SetupRoleItem,
   UserAccessSetupTabSlug,
   UserOnboardingDefaults,
+  UserSetupRecord,
 } from "./types";
 import { usePlatformTenants } from "@/hooks/usePlatformTenants";
 import { platformConfigApi } from "@/service/api/platformConfigApi";
@@ -105,76 +106,182 @@ export function UserAccessSetupScreen({
 }) {
   const router = useRouter();
   const {
-    tenants: tenantList,
+    realTenants: tenantList,
+    tenantRecords,
     tenantMap,
     selectedTenant,
     setSelectedTenant,
     selectedTenantId,
+    selectedTenantDb,
   } = usePlatformTenants();
+
+  useEffect(() => {
+    if (selectedTenantId == null && tenantList.length > 0) {
+      setSelectedTenant(tenantList[0]);
+    }
+  }, [selectedTenantId, tenantList, setSelectedTenant]);
   const [users, setUsers] = useState<PlatformUserItem[]>([]);
   const [roles, setRoles] = useState<SetupRoleItem[]>([]);
   const [profiles, setProfiles] = useState<AccessProfileItem[]>([]);
   const [moduleNames, setModuleNames] = useState<string[]>([]);
+  const [featureNames, setFeatureNames] = useState<string[]>([]);
+  const [branchOptions, setBranchOptions] = useState<string[]>([]);
   const [onboarding, setOnboarding] = useState<UserOnboardingDefaults>(DEFAULT_ONBOARDING);
+  const [userSetups, setUserSetups] = useState<UserSetupRecord[]>([]);
   const [sysParamId, setSysParamId] = useState<number | undefined>(undefined);
   const [sysParamExtra, setSysParamExtra] = useState<Record<string, any>>({});
   const [defaultOrgId, setDefaultOrgId] = useState<number>(1);
+  const [organizationOptions, setOrganizationOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let active = true;
+    setDefaultOrgId(1);
+    setOrganizationOptions([]);
     (async () => {
       try {
-        const [usersRes, rolesRes, profilesRes, sysParamRes, orgRes] = await Promise.all([
-          platformConfigApi.getUsersList(selectedTenantId ?? undefined).catch(() => []),
-          platformConfigApi.getRolesMaster(selectedTenantId ?? undefined).catch(() => ({ data: [] })),
+        const [usersRes, rolesRes, profilesRes, sysParamRes, orgRes, orgListRes] = await Promise.all([
+          platformConfigApi.getUsersList(selectedTenantId ?? undefined, selectedTenantDb).catch(() => []),
+          platformConfigApi.getRolesMaster(selectedTenantId ?? undefined, selectedTenantDb).catch(() => ({ data: [] })),
           platformConfigApi.getAccessProfiles(selectedTenantId ?? undefined).catch(() => []),
           platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined).catch(() => null),
-          platformConfigApi.getOrganizationSetting(selectedTenantId ?? undefined).catch(() => null),
+          platformConfigApi.getOrganizationSetting(selectedTenantId ?? undefined, selectedTenantDb).catch(() => null),
+          platformConfigApi.getOrganizationsList(selectedTenantDb).catch(() => null),
         ]);
         if (!active) return;
-        const orgItem = Array.isArray(orgRes) ? orgRes[0] : (orgRes?.results?.[0] || orgRes?.data?.[0] || orgRes);
+        const pagedOrgs = Array.isArray(orgListRes)
+          ? orgListRes
+          : (orgListRes?.results || orgListRes?.data || []);
+        const fallbackOrgs = Array.isArray(orgRes) ? orgRes : (orgRes?.results || orgRes?.data || (orgRes ? [orgRes] : []));
+        const orgList = pagedOrgs.length > 0 ? pagedOrgs : fallbackOrgs;
+        const mappedOrgOptions = orgList
+          .filter((o: any) => o && o.id != null)
+          .map((o: any) => ({
+            id: Number(o.id),
+            name: String(o.Organization_Name || o.Short_Name || `Organization #${o.id}`),
+          }));
+        setOrganizationOptions(mappedOrgOptions);
+        const orgItem = orgList[0];
         if (orgItem?.id && Number.isFinite(Number(orgItem.id))) {
           setDefaultOrgId(Number(orgItem.id));
         }
+        const extractedBranches = Array.from(
+          new Set(
+            orgList
+              .flatMap((o: any) => [o?.Branch_Name, o?.City, o?.Organization_Name])
+              .map((v: any) => String(v || "").trim())
+              .filter(Boolean)
+          )
+        ) as string[];
+        setBranchOptions(extractedBranches);
 
-        // Load modules asynchronously so large payload never blocks Users/Roles/Profiles rendering
-        platformConfigApi
-          .getModuleMasters()
-          .then((modsRes) => {
-            if (!active) return;
-            const rawMods = Array.isArray(modsRes) ? modsRes : (modsRes?.results || modsRes?.data || []);
-            const uniqueMods = Array.from(
-              new Set(
-                rawMods
-                  .filter((m: any) => m && m.Is_Active !== false && m.Status !== "Inactive")
-                  .map((m: any) => String(m.Module_name || m.Module_Name || m.name || "").trim())
-                  .filter(Boolean)
-              )
-            ) as string[];
-            setModuleNames(uniqueMods);
-            setRoles((prev) =>
-              prev.map((r, idx) => {
-                if (r.modulePerms.length > 0) return r;
-                const isAdmin = r.name.toLowerCase().includes("admin");
-                const isManager = r.name.toLowerCase().includes("manager");
-                return {
-                  ...r,
-                  modulePerms: uniqueMods.map((modName, mIdx) => ({
+        // Resolve tenant's purchased Product_Id dynamically from PlatformTenantCRUD + planCRUD + ProductMasterCRUD
+        Promise.allSettled([
+          platformConfigApi.getProductMasters(),
+          platformConfigApi.getSubscriptionPlans(),
+        ]).then(async ([prodsSettled, plansSettled]) => {
+          if (!active) return;
+          const prodsRaw = prodsSettled.status === "fulfilled" ? prodsSettled.value : [];
+          const prods = Array.isArray(prodsRaw) ? prodsRaw : (prodsRaw?.results || prodsRaw?.data || []);
+          const plansRaw = plansSettled.status === "fulfilled" ? plansSettled.value : [];
+          const plans = Array.isArray(plansRaw) ? plansRaw : (plansRaw?.results || plansRaw?.data || []);
+
+          const tenantRec = tenantRecords.find(
+            (t: any) =>
+              (selectedTenantId != null && Number(t?.id) === Number(selectedTenantId)) ||
+              String(t?.Tenant_Name || "").trim().toLowerCase() === String(selectedTenant || "").trim().toLowerCase()
+          );
+
+          let resolvedProductId: number | string | undefined = tenantRec?.Product_Id ?? tenantRec?.product_id;
+          if (!resolvedProductId && tenantRec?.Plan_Name) {
+            const matchedPlan = plans.find(
+              (pl: any) => String(pl?.Plan_Name || pl?.plan_name || "").trim().toLowerCase() === String(tenantRec.Plan_Name).trim().toLowerCase()
+            );
+            if (matchedPlan?.Product_Id) {
+              resolvedProductId = typeof matchedPlan.Product_Id === "object" ? matchedPlan.Product_Id.id : matchedPlan.Product_Id;
+            }
+          }
+          if (!resolvedProductId && tenantRec?.Industry_Edition) {
+            const tokens = String(tenantRec.Industry_Edition).toLowerCase().split(/\s+/).filter(Boolean);
+            let bestScore = 0;
+            for (const pr of prods) {
+              const hay = `${pr?.Product_Name || ""} ${pr?.Category || ""} ${pr?.Product_Code || ""}`.toLowerCase();
+              const score = tokens.reduce((acc, tok) => (hay.includes(tok) ? acc + 1 : acc), 0);
+              if (score > bestScore) {
+                bestScore = score;
+                resolvedProductId = pr?.id;
+              }
+            }
+          }
+
+          const [modsSettled, featsSettled] = await Promise.allSettled([
+            platformConfigApi.getModuleMasters(resolvedProductId ? { Product_Id: resolvedProductId } : undefined),
+            platformConfigApi.getProductFeatures(resolvedProductId ? { Product_Id: resolvedProductId } : undefined),
+          ]);
+          if (!active) return;
+
+          const modsRes = modsSettled.status === "fulfilled" ? modsSettled.value : [];
+          const rawMods = Array.isArray(modsRes) ? modsRes : (modsRes?.results || modsRes?.data || []);
+          const uniqueMods = Array.from(
+            new Set(
+              rawMods
+                .filter((m: any) => m && m.Is_Active !== false && m.Status !== "Inactive")
+                .map((m: any) => String(m.Module_name || m.Module_Name || m.name || "").trim())
+                .filter(Boolean)
+            )
+          ) as string[];
+          setModuleNames(uniqueMods);
+
+          const featsRes = featsSettled.status === "fulfilled" ? featsSettled.value : [];
+          const rawFeats = Array.isArray(featsRes) ? featsRes : (featsRes?.results || featsRes?.data || []);
+          const uniqueFeats = Array.from(
+            new Set(
+              rawFeats
+                .filter((f: any) => f && f.Is_Active !== false && f.Status !== "Inactive" && f.Status !== "Disabled")
+                .map((f: any) => String(f.Feature_Name || f.name || "").trim())
+                .filter(Boolean)
+            )
+          ) as string[];
+          setFeatureNames(uniqueFeats);
+
+          setRoles((prev) =>
+            prev.map((r, idx) => {
+              const isAdmin = r.name.toLowerCase().includes("admin");
+              const isManager = r.name.toLowerCase().includes("manager");
+              const savedList = Array.isArray(r.savedModulePerms) ? r.savedModulePerms : [];
+              const hasSaved = savedList.length > 0;
+              const savedMap = new Map(
+                savedList.map((m) => [String(m.name).toLowerCase(), String(m.accessLevel || "Full Access")])
+              );
+              const existingMap = new Map(
+                (r.modulePerms || []).map((m) => [m.module.toLowerCase(), m])
+              );
+              const hasExisting = existingMap.size > 0;
+              return {
+                ...r,
+                modulePerms: uniqueMods.map((modName, mIdx) => {
+                  const prevMod = existingMap.get(modName.toLowerCase());
+                  if (prevMod) {
+                    return { ...prevMod, id: `rmp-${idx}-${mIdx}`, module: modName };
+                  }
+                  const savedLevel = savedMap.get(modName.toLowerCase());
+                  return {
                     id: `rmp-${idx}-${mIdx}`,
                     module: modName,
-                    accessLevel: isAdmin ? "Full Access" : isManager ? "Manage" : "View",
-                    enabled: true,
-                  })),
-                };
-              })
-            );
-          })
-          .catch(() => null);
+                    accessLevel:
+                      (savedLevel as any) ||
+                      (isAdmin ? "Full Access" : isManager ? "Manage" : "View"),
+                    enabled: hasSaved ? Boolean(savedLevel) : hasExisting ? false : true,
+                  };
+                }),
+              };
+            })
+          );
+        }).catch(() => null);
 
         const rawUsers = Array.isArray(usersRes) ? usersRes : (usersRes?.results || usersRes?.data || []);
         const filteredRawUsers =
-          selectedTenantId != null
+          selectedTenantId != null && !selectedTenantDb
             ? rawUsers.filter((u: any) => {
                 const uTenantId = u.Tenant_Id ?? u.tenant_id ?? null;
                 const uOrgName = String(u.Organization_Name || u.tenant_name || "").trim().toLowerCase();
@@ -184,10 +291,22 @@ export function UserAccessSetupScreen({
                 );
               })
             : rawUsers;
-        const mappedUsers: PlatformUserItem[] = filteredRawUsers.map((u: any, idx: number) => {
+        const sortedRawUsers = [...filteredRawUsers].sort(
+          (a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0)
+        );
+        const sysCfg =
+          sysParamRes && typeof sysParamRes === "object" && sysParamRes.Config_JSON && typeof sysParamRes.Config_JSON === "object"
+            ? sysParamRes.Config_JSON
+            : {};
+        const profileAssignments: Record<string, string> =
+          sysCfg.user_profile_assignments && typeof sysCfg.user_profile_assignments === "object"
+            ? sysCfg.user_profile_assignments
+            : {};
+
+        const mappedUsers: PlatformUserItem[] = sortedRawUsers.map((u: any, idx: number) => {
           const fullName =
             u.Full_Name ||
-            [u.First_Name, u.Last_Name].filter(Boolean).join(" ") ||
+            [u.First_Name || u.first_name, u.Last_Name || u.last_name].filter(Boolean).join(" ") ||
             u.username ||
             u.email ||
             `User ${idx + 1}`;
@@ -196,19 +315,38 @@ export function UserAccessSetupScreen({
             .slice(0, 2)
             .map((p: string) => p[0]?.toUpperCase() || "")
             .join("") || "U";
+          const uname = String(u.username || "");
           return {
             id: String(u.id ?? idx),
+            username: uname,
             initials,
             name: fullName,
             email: u.email || u.Email || "",
-            mobile: u.Mobile_Number || u.mobile || "-",
-            role: u.Role_Name || u.role_name || (u.is_superuser ? "Super Admin" : "User"),
-            accessProfile: u.Access_Profile || "Standard Platform Access",
-            tenant: u.Organization_Name || u.tenant_name || selectedTenant || "Pegatto",
+            mobile: u.Mobile_Number || u.PhoneNo || u.mobile || "-",
+            role: u.Designation || u.designation || u.Role_Name || u.Roll_Name || u.role_name || u.UserType || "User",
+            accessProfile: u.Access_Profile || (uname ? profileAssignments[uname] : "") || "",
+            branch: u.Branch || u.Branch_Name || u.City || "",
+            tenant: u.Organization_Name || u.tenant_name || selectedTenant || "",
             status: u.is_active === false || u.Is_Active === false ? "Inactive" : "Active",
             lastLogin: u.last_login ? new Date(u.last_login).toLocaleString("en-IN") : "Never",
             modules: Array.isArray(u.modules) ? u.modules : [],
-            forcePasswordChange: Boolean(u.force_password_change),
+            forcePasswordChange: Boolean(u.Password_Status ?? u.force_password_change),
+            firstName: u.first_name || u.First_Name || "",
+            lastName: u.last_name || u.Last_Name || "",
+            designation: u.Designation || "",
+            organizationId: u.Organization_Id != null ? Number(u.Organization_Id) : undefined,
+            buildingNo: u.BuildingHuseNo != null ? Number(u.BuildingHuseNo) : 0,
+            street: u.Street || "",
+            area: u.Area || "",
+            city: u.City || "",
+            state: u.State || "",
+            country: u.Country || "",
+            userType: u.UserType || "User",
+            url: u.Url || "",
+            rollName: u.Roll_Name || "",
+            reportingTo: u.Edu_Reporting_to != null ? Number(u.Edu_Reporting_to) : 0,
+            reporterName: u.Edu_Reporter_Name || "",
+            dailySummaryEmail: u.Daily_Summary_Email !== undefined ? Boolean(u.Daily_Summary_Email) : true,
           };
         });
         setUsers(mappedUsers);
@@ -216,36 +354,80 @@ export function UserAccessSetupScreen({
         const uniqueMods = moduleNames;
 
         const rawRoles = Array.isArray(rolesRes) ? rolesRes : (rolesRes?.data || rolesRes?.results || []);
-        const mappedRoles: SetupRoleItem[] = rawRoles.map((r: any, idx: number) => {
-          const rName = r.Role_Name || r.name || `Role ${idx + 1}`;
+        const sortedRawRoles = [...rawRoles].sort(
+          (a: any, b: any) => Number(b?.id ?? b?.Role_Id ?? 0) - Number(a?.id ?? a?.Role_Id ?? 0)
+        );
+        const mappedRoles: SetupRoleItem[] = sortedRawRoles.map((r: any, idx: number) => {
+          const rName = r.Role_Name || r.Rolename || r.name || `Role ${idx + 1}`;
           const isAdmin = String(rName).toLowerCase().includes("admin");
           const isManager = String(rName).toLowerCase().includes("manager");
+          const savedMods = Array.isArray(r.ModulePermissionNames) ? r.ModulePermissionNames : [];
+          const savedForms = Array.isArray(r.FormPermissionNames) ? r.FormPermissionNames : [];
+          const savedPerms: string[] = Array.isArray(r.PermissionNames)
+            ? r.PermissionNames.map((p: any) => String(p).toLowerCase())
+            : [];
+          const hasSavedMods = savedMods.length > 0;
+          const hasSavedPerms = savedPerms.length > 0;
+          const savedModMap = new Map<string, string>(
+            savedMods.map((m: any) => [String(m?.name || m).toLowerCase(), String(m?.accessLevel || "Full Access")])
+          );
+          const featurePermsMap: Record<string, { enabled: boolean; level: string }> = {};
+          if (savedForms.length > 0) {
+            for (const sf of savedForms) {
+              const fName = String(sf?.name || sf || "").trim();
+              if (fName) {
+                featurePermsMap[fName] = {
+                  enabled: true,
+                  level: String(sf?.accessLevel || "Full Access"),
+                };
+              }
+            }
+          }
           return {
             id: String(r.id ?? r.Role_Id ?? idx),
             name: rName,
-            description: r.Role_Description || "",
+            description: r.Role_Description || r.Description || "",
             usersCount: mappedUsers.filter(
               (u) => u.role.toLowerCase() === String(rName).toLowerCase()
             ).length,
             status: r.Is_Active === false ? "Inactive" : "Active",
-            modulePerms: uniqueMods.map((modName, mIdx) => ({
-              id: `rmp-${idx}-${mIdx}`,
-              module: modName,
-              accessLevel: isAdmin ? "Full Access" : isManager ? "Manage" : "View",
-              enabled: true,
+            permissionIds: Array.isArray(r.Permission) ? r.Permission.map(Number) : [],
+            formPermissionIds: Array.isArray(r.FormPermissions) ? r.FormPermissions.map(Number) : [],
+            savedModulePerms: savedMods.map((m: any) => ({
+              name: String(m?.name || m),
+              accessLevel: String(m?.accessLevel || "Full Access"),
             })),
+            ...(Object.keys(featurePermsMap).length > 0 ? { featurePerms: featurePermsMap } : {}),
+            modulePerms: uniqueMods.map((modName, mIdx) => {
+              const matchedLevel = savedModMap.get(modName.toLowerCase());
+              return {
+                id: `rmp-${idx}-${mIdx}`,
+                module: modName,
+                accessLevel: (matchedLevel as any) || (isAdmin ? "Full Access" : isManager ? "Manage" : "View"),
+                enabled: hasSavedMods ? Boolean(matchedLevel) : true,
+              };
+            }),
             actionRows: [
               {
                 id: `act-${idx}-1`,
                 label: "Module Actions",
-                actions: {
-                  create: isAdmin || isManager,
-                  view: true,
-                  edit: isAdmin || isManager,
-                  delete: isAdmin,
-                  approve: isAdmin,
-                  export: isAdmin || isManager,
-                },
+                actions: hasSavedPerms
+                  ? {
+                      create: savedPerms.includes("create"),
+                      view: savedPerms.includes("view"),
+                      edit: savedPerms.includes("edit"),
+                      delete: savedPerms.includes("delete"),
+                      approve: savedPerms.includes("approve"),
+                      export: savedPerms.includes("export"),
+                    }
+                  : {
+                      create: isAdmin || isManager,
+                      view: true,
+                      edit: isAdmin || isManager,
+                      delete: isAdmin,
+                      approve: isAdmin,
+                      export: isAdmin || isManager,
+                    },
               },
             ],
           };
@@ -253,10 +435,29 @@ export function UserAccessSetupScreen({
         setRoles(mappedRoles);
 
         const rawProfiles = Array.isArray(profilesRes) ? profilesRes : (profilesRes?.results || profilesRes?.data || []);
-        const mappedProfiles: AccessProfileItem[] = rawProfiles.map((p: any, idx: number) => {
+        const sortedRawProfiles = [...rawProfiles].sort(
+          (a: any, b: any) => Number(b?.id ?? 0) - Number(a?.id ?? 0)
+        );
+        const mappedProfiles: AccessProfileItem[] = sortedRawProfiles.map((p: any, idx: number) => {
           const pName = p.Profile_Name || p.name || `Profile ${idx + 1}`;
+          const dataAccessObj = p.Data_Access && typeof p.Data_Access === "object" ? p.Data_Access : {};
+          const otherObj = p.Other_Settings && typeof p.Other_Settings === "object" ? p.Other_Settings : {};
+          const dataAccessLevels = {
+            ownRecords: dataAccessObj.ownRecords !== false,
+            assignedRecords: Boolean(dataAccessObj.assignedRecords ?? true),
+            branchRecords: Boolean(dataAccessObj.branchRecords ?? false),
+            orgWideRecords: Boolean(dataAccessObj.orgWideRecords ?? false),
+          };
+          const otherSettings = {
+            exportAllowed: Boolean(otherObj.exportAllowed ?? true),
+            importAllowed: Boolean(otherObj.importAllowed ?? false),
+            printAllowed: Boolean(otherObj.printAllowed ?? true),
+            downloadAllowed: Boolean(otherObj.downloadAllowed ?? true),
+          };
           const modRows =
-            Array.isArray(p.Module_Rows) && p.Module_Rows.length > 0
+            Array.isArray(p.Module_Feature_Access) && p.Module_Feature_Access.length > 0
+              ? p.Module_Feature_Access
+              : Array.isArray(p.Module_Rows) && p.Module_Rows.length > 0
               ? p.Module_Rows
               : uniqueMods.slice(0, 8).map((modName, mIdx) => ({
                   id: `pmr-${idx}-${mIdx}`,
@@ -282,12 +483,21 @@ export function UserAccessSetupScreen({
               mappedUsers.filter(
                 (u) => u.accessProfile.toLowerCase() === String(pName).toLowerCase()
               ).length,
-            modulesCount: modRows.filter((m: any) => m.selected).length,
-            featuresCount: Number(p.Features_Count ?? modRows.length),
-            dataAccessCount: Number(p.Data_Access_Count ?? 1),
+            modulesCount: modRows.filter((m: any) => m.selected !== false).length,
+            featuresCount: Number(p.Features_Count ?? 0),
+            dataAccessCount: Object.values(dataAccessLevels).filter(Boolean).length,
+            roleName: String(dataAccessObj.roleName || mappedRoles[0]?.name || ""),
             moduleRows: modRows,
-            dataAccessScope: p.Data_Access_Scope || p.Data_Restriction || "Organization Only",
-            recordVisibility: p.Record_Visibility || "All Tenant Records",
+            dataAccessScope: dataAccessObj.dataAccessScope || p.Data_Access_Scope || p.Data_Restriction || "Branch Level",
+            recordVisibility: dataAccessObj.recordVisibility || p.Record_Visibility || "Branch Records",
+            dataAccessLevels,
+            otherSettings,
+            customDataRules: Array.isArray(dataAccessObj.customDataRules)
+              ? dataAccessObj.customDataRules
+              : [],
+            customOtherSettings: Array.isArray(otherObj.customOtherSettings)
+              ? otherObj.customOtherSettings
+              : [],
           };
         });
         setProfiles(mappedProfiles);
@@ -308,6 +518,23 @@ export function UserAccessSetupScreen({
               defaultLandingModule: uniqueMods[0] || DEFAULT_ONBOARDING.defaultLandingModule,
             });
           }
+          if (Array.isArray(cfg.user_setups)) {
+            setUserSetups(cfg.user_setups);
+          } else if (cfg.user_onboarding_defaults && typeof cfg.user_onboarding_defaults === "object") {
+            const d = cfg.user_onboarding_defaults;
+            setUserSetups([
+              {
+                id: "setup-1",
+                setupName: `${d.defaultRole || "Default"} — ${d.defaultAccessProfile || "Profile"}`,
+                ...DEFAULT_ONBOARDING,
+                ...d,
+                status: cfg.user_onboarding_is_draft ? "Draft" : "Active",
+                updatedAt: new Date().toLocaleDateString("en-IN"),
+              },
+            ]);
+          } else {
+            setUserSetups([]);
+          }
         }
       } catch (err) {
         console.error("Failed to load User Access & Setup data:", err);
@@ -320,22 +547,49 @@ export function UserAccessSetupScreen({
     };
   }, [selectedTenantId, selectedTenant]);
 
-  const handleSaveOnboarding = async (asDraft = false) => {
+  const handleAssignUserProfile = async (username: string, profileName: string) => {
+    const nextAssignments = {
+      ...(sysParamExtra.user_profile_assignments && typeof sysParamExtra.user_profile_assignments === "object"
+        ? sysParamExtra.user_profile_assignments
+        : {}),
+      [username]: profileName,
+    };
+    const saved = await platformConfigApi.saveSystemParameterSetting({
+      ...(sysParamId ? { id: sysParamId } : {}),
+      ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
+      Config_JSON: {
+        ...sysParamExtra,
+        user_profile_assignments: nextAssignments,
+      },
+    });
+    if (saved?.id) setSysParamId(saved.id);
+    setSysParamExtra((prev) => ({ ...prev, user_profile_assignments: nextAssignments }));
+  };
+
+  const handleSaveOnboarding = async (
+    asDraft = false,
+    nextSetups?: UserSetupRecord[],
+    nextDefaults?: UserOnboardingDefaults
+  ) => {
+    const setupsToSave = nextSetups ?? userSetups;
+    const defaultsToSave = nextDefaults ?? onboarding;
     try {
       const saved = await platformConfigApi.saveSystemParameterSetting({
         ...(sysParamId ? { id: sysParamId } : {}),
         ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
         Config_JSON: {
           ...sysParamExtra,
-          user_onboarding_defaults: onboarding,
+          user_onboarding_defaults: defaultsToSave,
           user_onboarding_is_draft: asDraft,
+          user_setups: setupsToSave,
         },
       });
       if (saved?.id) setSysParamId(saved.id);
       setSysParamExtra((prev) => ({
         ...prev,
-        user_onboarding_defaults: onboarding,
+        user_onboarding_defaults: defaultsToSave,
         user_onboarding_is_draft: asDraft,
+        user_setups: setupsToSave,
       }));
       return true;
     } catch {
@@ -513,14 +767,22 @@ export function UserAccessSetupScreen({
             setUsers={setUsers}
             rolesCount={roles.length}
             profilesCount={profiles.length}
+            roles={roles}
+            profiles={profiles}
             roleOptions={roles.map((r) => r.name)}
             profileOptions={profiles.map((p) => p.name)}
+            branchOptions={branchOptions}
+            onboardingDefaults={onboarding}
+            onGoRoles={() => navigateTab("roles-access")}
             tenantOptions={tenantList}
             tenantMap={tenantMap}
             selectedTenant={selectedTenant}
             selectedTenantId={selectedTenantId}
+            selectedTenantDb={selectedTenantDb}
             defaultOrgId={defaultOrgId}
+            organizationOptions={organizationOptions}
             moduleOptions={moduleNames}
+            onAssignUserProfile={handleAssignUserProfile}
           />
         )}
 
@@ -529,6 +791,10 @@ export function UserAccessSetupScreen({
             roles={roles}
             setRoles={setRoles}
             selectedTenantId={selectedTenantId}
+            selectedTenantDb={selectedTenantDb}
+            defaultCreatedById={users.find((u) => /^\d+$/.test(String(u.id)))?.id}
+            moduleOptions={moduleNames}
+            featureOptions={featureNames}
             onBack={() => navigateTab("users")}
           />
         )}
@@ -537,7 +803,10 @@ export function UserAccessSetupScreen({
           <AccessProfilesTab
             profiles={profiles}
             setProfiles={setProfiles}
+            roles={roles}
             selectedTenantId={selectedTenantId}
+            moduleOptions={moduleNames}
+            featureOptions={featureNames}
             onBack={() => navigateTab("roles-access")}
           />
         )}
@@ -548,8 +817,11 @@ export function UserAccessSetupScreen({
             setUsers={setUsers}
             onboarding={onboarding}
             setOnboarding={setOnboarding}
+            userSetups={userSetups}
+            setUserSetups={setUserSetups}
             roleOptions={roles.map((r) => r.name)}
             profileOptions={profiles.map((p) => p.name)}
+            branchOptions={branchOptions}
             moduleOptions={moduleNames}
             onSaveOnboarding={handleSaveOnboarding}
             onBack={() => navigateTab("access-profiles")}

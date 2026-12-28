@@ -1,5 +1,6 @@
 'use client';
 
+import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState } from 'react';
 import { skipToken } from '@reduxjs/toolkit/query';
 import { X, CreditCard, Loader2 } from 'lucide-react';
@@ -170,7 +171,7 @@ export function CreatePaymentTransactionModal({
             <p className="text-[11px] text-slate-500">{editRow?.Transaction_Id || 'Record a new payment transaction'}</p>
           </div>
         </div>
-        <button
+        <button aria-label="Close"
           type="button"
           onClick={onClose}
           className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-md cursor-pointer"
@@ -182,7 +183,7 @@ export function CreatePaymentTransactionModal({
       <form onSubmit={handleSubmit} className="p-5 space-y-3.5">
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           Customer / Tenant
-          <select
+          <CustomerSelect
             required
             disabled={Boolean(editRow)}
             value={customerId}
@@ -200,11 +201,11 @@ export function CreatePaymentTransactionModal({
                 {account.Account_Id && (account.Organization_Name || account.Contact_Name) ? ` (${account.Account_Id})` : ''}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </label>
         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
           Invoice
-          <select
+          <CustomerSelect
             required
             value={invoiceId}
             disabled={Boolean(editRow) || !customerId || invoices.isFetching}
@@ -219,7 +220,7 @@ export function CreatePaymentTransactionModal({
                   .filter(Boolean).join(' / ')}
               </option>
             ))}
-          </select>
+          </CustomerSelect>
         </label>
         {!editRow && (failedQuery ? (
           <div role="alert" className="flex items-center gap-2 text-xs text-rose-600">
@@ -268,7 +269,7 @@ export function CreatePaymentTransactionModal({
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Transaction Type
             </label>
-            <select
+            <CustomerSelect
               disabled={Boolean(editRow)}
               value={transactionType}
               onChange={(e) => setTransactionType(e.target.value)}
@@ -279,13 +280,13 @@ export function CreatePaymentTransactionModal({
               <option value="Renewal">Renewal</option>
               <option value="Add-on">Add-on</option>
               <option value="Upgrade">Upgrade</option>
-            </select>
+            </CustomerSelect>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Payment Method
             </label>
-            <select
+            <CustomerSelect
               disabled={Boolean(editRow)}
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value)}
@@ -297,7 +298,7 @@ export function CreatePaymentTransactionModal({
               <option value="Net Banking">Net Banking</option>
               <option value="UPI">UPI</option>
               <option value="Bank Transfer">Bank Transfer</option>
-            </select>
+            </CustomerSelect>
           </div>
         </div>
 
@@ -306,7 +307,7 @@ export function CreatePaymentTransactionModal({
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Status
             </label>
-            <select
+            <CustomerSelect
               disabled={Boolean(editRow)}
               value={status}
               onChange={(e) => setStatus(e.target.value as any)}
@@ -316,7 +317,7 @@ export function CreatePaymentTransactionModal({
               <option value="Success">Success</option>
               <option value="Pending">Pending</option>
               <option value="Failed">Failed</option>
-            </select>
+            </CustomerSelect>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

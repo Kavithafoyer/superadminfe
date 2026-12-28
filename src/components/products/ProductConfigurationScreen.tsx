@@ -2314,7 +2314,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                   <Button
                     type="button"
                     variant="outline"
@@ -2449,7 +2449,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center pt-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                       Primary Color
@@ -2629,7 +2629,7 @@ function ConfigurationEditor({ activeTab, setActiveTab, product, products, setPr
                 </div>
 
                 {/* 3 Layout selectors */}
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <div
                     onClick={() => setBrandingForm({ ...brandingForm, layoutStyle: 'modern' })}
                     className={cn(

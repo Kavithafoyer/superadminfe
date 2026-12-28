@@ -1532,7 +1532,7 @@ export function FreePaidPlansScreen() {
             <form onSubmit={(e) => handleSavePlan(e)} className="space-y-4 text-xs">
               {formSubTab === 'basic' && (
                 <div className="space-y-3.5">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         Plan Name <span className="text-red-500">*</span>
@@ -1557,7 +1557,7 @@ export function FreePaidPlansScreen() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Product Line</label>
                       <div className="relative">
@@ -1623,7 +1623,7 @@ export function FreePaidPlansScreen() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Icon Emblem</label>
                       <div className="relative">
@@ -1668,7 +1668,7 @@ export function FreePaidPlansScreen() {
 
               {formSubTab === 'pricing' && (
                 <div className="space-y-3.5">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">
                         Monthly Price <span className="text-red-500">*</span>
@@ -1710,7 +1710,7 @@ export function FreePaidPlansScreen() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Currency</label>
                       <select
@@ -1775,7 +1775,7 @@ export function FreePaidPlansScreen() {
 
               {formSubTab === 'features' && (
                 <div className="space-y-3.5">
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-semibold text-slate-700">Max Users Quota</label>
                       <Input
@@ -1814,7 +1814,7 @@ export function FreePaidPlansScreen() {
 
                   <div className="space-y-2 pt-1">
                     <label className="font-semibold text-slate-700 block">Feature Entitlements Included</label>
-                    <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50/70 rounded-xl border border-slate-200 max-h-40 overflow-y-auto">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50/70 rounded-xl border border-slate-200 max-h-40 overflow-y-auto">
                       {featureCatalogChoices.map((feat) => {
                         const isChecked = formData.featuresIncluded?.some(
                           (f) => f.toLowerCase() === feat.toLowerCase()
