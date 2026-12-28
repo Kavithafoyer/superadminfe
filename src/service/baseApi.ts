@@ -72,6 +72,7 @@ export const baseApi = createApi({
     "Profile",
     "Settings",
     "AccessGroups",
+    "Roles",
     "Items",
     "SuperAdmin",
     "Plans",
