@@ -52,6 +52,7 @@ import {
   useGetTicketCustomerAccountsQuery,
   useGetTicketManagementByIdQuery,
   useGetTicketManagementCreatedByListQuery,
+  useGetTicketManagementDashboardQuery,
   useGetTicketModulesDropdownQuery,
   useGetTicketOrganizationsQuery,
   useGetTicketPartnersQuery,
@@ -75,7 +76,13 @@ type AssignmentTab =
   | 'Assignment Rules'
   | 'Escalation Rules'
   | 'Assignment Workflows';
-type TicketScope = 'all' | 'assigned' | 'created';
+type TicketScope =
+  | 'all'
+  | 'unassigned'
+  | 'awaiting_allocation'
+  | 'assigned'
+  | 'allocated'
+  | 'escalated';
 
 const PAGE_SIZE = 10;
 const TICKET_TYPE_FILTERS = ['Customer', 'Partner', 'Internal'] as const;
@@ -101,6 +108,7 @@ export function TicketAssignmentEscalationScreen() {
   const [statusInput, setStatusInput] = useState('All');
   const [teamInput, setTeamInput] = useState('All');
   const [levelInput, setLevelInput] = useState('All');
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
 
   const [appliedFilters, setAppliedFilters] = useState({
     productId: 'All',
@@ -176,22 +184,23 @@ export function TicketAssignmentEscalationScreen() {
     return map;
   }, [supportTeams, usersList]);
 
-  const distinctTeamNames = useMemo(() => {
-    const set = new Set<string>();
-    supportTeams.forEach((t) => {
-      if (t.Team_Name && !t.Is_Deleted) set.add(t.Team_Name);
+  const eligibleSupportGroups = useMemo(() => {
+    return supportTeams.filter((t) => {
+      if (t.Is_Deleted || !t.is_active) return false;
+      if (productIdInput !== 'All') {
+        const pid = resolveFkId(t.Product_Id);
+        if (pid && String(pid) !== productIdInput) return false;
+      }
+      return true;
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [supportTeams]);
+  }, [supportTeams, productIdInput]);
 
   // Query mode routing
-  const isCreatedScope = ticketScope === 'created';
   const isAssignedScope = ticketScope === 'assigned';
-  const scopeTabParam = isCreatedScope
-    ? 'my_tickets'
-    : isAssignedScope
+  const scopeTabParam =
+    ticketScope === 'assigned'
       ? 'my_assignments'
-      : 'all';
+      : ticketScope;
 
   const effectiveTypeFilter =
     appliedFilters.typeName !== 'All' ? appliedFilters.typeName : undefined;
@@ -227,10 +236,17 @@ export function TicketAssignmentEscalationScreen() {
       ? {
           tab: scopeTabParam,
           ...(effectiveTypeFilter ? { Type_Name: effectiveTypeFilter } : {}),
-          ...(isCreatedScope && currentUserId ? { Created_By: currentUserId } : {}),
           ...(isAssignedScope && currentUserId ? { Assigned_To: currentUserId } : {}),
           page: currentPage,
           page_size: PAGE_SIZE,
+        }
+      : skipToken
+  );
+
+  const dashboardQuery = useGetTicketManagementDashboardQuery(
+    identityReady
+      ? {
+          ...(effectiveTypeFilter ? { Type_Name: effectiveTypeFilter } : {}),
         }
       : skipToken
   );
@@ -253,7 +269,6 @@ export function TicketAssignmentEscalationScreen() {
       ? {
           tab: scopeTabParam,
           ...(effectiveTypeFilter ? { Type_Name: effectiveTypeFilter } : {}),
-          ...(isCreatedScope && currentUserId ? { Created_By: currentUserId } : {}),
           search: debouncedSearch,
           page: currentPage,
           page_size: PAGE_SIZE,
@@ -274,7 +289,9 @@ export function TicketAssignmentEscalationScreen() {
       ? { Assigned_To: Number(appliedFilters.assigneeId) }
       : {}),
     ...(appliedFilters.status !== 'All' ? { Ticket_Status: appliedFilters.status } : {}),
-    ...(appliedFilters.team !== 'All' ? { Team: appliedFilters.team } : {}),
+    ...(appliedFilters.team !== 'All'
+      ? { SupportTeam_Id: Number(appliedFilters.team) }
+      : {}),
     ...(appliedFilters.level !== 'All' ? { Ticket_Level: appliedFilters.level } : {}),
   };
 
@@ -293,7 +310,6 @@ export function TicketAssignmentEscalationScreen() {
     identityReady && queryMode === 'filter_created'
       ? {
           tab: scopeTabParam,
-          ...(isCreatedScope && currentUserId ? { Created_By: currentUserId } : {}),
           ...structuredFilterFields,
           page: currentPage,
         }
@@ -420,6 +436,7 @@ export function TicketAssignmentEscalationScreen() {
 
   const handleMutationSuccess = () => {
     activeQuery.refetch();
+    dashboardQuery.refetch();
     if (viewingTicketSummary) {
       singleTicketQuery.refetch();
     }
@@ -484,12 +501,15 @@ export function TicketAssignmentEscalationScreen() {
             className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium text-xs sm:text-sm px-3 h-9 rounded-lg flex items-center gap-1.5 cursor-pointer"
           >
             <ShieldCheck className="h-4 w-4 text-[#6222cc]" />
-            <span>Team Configuration</span>
+            <span>Support Group Configuration</span>
           </Button>
           <Button
             type="button"
             variant="outline"
-            onClick={() => activeQuery.refetch()}
+            onClick={() => {
+              activeQuery.refetch();
+              dashboardQuery.refetch();
+            }}
             disabled={isTableLoading}
             className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium text-xs sm:text-sm px-3 h-9 rounded-lg flex items-center gap-1.5 cursor-pointer"
           >
@@ -498,6 +518,56 @@ export function TicketAssignmentEscalationScreen() {
           </Button>
         </div>
       </div>
+
+      {/* Compact Dashboard Cards (Backend-driven across all authorized records) */}
+      {activeTab === 'Ticket Assignment' && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 px-4 py-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Total Tickets</div>
+              <div className="text-xl font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                {dashboardQuery.data?.Total_Tickets ?? 0}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-purple-100 dark:bg-purple-950/60 text-[#6222cc] flex items-center justify-center">
+              <Network className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 px-4 py-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Unassigned Tickets</div>
+              <div className="text-xl font-bold text-amber-600 mt-0.5">
+                {dashboardQuery.data?.Unassigned ?? 0}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center">
+              <UserCheck className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 px-4 py-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Awaiting Allocation</div>
+              <div className="text-xl font-bold text-sky-600 mt-0.5">
+                {dashboardQuery.data?.Awaiting_Allocation ?? 0}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-sky-100 dark:bg-sky-950/60 text-sky-600 flex items-center justify-center">
+              <Users className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200/90 dark:border-slate-800 px-4 py-3 flex items-center justify-between shadow-2xs">
+            <div>
+              <div className="text-[11px] font-semibold text-slate-500">Escalated Tickets</div>
+              <div className="text-xl font-bold text-rose-600 mt-0.5">
+                {dashboardQuery.data?.Escalated ?? 0}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-rose-100 dark:bg-rose-950/60 text-rose-600 flex items-center justify-center">
+              <ArrowUpRight className="h-4 w-4" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 2. Existing Tabs + Scope Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-0">
@@ -544,26 +614,15 @@ export function TicketAssignmentEscalationScreen() {
 
         {activeTab === 'Ticket Assignment' && (
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <select
-              value={appliedFilters.typeName}
-              onChange={(e) => handleTicketTypeChange(e.target.value)}
-              aria-label="Filter Ticket Assignments by Ticket Type"
-              className="h-8 rounded-lg border border-[#6222cc]/40 bg-white dark:bg-slate-900 px-3 text-xs font-semibold text-[#6222cc] cursor-pointer shadow-2xs"
-            >
-              <option value="All">Ticket Type: All</option>
-              {TICKET_TYPE_FILTERS.map((t) => (
-                <option key={t} value={t}>
-                  {t} Tickets
-                </option>
-              ))}
-            </select>
-
-            <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-0.5 text-xs">
+            <div className="inline-flex flex-wrap items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 p-0.5 text-xs">
               {(
                 [
                   { key: 'all', label: 'All Tickets' },
+                  { key: 'unassigned', label: 'Unassigned' },
+                  { key: 'awaiting_allocation', label: 'Awaiting Allocation' },
                   { key: 'assigned', label: 'Assigned to Me' },
-                  { key: 'created', label: 'Created By Me' },
+                  { key: 'allocated', label: 'Allocated' },
+                  { key: 'escalated', label: 'Escalated' },
                 ] as const
               ).map((sc) => (
                 <button
@@ -574,7 +633,7 @@ export function TicketAssignmentEscalationScreen() {
                     setCurrentPage(1);
                   }}
                   className={cn(
-                    'px-3 py-1 rounded-md font-semibold transition-all cursor-pointer',
+                    'px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer whitespace-nowrap',
                     ticketScope === sc.key
                       ? 'bg-white dark:bg-slate-800 text-[#6222cc] shadow-2xs'
                       : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
@@ -606,7 +665,7 @@ export function TicketAssignmentEscalationScreen() {
               {/* Search & Structured Filter Row */}
               <div className="p-4 border-b border-slate-100 dark:border-slate-800 space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
+                  <div className="relative flex-1 min-w-[220px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                     <Input
                       value={searchInput}
@@ -614,14 +673,18 @@ export function TicketAssignmentEscalationScreen() {
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') handleApplyFilters();
                       }}
-                      placeholder="Search Ticket ID, Subject, Product, Customer, Status, Priority..."
+                      placeholder="Search Ticket ID, Subject, Customer or Partner..."
                       className="pl-9 h-9 text-xs"
                     />
                   </div>
 
                   <select
                     value={productIdInput}
-                    onChange={(e) => setProductIdInput(e.target.value)}
+                    onChange={(e) => {
+                      setProductIdInput(e.target.value);
+                      setTeamInput('All');
+                      setAssigneeIdInput('All');
+                    }}
                     aria-label="Filter by Product"
                     className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer max-w-[170px]"
                   >
@@ -639,30 +702,13 @@ export function TicketAssignmentEscalationScreen() {
                     aria-label="Filter by Ticket Type"
                     className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer"
                   >
-                    <option value="All">Type: All</option>
+                    <option value="All">Ticket Type: All</option>
                     {TICKET_TYPE_FILTERS.map((t) => (
                       <option key={t} value={t}>
-                        Type: {t}
+                        {t}
                       </option>
                     ))}
                   </select>
-
-                  <Input
-                    value={categoryInput}
-                    onChange={(e) => setCategoryInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleApplyFilters();
-                    }}
-                    list="assignment-ticket-categories"
-                    placeholder="Category"
-                    aria-label="Filter by Category"
-                    className="w-36 h-9 text-xs"
-                  />
-                  <datalist id="assignment-ticket-categories">
-                    {categorySuggestions.map((cat) => (
-                      <option key={cat} value={cat} />
-                    ))}
-                  </datalist>
 
                   <select
                     value={priorityInput}
@@ -677,66 +723,29 @@ export function TicketAssignmentEscalationScreen() {
                       </option>
                     ))}
                   </select>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={assigneeIdInput}
-                    onChange={(e) => setAssigneeIdInput(e.target.value)}
-                    aria-label="Filter by Assignee"
-                    className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer max-w-[180px]"
-                  >
-                    <option value="All">Assignee: All</option>
-                    {usersList.map((u) => (
-                      <option key={u.id} value={String(u.id)}>
-                        Assignee: {u.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    value={statusInput}
-                    onChange={(e) => setStatusInput(e.target.value)}
-                    aria-label="Filter by Status"
-                    className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer"
-                  >
-                    <option value="All">Status: All</option>
-                    {TICKET_STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        Status: {st}
-                      </option>
-                    ))}
-                    <option value="Escalated">Status: Escalated</option>
-                    <option value="Closed">Status: Closed</option>
-                  </select>
 
                   <select
                     value={teamInput}
                     onChange={(e) => setTeamInput(e.target.value)}
-                    aria-label="Filter by Support Team"
+                    aria-label="Filter by Support Group"
                     className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer max-w-[190px]"
                   >
-                    <option value="All">Support Team: All</option>
-                    {distinctTeamNames.map((name) => (
-                      <option key={name} value={name}>
-                        Team: {name}
+                    <option value="All">Support Group: All</option>
+                    {eligibleSupportGroups.map((g) => (
+                      <option key={g.id} value={String(g.id)}>
+                        {g.AccessGroup_Details?.Group_Name || g.Team_Name} ({g.Ticket_Level})
                       </option>
                     ))}
                   </select>
 
-                  <select
-                    value={levelInput}
-                    onChange={(e) => setLevelInput(e.target.value)}
-                    aria-label="Filter by Escalation Level"
-                    className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer"
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowMoreFilters((v) => !v)}
+                    className="h-9 px-3 text-xs font-medium rounded-lg cursor-pointer"
                   >
-                    <option value="All">Level: All</option>
-                    {LEVEL_FILTERS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        Level: {lvl}
-                      </option>
-                    ))}
-                  </select>
+                    {showMoreFilters ? 'Less Filters' : 'More Filters'}
+                  </Button>
 
                   <Button
                     type="button"
@@ -745,7 +754,7 @@ export function TicketAssignmentEscalationScreen() {
                     className="h-9 px-3.5 text-xs font-semibold border-[#6222cc]/40 text-[#6222cc] bg-purple-50/40 hover:bg-purple-50 rounded-lg flex items-center gap-1.5 cursor-pointer"
                   >
                     <Search className="h-3.5 w-3.5" />
-                    Apply
+                    Apply Filters
                   </Button>
 
                   <Button
@@ -758,6 +767,71 @@ export function TicketAssignmentEscalationScreen() {
                     Reset
                   </Button>
                 </div>
+
+                {showMoreFilters && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Input
+                      value={categoryInput}
+                      onChange={(e) => setCategoryInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleApplyFilters();
+                      }}
+                      list="assignment-ticket-categories"
+                      placeholder="Category"
+                      aria-label="Filter by Category"
+                      className="w-40 h-9 text-xs"
+                    />
+                    <datalist id="assignment-ticket-categories">
+                      {categorySuggestions.map((cat) => (
+                        <option key={cat} value={cat} />
+                      ))}
+                    </datalist>
+
+                    <select
+                      value={assigneeIdInput}
+                      onChange={(e) => setAssigneeIdInput(e.target.value)}
+                      aria-label="Filter by Assigned To"
+                      className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer max-w-[180px]"
+                    >
+                      <option value="All">Assigned To: All</option>
+                      {usersList.map((u) => (
+                        <option key={u.id} value={String(u.id)}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={statusInput}
+                      onChange={(e) => setStatusInput(e.target.value)}
+                      aria-label="Filter by Ticket Status"
+                      className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer"
+                    >
+                      <option value="All">Ticket Status: All</option>
+                      {TICKET_STATUS_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                      <option value="Escalated">Escalated</option>
+                      <option value="Closed">Closed</option>
+                    </select>
+
+                    <select
+                      value={levelInput}
+                      onChange={(e) => setLevelInput(e.target.value)}
+                      aria-label="Filter by Escalation Level"
+                      className="h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium cursor-pointer"
+                    >
+                      <option value="All">Escalation Level: All</option>
+                      {LEVEL_FILTERS.map((lvl) => (
+                        <option key={lvl} value={lvl}>
+                          {lvl}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               {tableErrorMessage && (
@@ -780,15 +854,15 @@ export function TicketAssignmentEscalationScreen() {
                     <tr>
                       <th className="px-2.5 py-3 w-10">S.No</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Ticket ID</th>
-                      <th className="px-2.5 py-3 whitespace-nowrap">Type</th>
+                      <th className="px-2.5 py-3 whitespace-nowrap">Ticket Type</th>
                       <th className="px-2.5 py-3 min-w-[160px]">Subject</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Product</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Customer / Partner</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Category</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Priority</th>
-                      <th className="px-2.5 py-3 whitespace-nowrap">Current Assignee</th>
-                      <th className="px-2.5 py-3 whitespace-nowrap">Support Team</th>
+                      <th className="px-2.5 py-3 whitespace-nowrap">Support Group</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Team Lead</th>
+                      <th className="px-2.5 py-3 whitespace-nowrap">Current Assignee</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Status</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">SLA Due</th>
                       <th className="px-2.5 py-3 whitespace-nowrap">Escalation Level</th>
@@ -825,9 +899,7 @@ export function TicketAssignmentEscalationScreen() {
                           ticket.Assigned_To,
                           ticket.Assigned_Person
                         );
-                        const slaParts = formatTicketDateCell(
-                          ticket.SLA_Due_Date || ticket.Due_Date
-                        );
+                        const slaParts = formatTicketDateCell(ticket.SLA_Due_Date);
 
                         const isTerminal = isTicketTerminalStatus(ticket.Ticket_Status);
                         const isAssignedToWorkflow = Boolean(
@@ -911,14 +983,22 @@ export function TicketAssignmentEscalationScreen() {
                                 {ticket.Priority}
                               </span>
                             </td>
+                            <td className="px-2.5 py-3 whitespace-nowrap">
+                              {ticket.Team || (
+                                <span className="text-slate-400 italic">Not Assigned</span>
+                              )}
+                            </td>
+                            <td className="px-2.5 py-3 whitespace-nowrap">
+                              {resolveFkId(ticket.Current_WorkflowStep)
+                                ? resolveTeamLeadDisplay(ticket)
+                                : '—'}
+                            </td>
                             <td className="px-2.5 py-3 font-medium whitespace-nowrap">
-                              {assigneeName}
-                            </td>
-                            <td className="px-2.5 py-3 whitespace-nowrap">
-                              {ticket.Team || '—'}
-                            </td>
-                            <td className="px-2.5 py-3 whitespace-nowrap">
-                              {resolveTeamLeadDisplay(ticket)}
+                              {resolveFkId(ticket.Assigned_To) ? (
+                                assigneeName
+                              ) : (
+                                <span className="text-slate-400 italic">Unassigned</span>
+                              )}
                             </td>
                             <td className="px-2.5 py-3 whitespace-nowrap">
                               <span
@@ -931,14 +1011,18 @@ export function TicketAssignmentEscalationScreen() {
                               </span>
                             </td>
                             <td className="px-2.5 py-3 whitespace-nowrap">
-                              <div className="leading-tight">
-                                <div className="font-medium">{slaParts.date}</div>
-                                {slaParts.time && (
-                                  <div className="text-[11px] text-slate-500">
-                                    {slaParts.time}
-                                  </div>
-                                )}
-                              </div>
+                              {ticket.SLA_Due_Date ? (
+                                <div className="leading-tight">
+                                  <div className="font-medium">{slaParts.date}</div>
+                                  {slaParts.time && (
+                                    <div className="text-[11px] text-slate-500">
+                                      {slaParts.time}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-slate-400 italic">Not Configured</span>
+                              )}
                             </td>
                             <td className="px-2.5 py-3 whitespace-nowrap">
                               {ticket.Ticket_Level ? (

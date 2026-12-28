@@ -3,6 +3,7 @@ import { CustomerSupportScreen } from '@/components/ticket-management/CustomerSu
 export default function CustomerSupportPage() {
   return (
     <CustomerSupportScreen
+      customerSupportMode
       unifiedFilterMode
       typeFilter="Customer"
       assignedTabParam="assigned_to_me"

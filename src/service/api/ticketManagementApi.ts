@@ -1,4 +1,5 @@
 import { baseApi, normalizeApiUrl } from '../baseApi';
+import { downloadSuperAdminExportCsv } from './exportCsvHelper';
 
 // ============================================================================
 // TICKET MANAGEMENT API — EXACT BACKEND CONTRACT
@@ -77,7 +78,7 @@ export interface TicketManagementRecord {
   Workflow_Id?: number | null;
   Workflow_Name?: string | null;
   Team_Id?: number | null;
-  Team_Lead?: number | Record<string, any> | null;
+  Team_Lead?: number | ExpandedUserRef | null;
   Allocated_Date?: string | null;
   WorkflowStep_Entered_Date?: string | null;
   Last_Activity_Date?: string | null;
@@ -246,6 +247,17 @@ export interface TicketAccountOption {
   Phone_Number?: string;
   Location?: string;
   City?: string;
+}
+
+export interface TicketProductCustomerOption {
+  id: number;
+  Account_Id?: string;
+  Customer_Name: string;
+  Organization_Name?: string;
+  Contact_Name?: string;
+  Mail?: string;
+  Phone_Number?: string;
+  Tenant_Id?: number | null;
 }
 
 export interface TicketModuleOption {
@@ -538,6 +550,23 @@ export function fileToBase64Payload(file: File): Promise<{ File: string; File_Na
 // RTK QUERY API SLICE
 // ============================================================================
 
+export interface UserFileUploadPayload {
+  Organization_Id: number;
+  FileName: string;
+  File: string;
+  Description?: string;
+  Created_By?: number;
+  Updated_By?: number;
+}
+
+export interface UserFileUploadResponse {
+  id: number;
+  FileID?: string;
+  FileName: string;
+  File?: string;
+  Urls?: string;
+}
+
 export const ticketManagementApi = baseApi.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
@@ -793,11 +822,28 @@ export const ticketManagementApi = baseApi.injectEndpoints({
       },
     }),
 
-    getTicketPartners: builder.query<TicketPartnerOption[], void>({
-      query: () => ({
-        url: 'partner/PartnerWithoutPagination/',
-        method: 'GET',
-      }),
+    getTicketPartners: builder.query<
+      TicketPartnerOption[],
+      { Product_Id?: number | string; product?: string } | void
+    >({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === 'object') {
+          if (params.Product_Id !== undefined && params.Product_Id !== '') {
+            qs.set('Product_Id', String(params.Product_Id));
+          }
+          if (params.product) {
+            qs.set('product', params.product);
+          }
+        }
+        const s = qs.toString();
+        return {
+          url: s
+            ? `partner/PartnerWithoutPagination/?${s}`
+            : 'partner/PartnerWithoutPagination/',
+          method: 'GET',
+        };
+      },
       transformResponse: (res: any): TicketPartnerOption[] => {
         const raw = res?.data || res?.results || res;
         const list = Array.isArray(raw) ? raw : [];
@@ -819,8 +865,83 @@ export const ticketManagementApi = baseApi.injectEndpoints({
           .filter(Boolean) as TicketPartnerOption[];
       },
     }),
+
+    getTicketManagementDashboard: builder.query<
+      {
+        Total_Tickets: number;
+        My_Tickets: number;
+        Assigned_To_Me: number;
+        Open: number;
+        In_Progress: number;
+        On_Hold: number;
+        Resolved: number;
+        Closed: number;
+        Testing: number;
+        Escalated: number;
+        Unassigned?: number;
+        Awaiting_Allocation?: number;
+        Allocated?: number;
+      },
+      Record<string, any> | void
+    >({
+      query: (params) => {
+        const qs = new URLSearchParams();
+        if (params && typeof params === 'object') {
+          Object.entries(params).forEach(([k, v]) => {
+            if (v !== undefined && v !== null && v !== '') {
+              qs.set(k, String(v));
+            }
+          });
+        }
+        const s = qs.toString();
+        return s
+          ? `superadmin/TicketManagementDashboard/?${s}`
+          : 'superadmin/TicketManagementDashboard/';
+      },
+      providesTags: ['Tickets'],
+    }),
+
+    // Customers who purchased/subscribed to a selected Product_Id
+    getTicketProductCustomers: builder.query<
+      TicketProductCustomerOption[],
+      { Product_Id: number | string }
+    >({
+      query: ({ Product_Id }) => ({
+        url: 'superadmin/TicketProductCustomers/',
+        method: 'GET',
+        params: { Product_Id },
+      }),
+      transformResponse: (res: any): TicketProductCustomerOption[] => {
+        const raw = res?.data || res?.results || res;
+        return Array.isArray(raw) ? raw : [];
+      },
+      providesTags: ['Accounts', 'Subscriptions'],
+    }),
+
+    // Upload Attachment via UserFilesandUrlsCRUD (returns ID for TicketManagement.Attachment[])
+    uploadUserFileAndUrl: builder.mutation<
+      UserFileUploadResponse,
+      UserFileUploadPayload
+    >({
+      query: (body) => ({
+        url: 'superadmin/UserFilesandUrlsCRUD/',
+        method: 'POST',
+        body,
+      }),
+      transformResponse: (res: any): UserFileUploadResponse => res?.data || res,
+    }),
   }),
 });
+
+export const downloadTicketManagementExportCsv = (
+  params?: Record<string, any>,
+  filenamePrefix = 'ticket_management_export',
+): Promise<boolean> =>
+  downloadSuperAdminExportCsv({
+    endpoint: 'TicketManagementExport/',
+    query: params,
+    defaultFilename: `${filenamePrefix}-${new Date().toISOString().split('T')[0]}.csv`,
+  });
 
 export const {
   useCreateTicketManagementMutation,
@@ -837,7 +958,10 @@ export const {
   useFilterTicketManagementCreatedByQuery,
   useGetTicketSupportUsersQuery,
   useGetTicketCustomerAccountsQuery,
+  useGetTicketProductCustomersQuery,
   useGetTicketModulesDropdownQuery,
   useGetTicketOrganizationsQuery,
   useGetTicketPartnersQuery,
+  useGetTicketManagementDashboardQuery,
+  useUploadUserFileAndUrlMutation,
 } = ticketManagementApi;

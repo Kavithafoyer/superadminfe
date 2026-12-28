@@ -14,12 +14,16 @@ export function useTicketIdentity() {
   const [identityReady, setIdentityReady] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<number | null>(null);
   const [currentOrgId, setCurrentOrgId] = useState<number | null>(null);
+  const [currentOrgName, setCurrentOrgName] = useState<string>('');
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let detailsUserId: unknown = null;
     let detailsOrgId: unknown = null;
-    for (const storageKey of ['UserDetails', 'user', 'authUser']) {
+    let detailsOrgName = '';
+    let roleVal = '';
+    for (const storageKey of ['UserDetails', 'userData', 'user', 'authUser']) {
       try {
         const rawDetails = localStorage.getItem(storageKey);
         if (rawDetails) {
@@ -30,11 +34,36 @@ export function useTicketIdentity() {
             parsed?.UserId ??
             parsed?.user_id ??
             parsed?.user?.id;
+          const orgObj =
+            parsed?.Organization_Id && typeof parsed.Organization_Id === 'object'
+              ? parsed.Organization_Id
+              : parsed?.Organization && typeof parsed.Organization === 'object'
+                ? parsed.Organization
+                : null;
           detailsOrgId =
             detailsOrgId ??
+            orgObj?.id ??
             parsed?.Organization_Id ??
             parsed?.OrganizationId ??
             parsed?.organization_id;
+          detailsOrgName =
+            detailsOrgName ||
+            String(
+              orgObj?.Organization_Name ||
+                orgObj?.Name ||
+                parsed?.Organization_Name ||
+                parsed?.OrganizationName ||
+                parsed?.organization_name ||
+                ''
+            ).trim();
+          roleVal =
+            roleVal ||
+            String(
+              parsed?.role ||
+                parsed?.UserType ||
+                parsed?.Designation ||
+                (parsed?.is_superuser ? 'SuperAdmin' : '')
+            );
         }
       } catch {
         // Ignore malformed JSON in storage
@@ -52,22 +81,56 @@ export function useTicketIdentity() {
       localStorage.getItem('organization_id') ||
       detailsOrgId ||
       '';
+    const rawOrgName =
+      localStorage.getItem('Organization_Name') ||
+      localStorage.getItem('OrganizationName') ||
+      localStorage.getItem('organization_name') ||
+      detailsOrgName ||
+      '';
+    const storedRole =
+      localStorage.getItem('role') ||
+      localStorage.getItem('UserType') ||
+      roleVal;
     const u = Number(rawUser);
     const o = Number(rawOrg);
     if (Number.isFinite(u) && u > 0) setCurrentUserId(u);
     if (Number.isFinite(o) && o > 0) setCurrentOrgId(o);
+    if (rawOrgName) setCurrentOrgName(String(rawOrgName).trim());
+    setIsSuperAdmin(/superadmin|admin/i.test(String(storedRole || '')));
     setIdentityReady(true);
   }, []);
 
-  return { identityReady, currentUserId, currentOrgId };
+  return { identityReady, currentUserId, currentOrgId, currentOrgName, isSuperAdmin };
+}
+
+export const CUSTOMER_TICKET_CATEGORIES = [
+  'Technical Issue',
+  'Technical Integration',
+  'Billing',
+] as const;
+
+export function formatCustomerTicketStatusLabel(status?: string | null): string {
+  const s = String(status || 'New').trim();
+  switch (s) {
+    case 'Pending':
+      return 'On Hold';
+    case 'Fixed':
+      return 'Resolved';
+    case 'Reopen':
+      return 'Reopened';
+    default:
+      return s || 'New';
+  }
 }
 
 export function createEmptyTicketFormState(
   orgId: number | null,
-  defaultTypeName = 'Customer'
+  defaultTypeName = 'Customer',
+  customerSupportMode = false
 ): CustomerTicketFormState {
   return {
     Organization_Id: orgId ? String(orgId) : '',
+    Tenant_Id: '',
     Product_Id: '',
     Product_Name: '',
     Partner_Id: '',
@@ -81,7 +144,7 @@ export function createEmptyTicketFormState(
     Type_Name: defaultTypeName,
     Category: '',
     Sub_Category: '',
-    Ticket_Level: 'L1',
+    Ticket_Level: customerSupportMode ? '' : 'L1',
     Impact: 'Medium',
     Urgency: 'Medium',
     Source: 'Portal',
@@ -104,6 +167,7 @@ export function createEmptyTicketFormState(
     Completion_Hours: '',
     Closed_Hours: '',
     Remarks: '',
+    AttachmentItems: [],
     File: '',
     File_Name: '',
     existingFileUrl: '',
@@ -113,9 +177,11 @@ export function createEmptyTicketFormState(
 export function mapTicketRecordToFormState(
   rec: TicketManagementRecord,
   fallbackOrgId: number | null,
-  defaultTypeName = 'Customer'
+  defaultTypeName = 'Customer',
+  customerSupportMode = false
 ): CustomerTicketFormState {
   const orgId = resolveFkId(rec.Organization_Id) ?? fallbackOrgId;
+  const tenantId = resolveFkId(rec.Tenant_Id);
   const productId = resolveFkId(rec.Product_Id);
   const productObj =
     rec.Product_Id && typeof rec.Product_Id === 'object'
@@ -134,6 +200,7 @@ export function mapTicketRecordToFormState(
 
   return {
     Organization_Id: orgId ? String(orgId) : '',
+    Tenant_Id: tenantId ? String(tenantId) : '',
     Product_Id: productId ? String(productId) : '',
     Product_Name: productName || '',
     Partner_Id: partnerId ? String(partnerId) : '',
@@ -147,7 +214,7 @@ export function mapTicketRecordToFormState(
     Type_Name: rec.Type_Name || defaultTypeName,
     Category: rec.Category || '',
     Sub_Category: rec.Sub_Category || '',
-    Ticket_Level: rec.Ticket_Level || 'L1',
+    Ticket_Level: customerSupportMode ? (rec.Ticket_Level || '') : (rec.Ticket_Level || 'L1'),
     Impact: rec.Impact || 'Medium',
     Urgency: rec.Urgency || 'Medium',
     Source: rec.Source || 'Portal',
@@ -179,6 +246,21 @@ export function mapTicketRecordToFormState(
         ? String(rec.Closed_Hours)
         : '',
     Remarks: rec.Remarks || '',
+    AttachmentItems: Array.isArray(rec.Attachment)
+      ? rec.Attachment.map((att: any) => {
+          if (att && typeof att === 'object') {
+            return {
+              id: Number(att.id),
+              FileName: String(att.FileName || att.File || `File #${att.id}`).split('/').pop() || `File #${att.id}`,
+              File: typeof att.File === 'string' ? att.File : undefined,
+            };
+          }
+          const numId = Number(att);
+          return Number.isFinite(numId) && numId > 0
+            ? { id: numId, FileName: `File #${numId}` }
+            : null;
+        }).filter((x): x is { id: number; FileName: string; File?: string } => Boolean(x && x.id > 0))
+      : [],
     File: '',
     File_Name: '',
     existingFileUrl: typeof rec.File === 'string' ? rec.File : '',
@@ -189,9 +271,11 @@ export function buildCreateTicketPayload(
   formState: CustomerTicketFormState,
   orgIdNum: number,
   currentUserId: number | null,
-  defaultTypeName = 'Customer'
+  defaultTypeName = 'Customer',
+  customerSupportMode = false
 ): CreateTicketManagementPayload {
   const productId = formState.Product_Id ? Number(formState.Product_Id) : null;
+  const tenantId = formState.Tenant_Id ? Number(formState.Tenant_Id) : null;
   const assignedToId = formState.Assigned_To ? Number(formState.Assigned_To) : null;
   const backupToId = formState.Backup_Assigned_To
     ? Number(formState.Backup_Assigned_To)
@@ -201,9 +285,45 @@ export function buildCreateTicketPayload(
   const entityName = formState.Name.trim();
   const isPartner = typeName === 'Partner' || Boolean(partnerId);
 
+  const attachmentIds = (formState.AttachmentItems || [])
+    .map((a) => Number(a.id))
+    .filter((id) => Number.isFinite(id) && id > 0);
+
+  if (customerSupportMode) {
+    return {
+      Organization_Id: orgIdNum,
+      Product_Id: productId,
+      ...(isPartner
+        ? {
+            Partner_Id: partnerId,
+            Partner_Name: formState.Partner_Name.trim() || entityName || null,
+          }
+        : {
+            ...(tenantId ? { Tenant_Id: tenantId } : {}),
+            Customer_Name: formState.Customer_Name.trim() || undefined,
+          }),
+      Type_Name: isPartner ? 'Partner' : 'Customer',
+      Name: entityName || undefined,
+      Mail_Id: formState.Mail_Id.trim() || undefined,
+      Requester_Phone: formState.Requester_Phone.trim() || undefined,
+      Subject: formState.Subject.trim() || undefined,
+      Category: formState.Category.trim() || undefined,
+      Related_Module: formState.Related_Module.trim() || undefined,
+      Priority: formState.Priority,
+      Ticket_Status: formState.Ticket_Status || 'New',
+      Impact: formState.Impact || undefined,
+      Urgency: formState.Urgency || undefined,
+      Source: formState.Source || 'Manual',
+      Ticket_Description: formState.Ticket_Description.trim(),
+      ...(currentUserId ? { Created_By: currentUserId } : {}),
+      ...(attachmentIds.length > 0 ? { Attachment: attachmentIds } : {}),
+    };
+  }
+
   return {
     Organization_Id: orgIdNum,
     Product_Id: productId,
+    ...(tenantId ? { Tenant_Id: tenantId } : {}),
     Product_Name: formState.Product_Name.trim() || null,
     Partner_Id: partnerId,
     Partner_Name: isPartner ? formState.Partner_Name.trim() || entityName || null : null,
@@ -228,9 +348,7 @@ export function buildCreateTicketPayload(
     ...(currentUserId ? { Created_By: currentUserId } : {}),
     Due_Date: formState.Due_Date || null,
     Remarks: formState.Remarks.trim() || undefined,
-    ...(formState.File && formState.File_Name
-      ? { File: formState.File, File_Name: formState.File_Name }
-      : {}),
+    ...(attachmentIds.length > 0 ? { Attachment: attachmentIds } : {}),
   };
 }
 
@@ -239,7 +357,8 @@ export function buildUpdateTicketPayload(
   formState: CustomerTicketFormState,
   orgIdNum: number,
   currentUserId: number | null,
-  defaultTypeName = 'Customer'
+  defaultTypeName = 'Customer',
+  customerSupportMode = false
 ): UpdateTicketManagementPayload {
   const productId = formState.Product_Id ? Number(formState.Product_Id) : null;
   const assignedToId = formState.Assigned_To ? Number(formState.Assigned_To) : null;
@@ -250,6 +369,31 @@ export function buildUpdateTicketPayload(
   const typeName = formState.Type_Name.trim() || defaultTypeName;
   const entityName = formState.Name.trim();
   const isPartner = typeName === 'Partner' || Boolean(partnerId);
+  const attachmentIds = (formState.AttachmentItems || [])
+    .map((a) => Number(a.id))
+    .filter((id) => Number.isFinite(id) && id > 0);
+
+  if (customerSupportMode) {
+    return {
+      id: ticketId,
+      Organization_Id: orgIdNum,
+      Product_Id: productId,
+      Subject: formState.Subject.trim() || null,
+      Related_Module: formState.Related_Module.trim() || null,
+      Ticket_Description: formState.Ticket_Description.trim(),
+      Priority: formState.Priority,
+      Category: formState.Category.trim() || null,
+      Impact: formState.Impact || null,
+      Urgency: formState.Urgency || null,
+      Source: formState.Source || null,
+      Name: entityName || null,
+      Mail_Id: formState.Mail_Id.trim() || null,
+      Requester_Phone: formState.Requester_Phone.trim() || null,
+      ...(currentUserId ? { Updated_By: currentUserId } : {}),
+      Remarks: formState.Remarks.trim() || null,
+      Attachment: attachmentIds,
+    };
+  }
 
   return {
     id: ticketId,
@@ -282,9 +426,7 @@ export function buildUpdateTicketPayload(
     Completion_Hours: formState.Completion_Hours || undefined,
     Closed_Hours: formState.Closed_Hours || undefined,
     Remarks: formState.Remarks.trim() || null,
-    ...(formState.File && formState.File_Name
-      ? { File: formState.File, File_Name: formState.File_Name }
-      : {}),
+    Attachment: attachmentIds,
   };
 }
 

@@ -206,6 +206,8 @@ export function SubscriptionCreateSidePanel({
   const [taxAmount, setTaxAmount] = useState('');
   const [isTaxManual, setIsTaxManual] = useState(false);
   const [isTaxPctManual, setIsTaxPctManual] = useState(false);
+  const [sendQuoteEmail, setSendQuoteEmail] = useState(false);
+  const [recipientEmail, setRecipientEmail] = useState('');
 
   const selectedCustomer = useMemo(
     () => customers.find((c: any) => String(c.id) === customerId),
@@ -491,6 +493,12 @@ export function SubscriptionCreateSidePanel({
     setDiscount('');
     setIsTaxPctManual(false);
     setIsTaxManual(false);
+    const matchedCust = customers.find((c: any) => String(c.id) === newCustomerId);
+    if (matchedCust) {
+      setRecipientEmail(String(matchedCust.Mail || matchedCust.Email || matchedCust.email || '').trim());
+    } else {
+      setRecipientEmail('');
+    }
   };
 
   const handlePlanChange = (newPlanId: string) => {
@@ -607,6 +615,10 @@ export function SubscriptionCreateSidePanel({
       toast.error('Plan Price is required');
       return;
     }
+    if (sendQuoteEmail && !recipientEmail.trim()) {
+      toast.error('Recipient Email is required when emailing subscription details');
+      return;
+    }
 
     const orgId = typeof window !== 'undefined' ? (localStorage.getItem('OrganizationId') || '1') : '1';
     const userId = typeof window !== 'undefined' ? (localStorage.getItem('UserId') || '1') : '1';
@@ -644,15 +656,25 @@ export function SubscriptionCreateSidePanel({
       Organization_Id: Number(orgId),
       Created_By: Number(userId),
       Updated_By: Number(userId),
+      Send_Email: sendQuoteEmail,
+      Recipient_Email: sendQuoteEmail ? recipientEmail.trim() : undefined,
     };
 
     try {
+      let res: any;
       if (isEditMode && editSubscriptionId) {
-        await updateSubscription({ id: Number(editSubscriptionId), ...payload }).unwrap();
+        res = await updateSubscription({ id: Number(editSubscriptionId), ...payload }).unwrap();
         toast.success(`Subscription "${payload.Subscription_Name}" updated successfully!`);
       } else {
-        await createSubscription(payload).unwrap();
+        res = await createSubscription(payload).unwrap();
         toast.success(`Subscription "${payload.Subscription_Name}" created successfully!`);
+      }
+      if (sendQuoteEmail) {
+        if (res?.email_sent) {
+          toast.success(`Subscription details emailed to ${recipientEmail.trim()}`);
+        } else if (res?.email_error) {
+          toast.warning(`Subscription saved, but email failed: ${res.email_error}`);
+        }
       }
       onCreated?.();
       onClose();
@@ -1214,6 +1236,33 @@ export function SubscriptionCreateSidePanel({
                 <span className="text-base font-bold text-[#6222cc]">{formatINR(totalAmount)}</span>
               </div>
             </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-slate-100">
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={sendQuoteEmail}
+                onChange={(e) => setSendQuoteEmail(e.target.checked)}
+                className="rounded border-slate-300 accent-[#6222cc] h-4 w-4"
+              />
+              <span>Email quote to billing contact</span>
+            </label>
+            {sendQuoteEmail && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-slate-600 block">
+                  Recipient Email <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  type="email"
+                  value={recipientEmail}
+                  onChange={(e) => setRecipientEmail(e.target.value)}
+                  placeholder="customer@company.com"
+                  className="h-8.5 text-xs"
+                  required={sendQuoteEmail}
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
