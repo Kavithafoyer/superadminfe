@@ -19,6 +19,22 @@ export interface PlatformUserItem {
   lastLogin: string;
   modules: string[];
   forcePasswordChange: boolean;
+  firstName?: string;
+  lastName?: string;
+  designation?: string;
+  organizationId?: number;
+  buildingNo?: number;
+  street?: string;
+  area?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  userType?: string;
+  url?: string;
+  rollName?: string;
+  reportingTo?: number;
+  reporterName?: string;
+  dailySummaryEmail?: boolean;
 }
 
 export interface RoleModulePermission {

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
+import { GLOBAL_TENANT_LABEL } from '@/hooks/usePlatformTenants';
 import { useSettingsTenant } from './SettingsTenant';
 
 interface SettingsMasterHeaderProps {
@@ -14,6 +15,7 @@ interface SettingsMasterHeaderProps {
   icon: React.ElementType;
   title: string;
   subtitle: string;
+  hideGlobalTenant?: boolean;
 }
 
 export function SettingsMasterHeader({
@@ -22,9 +24,23 @@ export function SettingsMasterHeader({
   icon: Icon,
   title,
   subtitle,
+  hideGlobalTenant = false,
 }: SettingsMasterHeaderProps) {
   const { tenant: selectedTenant, setTenant: setSelectedTenant, tenants } = useSettingsTenant();
-  const loadingTenants = tenants.length === 0;
+  const visibleTenants = hideGlobalTenant
+    ? tenants.filter((t) => t !== GLOBAL_TENANT_LABEL)
+    : tenants;
+  const effectiveSelected =
+    hideGlobalTenant && selectedTenant === GLOBAL_TENANT_LABEL
+      ? (visibleTenants[0] || '')
+      : selectedTenant;
+  const loadingTenants = visibleTenants.length === 0;
+
+  React.useEffect(() => {
+    if (hideGlobalTenant && selectedTenant === GLOBAL_TENANT_LABEL && visibleTenants[0]) {
+      setSelectedTenant(visibleTenants[0]);
+    }
+  }, [hideGlobalTenant, selectedTenant, visibleTenants, setSelectedTenant]);
 
   return (
     <div className="space-y-3">
@@ -51,18 +67,18 @@ export function SettingsMasterHeader({
         <div className="relative inline-flex items-center self-start sm:self-auto">
           <Building2 className="h-3.5 w-3.5 text-[#6222cc] absolute left-3 pointer-events-none" />
           <select
-            value={selectedTenant}
+            value={effectiveSelected}
             onChange={(e) => setSelectedTenant(e.target.value)}
             aria-label="Select Tenant"
             className="appearance-none bg-white border border-slate-200/90 rounded-xl pl-8 pr-8 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:border-[#6222cc]/40 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20 cursor-pointer"
           >
-            {loadingTenants && !tenants.length && (
+            {loadingTenants && !visibleTenants.length && (
               <option value="">Loading tenants…</option>
             )}
-            {!loadingTenants && !tenants.length && (
+            {!loadingTenants && !visibleTenants.length && (
               <option value="">No tenants found</option>
             )}
-            {tenants.map((t) => (
+            {visibleTenants.map((t) => (
               <option key={t} value={t}>
                 Tenant: {t}
               </option>

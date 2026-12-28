@@ -55,6 +55,7 @@ export function UsersTab({
   selectedTenantId = null,
   selectedTenantDb = undefined,
   defaultOrgId = 1,
+  organizationOptions = [],
   onAssignUserProfile,
 }: {
   users: PlatformUserItem[];
@@ -74,6 +75,7 @@ export function UsersTab({
   selectedTenantId?: number | null;
   selectedTenantDb?: string;
   defaultOrgId?: number;
+  organizationOptions?: Array<{ id: number; name: string }>;
   moduleOptions?: string[];
   onAssignUserProfile?: (username: string, profileName: string) => Promise<void>;
 }) {
@@ -85,8 +87,24 @@ export function UsersTab({
 
   // Create / Edit User form
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [username, setUsername] = useState('');
+  const [designation, setDesignation] = useState('');
+  const [organizationId, setOrganizationId] = useState<number>(defaultOrgId || 1);
+  const [userPhotoBase64, setUserPhotoBase64] = useState('');
+  const [userPhotoName, setUserPhotoName] = useState('');
+  const [buildingNo, setBuildingNo] = useState('');
+  const [street, setStreet] = useState('');
+  const [area, setArea] = useState('');
+  const [city, setCity] = useState('');
+  const [stateVal, setStateVal] = useState('');
+  const [country, setCountry] = useState('');
+  const [userType, setUserType] = useState('User');
+  const [urlVal, setUrlVal] = useState('');
+  const [rollName, setRollName] = useState('');
+  const [reportingTo, setReportingTo] = useState<number>(0);
+  const [dailySummaryEmail, setDailySummaryEmail] = useState(true);
   const [email, setEmail] = useState('');
   const [mobile, setMobile] = useState('');
   const [role, setRole] = useState('');
@@ -165,8 +183,24 @@ export function UsersTab({
 
   const resetForm = () => {
     setEditingId(null);
-    setFullName('');
+    setFirstName('');
+    setLastName('');
     setUsername('');
+    setDesignation('');
+    setOrganizationId(organizationOptions[0]?.id ?? defaultOrgId ?? 1);
+    setUserPhotoBase64('');
+    setUserPhotoName('');
+    setBuildingNo('');
+    setStreet('');
+    setArea('');
+    setCity('');
+    setStateVal('');
+    setCountry('');
+    setUserType('User');
+    setUrlVal('');
+    setRollName('');
+    setReportingTo(0);
+    setDailySummaryEmail(true);
     setEmail('');
     setMobile('');
     setRole('');
@@ -181,21 +215,20 @@ export function UsersTab({
 
   const handleSubmitUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim()) {
-      toast.error('Full Name and Email Address are required');
+    const combinedName = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ');
+    if (!firstName.trim() || !email.trim()) {
+      toast.error('First Name and Email Address are required');
       return;
     }
-    const initials = fullName
-      .trim()
+    const initials = combinedName
       .split(/\s+/)
       .slice(0, 2)
       .map((s) => s[0]?.toUpperCase() || '')
       .join('');
-    const parts = fullName.trim().split(/\s+/);
-    const firstName = parts[0] || fullName.trim();
-    const lastName = parts.slice(1).join(' ') || '';
+    const fName = firstName.trim();
+    const lName = lastName.trim();
 
-    const resolvedOrgId = defaultOrgId || 1;
+    const resolvedOrgId = organizationId || organizationOptions[0]?.id || defaultOrgId || 1;
     const effectiveUsername = username.trim() || email.trim().split('@')[0];
     const effectiveRole = role || onboardingDefaults?.defaultRole || roleOptions[0] || '';
     if (!effectiveRole) {
@@ -211,6 +244,15 @@ export function UsersTab({
       toast.error('Branch is required');
       return;
     }
+    const effectiveDesignation = (designation.trim() || effectiveRole).slice(0, 20);
+    const effectiveCity = effectiveBranch;
+    const parsedBuildingNo = buildingNo.trim() ? parseInt(buildingNo.trim(), 10) || 0 : 0;
+    const reporterUser = reportingTo
+      ? users.find((u) => Number(u.id) === Number(reportingTo))
+      : undefined;
+    const effectiveReporterName = reporterUser
+      ? (reporterUser.username || reporterUser.name).slice(0, 20)
+      : '';
 
     try {
       if (editingId && /^\d+$/.test(String(editingId))) {
@@ -219,20 +261,33 @@ export function UsersTab({
           Organization_Id: resolvedOrgId,
           ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
           username: effectiveUsername,
-          First_Name: firstName,
-          Last_Name: lastName,
-          first_name: firstName,
-          last_name: lastName,
-          Full_Name: fullName.trim(),
+          First_Name: fName,
+          Last_Name: lName,
+          first_name: fName,
+          last_name: lName,
+          Full_Name: combinedName,
           email: email.trim(),
           Mobile_Number: mobile.trim(),
           PhoneNo: mobile.trim(),
           Role_Name: effectiveRole || undefined,
-          Roll_Name: effectiveRole || undefined,
-          Designation: effectiveRole || undefined,
-          UserType: 'User',
+          Roll_Name: rollName.trim() || effectiveRole || '',
+          Designation: effectiveDesignation,
+          UserType: userType || 'User',
+          BuildingHuseNo: parsedBuildingNo,
+          Street: street.trim(),
+          Area: area.trim(),
+          City: effectiveCity,
+          State: stateVal.trim(),
+          Country: country.trim(),
+          Url: urlVal.trim(),
+          Edu_Reporting_to: reportingTo || 0,
+          Edu_Reporter_Name: effectiveReporterName,
+          Daily_Summary_Email: dailySummaryEmail,
+          Password_Status: forcePasswordChange,
+          ...(userPhotoBase64 && userPhotoName
+            ? { User_Photo: userPhotoBase64, User_Photo_Name: userPhotoName }
+            : {}),
           Access_Profile: effectiveProfile || undefined,
-          City: effectiveBranch || undefined,
           Branch: effectiveBranch || undefined,
           ...(setPasswordManually && manualPassword.trim() ? { password: manualPassword.trim() } : {}),
           is_active: isActive,
@@ -246,7 +301,23 @@ export function UsersTab({
               ? {
                   ...u,
                   username: effectiveUsername,
-                  name: fullName.trim(),
+                  name: combinedName,
+                  firstName: fName,
+                  lastName: lName,
+                  designation: effectiveDesignation,
+                  organizationId: resolvedOrgId,
+                  buildingNo: parsedBuildingNo,
+                  street: street.trim(),
+                  area: area.trim(),
+                  city: effectiveCity,
+                  state: stateVal.trim(),
+                  country: country.trim(),
+                  userType: userType || 'User',
+                  url: urlVal.trim(),
+                  rollName: rollName.trim(),
+                  reportingTo: reportingTo || 0,
+                  reporterName: effectiveReporterName,
+                  dailySummaryEmail,
                   initials: initials || u.initials,
                   email: email.trim(),
                   mobile: mobile.trim(),
@@ -261,7 +332,7 @@ export function UsersTab({
               : u
           )
         );
-        toast.success(`Updated user "${fullName.trim()}" in database`);
+        toast.success(`Updated user "${combinedName}" in database`);
       } else {
         const todayIso = new Date().toISOString().slice(0, 10);
         const createdUsername = effectiveUsername || email.trim().split('@')[0] + '_' + Date.now().toString().slice(-3);
@@ -270,25 +341,35 @@ export function UsersTab({
           ...(selectedTenantId != null ? { Tenant_Id: selectedTenantId } : {}),
           username: createdUsername,
           password: setPasswordManually && manualPassword.trim() ? manualPassword.trim() : `Temp@${Date.now().toString().slice(-4)}`,
-          User_Photo: '',
-          User_Photo_Name: '',
+          User_Photo: userPhotoBase64 || '',
+          User_Photo_Name: userPhotoBase64 ? (userPhotoName || 'user_photo.png') : '',
           User_PwdUpdatedate: todayIso,
           Created_Date: todayIso,
           Updated_Date: todayIso,
-          First_Name: firstName,
-          Last_Name: lastName,
-          first_name: firstName,
-          last_name: lastName,
-          Full_Name: fullName.trim(),
+          First_Name: fName,
+          Last_Name: lName,
+          first_name: fName,
+          last_name: lName,
+          Full_Name: combinedName,
           email: email.trim(),
           Mobile_Number: mobile.trim(),
           PhoneNo: mobile.trim(),
           Role_Name: effectiveRole || undefined,
-          Roll_Name: effectiveRole || undefined,
-          Designation: effectiveRole || undefined,
-          UserType: 'User',
+          Roll_Name: rollName.trim() || effectiveRole || '',
+          Designation: effectiveDesignation,
+          UserType: userType || 'User',
+          BuildingHuseNo: parsedBuildingNo,
+          Street: street.trim(),
+          Area: area.trim(),
+          City: effectiveCity,
+          State: stateVal.trim(),
+          Country: country.trim(),
+          Url: urlVal.trim(),
+          Edu_Reporting_to: reportingTo || 0,
+          Edu_Reporter_Name: effectiveReporterName,
+          Daily_Summary_Email: dailySummaryEmail,
+          Password_Status: forcePasswordChange,
           Access_Profile: effectiveProfile || undefined,
-          City: effectiveBranch || undefined,
           Branch: effectiveBranch || undefined,
           is_active: isActive,
         }, selectedTenantDb);
@@ -299,7 +380,23 @@ export function UsersTab({
           id: String(created?.id ?? created?.data?.id ?? `u-${Date.now()}`),
           username: created?.username || createdUsername,
           initials: initials || 'US',
-          name: fullName.trim(),
+          name: combinedName,
+          firstName: fName,
+          lastName: lName,
+          designation: effectiveDesignation,
+          organizationId: resolvedOrgId,
+          buildingNo: parsedBuildingNo,
+          street: street.trim(),
+          area: area.trim(),
+          city: effectiveCity,
+          state: stateVal.trim(),
+          country: country.trim(),
+          userType: userType || 'User',
+          url: urlVal.trim(),
+          rollName: rollName.trim(),
+          reportingTo: reportingTo || 0,
+          reporterName: effectiveReporterName,
+          dailySummaryEmail,
           email: email.trim(),
           mobile: mobile.trim(),
           role: effectiveRole,
@@ -561,15 +658,31 @@ export function UsersTab({
                         title="Edit user"
                         onClick={() => {
                           setEditingId(u.id);
-                          setFullName(u.name);
+                          const nameParts = (u.name || '').trim().split(/\s+/);
+                          setFirstName(u.firstName || nameParts[0] || '');
+                          setLastName(u.lastName || nameParts.slice(1).join(' ') || '');
                           setUsername(u.username || '');
+                          setDesignation(u.designation || u.role || '');
+                          setOrganizationId(u.organizationId || organizationOptions[0]?.id || defaultOrgId || 1);
+                          setBuildingNo(u.buildingNo ? String(u.buildingNo) : '');
+                          setStreet(u.street || '');
+                          setArea(u.area || '');
+                          setCity(u.city || u.branch || '');
+                          setStateVal(u.state || '');
+                          setCountry(u.country || '');
+                          setUserType(u.userType || 'User');
+                          setUrlVal(u.url || '');
+                          setRollName(u.rollName || '');
+                          setReportingTo(u.reportingTo || 0);
+                          setDailySummaryEmail(u.dailySummaryEmail !== undefined ? u.dailySummaryEmail : true);
                           setEmail(u.email);
-                          setMobile(u.mobile);
+                          setMobile(u.mobile === '-' ? '' : u.mobile);
                           setRole(u.role);
                           setAccessProfile(u.accessProfile);
                           setBranch(u.branch || '');
                           setModules(u.modules);
                           setIsActive(u.status === 'Active');
+                          setForcePasswordChange(u.forcePasswordChange);
                         }}
                         className="inline-flex items-center cursor-pointer align-middle"
                       >
@@ -674,11 +787,21 @@ export function UsersTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="space-y-1">
                 <Label className="text-xs">
-                  Full Name <span className="text-destructive">*</span>
+                  First Name <span className="text-destructive">*</span>
                 </Label>
                 <Input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                  placeholder="First name"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Last Name</Label>
+                <Input
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="Last name"
                   className="h-9 text-xs"
                 />
               </div>
@@ -688,6 +811,16 @@ export function UsersTab({
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="e.g. doremon"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Designation</Label>
+                <Input
+                  value={designation}
+                  onChange={(e) => setDesignation(e.target.value)}
+                  maxLength={20}
+                  placeholder="e.g. Sales Exec"
                   className="h-9 text-xs"
                 />
               </div>
@@ -707,6 +840,131 @@ export function UsersTab({
                 <Input
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Organization</Label>
+                <select
+                  value={organizationId || organizationOptions[0]?.id || defaultOrgId || 1}
+                  onChange={(e) => setOrganizationId(Number(e.target.value))}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                >
+                  {organizationOptions.length === 0 ? (
+                    <option value={defaultOrgId || 1}>Organization #{defaultOrgId || 1}</option>
+                  ) : (
+                    organizationOptions.map((org) => (
+                      <option key={org.id} value={org.id}>
+                        {org.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">User Type</Label>
+                <select
+                  value={userType}
+                  onChange={(e) => setUserType(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                >
+                  <option value="User">User</option>
+                  <option value="Admin">Admin</option>
+                  <option value="SuperAdmin">SuperAdmin</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Reporting To</Label>
+                <select
+                  value={reportingTo}
+                  onChange={(e) => setReportingTo(Number(e.target.value))}
+                  className="h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs focus:border-[#6222cc] focus:outline-none"
+                >
+                  <option value={0}>None</option>
+                  {users
+                    .filter((u) => /^\d+$/.test(String(u.id)) && String(u.id) !== String(editingId || ''))
+                    .map((u) => (
+                      <option key={u.id} value={Number(u.id)}>
+                        {u.name} ({u.username || u.email})
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">URL (Optional)</Label>
+                <Input
+                  value={urlVal}
+                  onChange={(e) => setUrlVal(e.target.value)}
+                  placeholder="https://..."
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">User Photo (Optional)</Label>
+                <Input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) {
+                      setUserPhotoBase64('');
+                      setUserPhotoName('');
+                      return;
+                    }
+                    setUserPhotoName(file.name);
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const result = String(reader.result || '');
+                      setUserPhotoBase64(result.includes(',') ? result.split(',')[1] : result);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
+                  className="h-9 text-xs file:mr-2 file:text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Building No</Label>
+                <Input
+                  type="number"
+                  value={buildingNo}
+                  onChange={(e) => setBuildingNo(e.target.value)}
+                  placeholder="e.g. 12"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Street</Label>
+                <Input
+                  value={street}
+                  onChange={(e) => setStreet(e.target.value)}
+                  placeholder="Street"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Area</Label>
+                <Input
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  placeholder="Area"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">State</Label>
+                <Input
+                  value={stateVal}
+                  onChange={(e) => setStateVal(e.target.value)}
+                  placeholder="State"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">Country</Label>
+                <Input
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  placeholder="Country"
                   className="h-9 text-xs"
                 />
               </div>
@@ -774,7 +1032,7 @@ export function UsersTab({
               </div>
               <div className="space-y-1">
                 <Label className="text-xs">
-                  Branch <span className="text-destructive">*</span>
+                  Branch (City) <span className="text-destructive">*</span>
                 </Label>
                 <select
                   required
@@ -838,6 +1096,13 @@ export function UsersTab({
                 <ToggleSwitch
                   checked={forcePasswordChange}
                   onCheckedChange={setForcePasswordChange}
+                />
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Daily Summary Email</span>
+                <ToggleSwitch
+                  checked={dailySummaryEmail}
+                  onCheckedChange={setDailySummaryEmail}
                 />
               </div>
               <div className="flex items-center justify-between">

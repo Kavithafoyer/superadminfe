@@ -240,16 +240,24 @@ export const platformConfigApi = {
     dbName
       ? fetchTenantApi(dbName, 'useradmin/CRMorganizationCRUD/?id=1').catch(() => null)
       : fetchFromApi(`useradmin/CRMorganizationCRUD/${tenantId ? `?Tenant_Id=${tenantId}` : ''}`),
+  getOrganizationsList: (dbName?: string) =>
+    dbName
+      ? fetchTenantApi(dbName, 'useradmin/CRMorganizationListwithpagination/?page=1').catch(() => null)
+      : fetchFromApi('useradmin/CRMorganizationListwithpagination/?page=1').catch(() => null),
   saveOrganizationSetting: (payload: Record<string, any>, dbName?: string) => {
     if (dbName) {
       const hasId = Boolean(payload.id && Number(payload.id) > 0);
-      const rawLogo = String(payload.Logo_Data || '');
+      const rawLogo = String(payload.Organization_Logo || payload.Logo_Data || '');
       const base64Match = rawLogo.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+      const cleanLogoB64 = base64Match ? base64Match[2] : '';
       const phoneVal = String(payload.Phone || '').trim();
       const addrVal = String(payload.Registered_Address || '').trim();
       const tenantPayload: Record<string, any> = {
         ...(hasId ? { id: Number(payload.id) } : {}),
         Organization_Name: payload.Organization_Name || '',
+        Short_Name: payload.Short_Name || '',
+        Organization_Type: payload.Organization_Type || '',
+        Industry: payload.Industry || '',
         Organization_Mail: payload.Organization_Mail || '',
         Organization_GST: payload.Organization_GST || '',
         ...(phoneVal
@@ -261,10 +269,23 @@ export const platformConfigApi = {
               },
             }
           : {}),
-        Website: payload.Website || '',
-        Time_Zone: payload.Time_Zone || 'Asia/Kolkata',
+        Organization_Website: payload.Organization_Website || payload.Website || '',
+        Default_Time_Zone: payload.Default_Time_Zone || payload.Time_Zone || 'Asia/Kolkata',
         Currencies: payload.Currencies || 'INR',
         Language: payload.Language || 'English',
+        CIN: payload.CIN || '',
+        PAN: payload.PAN || '',
+        TAN: payload.TAN || '',
+        Communication_Address_Text: payload.Communication_Address_Text || '',
+        Same_As_Registered: payload.Same_As_Registered !== undefined ? Boolean(payload.Same_As_Registered) : true,
+        Banner_Data: payload.Banner_Data || '',
+        Preferences_JSON: payload.Preferences_JSON || {},
+        ...(cleanLogoB64
+          ? {
+              Organization_Logo: cleanLogoB64,
+              OrganizationLogo_Name: payload.OrganizationLogo_Name || 'org_logo',
+            }
+          : {}),
         ...(base64Match
           ? {
               Organization_Logo: base64Match[2],

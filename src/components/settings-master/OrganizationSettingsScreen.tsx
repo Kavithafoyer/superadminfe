@@ -264,10 +264,10 @@ export function OrganizationSettingsScreen() {
           alias: res.Short_Name || res.Organization_Name || freshDefaults.alias,
           type: res.Organization_Type || freshDefaults.type,
           industry: res.Industry || freshDefaults.industry,
-          website: res.Website ?? freshDefaults.website,
+          website: res.Organization_Website ?? res.Website ?? freshDefaults.website,
           email: res.Organization_Mail || freshDefaults.email,
           phone: res.Phone ?? res.Organization_Phone ?? (contactNum || freshDefaults.phone),
-          timezone: res.Time_Zone || freshDefaults.timezone,
+          timezone: res.Default_Time_Zone || res.Time_Zone || freshDefaults.timezone,
           currency: res.Currencies || freshDefaults.currency,
           language: res.Language || freshDefaults.language,
           registered: addrText || freshDefaults.registered,
@@ -435,7 +435,7 @@ export function OrganizationSettingsScreen() {
   </SettingsField>;
 
   return <div className="space-y-5 pb-8">
-    <SettingsMasterHeader rootBreadcrumb="Platform Configuration" breadcrumbs={fromOverview ? ['Platform Overview', 'Organization Settings'] : ['Organization Settings']} icon={Building2} title="Organization Settings"
+    <SettingsMasterHeader hideGlobalTenant rootBreadcrumb="Platform Configuration" breadcrumbs={fromOverview ? ['Platform Overview', 'Organization Settings'] : ['Organization Settings']} icon={Building2} title="Organization Settings"
       subtitle="Manage your organization profile, branding, business details, regional and operational preferences." />
     <nav aria-label="Organization settings sections" className="flex gap-1 overflow-x-auto pb-1">
       {sections.map(({ title, icon: Icon }) => <button type="button" key={title} aria-pressed={title === section} className={tabStyle(title === section)} onClick={() => setSection(title)}>

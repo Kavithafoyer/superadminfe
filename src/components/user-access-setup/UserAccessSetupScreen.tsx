@@ -131,22 +131,36 @@ export function UserAccessSetupScreen({
   const [sysParamId, setSysParamId] = useState<number | undefined>(undefined);
   const [sysParamExtra, setSysParamExtra] = useState<Record<string, any>>({});
   const [defaultOrgId, setDefaultOrgId] = useState<number>(1);
+  const [organizationOptions, setOrganizationOptions] = useState<Array<{ id: number; name: string }>>([]);
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let active = true;
     setDefaultOrgId(1);
+    setOrganizationOptions([]);
     (async () => {
       try {
-        const [usersRes, rolesRes, profilesRes, sysParamRes, orgRes] = await Promise.all([
+        const [usersRes, rolesRes, profilesRes, sysParamRes, orgRes, orgListRes] = await Promise.all([
           platformConfigApi.getUsersList(selectedTenantId ?? undefined, selectedTenantDb).catch(() => []),
           platformConfigApi.getRolesMaster(selectedTenantId ?? undefined, selectedTenantDb).catch(() => ({ data: [] })),
           platformConfigApi.getAccessProfiles(selectedTenantId ?? undefined).catch(() => []),
           platformConfigApi.getSystemParameterSetting(selectedTenantId ?? undefined).catch(() => null),
           platformConfigApi.getOrganizationSetting(selectedTenantId ?? undefined, selectedTenantDb).catch(() => null),
+          platformConfigApi.getOrganizationsList(selectedTenantDb).catch(() => null),
         ]);
         if (!active) return;
-        const orgList = Array.isArray(orgRes) ? orgRes : (orgRes?.results || orgRes?.data || (orgRes ? [orgRes] : []));
+        const pagedOrgs = Array.isArray(orgListRes)
+          ? orgListRes
+          : (orgListRes?.results || orgListRes?.data || []);
+        const fallbackOrgs = Array.isArray(orgRes) ? orgRes : (orgRes?.results || orgRes?.data || (orgRes ? [orgRes] : []));
+        const orgList = pagedOrgs.length > 0 ? pagedOrgs : fallbackOrgs;
+        const mappedOrgOptions = orgList
+          .filter((o: any) => o && o.id != null)
+          .map((o: any) => ({
+            id: Number(o.id),
+            name: String(o.Organization_Name || o.Short_Name || `Organization #${o.id}`),
+          }));
+        setOrganizationOptions(mappedOrgOptions);
         const orgItem = orgList[0];
         if (orgItem?.id && Number.isFinite(Number(orgItem.id))) {
           setDefaultOrgId(Number(orgItem.id));
@@ -316,7 +330,23 @@ export function UserAccessSetupScreen({
             status: u.is_active === false || u.Is_Active === false ? "Inactive" : "Active",
             lastLogin: u.last_login ? new Date(u.last_login).toLocaleString("en-IN") : "Never",
             modules: Array.isArray(u.modules) ? u.modules : [],
-            forcePasswordChange: Boolean(u.force_password_change),
+            forcePasswordChange: Boolean(u.Password_Status ?? u.force_password_change),
+            firstName: u.first_name || u.First_Name || "",
+            lastName: u.last_name || u.Last_Name || "",
+            designation: u.Designation || "",
+            organizationId: u.Organization_Id != null ? Number(u.Organization_Id) : undefined,
+            buildingNo: u.BuildingHuseNo != null ? Number(u.BuildingHuseNo) : 0,
+            street: u.Street || "",
+            area: u.Area || "",
+            city: u.City || "",
+            state: u.State || "",
+            country: u.Country || "",
+            userType: u.UserType || "User",
+            url: u.Url || "",
+            rollName: u.Roll_Name || "",
+            reportingTo: u.Edu_Reporting_to != null ? Number(u.Edu_Reporting_to) : 0,
+            reporterName: u.Edu_Reporter_Name || "",
+            dailySummaryEmail: u.Daily_Summary_Email !== undefined ? Boolean(u.Daily_Summary_Email) : true,
           };
         });
         setUsers(mappedUsers);
@@ -750,6 +780,7 @@ export function UserAccessSetupScreen({
             selectedTenantId={selectedTenantId}
             selectedTenantDb={selectedTenantDb}
             defaultOrgId={defaultOrgId}
+            organizationOptions={organizationOptions}
             moduleOptions={moduleNames}
             onAssignUserProfile={handleAssignUserProfile}
           />
