@@ -937,6 +937,38 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
+    title: 'Request Module',
+    items: [
+      {
+        icon: ClipboardList,
+        label: 'Request Module',
+        path: '/request-module',
+        subItems: [
+          {
+            label: 'Additional Licence',
+            path: '/request-module/additional-licence',
+          },
+          {
+            label: 'Addon Subscription',
+            path: '/request-module/addon-subscription',
+          },
+          {
+            label: 'Additional Storage',
+            path: '/request-module/additional-storage',
+          },
+          {
+            label: 'Renewal',
+            path: '/request-module/renewal',
+          },
+          {
+            label: 'Cancel Plan',
+            path: '/request-module/cancel-plan',
+          },
+        ],
+      },
+    ],
+  },
+  {
     title: 'SLA Configuration',
     items: [
       {
