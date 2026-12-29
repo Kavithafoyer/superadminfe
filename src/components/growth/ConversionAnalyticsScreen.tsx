@@ -17,12 +17,12 @@ import {
 } from '@/service/api/conversionAnalyticsApi';
 
 const CARD_STYLES = {
-  leads: { icon: Users, tone: 'from-blue-50 to-blue-100/70 text-blue-700' },
-  demos: { icon: Monitor, tone: 'from-emerald-50 to-emerald-100/70 text-emerald-700' },
-  proposals: { icon: Handshake, tone: 'from-amber-50 to-amber-100/70 text-amber-700' },
-  converted_customers: { icon: Layers, tone: 'from-violet-50 to-violet-100/70 text-violet-700' },
-  overall_conversion_rate: { icon: Target, tone: 'from-rose-50 to-rose-100/70 text-rose-700' },
-  converted_deal_value: { icon: IndianRupee, tone: 'from-indigo-50 to-indigo-100/70 text-indigo-700' },
+  leads: { icon: Users, tone: 'from-blue-50 to-blue-100/70 border-blue-100/80 text-blue-700' },
+  demos: { icon: Monitor, tone: 'from-emerald-50 to-emerald-100/70 border-emerald-100/80 text-emerald-700' },
+  proposals: { icon: Handshake, tone: 'from-amber-50 to-amber-100/70 border-amber-100/80 text-amber-700' },
+  converted_customers: { icon: Layers, tone: 'from-violet-50 to-violet-100/70 border-purple-100/80 text-violet-700' },
+  overall_conversion_rate: { icon: Target, tone: 'from-rose-50 to-rose-100/70 border-rose-100/80 text-rose-700' },
+  converted_deal_value: { icon: IndianRupee, tone: 'from-indigo-50 to-indigo-100/70 border-indigo-100/80 text-indigo-700' },
 };
 const DIMENSION_LABELS: Record<ConversionDimension, string> = {
   product: 'Product', channel: 'Channel', campaign: 'Campaign', region: 'Region', partner: 'Partner',
@@ -187,10 +187,17 @@ export function ConversionAnalyticsScreen() {
             const delta = comparisonData?.metrics[card.key]?.delta;
             return (
               <ActionTooltip key={card.key} label={`${card.label}: ${formatMetric(card.key, card.value)}`}>
-                <div tabIndex={0} className={cn('rounded-2xl border border-white bg-gradient-to-br p-3 shadow-sm', style?.tone)}>
-                  <div className="flex items-center gap-2"><Icon className="h-4 w-4 shrink-0" /><span className="text-[11px] font-semibold">{card.label}</span></div>
-                  <div className="my-1 text-lg font-bold text-slate-900">{formatMetric(card.key, card.value)}</div>
-                  {delta !== undefined && <div className={cn('text-[11px] font-semibold', delta < 0 ? 'text-red-700' : delta > 0 ? 'text-emerald-700' : 'text-slate-600')}>{formatDelta(card.key, delta)} vs previous</div>}
+                <div tabIndex={0} className={cn('h-full rounded-[20px] border bg-gradient-to-br p-4 flex flex-col justify-between gap-2 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0', style?.tone)}>
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-700 leading-snug">{card.label}</span>
+                    <div className="h-8 w-8 rounded-xl bg-white/90 flex items-center justify-center shrink-0 shadow-2xs">
+                      <Icon className="h-4 w-4 shrink-0" />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight tabular-nums tracking-tight break-words">{formatMetric(card.key, card.value)}</div>
+                    {delta !== undefined && <div className={cn('mt-1 text-[11px] font-semibold', delta < 0 ? 'text-red-700' : delta > 0 ? 'text-emerald-700' : 'text-slate-600')}>{formatDelta(card.key, delta)} vs previous</div>}
+                  </div>
                 </div>
               </ActionTooltip>
             );
@@ -273,10 +280,10 @@ export function ConversionAnalyticsScreen() {
       </>}
 
       <section className={cn(sectionClass, 'space-y-3')}>
-        <div aria-label="Breakdown dimension" className="flex flex-wrap items-center gap-4 border-b border-slate-100 pb-2.5 text-xs font-semibold">
+        <div aria-label="Breakdown dimension" className="flex items-center gap-4 border-b border-slate-100 text-xs font-semibold overflow-x-auto max-w-full whitespace-nowrap">
           {dimensions.map((value) => (
             <button key={value} type="button" aria-pressed={value === dimension} onClick={() => setDimension(value)}
-              className={cn('-mb-2.5 cursor-pointer border-b-2 pb-2', value === dimension ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
+              className={cn('cursor-pointer border-b-2 pb-2.5 shrink-0', value === dimension ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
               By {DIMENSION_LABELS[value]}
             </button>
           ))}

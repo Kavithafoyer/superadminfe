@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Calendar,
   Users,
@@ -22,6 +22,7 @@ import {
   FileText,
   RefreshCw,
   X,
+  ArrowLeft,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { WritableSelect } from '@/components/ui/WritableSelect';
@@ -118,6 +119,31 @@ export function DemoRequestsScreen() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [isExporting, setIsExporting] = useState(false);
+  const [cameFromLead, setCameFromLead] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') !== 'create') return;
+    setCameFromLead(Boolean(params.get('leadId')));
+    const prodIdParam = params.get('productId');
+    const specIdParam = params.get('specialistId');
+    setSelectedId(null);
+    setForm({
+      ...EMPTY_FORM,
+      company: params.get('company') || '',
+      contactName: params.get('contactName') || '',
+      contactEmail: params.get('contactEmail') || '',
+      contactPhone: params.get('contactPhone') || '',
+      product: params.get('product') || '',
+      productId: prodIdParam && !Number.isNaN(Number(prodIdParam)) ? Number(prodIdParam) : undefined,
+      source: params.get('source') || '',
+      assignedSpecialistId: specIdParam && !Number.isNaN(Number(specIdParam)) ? Number(specIdParam) : undefined,
+      status: 'Scheduled',
+      notes: params.get('notes') || '',
+    });
+    setPanelMode('create');
+  }, []);
 
   // Dropdown lookup queries
   const productDropdownQuery = useGetLeadProductDropdownQuery();
@@ -194,6 +220,19 @@ export function DemoRequestsScreen() {
     }
     return Array.from(seen.entries()).map(([label, id]) => ({ label, id }));
   }, [productDropdownQuery.data, optionDemos]);
+
+  useEffect(() => {
+    if (panelMode !== 'create' || !productOptions.length) return;
+    if (form.productId && !form.product) {
+      const byId = productOptions.find((p) => p.id === form.productId);
+      if (byId) setForm((prev) => ({ ...prev, product: byId.label }));
+    } else if (form.product) {
+      const byLabel = productOptions.find((p) => p.label.toLowerCase() === form.product.trim().toLowerCase());
+      if (byLabel && (byLabel.label !== form.product || byLabel.id !== form.productId)) {
+        setForm((prev) => ({ ...prev, product: byLabel.label, productId: byLabel.id ?? prev.productId }));
+      }
+    }
+  }, [panelMode, productOptions, form.productId, form.product]);
 
   const sourceOptions = useMemo(() => {
     const fromLookups = growthLookups?.request_sources ?? [];
@@ -306,6 +345,27 @@ export function DemoRequestsScreen() {
     }
   };
 
+  const handleConvertToDeal = (demo: DemoRequestRecord) => {
+    const prodId = typeof demo.Product_Id === 'number' ? demo.Product_Id : demo.Product_Id?.id;
+    const rawProd = getProductLabel(demo);
+    const prodName = rawProd && rawProd !== '—' ? rawProd : '';
+    const specialistId = typeof demo.Assigned_Specialist === 'object' ? demo.Assigned_Specialist?.id : demo.Assigned_Specialist;
+    const specialistName = getSpecialistLabel(demo);
+    const params = new URLSearchParams({ action: 'create', from: 'demo', demoId: String(demo.id) });
+    params.set('dealTitle', demo.Company_Name ? `${demo.Company_Name} Deal` : `${demo.Contact_Name || 'Demo'} Deal`);
+    params.set('stage', 'Qualified');
+    if (demo.Company_Name) params.set('company', demo.Company_Name);
+    if (demo.Contact_Name) params.set('contactName', demo.Contact_Name);
+    if (demo.Email) params.set('contactEmail', demo.Email);
+    if (prodName) params.set('product', prodName);
+    if (prodId) params.set('productId', String(prodId));
+    if (demo.Request_Source) params.set('source', demo.Request_Source);
+    if (specialistId) params.set('specialistId', String(specialistId));
+    if (specialistName && specialistName !== 'Unassigned') params.set('owner', specialistName);
+    if (demo.Notes) params.set('notes', demo.Notes);
+    window.location.assign(`/growth/sales-pipeline?${params.toString()}`);
+  };
+
   const handleDelete = async (demo: DemoRequestRecord) => {
     try {
       await deleteDemoRequest(demo.id).unwrap();
@@ -351,6 +411,11 @@ export function DemoRequestsScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {cameFromLead && (
+            <Button type="button" variant="outline" size="sm" onClick={() => window.location.assign('/growth/lead-enquiry-management')} className="h-9 text-xs gap-1.5 bg-white border-purple-200 text-[#6222cc] hover:bg-purple-50">
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Leads
+            </Button>
+          )}
           <Button type="button" size="sm" onClick={openCreatePanel} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> New Demo Request
           </Button>
@@ -366,22 +431,22 @@ export function DemoRequestsScreen() {
       {/* 5 Live KPI Cards from DemoRequestKPIAPI */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Demo Requests', tip: 'Total demo requests matching current filters', value: kpi?.total_requests ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Scheduled', tip: 'Demo sessions with a confirmed date and time slot', value: kpi?.scheduled_requests ?? 0, icon: CalendarCheck, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Completed', tip: 'Product demos that have already been delivered', value: kpi?.completed_requests ?? 0, icon: PlayCircle, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Converted (Won)', tip: 'Demo requests that converted into a won deal', value: kpi?.converted_requests ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'New Requests', tip: 'Newly submitted demo requests awaiting scheduling', value: kpi?.new_requests ?? 0, icon: FileText, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-        ].map((k) => (
+          { label: 'Total Demo Requests', tip: 'Total demo requests matching current filters', value: kpi?.total_requests ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60 border-blue-100/80', iconText: 'text-blue-600' },
+          { label: 'Scheduled', tip: 'Demo sessions with a confirmed date and time slot', value: kpi?.scheduled_requests ?? 0, icon: CalendarCheck, bg: 'from-[#ecfdf5] to-[#d1fae5]/60 border-emerald-100/80', iconText: 'text-emerald-600' },
+          { label: 'Completed', tip: 'Product demos that have already been delivered', value: kpi?.completed_requests ?? 0, icon: PlayCircle, bg: 'from-[#fffbeb] to-[#fef3c7]/60 border-amber-100/80', iconText: 'text-amber-600' },
+          { label: 'Converted (Won)', tip: 'Demo requests that converted into a won deal', value: kpi?.converted_requests ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70 border-purple-100/80', iconText: 'text-purple-600' },
+          { label: 'New Requests', tip: 'Newly submitted demo requests awaiting scheduling', value: kpi?.new_requests ?? 0, icon: FileText, bg: 'from-[#fff1f2] to-[#ffe4e6]/60 border-rose-100/80', iconText: 'text-rose-600' },
+        ].map((k, idx) => (
           <ActionTooltip key={k.label} label={k.tip}>
-            <div tabIndex={0} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-              <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-                <k.icon className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="text-[22px] font-bold text-slate-900 leading-none">
-                  {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
+            <div tabIndex={0} className={cn('h-full rounded-[20px] border bg-gradient-to-br p-4 flex flex-col justify-between gap-2.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0', k.bg, idx === 4 && 'col-span-2 sm:col-span-1')}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 leading-snug">{k.label}</span>
+                <div className={cn('h-8 w-8 rounded-xl bg-white/90 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
+                  <k.icon className="h-4 w-4" />
                 </div>
-                <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+              </div>
+              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight tabular-nums tracking-tight">
+                {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
               </div>
             </div>
           </ActionTooltip>
@@ -391,7 +456,7 @@ export function DemoRequestsScreen() {
       {/* Table Card + Optional Right Side Panel */}
       <div className={cn(panelMode !== 'closed' ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
         <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panelMode !== 'closed' && 'hidden lg:block lg:col-span-7')}>
-          <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
+          <div className="flex items-center gap-4 border-b border-slate-100 text-xs font-semibold overflow-x-auto max-w-full whitespace-nowrap">
             {[
               { id: 'All', label: `All Requests (${kpi?.total_requests ?? totalCount})` },
               { id: 'New', label: `New (${kpi?.new_requests ?? 0})` },
@@ -404,7 +469,7 @@ export function DemoRequestsScreen() {
                 key={t.id}
                 type="button"
                 onClick={() => { setTab(t.id); setStatusFilter('All'); setPage(1); }}
-                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800')}
+                className={cn('pb-2.5 border-b-2 cursor-pointer shrink-0', tab === t.id ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800')}
               >
                 {t.label}
               </button>
@@ -412,7 +477,7 @@ export function DemoRequestsScreen() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:min-w-[220px]">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
@@ -581,8 +646,8 @@ export function DemoRequestsScreen() {
                                 <DropdownMenuItem onClick={() => handleQuickStatus(d, 'Completed')} disabled={isUpdating} className="cursor-pointer gap-2">
                                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Mark Completed
                                 </DropdownMenuItem>
-                                <DropdownMenuItem onClick={() => handleQuickStatus(d, 'Converted')} disabled={isUpdating} className="cursor-pointer gap-2">
-                                  <Handshake className="h-3.5 w-3.5 text-purple-600" /> Mark Converted
+                                <DropdownMenuItem onClick={() => handleConvertToDeal(d)} className="cursor-pointer gap-2">
+                                  <Handshake className="h-3.5 w-3.5 text-purple-600" /> Convert to Deal
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => handleQuickStatus(d, 'Cancelled / No-show')} disabled={isUpdating} className="cursor-pointer gap-2">
                                   <XCircle className="h-3.5 w-3.5 text-rose-600" /> Cancel / No-show
@@ -618,35 +683,40 @@ export function DemoRequestsScreen() {
 
         {/* RIGHT SIDE PANEL */}
         {panelMode !== 'closed' && (
-          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
-            <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  {panelMode === 'create' && 'New Demo Request'}
-                  {panelMode === 'edit' && 'Edit Demo Request'}
-                  {panelMode === 'view' && (selectedDemo?.Company_Name || 'Demo Request Details')}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {panelMode === 'create' && 'Creates a new record via superadmin/DemoRequestCRUD/'}
-                  {panelMode === 'edit' && `Updating ${selectedDemo?.Demo_Request_ID || `#${selectedId}`}`}
-                  {panelMode === 'view' && `${selectedDemo?.Demo_Request_ID || ''} • Demo Schedule & Actions`}
-                </p>
+          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-purple-100/80 bg-gradient-to-r from-[#f5f0ff] via-[#f9f6ff] to-white px-5 py-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#6222cc] text-white shadow-xs">
+                  <CalendarCheck className="h-4 w-4" aria-hidden />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-slate-900 truncate">
+                    {panelMode === 'create' && 'New Demo Request'}
+                    {panelMode === 'edit' && 'Edit Demo Request'}
+                    {panelMode === 'view' && (selectedDemo?.Company_Name || 'Demo Request Details')}
+                  </h2>
+                  <p className="text-xs text-slate-500 truncate">
+                    {panelMode === 'create' && 'Schedule a new product demo for a prospect'}
+                    {panelMode === 'edit' && `Updating ${selectedDemo?.Demo_Request_ID || `#${selectedId}`}`}
+                    {panelMode === 'view' && `${selectedDemo?.Demo_Request_ID || ''} • Demo Schedule & Actions`}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setPanelMode('closed')}
                 aria-label="Close demo request panel"
-                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {(panelMode === 'create' || panelMode === 'edit') && (
-              <form onSubmit={handleSave} className="p-4 space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Company / Organization *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Company / Organization<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
@@ -654,15 +724,15 @@ export function DemoRequestsScreen() {
                     <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Contact Name *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Contact Name<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input required value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Contact Email *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Contact Email<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input required type="email" value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Phone / Mobile *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Phone / Mobile<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input required type="tel" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
@@ -681,7 +751,7 @@ export function DemoRequestsScreen() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Request Source *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Request Source<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <WritableSelect
                       aria-label="Request Source"
                       required
@@ -694,18 +764,18 @@ export function DemoRequestsScreen() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Demo Mode *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Demo Mode<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <select required value={form.demoMode} onChange={(e) => setForm({ ...form, demoMode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                       <option value="">Select demo mode</option>
                       {[...new Set([...demoModes, form.demoMode].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
 </select>
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Preferred Demo Date *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Preferred Demo Date<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input required type="date" value={form.demoDate} onChange={(e) => setForm({ ...form, demoDate: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Preferred Time Slot *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Preferred Time Slot<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <select required value={form.demoTime} onChange={(e) => setForm({ ...form, demoTime: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                       <option value="">Select time slot</option>
                       {[...new Set([...demoSlots, form.demoTime].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
@@ -724,7 +794,7 @@ export function DemoRequestsScreen() {
                     />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Status *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Status<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <select required value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                       <option value="">Select status</option>
                       {statusOptions.map((st) => (
@@ -776,7 +846,7 @@ export function DemoRequestsScreen() {
                 <div className="flex flex-wrap gap-2 pt-2">
                   <Button size="sm" variant="outline" onClick={() => openEditPanel(selectedDemo)} className="text-xs border-purple-200 text-[#6222cc]">Edit</Button>
                   <Button size="sm" variant="outline" disabled={isUpdating} onClick={() => handleQuickStatus(selectedDemo, 'Completed')} className="text-xs">Mark Completed</Button>
-                  <Button size="sm" disabled={isUpdating} onClick={() => handleQuickStatus(selectedDemo, 'Converted')} className="text-xs bg-[#6222cc] text-white">Mark Converted</Button>
+                  <Button size="sm" onClick={() => handleConvertToDeal(selectedDemo)} className="text-xs bg-[#6222cc] text-white">Convert to Deal</Button>
                 </div>
               </div>
             )}

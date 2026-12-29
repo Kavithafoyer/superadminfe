@@ -2,7 +2,7 @@
 
 import { useCreateAndSend } from './useCreateAndSend';
 import React, { useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,7 +66,7 @@ function CampaignForm({ campaign, regions = [], close, onOverlayChange }: { camp
   };
 
   const deleteCampaign = async () => {
-    if (!campaign || !window.confirm('Delete ' + campaign.Campaign_Name + '?')) return;
+    if (!campaign || campaign.Status === 'Completed' || !window.confirm('Delete ' + campaign.Campaign_Name + '?')) return;
     try {
       await remove(campaign.id).unwrap();
       toast.success('Campaign deleted');
@@ -79,7 +79,7 @@ function CampaignForm({ campaign, regions = [], close, onOverlayChange }: { camp
   return (
     <form onSubmit={submit} className="space-y-3 text-xs">
       <div className="space-y-1">
-        <label className="font-semibold text-slate-700 block">Campaign Name *</label>
+        <label className="font-semibold text-slate-700 block">Campaign Name<span aria-hidden="true" className="text-red-600"> *</span></label>
         <Input required maxLength={250} value={form.Campaign_Name} onChange={e => setForm({ ...form, Campaign_Name: e.target.value })} placeholder="e.g. Global Partner Drive" className="h-9 text-xs bg-white" />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -111,7 +111,7 @@ function CampaignForm({ campaign, regions = [], close, onOverlayChange }: { camp
           <Input type="number" min={0} value={form.Reach} onChange={e => setForm({ ...form, Reach: Number(e.target.value) })} className="h-9 text-xs bg-white" />
         </div>
         <div className="space-y-1">
-          <label className="font-semibold text-slate-700 block">Status</label>
+          <label className="font-semibold text-slate-700 block">Status<span aria-hidden="true" className="text-red-600"> *</span></label>
           <select className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-700 outline-none focus:ring-1 focus:ring-[#6222cc]" required value={status} onChange={e => setForm({ ...form, Status: e.target.value as RecruitmentStatus })}>
             <option value="" disabled>Select status</option>
             {Array.from(new Set([...statuses, campaign?.Status].filter(Boolean))).map(s => <option key={s}>{s}</option>)}
@@ -149,7 +149,7 @@ function CampaignForm({ campaign, regions = [], close, onOverlayChange }: { camp
       />
       {delivery.summary}
       <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-        {campaign && <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={deleteCampaign} className="h-8 text-xs mr-auto">Delete</Button>}
+        {campaign && <Button type="button" size="sm" variant="destructive" disabled={busy || campaign.Status === 'Completed'} title={campaign.Status === 'Completed' ? 'Completed campaigns cannot be deleted' : undefined} onClick={deleteCampaign} className="h-8 text-xs mr-auto">Delete</Button>}
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => close()} className="h-8 text-xs">Cancel</Button>
         <Button disabled={busy} size="sm" type="submit" className="h-8 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white">
           {saving.isLoading ? 'Saving...' : campaign ? 'Save Changes' : 'Create Campaign'}
@@ -175,25 +175,30 @@ export function RecruitmentCampaignDialog({ action, regions = [], close }: { act
   return (
     <>
     {templateOverlay}
-    <div className={templateOverlay ? 'hidden' : 'bg-white rounded-2xl border border-purple-200 shadow-2xs overflow-hidden'}>
-      <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900">
-            {action.mode === 'create' ? 'Create Recruitment Campaign' : action.mode === 'edit' ? 'Edit Campaign' : 'Campaign Details'}
-          </h2>
-          <p className="text-[11px] text-slate-500">Configure region, channels, schedule and reach</p>
+    <div className={templateOverlay ? 'hidden' : 'bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden'}>
+      <div className="flex items-center justify-between gap-3 border-b border-purple-100/80 bg-gradient-to-r from-[#f5f0ff] via-[#f9f6ff] to-white px-5 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#6222cc] text-white shadow-xs">
+            <Users className="h-4 w-4" aria-hidden />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-slate-900 truncate">
+              {action.mode === 'create' ? 'Create Recruitment Campaign' : action.mode === 'edit' ? 'Edit Campaign' : 'Campaign Details'}
+            </h2>
+            <p className="text-xs text-slate-500 truncate">Configure region, channels, schedule and reach</p>
+          </div>
         </div>
         <button
           type="button"
           onClick={() => close()}
           aria-label="Close campaign panel"
-          className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+          className="rounded-lg p-1.5 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
         >
           <X className="h-4 w-4" />
         </button>
       </div>
 
-      <div className="p-4 max-h-[75vh] overflow-y-auto">
+      <div className="p-5 max-h-[75vh] overflow-y-auto">
         {action.mode === 'create' ? <CampaignForm regions={regions} close={close} onOverlayChange={setTemplateOverlay} /> : detail.isError ? <p role="alert" className="text-xs text-rose-600">Could not load campaign.</p>
           : !campaign || detail.isFetching ? <p className="text-xs text-slate-500">Loading campaign…</p>
           : action.mode === 'edit' ? <CampaignForm campaign={campaign} regions={regions} close={close} onOverlayChange={setTemplateOverlay} /> : (

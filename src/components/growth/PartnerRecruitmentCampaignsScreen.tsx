@@ -205,21 +205,21 @@ export function PartnerRecruitmentCampaignsScreen() {
       {dashboard.isError && <p role="alert">Could not load recruitment analytics. <button onClick={() => dashboard.refetch()}>Retry</button></p>}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Target Reach', tip: 'Total target partner reach across recruitment campaigns', value: kpis?.total_reach?.toLocaleString() ?? '—', icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Partner Sign-ups', tip: 'Prospective partners who submitted recruitment sign-ups', value: kpis?.total_signups?.toLocaleString() ?? '—', icon: UserPlus, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Qualified Leads & Applications', tip: 'Partner applications that passed initial qualification', value: kpis?.total_qualified?.toLocaleString() ?? '—', icon: ClipboardCheck, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Onboarded Partners', tip: 'Partners successfully onboarded from recruitment campaigns', value: kpis?.total_onboarded?.toLocaleString() ?? '—', icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Certified Partners', tip: 'Onboarded partners who completed certification', value: kpis?.total_certified?.toLocaleString() ?? '—', icon: Star, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
+          { label: 'Target Reach', tip: 'Total target partner reach across recruitment campaigns', value: kpis?.total_reach?.toLocaleString() ?? '—', icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60 border-blue-100/80', iconText: 'text-blue-600' },
+          { label: 'Registered Partners', tip: 'Prospective partners who completed registration', value: kpis?.total_signups?.toLocaleString() ?? '—', icon: UserPlus, bg: 'from-[#ecfdf5] to-[#d1fae5]/60 border-emerald-100/80', iconText: 'text-emerald-600' },
+          { label: 'Qualified Leads & Applications', tip: 'Partner applications that passed initial qualification', value: kpis?.total_qualified?.toLocaleString() ?? '—', icon: ClipboardCheck, bg: 'from-[#fffbeb] to-[#fef3c7]/60 border-amber-100/80', iconText: 'text-amber-600' },
+          { label: 'Onboarded Partners', tip: 'Partners successfully onboarded from recruitment campaigns', value: kpis?.total_onboarded?.toLocaleString() ?? '—', icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70 border-purple-100/80', iconText: 'text-purple-600' },
+          { label: 'Certified Partners', tip: 'Onboarded partners who completed certification', value: kpis?.total_certified?.toLocaleString() ?? '—', icon: Star, bg: 'from-[#fff1f2] to-[#ffe4e6]/60 border-rose-100/80', iconText: 'text-rose-600' },
         ].map((k, idx) => (
           <ActionTooltip key={k.label} label={k.tip}>
-            <div tabIndex={0} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] min-w-0', k.bg, idx === 4 && 'col-span-2 sm:col-span-1')}>
-              <div className={cn('h-9 w-9 sm:h-11 sm:w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-                <k.icon className="h-4 w-4 sm:h-5 sm:w-5" />
+            <div tabIndex={0} className={cn('h-full rounded-[20px] border bg-gradient-to-br p-4 flex flex-col justify-between gap-2.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0', k.bg, idx === 4 && 'col-span-2 sm:col-span-1')}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 leading-snug">{k.label}</span>
+                <div className={cn('h-8 w-8 rounded-xl bg-white/90 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
+                  <k.icon className="h-4 w-4" />
+                </div>
               </div>
-              <div className="min-w-0">
-                <div className="text-base sm:text-lg xl:text-[22px] font-bold text-slate-900 leading-tight tabular-nums break-all sm:break-normal">{k.value}</div>
-                <div className="text-[11px] font-semibold text-slate-600 mt-0.5 leading-tight">{k.label}</div>
-              </div>
+              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight tabular-nums tracking-tight break-words">{k.value}</div>
             </div>
           </ActionTooltip>
         ))}
@@ -232,7 +232,7 @@ export function PartnerRecruitmentCampaignsScreen() {
           <div className="space-y-1.5 pt-1">
             {[
               { count: data?.funnel[0]?.count.toLocaleString() ?? '—', label: data?.funnel[0]?.stage, w: 'w-full', bg: 'bg-[#7c3aed] text-white', dot: 'bg-[#7c3aed]' },
-              { count: data?.funnel[1]?.count.toLocaleString() ?? '—', label: data?.funnel[1]?.stage, w: 'w-[86%]', bg: 'bg-[#3b82f6] text-white', dot: 'bg-[#3b82f6]' },
+              { count: data?.funnel[1]?.count.toLocaleString() ?? '—', label: data?.funnel[1]?.stage?.toLowerCase() === 'sign-ups' ? 'Registered' : data?.funnel[1]?.stage, w: 'w-[86%]', bg: 'bg-[#3b82f6] text-white', dot: 'bg-[#3b82f6]' },
               { count: data?.funnel[2]?.count.toLocaleString() ?? '—', label: data?.funnel[2]?.stage, w: 'w-[72%]', bg: 'bg-[#06b6d4] text-white', dot: 'bg-[#06b6d4]' },
               { count: data?.funnel[3]?.count.toLocaleString() ?? '—', label: data?.funnel[3]?.stage, w: 'w-[58%]', bg: 'bg-[#4ade80] text-slate-900', dot: 'bg-[#4ade80]' },
               { count: data?.funnel[4]?.count.toLocaleString() ?? '—', label: data?.funnel[4]?.stage, w: 'w-[44%]', bg: 'bg-[#a3e635] text-slate-900', dot: 'bg-[#a3e635]' },
@@ -253,7 +253,7 @@ export function PartnerRecruitmentCampaignsScreen() {
         </div>
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Sign-ups Trend</div>
+          <div className="text-sm font-bold text-slate-900">Registrations Trend</div>
           <div className="relative">
             {hoveredBar && (
               <div
@@ -261,7 +261,7 @@ export function PartnerRecruitmentCampaignsScreen() {
                 className="pointer-events-none absolute -top-1 z-20 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-md"
                 style={{ left: `${(hoveredBar.x / 300) * 100}%` }}
               >
-                {hoveredBar.month}: {hoveredBar.signups.toLocaleString()} sign-ups · {hoveredBar.cumulative.toLocaleString()} cumulative
+                {hoveredBar.month}: {hoveredBar.signups.toLocaleString()} registered · {hoveredBar.cumulative.toLocaleString()} cumulative
               </div>
             )}
             <svg viewBox="0 0 300 120" className="w-full h-32">
@@ -275,7 +275,7 @@ export function PartnerRecruitmentCampaignsScreen() {
                   onBlur={() => setHoveredBar(prev => (prev?.month === b.month ? null : prev))}
                   className="cursor-pointer outline-none"
                 >
-                  <title>{b.month}: {b.signups} sign-ups, {b.cumulative} cumulative</title>
+                  <title>{b.month}: {b.signups} registered, {b.cumulative} cumulative</title>
                   <rect x={b.x - 24} y={0} width="48" height="120" fill="transparent" />
                   <rect x={b.x - 16} y={102 - b.h} width="32" height={b.h} rx="4" fill={hoveredBar?.month === b.month ? '#7c3aed' : '#a78bfa'} />
                   <text x={b.x} y="115" textAnchor="middle" fontSize="9" fill="#64748b">{b.month}</text>
@@ -283,18 +283,18 @@ export function PartnerRecruitmentCampaignsScreen() {
               ))}
               <polyline points={bars.map(b => [b.x, b.y].join(',')).join(' ')} fill="none" stroke="#16a34a" strokeWidth="2" className="pointer-events-none" />
               {bars.map(b => <circle key={b.month} cx={b.x} cy={b.y} r={hoveredBar?.month === b.month ? '4.5' : '3'} fill="#16a34a" className="pointer-events-none" />)}
-              {data && !bars.length && <text x="150" y="60" textAnchor="middle" fontSize="11">No sign-ups yet</text>}
+              {data && !bars.length && <text x="150" y="60" textAnchor="middle" fontSize="11">No registrations yet</text>}
             </svg>
           </div>
           <div className="flex items-center justify-center gap-4 text-[11px] text-slate-600">
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-xs bg-[#a78bfa]" /> Sign-ups</span>
-            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-emerald-600" /> Cumulative Sign-ups</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-xs bg-[#a78bfa]" /> Registered</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full border-2 border-emerald-600" /> Cumulative Registered</span>
           </div>
         </div>
 
         <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
-          <div className="text-sm font-bold text-slate-900">Sign-ups by Region</div>
-          <div className="flex items-center gap-4 pt-1">
+          <div className="text-sm font-bold text-slate-900">Registered by Region</div>
+          <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
             <div className="relative h-28 w-28 shrink-0">
               {hoveredRegion && (
                 <div
@@ -318,12 +318,12 @@ export function PartnerRecruitmentCampaignsScreen() {
               </svg>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                 <span className="text-lg font-bold text-slate-900">{kpis?.total_signups?.toLocaleString() ?? '—'}</span>
-                <span className="text-[10px] text-slate-500">Sign-ups</span>
+                <span className="text-[10px] text-slate-500">Registered</span>
               </div>
             </div>
             <div className="flex-1 space-y-1.5 text-xs">
               {regions.map(r => (
-                <ActionTooltip key={r.region} label={`${r.region}: ${r.signups.toLocaleString()} sign-ups (${r.pct}%)`}>
+                <ActionTooltip key={r.region} label={`${r.region}: ${r.signups.toLocaleString()} registered (${r.pct}%)`}>
                   <div tabIndex={0} className="flex items-center gap-2 text-xs rounded-md hover:bg-slate-50 px-1 py-0.5">
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: r.color }} />
                     <span>{r.region} ({r.pct}%)</span>
@@ -338,16 +338,16 @@ export function PartnerRecruitmentCampaignsScreen() {
       {/* Table Card + Inline Right-Side Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 min-w-0', (action || emailCampaign || whatsappCampaign || linkedinCampaign) ? 'hidden lg:block lg:col-span-7' : 'lg:col-span-12')}>
-        <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
+        <div className="flex items-center gap-4 border-b border-slate-100 text-xs font-semibold overflow-x-auto max-w-full whitespace-nowrap">
           {Array.from(new Set(['All', ...statuses])).map(t => (
-            <button key={t} type="button" onClick={() => { setTab(t); setPage(1); }} className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === t ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
+            <button key={t} type="button" onClick={() => { setTab(t); setPage(1); }} className={cn('pb-2.5 border-b-2 cursor-pointer shrink-0', tab === t ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
               {t === 'All' ? 'All Campaigns' : t} ({list.currentData ? (list.currentData.status_counts[t] ?? 0) : '—'})
             </button>
           ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[220px]">
+          <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:min-w-[220px]">
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by Campaign Name, Region or ID..." className="pl-8 h-9 text-xs bg-slate-50/70" />
           </div>
@@ -355,8 +355,8 @@ export function PartnerRecruitmentCampaignsScreen() {
             <option value="All">Target Region: All</option>
             {Array.from(new Set([...regionOptions, ...(regionFilter !== 'All' ? [regionFilter] : [])])).map(r => <option key={r}>{r}</option>)}
           </select>
-          <Input type="date" aria-label="Created from" max={end || undefined} value={start} onChange={e => { setStart(e.target.value); setPage(1); }} className="w-36 text-xs" />
-          <Input type="date" aria-label="Created through" min={start || undefined} value={end} onChange={e => { setEnd(e.target.value); setPage(1); }} className="w-36 text-xs" />
+          <Input type="date" aria-label="Created from" max={end || undefined} value={start} onChange={e => { setStart(e.target.value); setPage(1); }} className="w-full sm:w-36 text-xs" />
+          <Input type="date" aria-label="Created through" min={start || undefined} value={end} onChange={e => { setEnd(e.target.value); setPage(1); }} className="w-full sm:w-36 text-xs" />
         </div>
 
         <div className="overflow-x-auto">
@@ -369,7 +369,7 @@ export function PartnerRecruitmentCampaignsScreen() {
                 <th className="py-2.5 px-2">Channels</th>
                 <th className="py-2.5 px-2">Campaign Period</th>
                 <th className="py-2.5 px-2 text-right">Reach</th>
-                <th className="py-2.5 px-2 text-right">Sign-ups</th>
+                <th className="py-2.5 px-2 text-right">Registered</th>
                 <th className="py-2.5 px-2 text-right">Qualified</th>
                 <th className="py-2.5 px-2 text-right">Onboarded</th>
                 <th className="py-2.5 px-2 text-right">Certified</th>

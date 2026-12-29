@@ -5,6 +5,7 @@ import { Activity, Building2, CalendarDays, CreditCard, Handshake, IndianRupee, 
 import { CartesianGrid, LineChart, Line, XAxis, YAxis, ResponsiveContainer, Tooltip, Legend } from 'recharts';
 import type { Dashboard, Row, Trend } from '@/service/api/usageReportsApi';
 import { DonutChartWithLegend, KpiTile, ReportCard, TONE_CLASSES, type KpiTone } from './ReportsShell';
+import { ActionTooltip } from '@/components/growth/ActionTooltip';
 
 type Unit = 'inr' | 'pct' | 'days';
 type Field = [key: string, label: string, unit?: Unit];
@@ -15,11 +16,12 @@ const short = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFract
 const empty = <p className="py-8 text-center text-sm text-slate-500">No data for these filters.</p>;
 
 export function display(value: unknown, unit?: Unit): string {
-  if (value == null || value === '' || typeof value === 'object') return '—';
+  const zero = (unit === 'inr' ? '₹' : '') + '0' + (unit === 'pct' ? '%' : unit === 'days' ? ' days' : '');
+  if (value == null || value === '' || typeof value === 'object') return zero;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (!unit && typeof value === 'string') return value;
   const n = Number(value);
-  if (!Number.isFinite(n)) return '—';
+  if (!Number.isFinite(n)) return zero;
   return (unit === 'inr' ? '₹' : '') + number.format(n) + (unit === 'pct' ? '%' : unit === 'days' ? ' days' : '');
 }
 
@@ -59,17 +61,19 @@ export function Metrics({ data, fields, overview, secondary, fiveColumns, sixCol
       const Icon = overviewIcons[key] ?? Activity;
       const stats = [{ label, value: display(value, unit) }];
       if (detail) stats.push(detail);
-      return <div key={key} className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-gradient-to-br p-5 shadow-sm ${tone.card}`}>
-        <div className="flex min-w-0 flex-1 divide-x divide-slate-200">
-          {stats.map(stat => <div key={stat.label} className="min-w-0 flex-1 px-3 first:pl-0 last:pr-0">
-            <p className="text-xs font-medium leading-5 text-slate-600">{stat.label}</p>
-            <p className="mt-1 break-words text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{stat.value}</p>
-          </div>)}
+      return <ActionTooltip key={key} label={stats.map(s => `${s.label}: ${s.value}`).join(' · ')}>
+        <div tabIndex={0} className={`flex min-w-0 items-center gap-3 rounded-2xl border bg-gradient-to-br p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md outline-none ${tone.card}`}>
+          <div className="flex min-w-0 flex-1 divide-x divide-slate-200">
+            {stats.map(stat => <div key={stat.label} className="min-w-0 flex-1 px-3 first:pl-0 last:pr-0">
+              <p className="text-xs font-medium leading-5 text-slate-600">{stat.label}</p>
+              <p className="mt-1 break-words text-2xl font-semibold tracking-tight text-slate-950 tabular-nums">{stat.value}</p>
+            </div>)}
+          </div>
+          <span aria-hidden="true" className={`rounded-xl p-2.5 ${tone.icon}`}>
+            <Icon size={19} strokeWidth={1.8} />
+          </span>
         </div>
-        <span aria-hidden="true" className={`rounded-xl p-2.5 ${tone.icon}`}>
-          <Icon size={19} strokeWidth={1.8} />
-        </span>
-      </div>;
+      </ActionTooltip>;
     })}
   </div>;
   return <div className={sixColumns ? 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6'
@@ -94,8 +98,7 @@ export function Table({ title, rows = [], columns }: { title: string; rows?: Row
         <tbody className="divide-y divide-slate-100">
           {rows.map((row, i) => <tr className="hover:bg-violet-50" key={i}>
             {columns.map(([key,,unit]) => <td className="px-3 py-3 first:font-semibold" key={key}>
-              {key === 'conversion_rate' && row.requests === 0 && row[key] === null
-                ? 'No requests' : display(row[key], unit)}
+              {display(row[key], unit)}
             </td>)}
           </tr>)}
         </tbody>

@@ -370,10 +370,36 @@ export function LeadEnquiryManagementScreen() {
   const openQuickAction = (mode: 'assign' | 'demo' | 'deal', lead?: LeadRecord) => {
     const target = lead || selectedLead || filteredLeads[0];
     if (!target) return toast.error('Select or create a lead first');
+    if (mode === 'demo' || mode === 'deal') {
+      const prodId = typeof target.Product_Id === 'number' ? target.Product_Id : target.Product_Id?.id;
+      const rawProdName = getProductName(target);
+      const prodName = (rawProdName && rawProdName !== '—' ? rawProdName : '') || (prodId ? productOptions.find((p) => p.id === prodId)?.label || '' : '');
+      const ownerId = typeof target.Lead_Owner_Id === 'number' ? target.Lead_Owner_Id : target.Lead_Owner_Id?.id;
+      const params = new URLSearchParams({ action: 'create', leadId: String(target.id) });
+      if (target.CompanyName) params.set('company', target.CompanyName);
+      const leadName = getLeadName(target);
+      if (leadName) params.set('contactName', leadName);
+      if (target.EmailId) params.set('contactEmail', target.EmailId);
+      const phone = target.PhoneNo || target.Mobile_No || '';
+      if (phone) params.set('contactPhone', phone);
+      if (prodName) params.set('product', prodName);
+      if (prodId) params.set('productId', String(prodId));
+      if (target.LeadSource) params.set('source', target.LeadSource);
+      if (ownerId) params.set('specialistId', String(ownerId));
+      if (target.Lead_Owner) params.set('owner', target.Lead_Owner);
+      const notes = target.LeadDescription || target.Notes || '';
+      if (notes) params.set('notes', notes);
+      if (mode === 'demo') {
+        window.location.assign(`/growth/demo-requests?${params.toString()}`);
+      } else {
+        params.set('dealTitle', target.CompanyName ? `${target.CompanyName} Deal` : `${leadName || 'Lead'} Deal`);
+        params.set('stage', openPipelineStages.includes(target.Lead_Stage || '') ? target.Lead_Stage! : 'Qualified');
+        window.location.assign(`/growth/sales-pipeline?${params.toString()}`);
+      }
+      return;
+    }
     setSelectedLeadId(target.id);
-    if (mode === 'demo') setDemoForm({ date: '', time: '', mode: '', notes: '', email: '', phone: '' });
     if (mode === 'assign') setAssignOwner('');
-    if (mode === 'deal') setDealForm({ dealName: '', amount: '', stage: '' });
     setPanelMode(mode);
   };
 
@@ -605,22 +631,22 @@ export function LeadEnquiryManagementScreen() {
       {/* 5 Live KPI Cards from LeadsKPIAPI */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Leads / Enquiries', tip: 'Total captured leads and enquiries matching current filters', value: kpi?.total_leads ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Qualified Leads', tip: 'Leads marked qualified or in proposal/conversion stages', value: kpi?.qualified_leads ?? 0, icon: CheckCircle2, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Open / Active Pipeline', tip: 'Leads currently active in the sales funnel', value: kpi?.open_leads ?? 0, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Converted (Deals)', tip: 'Leads converted into pipeline deals', value: kpi?.deal_created ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Partner Leads', tip: 'Leads sourced from or tagged as partner leads', value: kpi?.partner_leads ?? 0, icon: Briefcase, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-        ].map((k) => (
+          { label: 'Total Leads / Enquiries', tip: 'Total captured leads and enquiries matching current filters', value: kpi?.total_leads ?? totalCount, icon: Users, bg: 'from-[#eff6ff] to-[#dbeafe]/60 border-blue-100/80', iconText: 'text-blue-600' },
+          { label: 'Qualified Leads', tip: 'Leads marked qualified or in proposal/conversion stages', value: kpi?.qualified_leads ?? 0, icon: CheckCircle2, bg: 'from-[#ecfdf5] to-[#d1fae5]/60 border-emerald-100/80', iconText: 'text-emerald-600' },
+          { label: 'Open / Active Pipeline', tip: 'Leads currently active in the sales funnel', value: kpi?.open_leads ?? 0, icon: Calendar, bg: 'from-[#fffbeb] to-[#fef3c7]/60 border-amber-100/80', iconText: 'text-amber-600' },
+          { label: 'Converted (Deals)', tip: 'Leads converted into pipeline deals', value: kpi?.deal_created ?? 0, icon: Handshake, bg: 'from-[#f5f3ff] to-[#ede9fe]/70 border-purple-100/80', iconText: 'text-purple-600' },
+          { label: 'Partner Leads', tip: 'Leads sourced from or tagged as partner leads', value: kpi?.partner_leads ?? 0, icon: Briefcase, bg: 'from-[#fff1f2] to-[#ffe4e6]/60 border-rose-100/80', iconText: 'text-rose-600' },
+        ].map((k, idx) => (
           <ActionTooltip key={k.label} label={k.tip}>
-            <div tabIndex={0} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-              <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-                <k.icon className="h-5 w-5" />
-              </div>
-              <div>
-                <div className="text-[22px] font-bold text-slate-900 leading-none">
-                  {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
+            <div tabIndex={0} className={cn('h-full rounded-[20px] border bg-gradient-to-br p-4 flex flex-col justify-between gap-2.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0', k.bg, idx === 4 && 'col-span-2 sm:col-span-1')}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 leading-snug">{k.label}</span>
+                <div className={cn('h-8 w-8 rounded-xl bg-white/90 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
+                  <k.icon className="h-4 w-4" />
                 </div>
-                <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
+              </div>
+              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight tabular-nums tracking-tight">
+                {kpiQuery.isLoading ? '—' : Number(k.value).toLocaleString()}
               </div>
             </div>
           </ActionTooltip>
@@ -669,7 +695,7 @@ export function LeadEnquiryManagementScreen() {
 
         <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-2">
           <div className="text-sm font-bold text-slate-900">Leads by Source</div>
-          <div className="flex items-center gap-4 pt-1">
+          <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
             <ActionTooltip label={`Total Leads: ${totalSourceCount.toLocaleString()} across ${sourceItems.length} source(s)`}>
               <div
                 tabIndex={0}
@@ -702,7 +728,7 @@ export function LeadEnquiryManagementScreen() {
       {/* Table Card + Right Side Panel */}
       <div className={cn(panelMode !== 'closed' ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
         <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panelMode !== 'closed' && 'hidden lg:block lg:col-span-7')}>
-          <div className="flex flex-wrap items-center gap-5 border-b border-slate-100 pb-2.5 text-xs font-semibold">
+          <div className="flex items-center gap-4 border-b border-slate-100 text-xs font-semibold overflow-x-auto max-w-full whitespace-nowrap">
             {[
               { key: 'All Leads', label: `All Leads (${kpi?.total_leads ?? totalCount})` },
               { key: 'Qualified', label: `Qualified (${kpi?.qualified_leads ?? 0})` },
@@ -714,7 +740,7 @@ export function LeadEnquiryManagementScreen() {
                 key={t.key}
                 type="button"
                 onClick={() => { setActiveTab(t.key); setPage(1); }}
-                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', activeTab === t.key ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800')}
+                className={cn('pb-2.5 border-b-2 cursor-pointer shrink-0', activeTab === t.key ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800')}
               >
                 {t.label}
               </button>
@@ -722,7 +748,7 @@ export function LeadEnquiryManagementScreen() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:min-w-[220px]">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
@@ -788,18 +814,17 @@ export function LeadEnquiryManagementScreen() {
                   <th className="py-2.5 px-2">Owner</th>
                   <th className="py-2.5 px-2">Status</th>
                   <th className="py-2.5 px-2">Follow-up</th>
-                  <th className="py-2.5 px-2 text-center">Score</th>
                   <th className="py-2.5 px-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {activeListQuery.isLoading ? (
                   <tr>
-                    <td colSpan={12} className="py-8 text-center text-slate-500">Loading leads from backend...</td>
+                    <td colSpan={11} className="py-8 text-center text-slate-500">Loading leads from backend...</td>
                   </tr>
                 ) : filteredLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="py-8 text-center text-slate-500">
+                    <td colSpan={11} className="py-8 text-center text-slate-500">
                       {activeListQuery.isError ? 'Unable to load leads. Check backend connection/auth.' : 'No leads found matching current filters.'}
                     </td>
                   </tr>
@@ -857,13 +882,6 @@ export function LeadEnquiryManagementScreen() {
                           </span>
                         </td>
                         <td className="py-3 px-2 text-slate-600 whitespace-nowrap">{l.Next_Followup_Date || '—'}</td>
-                        <td className="py-3 px-2 text-center">
-                          <ActionTooltip label={`Lead Score: ${l.LeadScore ?? 0} (${(l.LeadScore ?? 0) >= 70 ? 'High priority' : 'Needs nurturing'})`}>
-                            <span className={cn('px-2 py-0.5 rounded-md text-[11px] font-bold inline-block', (l.LeadScore ?? 0) >= 70 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>
-                              {l.LeadScore ?? 0}
-                            </span>
-                          </ActionTooltip>
-                        </td>
                         <td className="py-3 px-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-1">
                             <ActionTooltip label="View Lead">
@@ -937,36 +955,41 @@ export function LeadEnquiryManagementScreen() {
 
         {/* RIGHT SIDE PANEL */}
         {panelMode !== 'closed' && (
-          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
-            <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">
-                  {panelMode === 'capture' && 'Capture Lead / Enquiry'}
-                  {panelMode === 'edit' && 'Edit Lead'}
-                  {panelMode === 'view' && (selectedLead?.CompanyName || getLeadName(selectedLead || { id: 0 }))}
-                  {panelMode === 'assign' && 'Assign Lead Owner'}
-                  {panelMode === 'demo' && 'Schedule Product Demo'}
-                  {panelMode === 'deal' && 'Convert Lead to Deal'}
-                </h2>
-                <p className="text-xs text-slate-500">
-                  {panelMode === 'capture' && 'Creates a new record via superadmin/LeadsCRUD/'}
-                  {panelMode === 'edit' && `Updating ${selectedLead?.LeadId || `#${selectedLeadId}`}`}
-                  {panelMode === 'view' && `${selectedLead?.LeadId || ''} • Details & Quick Actions`}
-                  {panelMode === 'assign' && `Assign owner for ${selectedLead?.LeadId || ''}`}
-                  {panelMode === 'demo' && 'Creates a scheduled demo via DemoRequestCRUD/'}
-                  {panelMode === 'deal' && 'Creates a deal and marks the lead converted'}
-                </p>
+          <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-purple-100/80 bg-gradient-to-r from-[#f5f0ff] via-[#f9f6ff] to-white px-5 py-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#6222cc] text-white shadow-xs">
+                  <Users className="h-4 w-4" aria-hidden />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-base font-semibold text-slate-900 truncate">
+                    {panelMode === 'capture' && 'Capture Lead / Enquiry'}
+                    {panelMode === 'edit' && 'Edit Lead'}
+                    {panelMode === 'view' && (selectedLead?.CompanyName || getLeadName(selectedLead || { id: 0 }))}
+                    {panelMode === 'assign' && 'Assign Lead Owner'}
+                    {panelMode === 'demo' && 'Schedule Product Demo'}
+                    {panelMode === 'deal' && 'Convert Lead to Deal'}
+                  </h2>
+                  <p className="text-xs text-slate-500 truncate">
+                    {panelMode === 'capture' && 'Add a new lead or enquiry to the sales funnel'}
+                    {panelMode === 'edit' && `Updating ${selectedLead?.LeadId || `#${selectedLeadId}`}`}
+                    {panelMode === 'view' && `${selectedLead?.LeadId || ''} • Details & Quick Actions`}
+                    {panelMode === 'assign' && `Assign owner for ${selectedLead?.LeadId || ''}`}
+                    {panelMode === 'demo' && 'Schedule a product demo session for this lead'}
+                    {panelMode === 'deal' && 'Create a pipeline deal and mark this lead converted'}
+                  </p>
+                </div>
               </div>
-              <button type="button" onClick={() => setPanelMode('closed')} aria-label="Close panel" className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer">
+              <button type="button" onClick={() => setPanelMode('closed')} aria-label="Close panel" className="rounded-lg p-1.5 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer">
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {(panelMode === 'capture' || panelMode === 'edit') && (
-              <form onSubmit={handleSaveLead} className="p-4 space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <form onSubmit={handleSaveLead} className="p-5 space-y-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="sm:col-span-2">
-                    <label className="font-semibold text-slate-700 block mb-1">Company / Organization *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Company / Organization<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input required value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
@@ -1105,7 +1128,7 @@ export function LeadEnquiryManagementScreen() {
             {panelMode === 'assign' && selectedLead && (
               <form onSubmit={handleAssignSubmit} className="p-4 space-y-3 text-xs">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Assign Lead Owner *</label>
+                  <label className="font-semibold text-slate-700 block mb-1">Assign Lead Owner<span aria-hidden="true" className="text-red-600"> *</span></label>
                   <WritableSelect
                     aria-label="Assign Lead Owner"
                     required
@@ -1127,20 +1150,20 @@ export function LeadEnquiryManagementScreen() {
             {panelMode === 'demo' && selectedLead && (
               <form onSubmit={handleDemoSubmit} className="p-4 space-y-3 text-xs">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 font-semibold">Contact email
+                  <label className="space-y-1 font-semibold">Contact email<span aria-hidden="true" className="text-red-600"> *</span>
                     <Input type="email" required value={demoForm.email} onChange={(e) => setDemoForm({ ...demoForm, email: e.target.value })} className="h-9 text-xs" />
                   </label>
-                  <label className="space-y-1 font-semibold">Contact phone
+                  <label className="space-y-1 font-semibold">Contact phone<span aria-hidden="true" className="text-red-600"> *</span>
                     <Input type="tel" required value={demoForm.phone} onChange={(e) => setDemoForm({ ...demoForm, phone: e.target.value })} className="h-9 text-xs" />
                   </label>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Preferred Date *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Preferred Date<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <Input type="date" required value={demoForm.date} onChange={(e) => setDemoForm({ ...demoForm, date: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Time Slot *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Time Slot<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <select required value={demoForm.time} onChange={(e) => setDemoForm({ ...demoForm, time: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                       <option value="">Select time slot</option>
                       {demoSlots.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -1148,7 +1171,7 @@ export function LeadEnquiryManagementScreen() {
                   </div>
                 </div>
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Demo Mode *</label>
+                  <label className="font-semibold text-slate-700 block mb-1">Demo Mode<span aria-hidden="true" className="text-red-600"> *</span></label>
                   <select required value={demoForm.mode} onChange={(e) => setDemoForm({ ...demoForm, mode: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                     <option value="">Select demo mode</option>
                     {[...new Set([...demoModes, demoForm.mode].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
@@ -1168,16 +1191,16 @@ export function LeadEnquiryManagementScreen() {
             {panelMode === 'deal' && selectedLead && (
               <form onSubmit={handleConvertDealSubmit} className="p-4 space-y-3 text-xs">
                 <div>
-                  <label className="font-semibold text-slate-700 block mb-1">Deal Name *</label>
+                  <label className="font-semibold text-slate-700 block mb-1">Deal Name<span aria-hidden="true" className="text-red-600"> *</span></label>
                   <Input required value={dealForm.dealName} onChange={(e) => setDealForm({ ...dealForm, dealName: e.target.value })} className="h-9 text-xs" />
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">Deal Amount</label>
                     <Input type="number" min={0} value={dealForm.amount} onChange={(e) => setDealForm({ ...dealForm, amount: e.target.value })} className="h-9 text-xs" />
                   </div>
                   <div>
-                    <label className="font-semibold text-slate-700 block mb-1">Initial Stage *</label>
+                    <label className="font-semibold text-slate-700 block mb-1">Initial Stage<span aria-hidden="true" className="text-red-600"> *</span></label>
                     <select required value={dealForm.stage} onChange={(e) => setDealForm({ ...dealForm, stage: e.target.value })} className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs">
                       <option value="">Select stage</option>
                       {[...new Set([...openPipelineStages, dealForm.stage].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}

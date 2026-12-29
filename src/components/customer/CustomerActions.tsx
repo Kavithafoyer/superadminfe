@@ -25,7 +25,7 @@ export function CustomerActions({ customer, onTab, emailContext }: {
   const actions = [
     { label: 'View Plan', icon: Layers, run: () => view('subscriptions') },
     { label: 'View Tickets', icon: Headphones, run: () => view('tickets') },
-    { label: 'View Add-ons', icon: Package, run: () => openRequests('addon-subscription') },
+    // { label: 'View Add-ons', icon: Package, run: () => openRequests('addon-subscription') },
     { label: 'Quick Email', icon: Mail, disabled: !email, run: () => setCompose(true) },
   ];
   return (

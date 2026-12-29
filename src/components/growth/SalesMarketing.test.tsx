@@ -119,8 +119,10 @@ for (const [title, Screen, endpoint] of cases) {
         change(phone, '1234567890');
         expect(payout.form!.checkValidity()).toBe(false);
         change(email, 'test@example.org');
+        expect(payout.form!.checkValidity()).toBe(false);
+        expect(reward.hasAttribute('required')).toBe(true);
+        change(reward, '500');
         expect(payout.form!.checkValidity()).toBe(true);
-        expect(reward.hasAttribute('required')).toBe(false);
         const submit = payout.form!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
         expect(payout.disabled).toBe(true);
         expect(submit.disabled).toBe(false);
@@ -137,7 +139,7 @@ for (const [title, Screen, endpoint] of cases) {
         expect(payout.disabled).toBe(false);
         expect(screen.getByText(/Clear the payout date/)).toBeTruthy();
         fireEvent.change(payout, { target: { value: '' } });
-        expect(reward.hasAttribute('required')).toBe(false);
+        expect(reward.hasAttribute('required')).toBe(true);
         expect(submit.disabled).toBe(false);
       }
       if (['LeadsKPI', 'DemoRequestKPI', 'CampaignKPI'].includes(endpoint)) {

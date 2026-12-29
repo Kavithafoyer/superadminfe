@@ -39,8 +39,7 @@ test('uses live contract values and scoped quick actions without requesting usag
   render(<CustomerOverviewScreen />);
   expect(screen.getAllByText('₹0').length).toBeGreaterThan(0);
   expect(screen.queryByText('View Additional Users')).toBeNull();
-  fireEvent.click(screen.getByText('View Add-ons'));
-  expect(push).toHaveBeenCalledWith('/customer/addon-subscription?account=42&overviewScroll=0');
+  expect(screen.queryByText('View Add-ons')).toBeNull();
   expect(screen.getByText('Quick Email')).toBeTruthy();
   expect(screen.getByText('View Plan')).toBeTruthy();
   expect(screen.getByText('View Tickets')).toBeTruthy();

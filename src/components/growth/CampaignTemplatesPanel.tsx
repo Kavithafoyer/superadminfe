@@ -958,10 +958,10 @@ export function CampaignTemplatesPanel({ module, dirtyRef }: Pick<PanelProps, 'm
 
   return (
     <div className={cn(panel ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panel && 'lg:col-span-7')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 min-w-0', panel && 'hidden lg:block lg:col-span-7')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:min-w-[200px]">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}

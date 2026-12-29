@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { ActionTooltip } from '@/components/growth/ActionTooltip';
 
 export function exportCsv(filename: string, headers: string[], rows: (string | number)[][]) {
   const escape = (val: string | number) => {
@@ -73,47 +74,51 @@ export function KpiTile({
   compact = false,
 }: KpiTileProps) {
   const cls = TONE_CLASSES[tone];
+  const tip = `${label}: ${value}${delta ? ` (${deltaPositive ? '↑' : '↓'} ${delta})` : ''}`;
   return (
-    <div
-      className={cn(
-        'flex h-full min-w-0 items-center gap-3 rounded-2xl border bg-gradient-to-br shadow-[0_2px_10px_rgba(15,23,42,0.03)]',
-        compact ? 'px-3.5 py-2.5' : 'px-4 py-3.5',
-        cls.card
-      )}
-    >
+    <ActionTooltip label={tip}>
       <div
+        tabIndex={0}
         className={cn(
-          'flex shrink-0 items-center justify-center rounded-xl',
-          compact ? 'h-9 w-9' : 'h-10 w-10',
-          cls.icon
+          'flex h-full min-w-0 items-center gap-3 rounded-2xl border bg-gradient-to-br shadow-[0_2px_10px_rgba(15,23,42,0.03)] transition-all hover:-translate-y-0.5 hover:shadow-md outline-none',
+          compact ? 'px-3.5 py-2.5' : 'px-4 py-3.5',
+          cls.card
         )}
       >
-        {icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-medium text-slate-500">{label}</p>
-        <div className="mt-0.5 flex items-baseline gap-2">
-          <span
-            className={cn(
-              'min-w-0 break-words font-bold tracking-tight text-slate-900',
-              compact ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'
-            )}
-          >
-            {value}
-          </span>
-          {delta && (
+        <div
+          className={cn(
+            'flex shrink-0 items-center justify-center rounded-xl',
+            compact ? 'h-9 w-9' : 'h-10 w-10',
+            cls.icon
+          )}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-medium text-slate-500">{label}</p>
+          <div className="mt-0.5 flex items-baseline gap-2">
             <span
               className={cn(
-                'text-[11px] font-semibold',
-                deltaPositive ? 'text-emerald-600' : 'text-rose-600'
+                'min-w-0 break-words font-bold tracking-tight text-slate-900',
+                compact ? 'text-base sm:text-lg' : 'text-lg sm:text-xl'
               )}
             >
-              {deltaPositive ? '↑' : '↓'} {delta}
+              {value}
             </span>
-          )}
+            {delta && (
+              <span
+                className={cn(
+                  'text-[11px] font-semibold',
+                  deltaPositive ? 'text-emerald-600' : 'text-rose-600'
+                )}
+              >
+                {deltaPositive ? '↑' : '↓'} {delta}
+              </span>
+            )}
+          </div>
         </div>
       </div>
-    </div>
+    </ActionTooltip>
   );
 }
 
@@ -136,7 +141,13 @@ export function ReportCard({ title, info, rightSlot, children, className }: Repo
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <h2 className="text-sm font-bold text-slate-900">{title}</h2>
-          {info && <Info className="h-3.5 w-3.5 text-slate-400" />}
+          {info && (
+            <ActionTooltip label={title}>
+              <span tabIndex={0} className="inline-flex cursor-help items-center text-slate-400 hover:text-slate-600 outline-none">
+                <Info className="h-3.5 w-3.5" />
+              </span>
+            </ActionTooltip>
+          )}
         </div>
         {rightSlot}
       </div>
@@ -166,6 +177,7 @@ export function DonutChartWithLegend({
   centerSecondary,
   size = 148,
 }: DonutChartProps) {
+  const [hoveredSegment, setHoveredSegment] = useState<DonutSegment | null>(null);
   const total = segments.reduce((sum, s) => sum + s.value, 0) || 1;
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
@@ -174,12 +186,21 @@ export function DonutChartWithLegend({
   return (
     <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="relative shrink-0" style={{ width: size, height: size }}>
+        {hoveredSegment && (
+          <div
+            role="tooltip"
+            className="pointer-events-none absolute -top-2 left-1/2 z-20 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-md"
+          >
+            {hoveredSegment.label}: {hoveredSegment.displayValue} ({hoveredSegment.percentLabel})
+          </div>
+        )}
         <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
           {segments.map((seg) => {
             const len = (seg.value / total) * circumference;
             const dashArray = `${Math.max(len - 2, 0)} ${circumference}`;
             const dashOffset = -offset;
             offset += len;
+            const active = hoveredSegment?.label === seg.label;
             return (
               <circle
                 key={seg.label}
@@ -188,14 +209,22 @@ export function DonutChartWithLegend({
                 r={radius}
                 fill="none"
                 stroke={seg.color}
-                strokeWidth="22"
+                strokeWidth={active ? '25' : '22'}
                 strokeDasharray={dashArray}
                 strokeDashoffset={dashOffset}
-              />
+                tabIndex={0}
+                onMouseEnter={() => setHoveredSegment(seg)}
+                onMouseLeave={() => setHoveredSegment((prev) => (prev?.label === seg.label ? null : prev))}
+                onFocus={() => setHoveredSegment(seg)}
+                onBlur={() => setHoveredSegment((prev) => (prev?.label === seg.label ? null : prev))}
+                className="cursor-pointer transition-all outline-none"
+              >
+                <title>{`${seg.label}: ${seg.displayValue} (${seg.percentLabel})`}</title>
+              </circle>
             );
           })}
         </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
           <span className="text-sm font-bold text-slate-900 leading-tight">{centerPrimary}</span>
           <span className="text-[10px] font-medium text-slate-500 leading-tight mt-0.5">
             {centerSecondary}
@@ -205,19 +234,26 @@ export function DonutChartWithLegend({
 
       <div className="w-full flex-1 space-y-2">
         {segments.map((seg) => (
-          <div key={seg.label} className="flex items-center justify-between gap-2 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-sm"
-                style={{ backgroundColor: seg.color }}
-              />
-              <span className="truncate text-slate-700 font-medium">{seg.label}</span>
+          <ActionTooltip key={seg.label} label={`${seg.label}: ${seg.displayValue} (${seg.percentLabel})`}>
+            <div
+              tabIndex={0}
+              onMouseEnter={() => setHoveredSegment(seg)}
+              onMouseLeave={() => setHoveredSegment((prev) => (prev?.label === seg.label ? null : prev))}
+              className="flex items-center justify-between gap-2 rounded-md px-1 py-0.5 text-xs hover:bg-slate-50 outline-none"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span className="truncate text-slate-700 font-medium">{seg.label}</span>
+              </div>
+              <span className="shrink-0 font-semibold text-slate-900">
+                {seg.displayValue}{' '}
+                <span className="font-normal text-slate-500">({seg.percentLabel})</span>
+              </span>
             </div>
-            <span className="shrink-0 font-semibold text-slate-900">
-              {seg.displayValue}{' '}
-              <span className="font-normal text-slate-500">({seg.percentLabel})</span>
-            </span>
-          </div>
+          </ActionTooltip>
         ))}
       </div>
     </div>
