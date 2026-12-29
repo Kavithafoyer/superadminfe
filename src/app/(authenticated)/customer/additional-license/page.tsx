@@ -1,5 +1,6 @@
 'use client';
 
+import { customerReturn } from '@/components/customer/customerReturn';
 import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
@@ -60,6 +61,7 @@ export default function AdditionalLicensePage() {
   const pathname = usePathname();
   const params = useParams();
   const searchParams = useSearchParams();
+  const { overviewUrl, suffix } = customerReturn(searchParams);
 
   const isCreateRoute = pathname?.endsWith('/create') || searchParams.get('mode') === 'create' || searchParams.get('action') === 'create';
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
@@ -110,6 +112,41 @@ export default function AdditionalLicensePage() {
   const [formData, setFormData] = useState(initialFormState);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
+  const accountFilter = searchParams.get('account') || '';
+  const seatSummary = useMemo(() => {
+    const activeSubs = subscriptions.filter((sub) => {
+      const st = String(sub.effective_status || sub.status || '').toLowerCase();
+      return !['cancelled', 'canceled', 'expired', 'inactive'].includes(st);
+    });
+    const baseSeats = activeSubs.reduce(
+      (sum, sub) => sum + Number(sub.Base_Users ?? sub.No_Of_Users ?? sub.no_of_users ?? 0),
+      0,
+    );
+    const paidRequests = licenseRequests.filter(
+      (req) => Boolean(req.Paymentsflg) || ['paid', 'approved', 'completed'].includes(String(req.payment_status || req.Status || '').toLowerCase()),
+    );
+    const pendingRequests = licenseRequests.filter(
+      (req) => !req.Paymentsflg && !['paid', 'approved', 'completed', 'cancelled', 'canceled'].includes(String(req.payment_status || req.Status || '').toLowerCase()),
+    );
+    const additionalSeats = paidRequests.reduce((sum, req) => sum + Number(req.Requestedusers || 0), 0);
+    const pendingSeats = pendingRequests.reduce((sum, req) => sum + Number(req.Requestedusers || 0), 0);
+    const licensedSum = activeSubs.reduce((sum, sub) => sum + Number(sub.licensed_seats ?? 0), 0);
+    const totalSeats = licensedSum > 0 ? Math.max(licensedSum, baseSeats + additionalSeats) : baseSeats + additionalSeats;
+    const customerName =
+      subscriptions[0]?.Customer_Name ||
+      subscriptions[0]?.customer_name ||
+      licenseRequests[0]?.Customername ||
+      '';
+    return {
+      baseSeats,
+      additionalSeats,
+      totalSeats,
+      pendingCount: pendingRequests.length,
+      pendingSeats,
+      customerName,
+    };
+  }, [subscriptions, licenseRequests]);
+
   // Auto-populate formData when directly visiting or refreshing on an edit page (/customer/additional-license/edit/:id)
   useEffect(() => {
     if (isEditRoute && routeEditId && licenseRequests.length > 0) {
@@ -138,7 +175,7 @@ export default function AdditionalLicensePage() {
     setFormData(initialFormState);
     setFormErrors({});
     setInternalViewMode('create');
-    router.push('/customer/additional-license/create' + (searchParams.get('account') ? '?account=' + encodeURIComponent(searchParams.get('account')!) : ''));
+    router.push('/customer/additional-license/create' + suffix);
   };
 
   const handleOpenEdit = (rec: AdditionalLicenseRecord) => {
@@ -158,12 +195,12 @@ export default function AdditionalLicensePage() {
     });
     setFormErrors({});
     setInternalViewMode('edit');
-    router.push(`/customer/additional-license/edit/${rec.id}`);
+    router.push(`/customer/additional-license/edit/${rec.id}` + suffix);
   };
 
   const handleBackToList = () => {
     setInternalViewMode('list');
-    router.push('/customer/additional-license');
+    router.replace('/customer/additional-license' + suffix);
   };
 
   const handleOpenView = (rec: AdditionalLicenseRecord) => {
@@ -614,7 +651,12 @@ export default function AdditionalLicensePage() {
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {overviewUrl ? (
+            <Link href={overviewUrl} replace className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+              <ArrowLeft className="size-4" />Back to Customer Overview
+            </Link>
+          ) : (
           <Button
             type="button"
             variant="outline"
@@ -625,6 +667,7 @@ export default function AdditionalLicensePage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
+          )}
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold tracking-tight text-foreground flex items-center gap-2">
@@ -664,7 +707,7 @@ export default function AdditionalLicensePage() {
       {/* Navigation sub-tabs */}
       <div className="flex items-center gap-2 border-b border-border pb-2 text-sm font-medium">
         <Link
-          href="/customer/additional-license"
+          href={'/customer/additional-license' + suffix}
           className="px-3 py-1.5 rounded-md bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300"
         >
           Additional Licenses
@@ -676,7 +719,7 @@ export default function AdditionalLicensePage() {
           Additional Storage
         </Link>
         <Link
-          href="/customer/addon-subscription"
+          href={'/customer/addon-subscription' + suffix}
           className="px-3 py-1.5 rounded-md text-muted-foreground hover:text-foreground"
         >
           Addon Subscriptions
@@ -693,6 +736,71 @@ export default function AdditionalLicensePage() {
         >
           Cancellation Requests
         </Link>
+      </div>
+
+      {/* Seat Summary Header (Option A) */}
+      <div className="space-y-2">
+        {accountFilter && seatSummary.customerName && (
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <span>Customer:</span>
+            <Badge variant="secondary" className="font-semibold text-foreground">
+              {seatSummary.customerName}
+            </Badge>
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="border-border shadow-xs">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Base Plan Seats</p>
+                <p className="text-2xl font-bold text-foreground mt-1">{seatSummary.baseSeats}</p>
+              </div>
+              <div className="h-9 w-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
+                <CreditCard className="h-4 w-4" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-border shadow-xs">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Additional Seats Purchased</p>
+                <p className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1">{seatSummary.additionalSeats}</p>
+              </div>
+              <div className="h-9 w-9 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <UserPlus className="h-4 w-4" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-border shadow-xs">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Total Allowed Seats</p>
+                <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">{seatSummary.totalSeats}</p>
+              </div>
+              <div className="h-9 w-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Users className="h-4 w-4" />
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="border-border shadow-xs">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Pending Requests</p>
+                <p className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1">
+                  {seatSummary.pendingCount}
+                  {seatSummary.pendingSeats > 0 && (
+                    <span className="ml-1.5 text-xs font-medium text-muted-foreground">
+                      ({seatSummary.pendingSeats} seats)
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="h-9 w-9 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <Clock className="h-4 w-4" />
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       {/* Search & Filter Bar */}

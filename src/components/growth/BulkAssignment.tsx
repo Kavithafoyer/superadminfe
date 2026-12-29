@@ -1,9 +1,10 @@
-﻿'use client';
+'use client';
 
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { WritableSelect } from '@/components/ui/WritableSelect';
 import { useGetLeadOwnersDropdownQuery } from '@/service/api/leadsApi';
 import { useBulkAssignGrowthRecordsMutation, type AssignmentResource } from '@/service/api/growthBulkAssignmentApi';
 
@@ -72,11 +73,17 @@ export function BulkAssignmentBar({
       {showSelectAll && <label className="flex items-center gap-2"><Checkbox {...selection.all} /> Select visible deals</label>}
       {selection.ids.length > 0 && <>
         <span className="font-semibold">{selection.ids.length} selected</span>
-        <select aria-label={assigneeLabel} value={assignee} onChange={(event) => setAssignee(event.target.value)}
-          disabled={pending || isLoading || isError} className="h-8 rounded-md border bg-white px-2">
-          <option value="">{isLoading ? 'Loading users…' : isError ? 'Could not load users' : `Select ${assigneeLabel.toLowerCase()}`}</option>
-          {users.flatMap((user) => typeof user.id === 'number' ? [<option key={user.id} value={user.id}>{user.label}</option>] : [])}
-        </select>
+        <WritableSelect
+          aria-label={assigneeLabel}
+          value={assignee}
+          onChange={setAssignee}
+          allowCustom={false}
+          disabled={pending || isLoading || isError}
+          placeholder={isLoading ? 'Loading users…' : isError ? 'Could not load users' : `Select ${assigneeLabel.toLowerCase()}`}
+          options={users.flatMap((user) => typeof user.id === 'number' ? [{ value: String(user.id), label: user.label }] : [])}
+          className="w-48"
+          inputClassName="h-8 rounded-md border-slate-200 bg-white px-2.5 text-xs"
+        />
         <Button type="submit" size="sm" disabled={!assignee || disabled || pending || isLoading || isError}>
           {pending ? 'Assigning…' : 'Assign selected'}
         </Button>

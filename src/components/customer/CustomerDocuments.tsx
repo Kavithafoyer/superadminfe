@@ -15,7 +15,7 @@ import { normalizeApiUrl } from '@/service/baseApi';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { useRestoreCustomerDocumentMutation } from '@/service/api/superAdminService';
 
-function documentUrl(doc: DocumentMasterRecord) {
+export function documentUrl(doc: DocumentMasterRecord) {
   const raw = String(doc.File || '').trim();
   const resolved = /^https?:\/\//i.test(raw)
     ? raw
@@ -164,7 +164,7 @@ export function CustomerDocuments({ fullCustomers, documentAccount, fixedCustome
   const [docTypeFilter, setDocTypeFilter] = useState<string>('ALL');
   const [debouncedDocTypeFilter, setDebouncedDocTypeFilter] = useState<string>('ALL');
   const [customerFilter, setSelectedDocCustomerId] = useState<string>(documentAccount || 'ALL');
-  const selectedDocCustomerId = fixedCustomer ? fixedCustomer.customerId || fixedCustomer.id : customerFilter;
+  const selectedDocCustomerId = fixedCustomer ? fixedCustomer.id || fixedCustomer.customerId : customerFilter;
   const [isUploadDocModalOpen, setIsUploadDocModalOpen] = useState(false);
   const [selectedDocDetail, setSelectedDocDetail] = useState<DocumentMasterRecord | null>(null);
   const [missing, setMissing] = useState(false);
@@ -301,7 +301,7 @@ export function CustomerDocuments({ fullCustomers, documentAccount, fixedCustome
                     Customer Documents &amp; Contracts
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-[#5046e5]">
-                    {customerDocumentsData.length} Documents
+                    {isDocError || isDocLoading ? 'Documents' : customerDocumentsData.length + ' Documents'}
                   </span>
                   {isDocFetching && (
                     <span className="flex items-center gap-1 text-[11px] text-[#5046e5] font-semibold">
@@ -600,7 +600,8 @@ export function CustomerDocuments({ fullCustomers, documentAccount, fixedCustome
                                     const url = URL.createObjectURL(blob);
                                     const link = document.createElement('a');
                                     link.href = url;
-                                    link.download = doc.FileName || 'document';
+                                    const encodedName = res.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+                                    link.download = encodedName ? decodeURIComponent(encodedName) : doc.FileName || 'document';
                                     document.body.appendChild(link);
                                     link.click();
                                     document.body.removeChild(link);

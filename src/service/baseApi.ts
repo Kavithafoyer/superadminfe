@@ -77,6 +77,8 @@ export const baseApi = createApi({
     "Plans",
     "Subscriptions",
     "Accounts",
+    "CustomerMailHistory",
+    "CommTemplate",
     "Invoices",
     "Payments",
     "AdditionalLicenses",

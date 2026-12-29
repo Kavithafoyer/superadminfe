@@ -1,6 +1,8 @@
 'use client';
 
 import { CustomerSelect } from '@/components/customer/CustomerSelect';
+import { CustomerInvoiceDialog, invoiceAmount } from './CustomerInvoiceDialog';
+import { useCustomerInvoices } from './useCustomerInvoices';
 import { CustomerDocuments } from './CustomerDocuments';
 import styles from './CustomerMaster.module.css';
 import React, { useState, useMemo, useEffect } from 'react';
@@ -75,7 +77,6 @@ import {
   useUpdateAccountMutation,
   useDeleteAccountMutation,
   useGetRenewalDueListQuery,
-  useGetInvoiceFullListQuery,
   AccountRecord,
   CustomerAuditHistoryRecord,
   RenewalDueRecord,
@@ -492,20 +493,12 @@ export function CustomerMasterScreen({
     { skip: activeSubTab !== 'Renewals & Billing', refetchOnMountOrArgChange: true }
   );
 
-  // Live Billing & Invoices API: calls superadmin/InvoiceFullList/
-  const {
-    data: invoicesData = [],
-    isLoading: isInvoiceLoading,
-    isFetching: isInvoiceFetching,
-    refetch: refetchInvoices,
-  } = useGetInvoiceFullListQuery(
-    activeSubTab === 'Renewals & Billing'
-      ? {
-          customerId: selectedRenewalCustomerId !== 'ALL' ? selectedRenewalCustomerId : undefined,
-          search: debouncedRenewalSearch.trim() || undefined,
-        }
-      : undefined,
-    { skip: activeSubTab !== 'Renewals & Billing', refetchOnMountOrArgChange: true }
+  const invoiceCustomerId = selectedRenewalCustomerId === 'ALL' ? undefined :
+    fullCustomers.find(c => (c.customerId || c.id) === selectedRenewalCustomerId)?.id;
+  const { invoicesData, isLoading: isInvoiceLoading, isFetching: isInvoiceFetching,
+    isError: invoiceError, refetchInvoices } = useCustomerInvoices(
+    invoiceCustomerId, activeSubTab !== 'Renewals & Billing' ||
+      (selectedRenewalCustomerId !== 'ALL' && !invoiceCustomerId), debouncedRenewalSearch.trim() || undefined
   );
 
   // Helper to calculate days remaining until renewal date with status badge classification
@@ -715,29 +708,8 @@ export function CustomerMasterScreen({
     return allUnifiedRenewals.filter((item) => item.status === renewalStatusFilter);
   }, [allUnifiedRenewals, renewalStatusFilter]);
 
-  // Filtered live billing invoices from backend (strictly real data, never fake/mock)
-  const filteredInvoices = useMemo(() => {
-    if (!Array.isArray(invoicesData)) return [];
-    return invoicesData.filter((inv) => {
-      if (selectedRenewalCustomerId !== 'ALL') {
-        const custId = String(inv.Customer_Id?.Account_Id || inv.Customer_Id?.id || inv.Customer_Id || '');
-        const custName = String(inv.Customer_Name || inv.Customer_Id?.Organization_Name || '').toLowerCase();
-        const selected = selectedRenewalCustomerId.toLowerCase();
-        if (custId !== selectedRenewalCustomerId && !custName.includes(selected)) {
-          return false;
-        }
-      }
-      if (debouncedRenewalSearch.trim()) {
-        const q = debouncedRenewalSearch.toLowerCase();
-        const matches =
-          String(inv.Customer_Name || inv.Customer_Id?.Organization_Name || '').toLowerCase().includes(q) ||
-          String(inv.Invoice_Id || '').toLowerCase().includes(q) ||
-          String(inv.Subscription_Name || inv.Subscription_Id?.Plan_Name || inv.InvoiceFor || '').toLowerCase().includes(q);
-        if (!matches) return false;
-      }
-      return true;
-    });
-  }, [invoicesData, selectedRenewalCustomerId, debouncedRenewalSearch]);
+  // InvoiceFullList already applies the customer and search filters.
+  const invoiceCount = invoiceError || isInvoiceLoading ? null : invoicesData.length;
 
   // Split Screen Drawer State (matching ProductMasterScreen layout)
   const [activeDrawerTab, setActiveDrawerTab] = useState<'profile' | 'contact' | 'subscriptions' | 'sla'>(initialTab);
@@ -1360,7 +1332,7 @@ export function CustomerMasterScreen({
           /*
           { label: 'Customer Details', icon: User, path: '/customer/overview' },
           { label: 'Subscriptions', icon: Layers, path: '/customer/subscription-management' },
-          { label: 'Usage & Adoption', icon: BarChart2, path: '/customer/usage' },
+          { label: 'Products & License Overview', icon: BarChart2, path: '/customer/usage' },
           { label: 'Renewals & Billing', icon: Calendar, path: '/customer/renewals-expiry' },
           { label: 'Documents', icon: FileText, path: '/customer/master' },
           { label: 'Activity & History', icon: History, path: '/customer/master' },
@@ -1663,7 +1635,7 @@ export function CustomerMasterScreen({
                     {allUnifiedRenewals.length} Contracts
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">
-                    {filteredInvoices.length} Invoices
+                    {invoiceCount == null ? 'Invoices' : invoiceCount + ' Invoices'}
                   </span>
                   {(isRenewalFetching || isInvoiceFetching) && (
                     <span className="flex items-center gap-1 text-[11px] text-[#5046e5] font-semibold">
@@ -1705,7 +1677,7 @@ export function CustomerMasterScreen({
                   )}
                 >
                   <Receipt className="h-3.5 w-3.5" />
-                  <span>Invoices &amp; Billing ({filteredInvoices.length})</span>
+                  <span>Invoices &amp; Billing{invoiceCount != null && ' (' + invoiceCount + ')'}</span>
                 </button>
               </div>
 
@@ -1976,6 +1948,7 @@ export function CustomerMasterScreen({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
+                  {invoiceError && invoicesData.length > 0 && <tr><td colSpan={9} role="alert">Some invoices could not be loaded. Select Refresh to retry.</td></tr>}
                   {isInvoiceLoading ? (
                     <tr>
                       <td colSpan={9} className="py-12 text-center text-slate-400">
@@ -1985,7 +1958,14 @@ export function CustomerMasterScreen({
                         </div>
                       </td>
                     </tr>
-                  ) : filteredInvoices.length === 0 ? (
+                  ) : invoiceError && !invoicesData.length ? (
+                    <tr>
+                      <td colSpan={9} role="alert" className="py-6 text-center text-rose-700">
+                        Could not load invoices.
+                        <button type="button" className="ml-2 underline" onClick={() => refetchInvoices()}>Retry</button>
+                      </td>
+                    </tr>
+                  ) : invoicesData.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-12 text-center text-slate-400">
                         <div className="flex flex-col items-center justify-center gap-2">
@@ -1998,7 +1978,7 @@ export function CustomerMasterScreen({
                       </td>
                     </tr>
                   ) : (
-                    filteredInvoices.map((inv) => {
+                    invoicesData.map((inv) => {
                       const isPaid = inv.Is_Archived === true || String(inv.Payment_Status).toLowerCase() === 'paid';
                       const customerName =
                         inv.Customer_Name ||
@@ -2030,15 +2010,13 @@ export function CustomerMasterScreen({
                             </div>
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-700 whitespace-nowrap">
-                            {inv.InvoiceAmount ? `₹${Number(inv.InvoiceAmount).toLocaleString('en-IN')}` : '—'}
+                            {invoiceAmount(inv.InvoiceAmount, inv.Currency)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono text-slate-500 whitespace-nowrap">
-                            {inv.TaxAmount ? `₹${Number(inv.TaxAmount).toLocaleString('en-IN')}` : '—'}
+                            {invoiceAmount(inv.TaxAmount, inv.Currency)}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                            {inv.NetAmount || inv.InvoiceAmount
-                              ? `₹${Number(inv.NetAmount || inv.InvoiceAmount).toLocaleString('en-IN')}`
-                              : '—'}
+                            {invoiceAmount(inv.NetAmount, inv.Currency)}
                           </td>
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
                             <span
@@ -2047,7 +2025,7 @@ export function CustomerMasterScreen({
                                 isPaid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'
                               )}
                             >
-                              {isPaid ? 'Paid' : 'Unpaid / Due'}
+                              {inv.Payment_Status || 'Unknown'}
                             </span>
                           </td>
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
@@ -2055,7 +2033,7 @@ export function CustomerMasterScreen({
                               type="button"
                               onClick={() => setSelectedInvoiceDetail(inv)}
                               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-600 hover:text-[#5046e5] hover:bg-purple-50 transition-colors cursor-pointer"
-                              aria-label="View Invoice Breakdown"
+                              aria-label="View Invoice"
                             >
                               <Eye className="h-4 w-4 shrink-0" />
                             </button>
@@ -2735,7 +2713,10 @@ export function CustomerMasterScreen({
                           </div>
                         ))}
                         <button type="button" className="text-indigo-700 font-semibold"
-                          onClick={() => router.push('/sales/subscriptions?account=' + encodeURIComponent(formState.id || ''))}>
+                          onClick={() => {
+                            if (typeof window !== 'undefined') window.sessionStorage.setItem('from_customer_master', '1');
+                            router.push('/sales/subscriptions?account=' + encodeURIComponent(formState.id || ''));
+                          }}>
                           Manage subscriptions
                         </button>
                       </div>
@@ -3103,89 +3084,7 @@ export function CustomerMasterScreen({
         </DialogContent>
       </Dialog>
 
-      {/* Invoice Details Modal */}
-      <Dialog open={!!selectedInvoiceDetail} onOpenChange={(open) => !open && setSelectedInvoiceDetail(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Receipt className="h-5 w-5 text-[#5046e5]" />
-              <span>Billing Invoice Breakdown</span>
-            </DialogTitle>
-          </DialogHeader>
-
-          {selectedInvoiceDetail && (
-            <div className="space-y-3 pt-1 text-xs">
-              <div className="p-3 bg-slate-50 rounded-xl space-y-2 border border-slate-100">
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Invoice Number:</span>
-                  <span className="font-mono font-bold text-slate-800">
-                    {selectedInvoiceDetail.Invoice_Id || `INV-${selectedInvoiceDetail.id}`}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Customer:</span>
-                  <span className="font-semibold text-slate-900">{selectedInvoiceDetail.Customer_Name || '—'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Subscription / Product:</span>
-                  <span className="font-medium text-slate-700">{selectedInvoiceDetail.Subscription_Name || 'Standard Enterprise'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Invoice Date:</span>
-                  <span className="text-slate-700">{selectedInvoiceDetail.Invoice_Date || '—'}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400 font-semibold">Payment Terms:</span>
-                  <span className="text-slate-700">{selectedInvoiceDetail.Payment_Terms || 'Net 30'}</span>
-                </div>
-              </div>
-
-              <div className="p-3 bg-purple-50/50 rounded-xl border border-purple-100 space-y-1.5 font-mono">
-                <div className="flex justify-between text-slate-600">
-                  <span>Base Amount:</span>
-                  <span>₹{(Number(selectedInvoiceDetail.InvoiceAmount) || 0).toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Tax Amount:</span>
-                  <span>₹{(Number(selectedInvoiceDetail.TaxAmount) || 0).toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex justify-between font-bold text-slate-900 pt-1.5 border-t border-purple-200/60 text-sm">
-                  <span>Net Total Amount:</span>
-                  <span className="text-[#5046e5]">
-                    ₹{(Number(selectedInvoiceDetail.NetAmount || selectedInvoiceDetail.InvoiceAmount) || 0).toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between p-3 bg-slate-50 rounded-xl border border-slate-100">
-                <span className="font-semibold text-slate-600">Payment Status:</span>
-                <span
-                  className={cn(
-                    'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider',
-                    selectedInvoiceDetail.Is_Archived === true
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-amber-100 text-amber-800'
-                  )}
-                >
-                  {selectedInvoiceDetail.Is_Archived === true ? 'Paid' : 'Unpaid / Pending'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelectedInvoiceDetail(null)}
-                  className="h-8.5 px-3.5 text-xs font-semibold border-slate-200 text-slate-700 cursor-pointer"
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <CustomerInvoiceDialog invoice={selectedInvoiceDetail} onClose={() => setSelectedInvoiceDetail(null)} />
 
       {/* ══════════════════════════════════════════════════════════════════════
           5. BOTTOM 3 CARDS
@@ -3219,7 +3118,8 @@ export function CustomerMasterScreen({
                 />
                 {kpiMetrics.total > 0 && kpiMetrics.activePct > 0 && (
                   <path
-                    className="text-emerald-500"
+                    data-customer-tip={`Active: ${kpiMetrics.active} (${kpiMetrics.activePct}%)`}
+                    className="text-emerald-500 cursor-pointer transition-opacity hover:opacity-85"
                     strokeDasharray={`${kpiMetrics.activePct}, 100`}
                     strokeWidth="3.8"
                     strokeLinecap="round"
@@ -3230,7 +3130,8 @@ export function CustomerMasterScreen({
                 )}
                 {kpiMetrics.total > 0 && kpiMetrics.expiringPct > 0 && (
                   <path
-                    className="text-amber-500"
+                    data-customer-tip={`Expiring: ${kpiMetrics.expiring} (${kpiMetrics.expiringPct}%)`}
+                    className="text-amber-500 cursor-pointer transition-opacity hover:opacity-85"
                     strokeDasharray={`${kpiMetrics.expiringPct}, 100`}
                     strokeDashoffset={`-${kpiMetrics.activePct}`}
                     strokeWidth="3.8"
@@ -3241,7 +3142,8 @@ export function CustomerMasterScreen({
                 )}
                 {kpiMetrics.total > 0 && kpiMetrics.overduePct > 0 && (
                   <path
-                    className="text-rose-500"
+                    data-customer-tip={`Overdue: ${kpiMetrics.overdue} (${kpiMetrics.overduePct}%)`}
+                    className="text-rose-500 cursor-pointer transition-opacity hover:opacity-85"
                     strokeDasharray={`${kpiMetrics.overduePct}, 100`}
                     strokeDashoffset={`-${kpiMetrics.activePct + kpiMetrics.expiringPct}`}
                     strokeWidth="3.8"
@@ -3251,7 +3153,7 @@ export function CustomerMasterScreen({
                   />
                 )}
               </svg>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="text-xl font-extrabold text-slate-900 leading-none">
                   {kpiMetrics.total}
                 </span>
@@ -3261,19 +3163,28 @@ export function CustomerMasterScreen({
 
             {/* Legend */}
             <div className="space-y-2 text-xs">
-              <div className="flex items-center gap-2">
+              <div
+                data-customer-tip={`Active: ${kpiMetrics.active} (${kpiMetrics.activePct}%)`}
+                className="flex items-center gap-2 cursor-default"
+              >
                 <span className="w-3 h-3 rounded-sm bg-emerald-500 shrink-0" />
                 <span className="text-slate-700 font-medium">
                   Active ({kpiMetrics.active}) – {kpiMetrics.activePct}%
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div
+                data-customer-tip={`Expiring: ${kpiMetrics.expiring} (${kpiMetrics.expiringPct}%)`}
+                className="flex items-center gap-2 cursor-default"
+              >
                 <span className="w-3 h-3 rounded-sm bg-amber-500 shrink-0" />
                 <span className="text-slate-700 font-medium">
                   Expiring ({kpiMetrics.expiring}) – {kpiMetrics.expiringPct}%
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div
+                data-customer-tip={`Overdue: ${kpiMetrics.overdue} (${kpiMetrics.overduePct}%)`}
+                className="flex items-center gap-2 cursor-default"
+              >
                 <span className="w-3 h-3 rounded-sm bg-rose-500 shrink-0" />
                 <span className="text-slate-700 font-medium">
                   Overdue ({kpiMetrics.overdue}) – {kpiMetrics.overduePct}%
@@ -3346,13 +3257,14 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() =>
+              onClick={() => {
+                if (typeof window !== 'undefined') window.sessionStorage.setItem('from_customer_master', '1');
                 router.push(
                   selectedCustomer?.id
-                    ? `/sales/subscriptions?account=${encodeURIComponent(selectedCustomer.id)}`
-                    : '/sales/subscriptions'
-                )
-              }
+                    ? `/subscriptions/lifecycle?account=${encodeURIComponent(selectedCustomer.id)}`
+                    : '/subscriptions/lifecycle'
+                );
+              }}
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <Users className="h-4 w-4 text-[#5046e5]" />
@@ -3362,7 +3274,10 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push('/subscriptions/renewals?tab=reminders')}
+              onClick={() => {
+                if (typeof window !== 'undefined') window.sessionStorage.setItem('from_customer_master', '1');
+                router.push('/subscriptions/renewals?tab=reminders');
+              }}
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <Calendar className="h-4 w-4 text-[#5046e5]" />
@@ -3372,13 +3287,14 @@ export function CustomerMasterScreen({
             <Button
               type="button"
               variant="outline"
-              onClick={() =>
+              onClick={() => {
+                if (typeof window !== 'undefined') window.sessionStorage.setItem('from_customer_master', '1');
                 router.push(
                   selectedCustomer?.id
                     ? `/customer/overview?tab=usage&id=${encodeURIComponent(selectedCustomer.id)}`
                     : '/customer/overview?tab=usage'
-                )
-              }
+                );
+              }}
               className="w-full h-9 text-xs font-semibold border-slate-200/90 hover:border-[#5046e5] hover:bg-purple-50/40 text-slate-800 justify-start gap-2.5 rounded-xl cursor-pointer"
             >
               <BarChart2 className="h-4 w-4 text-[#5046e5]" />

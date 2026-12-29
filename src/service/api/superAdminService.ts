@@ -227,10 +227,14 @@ export interface CustomerOverviewAnalyticsData {
   customer_health: {
     score: number | null;
     status: string;
-    color: string;
+    color?: string | null;
+    open_critical_tickets?: number | null;
+    available_weight?: number;
     checklist: Array<{
+      key?: string;
       label: string;
-      passed: boolean;
+      weight?: number;
+      passed: boolean | null;
     }>;
   };
   usage_trend: {
@@ -742,6 +746,11 @@ export interface ProductMasterRecord {
   status_history: StatusHistoryEntry[];
   audit_history: AuditHistoryEntry[];
 }
+
+export type CustomerMailTemplate = import('./integrationPhase2Api').CommunicationTemplateRecord & {
+  Module: string;
+  Channel_Metadata?: { quick_email_code?: string };
+};
 
 export interface CompanyDetailsRecord {
   id?: string | number;
@@ -2396,6 +2405,39 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
 
     // Customer Overview Live Analytics & Charts Endpoint
+    getCustomerMailTemplates: builder.query<CustomerMailTemplate[], void>({
+      query: () => ({
+        url: "superadmin/CommunicationTemplatelistwithoutpaginaton/",
+        params: { module: "communication", channel: "Email", status: "Active" },
+        validateStatus: (response, body) => response.ok && Array.isArray(body),
+      }),
+      transformResponse: (rows: CustomerMailTemplate[]) => rows.filter(row =>
+        row.Module === "communication" && row.Channel === "Email" && row.Status === "Active" &&
+        row.Approval_Status === "Approved" && row.Is_Active && !row.Is_Deleted),
+      providesTags: ["CommTemplate"],
+    }),
+    getCustomerMailSender: builder.query<Record<string, string | null>, void>({
+      query: () => "superadmin/CustomerQuickEmail/",
+      keepUnusedDataFor: 0,
+    }),
+    getCustomerMailStarters: builder.query<Array<{ code: string; name: string }>, void>({
+      query: () => "superadmin/CustomerQuickEmail/templates/",
+      providesTags: ["CommTemplate"],
+    }),
+    setupCustomerMailTemplates: builder.mutation<{ created: number; template?: CustomerMailTemplate }, string | void>({
+      query: code => ({ url: "superadmin/CustomerQuickEmail/templates/", method: "POST", body: code ? { code } : {} }),
+      invalidatesTags: ["CommTemplate"],
+    }),
+    sendCustomerQuickEmail: builder.mutation<{ status: boolean; message: string }, FormData>({
+      query: body => ({
+        url: "superadmin/CustomerQuickEmail/",
+        method: "POST",
+        body,
+        validateStatus: (response, result) => response.ok && result?.status === true,
+      }),
+      invalidatesTags: ["CustomerMailHistory"],
+    }),
+
     getCustomerOverviewAnalytics: builder.query<
       CustomerOverviewAnalyticsData,
       { customerId?: string } | void
@@ -2405,7 +2447,10 @@ export const superAdminApi = baseApi.injectEndpoints({
         const queryParam = customerId
           ? `?customer_id=${encodeURIComponent(customerId)}`
           : "";
-        return `superadmin/CustomerOverviewAnalytics/${queryParam}`;
+        return {
+          url: `superadmin/CustomerOverviewAnalytics/${queryParam}`,
+          validateStatus: (response, body) => response.ok && !!body && body.status !== false && body.data !== null,
+        };
       },
       transformResponse: (res: any) => res?.data || res,
       providesTags: ["Accounts"],
@@ -2445,7 +2490,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         const raw = res?.data || res?.results || res;
         return Array.isArray(raw) ? raw : raw?.results ? raw.results : [];
       },
-      providesTags: ["Accounts"],
+      providesTags: ["Accounts", "CustomerMailHistory"],
     }),
 
     // Customer Documents endpoints
@@ -2464,11 +2509,18 @@ export const superAdminApi = baseApi.injectEndpoints({
         if (params?.search && params.search.trim()) {
           queryParams.append("search", params.search.trim());
         }
-        return `superadmin/DocumentMasterFilter/?${queryParams.toString()}`;
+        return {
+          url: `superadmin/DocumentMasterFilter/?${queryParams.toString()}`,
+          validateStatus: (response, body) => {
+            const payload = body?.data ?? body;
+            return response.ok && body?.status !== false &&
+              (Array.isArray(payload) || Array.isArray(payload?.results));
+          },
+        };
       },
       transformResponse: (res: any) => {
-        const raw = res?.data || res?.results || res;
-        return Array.isArray(raw) ? raw : raw?.results ? raw.results : [];
+        const payload = res.data ?? res;
+        return Array.isArray(payload) ? payload : payload.results;
       },
       providesTags: ["Accounts"],
     }),
@@ -3456,13 +3508,18 @@ export const superAdminApi = baseApi.injectEndpoints({
           queryParams.append("search", params.search.trim());
         }
         const qs = queryParams.toString();
-        return qs
-          ? `superadmin/InvoiceFullList/?${qs}`
-          : "superadmin/InvoiceFullList/";
+        return {
+          url: qs ? `superadmin/InvoiceFullList/?${qs}` : "superadmin/InvoiceFullList/",
+          validateStatus: (response, body) => {
+            const payload = body?.data ?? body;
+            return response.ok && body?.status !== false &&
+              (Array.isArray(payload) || Array.isArray(payload?.results));
+          },
+        };
       },
       transformResponse: (res: any) => {
-        const raw = res?.data || res?.results || res;
-        if (!Array.isArray(raw)) return [];
+        const payload = res.data ?? res;
+        const raw = Array.isArray(payload) ? payload : payload.results;
         return raw.map((inv: any) => ({
           ...inv,
           Customer_Name:
@@ -6326,6 +6383,11 @@ export const {
   useGetAccountLookupsQuery,
   useGetCustomerKpiAnalyticsQuery,
   useGetCustomerOverviewAnalyticsQuery,
+  useGetCustomerMailTemplatesQuery,
+  useGetCustomerMailSenderQuery,
+  useGetCustomerMailStartersQuery,
+  useSetupCustomerMailTemplatesMutation,
+  useSendCustomerQuickEmailMutation,
   useLazyGetCustomerOverviewAnalyticsQuery,
   useGetCustomerAuditHistoryQuery,
   useLazyGetCustomerAuditHistoryQuery,

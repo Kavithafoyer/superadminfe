@@ -1,6 +1,20 @@
 import http from 'node:http';
 import https from 'node:https';
+import { unzipSync, strFromU8 } from 'fflate';
 import { NextRequest, NextResponse } from 'next/server';
+
+function isWordDocument(buffer: Buffer) {
+  if (buffer.subarray(0, 4).toString('hex') !== '504b0304') return false;
+  try {
+    const files = unzipSync(buffer, {
+      filter: entry => entry.name === '[Content_Types].xml' && entry.originalSize <= 128 * 1024,
+    });
+    const types = files['[Content_Types].xml'];
+    return !!types && strFromU8(types).includes('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml');
+  } catch {
+    return false;
+  }
+}
 
 function fetchBuffer(
   targetUrl: URL,
@@ -72,12 +86,14 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const safeName = fileName.replace(/["\r\n]/g, '_');
+    const word = isWordDocument(upstream.buffer);
+    const name = word && !/\.docx$/i.test(fileName) ? fileName + '.docx' : fileName;
+    const safeName = name.replace(/[^\x20-\x7e]|["\\/]/g, '_');
     return new NextResponse(new Uint8Array(upstream.buffer), {
       status: 200,
       headers: {
-        'Content-Type': upstream.contentType,
-        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Content-Type': word ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : upstream.contentType,
+        'Content-Disposition': `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(name).replace(/'/g, '%27')}`,
         'Cache-Control': 'no-store',
       },
     });

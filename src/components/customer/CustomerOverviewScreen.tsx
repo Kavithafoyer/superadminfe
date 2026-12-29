@@ -2,10 +2,15 @@
 
 import { CustomerSelect } from '@/components/customer/CustomerSelect';
 import React, { useState, useMemo } from 'react';
+import { overviewPosition } from './customerReturn';
 import { CustomerActions } from "./CustomerActions";
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Users,
+  HeartPulse,
+  CircleCheck,
+  CircleMinus,
+  CircleX,
   Building2,
   MapPin,
   User,
@@ -20,15 +25,9 @@ import {
   FileText,
   History,
   Clock,
-  HeartPulse,
-  RotateCw,
   Zap,
-  ShoppingCart,
-  Ticket,
   ChevronDown,
   SlidersHorizontal,
-  Check,
-  XCircle,
   IndianRupee,
   Download,
   AlertCircle,
@@ -37,78 +36,140 @@ import {
   Laptop,
   RefreshCw,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from 'recharts';
 import { CustomerRecord } from '@/components/customer/customerData';
 import {
   useGetAccountFullListQuery,
   useGetRenewalDueListQuery,
-  useGetInvoiceFullListQuery,
   useGetCustomerDocumentListQuery,
   useGetCustomerAuditHistoryQuery,
   useGetTicketsListQuery,
-  useGetProductDropdownQuery,
   useGetCustomerOverviewAnalyticsQuery,
-  useGetCustomerUsageHealthAnalyticsQuery,
-  buildUniqueProductLabels,
+  type CustomerOverviewAnalyticsData,
   downloadAccountsExportCsv,
-  type CustomerUsageHealthFilterParams,
 } from '@/service/api/superAdminService';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 
+import { CustomerInvoiceDialog, invoiceAmount } from './CustomerInvoiceDialog';
+import { useCustomerInvoices } from './useCustomerInvoices';
 import { CustomerDocuments } from './CustomerDocuments';
 
-function buildUsageHealthFilterParams(
-  customerPk: number | undefined,
-  dateRange: string,
-  productId: string
-): CustomerUsageHealthFilterParams | undefined {
-  if (!customerPk) return undefined;
-  const params: CustomerUsageHealthFilterParams = { customer_id: customerPk };
-  const now = new Date();
-  switch (dateRange) {
-    case 'Last 30 Days':
-      params.days = 30;
-      params.months = 3;
-      break;
-    case 'Last 90 Days':
-      params.days = 90;
-      params.months = 6;
-      break;
-    case 'Last 6 Months':
-      params.days = 180;
-      params.months = 6;
-      break;
-    case 'Year to Date': {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      const ytdDays = Math.max(
-        1,
-        Math.min(365, Math.ceil((now.getTime() - startOfYear.getTime()) / (1000 * 60 * 60 * 24)))
-      );
-      params.days = ytdDays;
-      params.year = now.getFullYear();
-      break;
-    }
-    case 'Last 12 Months':
-    default:
-      params.days = 365;
-      params.months = 12;
-      break;
-  }
-  if (productId !== 'all' && /^\d+$/.test(productId)) {
-    params.product_id = Number(productId);
-  }
-  return params;
+function CustomerHealthCard({ health, loading }: {
+  health?: CustomerOverviewAnalyticsData['customer_health'];
+  loading: boolean;
+}) {
+  const validHealth = health && ((health.checklist?.length ?? 0) > 0 || health.available_weight != null)
+    ? health
+    : undefined;
+  const score = validHealth && validHealth.available_weight && validHealth.score != null && validHealth.available_weight < 100
+    ? validHealth.checklist.reduce((sum, item) => sum + (item.passed ? item.weight ?? 0 : 0), 0)
+    : validHealth?.score;
+  const status = score == null ? 'Insufficient data' : score >= 80
+    ? 'Healthy' : score >= 50 ? 'Needs Attention' : 'At Risk';
+  const color = score == null ? 'text-slate-400' : score >= 80
+    ? 'text-emerald-600' : score >= 50 ? 'text-amber-500' : 'text-rose-600';
+  const badgeTone = score == null
+    ? 'border-slate-200 bg-slate-50 text-slate-600'
+    : score >= 80
+      ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+      : score >= 50
+        ? 'border-amber-200 bg-amber-50 text-amber-700'
+        : 'border-rose-200 bg-rose-50 text-rose-700';
+  const checklist = validHealth?.checklist ?? [];
+
+  return (
+    <section aria-label="Customer Health" className="flex h-full flex-col rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+      <div className="mb-4 flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-50 text-[#6222cc]">
+            <HeartPulse className="h-4 w-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">Customer Health</h3>
+            <p className="text-[11px] text-slate-500">Billing, subscription &amp; support standing</p>
+          </div>
+        </div>
+        {validHealth && (
+          <span className={cn('inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold', badgeTone)}>
+            {status}
+          </span>
+        )}
+      </div>
+      {!validHealth ? (
+        <p role="status" className="flex flex-1 items-center justify-center py-6 text-sm text-slate-500">
+          {loading ? 'Loading customer health…' : 'Business health score unavailable.'}
+        </p>
+      ) : (
+        <div className="flex flex-1 flex-col justify-center">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <div className={cn('relative grid h-28 w-28 shrink-0 self-center place-items-center', color)}>
+              <svg aria-hidden="true" viewBox="0 0 100 100" className="absolute inset-0 -rotate-90">
+                <circle cx="50" cy="50" r="42" fill="none" strokeWidth="8" stroke="#f1f5f9" />
+                {score != null && (
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="42"
+                    fill="none"
+                    strokeWidth="8"
+                    strokeLinecap="round"
+                    stroke="currentColor"
+                    pathLength="100"
+                    strokeDasharray={`${score} 100`}
+                  />
+                )}
+              </svg>
+              <div className="w-20 text-center" aria-label={score == null ? status : `${score} out of 100`}>
+                <div className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                  {score == null ? '—' : `${score}%`}
+                </div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {score == null ? 'No data' : 'Health'}
+                </div>
+              </div>
+            </div>
+
+            {checklist.length > 0 && (
+              <ul className="min-w-44 flex-1 space-y-2 text-xs">
+                {checklist.map((item) => {
+                  const Icon = item.passed == null ? CircleMinus : item.passed ? CircleCheck : CircleX;
+                  return (
+                    <li
+                      key={item.key || item.label}
+                      title={item.weight != null ? `Weight: ${item.weight}%` : undefined}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Icon
+                          aria-hidden="true"
+                          className={cn(
+                            'h-4 w-4 shrink-0',
+                            item.passed == null ? 'text-slate-300' : item.passed ? 'text-emerald-500' : 'text-rose-500',
+                          )}
+                        />
+                        <span className="sr-only">{item.passed == null ? 'Unknown' : item.passed ? 'Passed' : 'Failed'} </span>
+                        <span className={cn('truncate', item.passed === false ? 'font-semibold text-rose-700' : 'font-medium text-slate-700')}>
+                          {item.label}
+                        </span>
+                      </div>
+                      {item.passed == null && (
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                          Unknown
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </section>
+  );
 }
+
 
 const mapAccountToCustomer = (acc: any): CustomerRecord => {
   const industryStr = String(acc.Industry || 'IT Services').toLowerCase();
@@ -134,11 +195,11 @@ const mapAccountToCustomer = (acc: any): CustomerRecord => {
     plan: planName,
     startDate: acc.Created_Date || '',
     nextRenewal: acc.Next_Renewal || '',
-    status: (acc.Account_Status || (acc.Active_Flag ? 'Active' : 'Inactive')) as any,
+    status: (acc.Account_Status || (acc.Active_Flag == null ? '—' : acc.Active_Flag ? 'Active' : 'Inactive')) as any,
     arr: typeof rawArr === 'number' ? rawArr.toLocaleString('en-IN') : String(rawArr),
     arrValue: numericArr,
     location: acc.Location || acc.City || '—',
-    contactPerson: acc.Contact_Name || acc.contactPerson || 'Contact Person',
+    contactPerson: acc.Contact_Name || acc.contactPerson || '—',
     phone: acc.Phone_Number || acc.phone || '',
     email: acc.Mail || acc.email || '',
     customerSince: acc.Created_Date ? String(acc.Created_Date).slice(0, 7) : '—',
@@ -155,7 +216,7 @@ const mapAccountToCustomer = (acc: any): CustomerRecord => {
       {
         name: productName,
         edition: planName,
-        status: acc.Account_Status || (acc.Active_Flag ? 'Active' : 'Inactive'),
+        status: acc.Account_Status || (acc.Active_Flag == null ? '—' : acc.Active_Flag ? 'Active' : 'Inactive'),
         icon: industryIcon === 'education' ? 'graduation-cap' : 'laptop',
       },
     ] : [],
@@ -217,25 +278,19 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     { refetchOnMountOrArgChange: true }
   );
 
-  // 3. Live Invoices & Billing API
-  const {
-    currentData: invoicesData = [],
-    isLoading: isInvoicesLoading,
-    isFetching: isInvoicesFetching,
-    refetch: refetchInvoices,
-  } = useGetInvoiceFullListQuery(
-    customer?.customerId ? { customerId: customer.customerId } : undefined,
-    { refetchOnMountOrArgChange: true }
-  );
+  const { invoicesData, isLoading: isInvoicesLoading, isFetching: isInvoicesFetching,
+    isError: invoicesError, refetchInvoices } = useCustomerInvoices(customer?.id, !customer?.id);
+  const invoiceCount = invoicesError || isInvoicesLoading ? null : invoicesData.length;
 
   // 4. Live Customer Documents API
   const {
     currentData: documentsData = [],
+    isError: documentsError,
     isFetching: isDocumentsFetching,
     refetch: refetchDocuments,
   } = useGetCustomerDocumentListQuery(
-    customer?.customerId ? { accountId: customer.customerId } : undefined,
-    { refetchOnMountOrArgChange: true }
+    customer?.id ? { accountId: customer.id } : undefined,
+    { skip: !customer?.id, refetchOnMountOrArgChange: true }
   );
 
   // 5. Live Activity & Audit History API
@@ -271,23 +326,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     });
   }, [ticketsData, customer]);
 
-  const [dateRange, setDateRange] = useState('Last 30 Days');
-  const [selectedProductId, setSelectedProductId] = useState<string>('all');
   const [showActionsMenu, setShowActionsMenu] = useState(false);
 
-  const { data: rawProductDropdown = [] } = useGetProductDropdownQuery();
-  const productOptions = useMemo(
-    () =>
-      buildUniqueProductLabels(
-        (Array.isArray(rawProductDropdown) ? rawProductDropdown : []).map((p: any) => ({
-          product_id: p.id,
-          product_name: p.product_name || p.name || `Product #${p.id}`,
-        }))
-      ),
-    [rawProductDropdown]
-  );
-
-  // Strictly resolve positive integer primary key (pk) for CustomerUsageHealthAnalytics
   const customerPk = useMemo(() => {
     if (customer?.id && /^\d+$/.test(String(customer.id))) {
       return Number(customer.id);
@@ -298,33 +338,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     return undefined;
   }, [customer?.id, targetId]);
 
-  const usageHealthParams = useMemo(
-    () => buildUsageHealthFilterParams(customerPk, dateRange, selectedProductId),
-    [customerPk, dateRange, selectedProductId]
-  );
-
-  // 7. Live Customer Usage, Health & Usage Trend Analytics API
-  const { currentData: overviewAnalytics, refetch: refetchSubscriptions, isFetching: isSubsFetching, isError: subscriptionError } = useGetCustomerOverviewAnalyticsQuery(
+  const { currentData: overviewResult, refetch: refetchSubscriptions, isFetching: isSubsFetching, isError: subscriptionError } = useGetCustomerOverviewAnalyticsQuery(
     customerPk ? { customerId: String(customerPk) } : undefined,
     { skip: !customerPk, refetchOnMountOrArgChange: true }
   );
 
-  const {
-    currentData: usageHealth,
-    isLoading: isUsageHealthLoading,
-    isFetching: isUsageHealthFetching,
-    isError: isUsageHealthError,
-    error: usageHealthError,
-    refetch: refetchUsageHealth,
-  } = useGetCustomerUsageHealthAnalyticsQuery(
-    usageHealthParams as CustomerUsageHealthFilterParams,
-    {
-      skip: !usageHealthParams,
-      refetchOnMountOrArgChange: true,
-    }
-  );
-
   const path = usePathname();
+  const overviewAnalytics = subscriptionError ? undefined : overviewResult;
   const requestedTab = searchParams.get('tab') || (path?.endsWith('/usage') ? 'usage' : path?.endsWith('/subscription-management') ? 'subscriptions' : 'overview');
   const [activeTab, setActiveTab] = useState<
     | 'overview'
@@ -345,6 +365,26 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     }
   }, [requestedTab]);
 
+  const [quickOrigin, setQuickOrigin] = useState<{ id: string; position: number }>();
+  const returnScroll = searchParams.get('overviewScroll');
+  const restored = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!customer || activeTab !== 'overview' || isSubsFetching) return;
+    const fromTab = quickOrigin?.id === customer.id ? quickOrigin.position : undefined;
+    const key = customer.id + ':' + returnScroll;
+    if (fromTab == null && (restored.current === key || !returnScroll || !/^\d{1,8}$/.test(returnScroll))) return;
+    const position = fromTab ?? Number(returnScroll);
+    const frame = requestAnimationFrame(() => {
+      const shell = document.querySelector<HTMLElement>('.app-page-shell');
+      if (shell) shell.scrollTop = position;
+      else window.scrollTo(0, position);
+      restored.current = key;
+      setQuickOrigin(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [customer, activeTab, isSubsFetching, quickOrigin, returnScroll]);
+
+  const [selectedInvoice, setSelectedInvoice] = useState<{ account: string; id: number | string } | null>(null);
   const [billingSubView, setBillingSubView] = useState<'schedule' | 'invoices'>('schedule');
   const [isExporting, setIsExporting] = useState(false);
 
@@ -375,7 +415,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     setActiveTab(tabId);
     try {
       if (tabId === 'overview' || tabId === 'usage') {
-        if (usageHealthParams) refetchUsageHealth?.();
+        if (customerPk) refetchSubscriptions?.();
       } else if (tabId === 'billing') {
         refetchRenewals?.();
         refetchInvoices?.();
@@ -396,7 +436,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
   const tabs = [
     { id: 'overview', label: 'Overview', icon: User },
     { id: 'subscriptions', label: 'Subscriptions', icon: Layers },
-    { id: 'usage', label: 'Usage & Adoption', icon: BarChart2 },
+    { id: 'usage', label: 'Products & License Overview', icon: BarChart2 },
     { id: 'tickets', label: 'Support & Tickets', icon: Headphones },
     { id: 'billing', label: 'Renewal & Billing', icon: Calendar },
     { id: 'documents', label: 'Documents', icon: FileText },
@@ -448,88 +488,8 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
     );
   }
 
-  // Prefer real database customer identity/capacity from AccountFullList + CustomerUsageHealthAnalytics
-  const displayCustomerName =
-    liveCustomers.length === 0 && usageHealth?.customer_name
-      ? usageHealth.customer_name
-      : customer.name;
-  const displayAccountCode =
-    liveCustomers.length === 0 && usageHealth?.account_code
-      ? usageHealth.account_code
-      : customer.customerId;
-
-  // Usage & Adoption metrics directly from CustomerUsageHealthAnalytics API
-  const activeUsersMetric = usageHealth?.usage_and_adoption?.active_users;
-  const loginsMetric = usageHealth?.usage_and_adoption?.logins;
-  const keyModulesMetric = usageHealth?.usage_and_adoption?.key_modules_used;
-
-  const activeUsersVal = activeUsersMetric?.current ?? 0;
-  const activeUsersTotal = activeUsersMetric?.total ?? customer.users ?? 0;
-  const activeUsersPct = activeUsersMetric?.pct ?? 0;
-
-  const loginsLabel =
-    loginsMetric?.label ||
-    (customer.industryIcon === 'education' ? 'Student Logins' : 'User Logins');
-  const loginsVal = loginsMetric?.current ?? 0;
-  const loginsTotal = loginsMetric?.total ?? 0;
-  const loginsPct = loginsMetric?.pct ?? 0;
-
-  const modulesUsedVal = keyModulesMetric?.current ?? 0;
-  const modulesUsedTotal = keyModulesMetric?.total ?? 0;
-  const modulesUsedPct = keyModulesMetric?.pct ?? 0;
-
-  // Usage Trend monthly points from CustomerUsageHealthAnalytics API
-  const usageTrendData = (() => {
-    const raw = usageHealth?.usage_trend?.monthly_data ?? [];
-    const spanExceedsYear = raw.length > 12;
-    return raw.map((item, idx) => ({
-      ...item,
-      keyId: item.year_month || `${item.month}-${idx}`,
-      displayLabel:
-        spanExceedsYear && item.year_month
-          ? `${item.month} '${item.year_month.slice(2, 4)}`
-          : item.month,
-    }));
-  })();
-
-  const tenants = usageHealth?.linked_tenants;
-  const licenses = usageHealth?.licenses ?? [];
-  const assignment = usageHealth?.account_assignment;
-  const noActivity = !!usageHealth && (tenants === 0 || activeUsersMetric?.current === 0);
-  const setupMessage = tenants === 0
-    ? usageHealth?.product_id ? 'No tenant is linked for this product. Check the product filter or tenant assignment.'
-      : 'No tenant is linked to this customer. Link the correct tenant to start tracking usage.'
-    : 'No activity was recorded in this period. Check the date range and confirm the tenant is sending login and module events.';
-  const hasTrend = usageTrendData.some(point => point.active_users > 0);
-  const trendDirection = usageHealth?.usage_trend?.direction || 'flat';
-  const trendGrowthLabel = noActivity && !hasTrend ? 'No comparison available' :
-    usageHealth?.usage_trend?.growth_label ||
-    (isUsageHealthLoading ? 'Loading trend...' : 'No previous period available');
-
-  // Customer Health Score, Status & Checklist directly from CustomerUsageHealthAnalytics API
-  const healthScore = noActivity ? null : usageHealth?.customer_health?.score ?? null;
-  const healthStatus = noActivity ? "Insufficient activity" :
-    usageHealth?.customer_health?.status || (isUsageHealthLoading ? '...' : '—');
-  const healthColor = usageHealth?.customer_health?.color;
-  const healthChecklist = noActivity ? [] : usageHealth?.customer_health?.checklist ?? [];
-  const openCriticalTickets = usageHealth?.customer_health?.open_critical_tickets ?? 0;
-  const strokeDashoffset =
-    2 * Math.PI * 40 * (1 - Math.min(100, Math.max(0, healthScore ?? 0)) / 100);
-
-  const healthStrokeHex =
-    healthColor === 'emerald' || (healthScore !== null && healthScore >= 80 && !healthColor)
-      ? '#22c55e'
-      : healthColor === 'rose' || (healthScore !== null && healthScore < 60 && !healthColor)
-      ? '#ef4444'
-      : '#f59e0b';
-
-  const healthTextClass =
-    healthColor === 'emerald' || (healthScore !== null && healthScore >= 80 && !healthColor)
-      ? 'text-emerald-600'
-      : healthColor === 'rose' || (healthScore !== null && healthScore < 60 && !healthColor)
-      ? 'text-rose-600'
-      : 'text-amber-600';
-
+  const displayCustomerName = customer.name;
+  const displayAccountCode = customer.customerId;
   const customerSubscriptions = overviewAnalytics?.subscribed_products ?? [];
   const scheduled = overviewAnalytics?.scheduled_products ?? [];
   const accountPlan = overviewAnalytics?.account_assignment;
@@ -544,31 +504,35 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
   const annualArrDisplay = overviewAnalytics?.kpis?.arr == null ? '—'
     : '₹' + Number(overviewAnalytics.kpis.arr).toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  const nextRenewalDisplay = overviewAnalytics ? overviewAnalytics.kpis.next_renewal || 'Not scheduled' : '—';
+  const nextRenewalDisplay = overviewAnalytics?.kpis ? overviewAnalytics.kpis.next_renewal || 'Not scheduled' : '—';
   const daysUntilRenewalComputed = overviewAnalytics?.kpis?.days_until_renewal ?? null;
   const displayStatus = overviewAnalytics?.kpis?.renewal_status || customer.status;
 
-  const licensedSeatsDisplay =
-    overviewAnalytics?.kpis?.licensed_seats !== undefined
-      ? overviewAnalytics.kpis.licensed_seats
-      : activeUsersMetric?.total !== undefined
-        ? activeUsersMetric.total
-        : customer.users;
-
-  const renewalLikelyPassed =
-    healthChecklist.find((item) => item.key === 'renewal_likely')?.passed ??
-    (healthScore !== null ? healthScore >= 70 : true);
-  const renewalLikelihoodDisplay =
-    healthScore !== null
-      ? renewalLikelyPassed
-        ? `Renewal Likely`
-        : `At Risk`
-      : noActivity ? 'Insufficient activity' : 'Evaluating...';
-
-  const usageHealthErrMessage =
-    (usageHealthError as { data?: { message?: string; detail?: string } })?.data?.message ||
-    (usageHealthError as { data?: { detail?: string } })?.data?.detail ||
-    'Unable to load usage, health, and trend telemetry from CustomerUsageHealthAnalytics.';
+  const licensedSeatsDisplay = overviewAnalytics?.kpis?.licensed_seats ?? accountPlan?.seats ?? '—';
+  const subscriptions = overviewAnalytics?.subscribed_products;
+  const productNames = new Set(subscriptions?.map(row => row.name?.trim().toLowerCase()).filter(Boolean));
+  const licenseSummary = (
+    <section aria-label="License summary" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[
+        { label: 'Licensed users', value: overviewAnalytics?.kpis?.licensed_seats ?? accountPlan?.seats,
+          note: accountPlan ? 'Seats assigned on the account' : 'Seats across current plans', icon: Users },
+        { label: 'Active subscriptions', value: subscriptions?.filter(row => row.status?.toLowerCase() === 'active').length,
+          note: 'Excludes trials and scheduled plans', icon: Layers },
+        { label: 'Subscribed products', value: subscriptions?.every(row => row.name?.trim()) ? productNames.size : undefined,
+          note: 'Distinct product names on current plans', icon: Laptop },
+        { label: 'Linked tenants', value: overviewAnalytics?.kpis?.tenants_count,
+          note: 'Tenant profiles linked to this account', icon: Building2 },
+      ].map(({label, value, note, icon: Icon}) => (
+        <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex items-center justify-between text-sm font-medium text-slate-700">
+            {label}<Icon className="h-5 w-5 text-[#6222cc]" />
+          </div>
+          <div className="my-2 text-2xl font-bold tabular-nums text-slate-950">{value?.toLocaleString() ?? '—'}</div>
+          <p className="text-xs text-slate-500">{note}</p>
+        </div>
+      ))}
+    </section>
+  );
 
   return (
     <div className="w-full space-y-4 pb-14 font-sans text-slate-800 antialiased">
@@ -582,8 +546,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             type="button"
             variant="outline"
             size="icon"
-            onClick={() => router.push('/customer/master')}
-            aria-label="Back to Customer Master"
+            onClick={() => quickOrigin?.id === customer.id && activeTab !== 'overview'
+              ? handleTabClick('overview') : router.push('/customer/master')}
+            aria-label={quickOrigin?.id === customer.id && activeTab !== 'overview' ? 'Return to Overview' : 'Back to Customer Master'}
             className="h-10 w-10 rounded-xl border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 shrink-0 cursor-pointer shadow-xs"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -617,6 +582,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               <CustomerSelect
                 value={customer.id}
                 onChange={(e) => {
+                  setQuickOrigin(undefined);
                   router.push(`/customer/overview?id=${encodeURIComponent(e.target.value)}&tab=${activeTab}`);
                 }}
                 className="appearance-none bg-transparent pr-4 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
@@ -630,54 +596,11 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             </div>
           </div>
 
-          {/* Product Filter Selector */}
-          <div className="relative">
-            <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
-              <Layers className="h-3.5 w-3.5 text-[#6222cc]" />
-              <CustomerSelect
-                value={selectedProductId}
-                onChange={(e) => {
-                  setSelectedProductId(e.target.value);
-                }}
-                className="appearance-none bg-transparent pr-4 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
-              >
-                <option value="all">All Products</option>
-                {productOptions.map((prod) => (
-                  <option key={prod.uniqueKey} value={String(prod.product_id)}>
-                    {prod.displayName}
-                  </option>
-                ))}
-              </CustomerSelect>
-            </div>
-          </div>
-
-          {/* Date Range Selector */}
-          <div className="relative">
-            <div className="flex items-center gap-2 bg-white rounded-lg border border-slate-200/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer hover:bg-slate-50">
-              <Calendar className="h-3.5 w-3.5 text-[#6222cc]" />
-              <CustomerSelect
-                value={dateRange}
-                onChange={(e) => {
-                  setDateRange(e.target.value);
-                  toast.success(`Period changed to ${e.target.value}`);
-                }}
-                className="appearance-none bg-transparent pr-4 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
-              >
-                <option value="Last 12 Months">Last 12 Months</option>
-                <option value="Last 6 Months">Last 6 Months</option>
-                <option value="Last 90 Days">Last 90 Days</option>
-                <option value="Last 30 Days">Last 30 Days</option>
-                <option value="Year to Date">Year to Date</option>
-              </CustomerSelect>
-            </div>
-          </div>
-
           {/* Refresh Live Data */}
           <button
             type="button"
             onClick={() => {
               try { refetch?.(); } catch (e) {}
-              try { if (usageHealthParams) refetchUsageHealth?.(); } catch (e) {}
               try { refetchRenewals?.(); } catch (e) {}
               try { refetchInvoices?.(); } catch (e) {}
               try { refetchDocuments?.(); } catch (e) {}
@@ -686,11 +609,11 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               try { refetchTickets?.(); } catch (e) {}
               toast.success('Refreshing customer data from database');
             }}
-            disabled={isFetching || isUsageHealthFetching}
+            disabled={isFetching || isSubsFetching}
             className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
             aria-label="Refresh from Database"
           >
-            <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isFetching || isUsageHealthFetching) && 'animate-spin')} />
+            <RefreshCw className={cn('h-3.5 w-3.5 text-[#6222cc]', (isFetching || isSubsFetching) && 'animate-spin')} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
 
@@ -747,42 +670,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
         </div>
       </div>
 
-      {isUsageHealthFetching && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2 text-xs text-indigo-800">
-          <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#6222cc] shrink-0" />
-          <span className="font-medium">
-            Loading live usage, health, and trend telemetry from CustomerUsageHealthAnalytics...
-          </span>
+      {subscriptionError && (
+        <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">
+          Could not load product and license details.
+          <button className="ml-3 underline" onClick={() => refetchSubscriptions()}>Retry</button>
         </div>
       )}
-
-      {isUsageHealthError && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/80 px-4 py-2.5 text-xs text-rose-800">
-          <div className="flex items-center gap-2 min-w-0">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
-            <span className="truncate font-medium">{usageHealthErrMessage}</span>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => refetchUsageHealth?.()}
-            className="h-7 text-xs border-rose-300 shrink-0 cursor-pointer"
-          >
-            Retry
-          </Button>
-        </div>
-      )}
-
-      {!isLoading && !customerPk && (
-        <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 text-xs text-amber-800">
-          <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
-          <span>
-            No numeric database customer ID resolved yet. Select a customer record from the Customer Master list to load live CustomerUsageHealthAnalytics telemetry.
-          </span>
-        </div>
-      )}
-
+      {!customerPk && <p role="status">Select a customer to view license details.</p>}
       {/* ══════════════════════════════════════════════════════════════════════
           2. CUSTOMER HERO PROFILE CARD + 3 STAT CARDS (ROW 1)
       ══════════════════════════════════════════════════════════════════════ */}
@@ -1048,9 +942,9 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
 
           const badgeCount =
             tab.id === 'billing'
-              ? renewalsData.length + invoicesData.length
+              ? (invoiceCount == null ? null : renewalsData.length + invoiceCount)
               : tab.id === 'documents'
-              ? documentsData.length
+              ? (documentsError ? null : documentsData.length)
               : tab.id === 'activity'
               ? auditData.length
               : tab.id === 'subscriptions'
@@ -1092,12 +986,16 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       {/* ══════════════════════════════════════════════════════════════════════
           4. MAIN VIEW CONTENT
       ══════════════════════════════════════════════════════════════════════ */}
+      {quickOrigin?.id === customer.id && activeTab !== 'overview' && (
+        <button type="button" onClick={() => handleTabClick('overview')}
+          className="inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
+          <ArrowLeft className="size-4" />Back to Customer Overview
+        </button>
+      )}
       {activeTab === 'overview' && (
         <div className="space-y-3.5">
-          {/* ──────────────────────────────────────────────────────────
-              ROW 1: SUBSCRIBED PRODUCTS, USAGE & ADOPTION, CUSTOMER HEALTH
-          ────────────────────────────────────────────────────────── */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
+          {licenseSummary}
+          <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5">
             {/* Box 1: Subscribed Products & Add-ons */}
             <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col justify-between">
               <div>
@@ -1156,287 +1054,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
               </div>
             </div>
 
-            {/* Box 2: Usage & Adoption - Live CustomerUsageHealthAnalytics API */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                  <BarChart3 className="h-4 w-4 text-[#6222cc]" />
-                  <span>
-                    Usage &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-3.5">
-                {noActivity ? <p className="text-xs text-slate-600">{setupMessage}</p> : <>
-                {/* Metric 1: Active Users */}
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <div className="flex items-center gap-2 text-slate-700 font-medium">
-                      <Users className="h-4 w-4 text-[#6222cc]" />
-                      <span>{activeUsersMetric?.label || 'Active Users'}</span>
-                    </div>
-                    <span className="font-bold text-slate-900">
-                      {!usageHealth
-                        ? '...'
-                        : `${activeUsersVal.toLocaleString()} / ${activeUsersTotal.toLocaleString()} (${activeUsersPct}%)`}
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, activeUsersPct))}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-
-                {/* Metric 2: Logins (Student Logins / User Logins from API) */}
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <div className="flex items-center gap-2 text-slate-700 font-medium">
-                      {loginsLabel.toLowerCase().includes('student') ? (
-                        <GraduationCap className="h-4 w-4 text-[#6222cc]" />
-                      ) : (
-                        <Zap className="h-4 w-4 text-[#6222cc]" />
-                      )}
-                      <span>{loginsLabel}</span>
-                    </div>
-                    <span className="font-bold text-slate-900">
-                      {!usageHealth
-                        ? '...'
-                        : !loginsTotal ? loginsVal.toLocaleString() + " logins" : `${loginsVal.toLocaleString()} / ${loginsTotal.toLocaleString()} (${loginsPct}%)`}
-                    </span>
-                  </div>
-                  {loginsTotal > 0 && <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, loginsPct))}%`,
-                      }}
-                    />
-                  </div>}
-                </div>
-
-                {/* Metric 3: Key Modules Used */}
-                <div>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <div className="flex items-center gap-2 text-slate-700 font-medium">
-                      <Layers className="h-4 w-4 text-[#6222cc]" />
-                      <span>{keyModulesMetric?.label || 'Key Modules Used'}</span>
-                    </div>
-                    <span className="font-bold text-slate-900">
-                      {!usageHealth
-                        ? '...'
-                        : !modulesUsedTotal ? modulesUsedVal + " recorded" : `${modulesUsedVal.toLocaleString()} / ${modulesUsedTotal.toLocaleString()} (${modulesUsedPct}%)`}
-                    </span>
-                  </div>
-                  {modulesUsedTotal > 0 && <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#6222cc] transition-all duration-500"
-                      style={{
-                        width: `${Math.min(100, Math.max(0, modulesUsedPct))}%`,
-                      }}
-                    />
-                  </div>}
-                </div>
-
-                </>}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                  <span>
-                    {!usageHealth ? (isUsageHealthLoading ? "Loading activity…" : "Usage data unavailable") : activeUsersVal === 0 && loginsVal === 0 && modulesUsedVal === 0
-                      ? `No activity recorded in the last ${usageHealth?.period_days ?? usageHealthParams?.days ?? 30} days`
-                      : `${licenses.length} current subscription(s) • ${trendGrowthLabel}`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('usage')}
-                    className="font-semibold text-[#6222cc] hover:underline cursor-pointer"
-                  >
-                    View Details →
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Box 3: Customer Health - Live CustomerUsageHealthAnalytics API */}
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                  <HeartPulse className="h-4 w-4 text-[#6222cc]" />
-                  <span>Customer Health</span>
-                </div>
-                {openCriticalTickets > 0 && (
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
-                    {openCriticalTickets} Critical Ticket{openCriticalTickets === 1 ? '' : 's'}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4">
-                {/* Donut Chart Gauge */}
-                <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
-                  <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="40"
-                      className="text-slate-100"
-                      stroke="currentColor"
-                      strokeWidth="10"
-                      fill="transparent"
-                    />
-                    <circle
-                      cx="50"
-                      cy="50"
-                      r="40"
-                      stroke={healthStrokeHex}
-                      strokeWidth="10"
-                      strokeDasharray={2 * Math.PI * 40}
-                      strokeDashoffset={strokeDashoffset}
-                      strokeLinecap="round"
-                      fill="transparent"
-                      className="transition-all duration-700 ease-out"
-                    />
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <span className="text-xl font-extrabold text-slate-900">
-                      {healthScore !== null ? `${healthScore}%` : isUsageHealthLoading ? '...' : '—'}
-                    </span>
-                    <span className={cn('text-[11px] font-semibold', healthTextClass)}>
-                      {healthStatus}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Health Criteria Checklist */}
-                <div className="space-y-2 text-xs font-semibold text-slate-800 flex-1 min-w-0">
-                  {healthChecklist.length === 0 ? (
-                    <div className="text-[11px] text-slate-400 font-medium">
-                      {isUsageHealthLoading ? 'Evaluating health checklist...' : 'No health signals available'}
-                    </div>
-                  ) : (
-                    healthChecklist.map((factor, idx) => (
-                      <div key={factor.key || idx} className="flex items-center gap-2">
-                        <span
-                          className={cn(
-                            'flex h-4 w-4 items-center justify-center rounded shrink-0',
-                            factor.passed
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-rose-100 text-rose-600'
-                          )}
-                        >
-                          {factor.passed ? (
-                            <Check className="h-3 w-3 stroke-[3]" />
-                          ) : (
-                            <XCircle className="h-3 w-3 stroke-[2.5]" />
-                          )}
-                        </span>
-                        <span className={cn('truncate', factor.passed ? 'text-slate-800' : 'text-slate-500')}>
-                          {factor.label}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ──────────────────────────────────────────────────────────
-              ROW 2: USAGE TREND & SUBSCRIPTION/RENEWAL (LIVE API)
-          ────────────────────────────────────────────────────────── */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-            {/* Left: Usage Trend – Active Users (8 Cols) */}
-            <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                  <Layers className="h-4 w-4 text-[#6222cc]" />
-                  <span>{usageHealth?.usage_trend?.title || 'Usage Trend – Active Users'}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] text-slate-400 font-medium">
-                    Target Capacity: <strong className="text-slate-600">{licensedSeatsDisplay.toLocaleString()}</strong> seats
-                  </span>
-                  <div
-                    className={cn(
-                      'text-[11px] font-semibold flex items-center gap-1',
-                      trendDirection === 'up'
-                        ? 'text-emerald-600'
-                        : trendDirection === 'down'
-                        ? 'text-rose-600'
-                        : 'text-slate-500'
-                    )}
-                  >
-                    <span>{trendDirection === 'up' ? '↑' : trendDirection === 'down' ? '↓' : '→'}</span>
-                    <span>{trendGrowthLabel}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Area Line Chart */}
-              <div className="h-48 w-full">
-                {!hasTrend ? (
-                  <div className="h-full flex items-center justify-center text-xs text-slate-400 font-medium">
-                    {isUsageHealthLoading
-                      ? 'Loading monthly usage trend...'
-                      : 'No monthly activity trend data available.'}
-                  </div>
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={usageTrendData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="usageGradient" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#6222cc" stopOpacity={0.35} />
-                          <stop offset="95%" stopColor="#6222cc" stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis
-                        dataKey="displayLabel"
-                        minTickGap={14}
-                        tick={{ fontSize: 10, fill: '#64748b' }}
-                        axisLine={{ stroke: '#e2e8f0' }}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        allowDecimals={false}
-                        domain={[0, (dataMax: number) => Math.max(dataMax, 4)]}
-                        tick={{ fontSize: 10, fill: '#94a3b8' }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: 'rgba(15, 23, 42, 0.95)',
-                          borderRadius: '8px',
-                          border: 'none',
-                          color: '#fff',
-                          fontSize: '11px',
-                        }}
-                        formatter={(val: unknown, _name: unknown, item: { payload?: { target_users?: number } }) => [
-                          `${val} users (target: ${item?.payload?.target_users ?? licensedSeatsDisplay})`,
-                          'Active Users',
-                        ]}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="active_users"
-                        stroke="#6222cc"
-                        strokeWidth={2.5}
-                        fill="url(#usageGradient)"
-                        dot={{ r: 3, fill: '#6222cc', stroke: '#ffffff', strokeWidth: 1.5 }}
-                        activeDot={{ r: 5 }}
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </div>
-
-            {/* Right: Subscription & Renewal (4 Cols) - Live API */}
-            <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col justify-between">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-center gap-2 font-bold text-slate-900 text-sm mb-3">
                   <Calendar className="h-4 w-4 text-[#6222cc]" />
@@ -1481,25 +1099,10 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                     </div>
                   </div>
 
-                  {/* Renewal Likely Badge */}
-                  <div className="bg-slate-50/80 border border-slate-100 rounded-xl p-3 flex flex-col items-center text-center shrink-0 min-w-[95px]">
-                    <div
-                      className={cn(
-                        'h-8 w-8 rounded-full flex items-center justify-center mb-1',
-                        renewalLikelyPassed
-                          ? 'bg-emerald-50 text-emerald-600'
-                          : 'bg-rose-50 text-rose-600'
-                      )}
-                    >
-                      <RotateCw className="h-4 w-4" />
-                    </div>
-                    <span className="text-[11px] font-bold text-slate-900 leading-tight">
-                      {renewalLikelihoodDisplay}
-                    </span>
-                  </div>
                 </div>
               </div>
             </div>
+            <CustomerHealthCard health={overviewAnalytics?.customer_health} loading={isSubsFetching} />
           </div>
 
           {/* ──────────────────────────────────────────────────────────
@@ -1564,7 +1167,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 <span>Quick Actions</span>
               </div>
 
-              <CustomerActions customer={customer} onTab={handleTabClick} />
+              <CustomerActions key={customer.id} customer={customer} onTab={tab => {
+                  setQuickOrigin({ id: customer.id, position: overviewPosition() });
+                  handleTabClick(tab);
+                }}
+                emailContext={{ overview: overviewAnalytics, renewals: renewalsData, invoices: invoicesData,
+                  documents: documentsData, documentsError, documentsLoading: isDocumentsFetching,
+                  refreshDocuments: refetchDocuments, invoicesError }} />
             </div>
           </div>
         </div>
@@ -1573,6 +1182,36 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
       {/* ══════════════════════════════════════════════════════════════════════
           5. OTHER TABS (SUBSCRIPTIONS, USAGE, TICKETS, BILLING, DOCUMENTS, AUDIT)
       ══════════════════════════════════════════════════════════════════════ */}
+      {activeTab === 'usage' && (
+        <div className="space-y-4">
+          {licenseSummary}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="font-bold">Current product licenses</h3>
+              <button className="text-sm font-semibold text-[#6222cc]" onClick={() => handleTabClick('subscriptions')}>View subscriptions</button>
+            </div>
+            {!subscriptions?.length ? <p className="text-sm text-slate-600">{emptySubscriptionText}</p> : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="bg-slate-50 text-slate-600"><tr>
+                    {['Product', 'Plan', 'Seats', 'Status', 'End date'].map(label => <th key={label} className="p-3">{label}</th>)}
+                  </tr></thead>
+                  <tbody>{subscriptions.map(row => (
+                    <tr key={row.id} className="border-t border-slate-100">
+                      <td className="p-3 font-medium">{row.name || 'Unnamed product'}</td>
+                      <td className="p-3">{row.edition || 'Unspecified'}</td>
+                      <td className="p-3">{row.seats?.toLocaleString() ?? '—'}</td>
+                      <td className="p-3">{row.status}</td>
+                      <td className="p-3">{row.end_date || '—'}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
       {activeTab === 'subscriptions' && (
         <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
@@ -1632,165 +1271,6 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   + {addon}
                 </span>
               ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'usage' && !usageHealth && (
-        <p role="status">{isUsageHealthLoading ? 'Loading activity…' : 'Usage data unavailable.'}</p>
-      )}
-      {activeTab === 'usage' && usageHealth && (
-        <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <BarChart2 className="h-5 w-5 text-[#6222cc]" />
-                Usage &amp; Adoption (Last {usageHealth?.period_days ?? usageHealthParams?.days ?? 30} Days)
-              </h3>
-              <span className="text-xs font-semibold text-slate-500">
-                {trendDirection === 'up' ? '↑' : trendDirection === 'down' ? '↓' : '→'} {trendGrowthLabel}
-              </span>
-            </div>
-
-            {noActivity && (
-              <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
-                <span className="flex-1 min-w-[12rem]">{setupMessage}</span>
-                <button type="button" className="text-indigo-700 font-semibold hover:underline"
-                  onClick={() => router.push('/tenant-management/all')}>View tenants</button>
-              </div>
-            )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {noActivity ? [
-                ['Licensed seats', activeUsersTotal, assignment ? 'From customer profile' : 'Current subscriptions'],
-                ['Linked tenants', tenants ?? '—', 'For the current selection'],
-                ['Current subscriptions', licenses.length, 'Active or trial'],
-                ['Open critical tickets', openCriticalTickets, 'Health score pending activity'],
-              ].map(([label, value, note]) => (
-                <div key={label} className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
-                  <div className="text-xs text-slate-500">{label}</div>
-                  <div className="text-2xl font-bold text-slate-900">{value}</div>
-                  <div className="text-xs text-slate-600">{note}</div>
-                </div>
-              )) : <>
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
-                <div className="text-xs text-slate-500">{activeUsersMetric?.label || 'Active Users'}</div>
-                <div className="text-2xl font-bold text-slate-900">
-                  {activeUsersVal.toLocaleString()} / {activeUsersTotal.toLocaleString()}
-                </div>
-                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                  <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, activeUsersPct))}%` }} />
-                </div>
-                <div className="text-xs text-[#6222cc] font-semibold">
-                  {activeUsersPct}% seat utilization ({activeUsersTotal} licensed)
-                </div>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
-                <div className="text-xs text-slate-500">{loginsLabel}</div>
-                <div className="text-2xl font-bold text-slate-900">
-                  {loginsVal.toLocaleString()}{loginsTotal ? " / " + loginsTotal.toLocaleString() : " logins"}
-                </div>
-                {loginsTotal > 0 ? <>
-                                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                  <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, loginsPct))}%` }} />
-                </div>
-                <div className="text-xs text-[#6222cc] font-semibold">
-                  {loginsPct}% of {usageHealth?.period_days ?? usageHealthParams?.days ?? 30}-day target
-                </div>
-                </> : <p className="text-xs text-slate-500">No login target configured</p>}
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
-                <div className="text-xs text-slate-500">{keyModulesMetric?.label || 'Key Modules Used'}</div>
-                <div className="text-2xl font-bold text-slate-900">
-                  {modulesUsedVal.toLocaleString()}{modulesUsedTotal ? " / " + modulesUsedTotal.toLocaleString() : " recorded"}
-                </div>
-                {modulesUsedTotal > 0 ? <>
-                <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                  <div className="h-full rounded-full bg-[#6222cc]" style={{ width: `${Math.min(100, Math.max(0, modulesUsedPct))}%` }} />
-                </div>
-                <div className="text-xs text-[#6222cc] font-semibold">
-                  {modulesUsedPct}% module adoption across {modulesUsedTotal} available
-                </div>
-                </> : <p className="text-xs text-slate-500">Plan module coverage unavailable</p>}
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/70 space-y-2">
-                <div className="text-xs text-slate-500">Health &amp; Open Critical Tickets</div>
-                <div className="text-2xl font-bold text-slate-900">
-                  {healthScore !== null ? `${healthScore}% (${healthStatus})` : healthStatus}
-                </div>
-                <div className="text-xs text-slate-500 font-medium">
-                  {openCriticalTickets} open critical tickets • {customer.industry}
-                </div>
-              </div>
-              </>}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
-              <h4 className="text-sm font-bold text-slate-900 mb-3">Monthly Active Users Trend</h4>
-              {!hasTrend ? (
-                <p className="py-10 text-center text-xs text-slate-400">
-                  Monthly counts will appear when users generate activity for a linked tenant.
-                </p>
-              ) : (
-                <div className="h-56 w-full">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <AreaChart data={usageTrendData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                      <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
-                      <Tooltip />
-                      <Area type="monotone" dataKey="active_users" name="Active Users" stroke="#6222cc" strokeWidth={2} fill="#6222cc" fillOpacity={0.12} />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </div>
-
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs">
-              <h4 className="text-sm font-bold text-slate-900 mb-3">
-                {assignment ? 'Product & Plan on Account' : 'Current Product Licenses (' + licenses.length + ')'}
-              </h4>
-              {assignment ? (
-                <div className="space-y-2 text-sm">
-                  <p className="font-semibold">{assignment.product || 'Product unassigned'} · {assignment.plan || 'Plan unassigned'}</p>
-                  <p>{assignment.seats} seats on file</p>
-                  <p className="text-xs text-slate-600">No subscription record is linked to this account.</p>
-                  <button type="button" className="text-indigo-700 font-semibold hover:underline"
-                    onClick={() => router.push('/sales/subscriptions?account=' + encodeURIComponent(customer.id))}>Manage subscriptions</button>
-                </div>
-              ) : licenses.length === 0 ? (
-                <p className="py-10 text-center text-xs text-slate-400">
-                  No active subscriptions found for this customer.
-                </p>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-slate-500">
-                        <th className="pb-2">Product</th>
-                        <th className="pb-2">Plan</th>
-                        <th className="pb-2">Seats</th>
-                        <th className="pb-2">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {licenses.map(sub => (
-                        <tr key={sub.id}>
-                          <td className="py-2 font-semibold text-slate-800">{sub.product || '—'}</td>
-                          <td className="py-2 text-slate-600">{sub.plan || '—'}</td>
-                          <td className="py-2 text-slate-700">{sub.seats ?? '—'}</td>
-                          <td className="py-2 font-medium text-[#6222cc]">{sub.status || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -1857,7 +1337,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   {renewalsData.length} Contract{renewalsData.length === 1 ? '' : 's'}
                 </span>
                 <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
-                  {invoicesData.length} Invoice{invoicesData.length === 1 ? '' : 's'}
+                  {invoiceCount == null ? 'Invoices' : invoiceCount + (invoiceCount === 1 ? ' Invoice' : ' Invoices')}
                 </span>
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -1890,7 +1370,7 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                   )}
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  <span>Invoices &amp; Billing ({invoicesData.length})</span>
+                  <span>Invoices &amp; Billing{invoiceCount != null && ' (' + invoiceCount + ')'}</span>
                 </button>
               </div>
 
@@ -1899,7 +1379,6 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                 onClick={() => {
                   refetchRenewals();
                   refetchInvoices();
-                  toast.success('Refreshed renewal schedule & invoices from API');
                 }}
                 disabled={isRenewalsFetching || isInvoicesFetching}
                 className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200/90 text-slate-700 text-xs font-semibold px-2.5 py-1.5 rounded-lg shadow-xs transition-colors cursor-pointer"
@@ -1994,15 +1473,21 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
             </div>
           )}
 
-          {/* Subview 2: Invoices */}
+          <CustomerInvoiceDialog
+            invoice={selectedInvoice?.account === customer.id
+              ? invoicesData.find(row => (row.id ?? row.Invoice_Id ?? row.Invoice_Number) === selectedInvoice.id)
+              : undefined}
+            onClose={() => setSelectedInvoice(null)}
+          />
           {billingSubView === 'invoices' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                  Live Billing Invoices ({invoicesData.length})
+                  Billing Invoices{invoiceCount != null && ' (' + invoiceCount + ')'}
                 </h4>
               </div>
               <div className="overflow-x-auto border border-slate-200/80 rounded-xl">
+                {invoicesError && invoicesData.length > 0 && <p role="alert">Some invoices could not be loaded. Select Refresh to retry.</p>}
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50/80 text-slate-500 border-b border-slate-200 font-semibold">
                     <tr>
@@ -2013,41 +1498,49 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                       <th className="py-2.5 px-3">Tax Amount</th>
                       <th className="py-2.5 px-3">Net Amount</th>
                       <th className="py-2.5 px-3">Payment Status</th>
+                      <th className="px-3">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {isInvoicesLoading || isInvoicesFetching ? (
                       <tr>
-                        <td colSpan={7} className="py-8 text-center text-slate-400 text-xs font-medium">
+                        <td colSpan={8} className="py-8 text-center text-slate-400 text-xs font-medium">
                           <div className="flex items-center justify-center gap-2">
                             <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
                             <span>Loading live invoices from API...</span>
                           </div>
                         </td>
                       </tr>
+                    ) : invoicesError && !invoicesData.length ? (
+                      <tr>
+                        <td colSpan={8} role="alert" className="py-6 text-center text-rose-700">
+                          Could not load invoices for {customer.name}.
+                          <button type="button" className="ml-2 underline" onClick={() => refetchInvoices()}>Retry</button>
+                        </td>
+                      </tr>
                     ) : invoicesData.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-6 text-center text-slate-400 font-medium">
+                        <td colSpan={8} className="py-6 text-center text-slate-400 font-medium">
                           No billing invoices found for this account
                         </td>
                       </tr>
                     ) : (
                       invoicesData.map((inv: any, idx: number) => {
                         const invId = inv.Invoice_Id || inv.Invoice_Number || inv.id || `INV-${idx + 1}`;
-                        const baseAmt = inv.InvoiceAmount ?? inv.Amount ?? inv.NetAmount;
-                        const taxAmt = inv.TaxAmount || 0;
-                        const netAmt = inv.NetAmount ?? baseAmt;
+                        const baseAmt = inv.InvoiceAmount ?? inv.Amount;
+                        const taxAmt = inv.TaxAmount;
+                        const netAmt = inv.NetAmount;
                         const dateStr = inv.Invoice_Date || inv.InvoiceDate || inv.Created_Date ? String(inv.Invoice_Date || inv.InvoiceDate || inv.Created_Date).slice(0, 10) : '—';
                         const desc = inv.InvoiceFor || inv.Subscription_Name || customer.plan;
                         const payStatus = inv.Payment_Status || 'Unknown';
                         return (
                           <tr key={inv.id || idx} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="py-2.5 px-3 font-semibold text-slate-900">{invId}</td>
+                            <td className="py-2.5 px-3 font-semibold text-slate-900">{invId}{inv.source && <div className="text-xs font-normal text-slate-500">{inv.source}</div>}</td>
                             <td className="py-2.5 px-3 text-slate-700">{desc}</td>
                             <td className="py-2.5 px-3 text-slate-500">{dateStr}</td>
-                            <td className="py-2.5 px-3 text-slate-700">{baseAmt == null ? '—' : '₹' + Number(baseAmt).toLocaleString('en-IN')}</td>
-                            <td className="py-2.5 px-3 text-slate-500">₹{Number(taxAmt).toLocaleString('en-IN')}</td>
-                            <td className="py-2.5 px-3 font-bold text-slate-900">{netAmt == null ? '—' : '₹' + Number(netAmt).toLocaleString('en-IN')}</td>
+                            <td className="py-2.5 px-3 text-slate-700">{invoiceAmount(baseAmt, inv.Currency)}</td>
+                            <td className="py-2.5 px-3 text-slate-500">{invoiceAmount(taxAmt, inv.Currency)}</td>
+                            <td className="py-2.5 px-3 font-bold text-slate-900">{invoiceAmount(netAmt, inv.Currency)}</td>
                             <td className="py-2.5 px-3">
                               <span
                                 className={cn(
@@ -2061,6 +1554,13 @@ export function CustomerOverviewScreen({ customerId }: { customerId?: string }) 
                               >
                                 {payStatus}
                               </span>
+                            </td>
+                            <td className="px-3">
+                              <button type="button" className="whitespace-nowrap font-semibold text-indigo-700 hover:underline"
+                                aria-label={`View invoice ${invId}`}
+                                onClick={() => setSelectedInvoice({ account: customer.id, id: inv.id ?? invId })}>
+                                View Invoice
+                              </button>
                             </td>
                           </tr>
                         );

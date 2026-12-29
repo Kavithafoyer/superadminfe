@@ -709,12 +709,14 @@ export interface CustomerUsageHealthAnalyticsData {
   customer_health: {
     score: number | null;
     status: string;
-    color?: string;
-    open_critical_tickets?: number;
+    color?: string | null;
+    open_critical_tickets?: number | null;
+    available_weight?: number;
     checklist: Array<{
       key?: string;
       label: string;
-      passed: boolean;
+      weight?: number;
+      passed: boolean | null;
     }>;
   };
   usage_trend: {
@@ -836,6 +838,7 @@ export const dashboardApi = baseApi.injectEndpoints({
     >({
       query: (params) => ({
         url: "superadmin/CustomerUsageHealthAnalytics/",
+        validateStatus: (response, body) => response.ok && !!body && body.status !== false && body.data !== null,
         method: "GET",
         params: serializeParams(params),
       }),

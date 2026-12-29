@@ -141,7 +141,7 @@ for (const page of pages) {
       expect(screen.getByText('Estimated lifetime revenue')).toBeTruthy();
       expect(screen.getByText('-2')).toBeTruthy();
       expect(screen.getByText('12.5 days')).toBeTruthy();
-      expect(screen.getByText('0%')).toBeTruthy();
+      expect(screen.getAllByText('0%').length).toBeGreaterThan(0);
     }
     if (['product-wise-reports', 'subscription-revenue'].includes(page[0])) {
       expect(screen.getByText('Renewal rate', { selector: 'p' })).toBeTruthy();

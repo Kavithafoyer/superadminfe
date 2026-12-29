@@ -53,7 +53,7 @@ export function ChannelTemplateSelectors({
   const allTemplates = templatesQuery.currentData ?? [];
 
   const activeChannels = Array.from(
-    new Set(channels.map(normalizeTemplateChannel).filter((c): c is TemplateChannel => c !== null))
+    new Set(channels.map(normalizeTemplateChannel).filter((c): c is TemplateChannel => c !== null && c !== 'WhatsApp'))
   );
 
   if (!activeChannels.length) return null;

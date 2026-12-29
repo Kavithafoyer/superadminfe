@@ -127,8 +127,15 @@ export function CampaignManagementScreen() {
 
   const lookups = useGetLeadsLookupsQuery().data;
   const growthLookups = lookups?.growth;
-  const statuses = growthLookups?.campaign_statuses ?? [];
-  const selectedStatus = form.status || (mode === 'create' && lookups?.defaults.campaign_statuses) || '';
+  const statuses = Array.from(new Set([
+    'Planned',
+    ...(growthLookups?.campaign_statuses ?? []).filter((s) => s !== 'Draft' && s !== 'Scheduled'),
+    'Running',
+    'Completed',
+  ]));
+  const rawDefaultStatus = lookups?.defaults.campaign_statuses;
+  const normalizedDefaultStatus = rawDefaultStatus && rawDefaultStatus !== 'Draft' && rawDefaultStatus !== 'Scheduled' ? rawDefaultStatus : '';
+  const selectedStatus = form.status || (mode === 'create' && normalizedDefaultStatus) || '';
   const objectives = growthLookups?.campaign_objectives ?? [];
   const audiences = growthLookups?.campaign_audiences ?? [];
   const channels = campaignChannels(growthLookups?.campaign_channels ?? []);
@@ -309,21 +316,23 @@ export function CampaignManagementScreen() {
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Campaigns', value: kpi?.total_campaigns, icon: Target, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Running', value: kpi?.running_campaigns, icon: Play, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Completed', value: kpi?.completed_campaigns, icon: CheckCircle2, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Scheduled', value: kpi?.scheduled_campaigns, icon: Users, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Target Leads', value: kpi?.total_target_leads, icon: Filter, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-        ].map((k) => (
-          <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-            <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
-              <k.icon className="h-5 w-5" />
+          { label: 'Total Campaigns', tip: 'Total number of sales campaigns across all statuses', value: kpi?.total_campaigns, icon: Target, bg: 'from-[#eff6ff] to-[#dbeafe]/60 border-blue-100/80', iconText: 'text-blue-600' },
+          { label: 'Running', tip: 'Campaigns currently active and within their scheduled dates', value: kpi?.running_campaigns, icon: Play, bg: 'from-[#ecfdf5] to-[#d1fae5]/60 border-emerald-100/80', iconText: 'text-emerald-600' },
+          { label: 'Completed', tip: 'Campaigns that have finished their scheduled run', value: kpi?.completed_campaigns, icon: CheckCircle2, bg: 'from-[#fffbeb] to-[#fef3c7]/60 border-amber-100/80', iconText: 'text-amber-600' },
+          { label: 'Planned', tip: 'Upcoming campaigns planned for a future start date', value: kpi?.scheduled_campaigns, icon: Users, bg: 'from-[#f5f3ff] to-[#ede9fe]/70 border-purple-100/80', iconText: 'text-purple-600' },
+          { label: 'Target Leads', tip: 'Combined target lead goal across all campaigns', value: kpi?.total_target_leads, icon: Filter, bg: 'from-[#fff1f2] to-[#ffe4e6]/60 border-rose-100/80', iconText: 'text-rose-600' },
+        ].map((k, idx) => (
+          <ActionTooltip key={k.label} label={k.tip}>
+            <div tabIndex={0} className={cn('h-full rounded-[20px] border bg-gradient-to-br p-4 flex flex-col justify-between gap-2.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0', k.bg, idx === 4 && 'col-span-2 sm:col-span-1')}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 leading-snug">{k.label}</span>
+                <div className={cn('h-8 w-8 rounded-xl bg-white/90 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
+                  <k.icon className="h-4 w-4" />
+                </div>
+              </div>
+              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight tabular-nums tracking-tight break-words">{k.value?.toLocaleString() ?? '—'}</div>
             </div>
-            <div>
-              <div className="text-[22px] font-bold text-slate-900 leading-none">{k.value?.toLocaleString() ?? '—'}</div>
-              <div className="text-[11px] font-semibold text-slate-600 mt-1">{k.label}</div>
-            </div>
-          </div>
+          </ActionTooltip>
         ))}
       </div>
 
@@ -331,26 +340,37 @@ export function CampaignManagementScreen() {
 
       {/* Campaigns Table Card + Optional Right Side Panel */}
       <div className={cn(sidePanelOpen ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 min-w-0', sidePanelOpen && 'lg:col-span-7')}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <div className="flex items-center gap-4 text-xs font-semibold">
-            {['', ...statuses].map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => changeStatus(value)}
-                className={cn(
-                  'pb-2 -mb-2.5 border-b-2 transition-colors cursor-pointer',
-                  status === value ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800'
-                )}
-              >
-                {value || 'All Campaigns'}
-              </button>
-            ))}
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 min-w-0', sidePanelOpen && 'hidden lg:block lg:col-span-7')}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
+          <div className="flex items-center gap-4 text-xs font-semibold overflow-x-auto max-w-full whitespace-nowrap">
+            {['', ...statuses].map((value) => {
+              const tabCount = value === ''
+                ? kpi?.total_campaigns
+                : value === 'Running'
+                  ? kpi?.running_campaigns
+                  : value === 'Completed'
+                    ? kpi?.completed_campaigns
+                    : value === 'Planned'
+                      ? (kpi?.scheduled_campaigns ?? (all.data ?? []).filter((item) => item.Status === 'Planned' || item.Status === 'Scheduled').length)
+                      : (all.data ?? []).filter((item) => item.Status === value).length;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => changeStatus(value)}
+                  className={cn(
+                    'pb-2.5 border-b-2 transition-colors cursor-pointer shrink-0',
+                    status === value ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500 hover:text-slate-800'
+                  )}
+                >
+                  {value || 'All Campaigns'}{tabCount !== undefined ? ` (${tabCount})` : ''}
+                </button>
+              );
+            })}
           </div>
           <Button type="button" variant="outline" size="sm" onClick={handleExport}
             disabled={exportState.isLoading}
-            className="h-8 text-xs gap-1.5">
+            className="h-8 text-xs gap-1.5 mb-2">
             <Download className="h-3.5 w-3.5" /> {exportState.isLoading ? 'Exporting…' : 'Export CSV'}
           </Button>
         </div>
@@ -411,9 +431,11 @@ export function CampaignManagementScreen() {
                         if (!cfg) return <span key={ch}>{ch}</span>;
                         const Icon = cfg.icon;
                         return (
-                          <span key={ch} title={ch} className={cn('h-6 w-6 rounded-full flex items-center justify-center', cfg.tone)}>
-                            <Icon className="h-3 w-3" />
-                          </span>
+                          <ActionTooltip key={ch} label={`Channel: ${ch}`}>
+                            <span className={cn('h-6 w-6 rounded-full flex items-center justify-center', cfg.tone)}>
+                              <Icon className="h-3 w-3" />
+                            </span>
+                          </ActionTooltip>
                         );
                       })}
                     </div>
@@ -425,16 +447,22 @@ export function CampaignManagementScreen() {
                   <td className="py-3 px-2">
                     <span
                       className={cn(
-                        'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold',
-                        c.Status === 'Running' && 'bg-emerald-50 text-emerald-700',
-                        c.Status === 'Completed' && 'bg-emerald-50 text-emerald-700',
-                        c.Status === 'Scheduled' && 'bg-indigo-50 text-indigo-700'
+                        'inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap',
+                        c.Status === 'Scheduled' || c.Status === 'Planned'
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : c.Status === 'Running'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : c.Status === 'Completed'
+                              ? 'bg-sky-50 text-sky-700'
+                              : c.Status === 'Cancelled'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-slate-100 text-slate-700'
                       )}
                     >
                       {c.Status}
                     </span>
                   </td>
-                  <td className="py-3 px-2 text-right">
+                  <td className="py-3 px-2 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">
                       <ActionTooltip label={emailHint || 'Send Campaign Email'}>
                         <button
@@ -443,11 +471,11 @@ export function CampaignManagementScreen() {
                           disabled={Boolean(emailHint) || detailState.isFetching || saving}
                           onClick={() => { if (emailCampaign?.id === c.id) return; guardMail(() => { setMode(null); setEmailCampaign(c); }); }}
                           className={cn(
-                            'p-1 transition-colors',
-                            emailHint ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:text-[#6222cc] cursor-pointer',
+                            'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+                            emailHint ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer',
                           )}
                         >
-                          <Mail className="h-3.5 w-3.5" />
+                          <Mail className="h-3.5 w-3.5 shrink-0" />
                         </button>
                       </ActionTooltip>
                       {campaignChannels(c.Channels).includes('whatsapp') && (
@@ -457,9 +485,9 @@ export function CampaignManagementScreen() {
                             aria-label="Send campaign whatsapp"
                             disabled={detailState.isFetching || saving}
                             onClick={() => { if (whatsappCampaign?.id === c.id) return; guardMail(() => { setMode(null); setWhatsappCampaign(c); }); }}
-                            className="p-1 text-emerald-600 transition-colors hover:text-emerald-700 cursor-pointer"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-emerald-600 transition-colors hover:bg-emerald-50 hover:text-emerald-700 cursor-pointer"
                           >
-                            <MessageCircle className="h-3.5 w-3.5" />
+                            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
                           </button>
                         </ActionTooltip>
                       )}
@@ -470,14 +498,14 @@ export function CampaignManagementScreen() {
                             aria-label="Send campaign linkedin"
                             disabled={detailState.isFetching || saving}
                             onClick={() => { if (linkedinCampaign?.id === c.id) return; guardMail(() => { setMode(null); setLinkedinCampaign(c); }); }}
-                            className="p-1 text-sky-700 transition-colors hover:text-sky-800 cursor-pointer"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-sky-700 transition-colors hover:bg-sky-50 hover:text-sky-800 cursor-pointer"
                           >
-                            <Linkedin className="h-3.5 w-3.5" />
+                            <Linkedin className="h-3.5 w-3.5 shrink-0" />
                           </button>
                         </ActionTooltip>
                       )}
                       <ActionTooltip label="View Campaign">
-                        <button type="button" aria-label="View campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'view')} className="p-1 text-slate-500 hover:text-[#6222cc]"><Eye className="h-3.5 w-3.5" /></button>
+                        <button type="button" aria-label="View campaign" disabled={detailState.isFetching || saving} onClick={() => openCampaign(c.id, 'view')} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer"><Eye className="h-3.5 w-3.5 shrink-0" /></button>
                       </ActionTooltip>
                       <ActionTooltip label={c.Mail_Sent ? 'Locked: campaign email already sent' : 'Edit Campaign'}>
                         <button
@@ -486,15 +514,26 @@ export function CampaignManagementScreen() {
                           disabled={Boolean(c.Mail_Sent) || detailState.isFetching || saving}
                           onClick={() => openCampaign(c.id, 'edit')}
                           className={cn(
-                            'p-1 transition-colors',
-                            c.Mail_Sent ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:text-[#6222cc] cursor-pointer'
+                            'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+                            c.Mail_Sent ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer'
                           )}
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5 shrink-0" />
                         </button>
                       </ActionTooltip>
-                      <ActionTooltip label="Delete Campaign">
-                        <button type="button" aria-label="Delete campaign" disabled={removeState.isLoading || saving || detailState.isFetching} onClick={() => setRecordToDelete(c)} className="p-1 text-slate-500 hover:text-red-700"><Trash2 className="h-3.5 w-3.5" /></button>
+                      <ActionTooltip label={c.Status === 'Completed' ? 'Locked: completed campaigns cannot be deleted' : 'Delete Campaign'}>
+                        <button
+                          type="button"
+                          aria-label="Delete campaign"
+                          disabled={c.Status === 'Completed' || removeState.isLoading || saving || detailState.isFetching}
+                          onClick={() => setRecordToDelete(c)}
+                          className={cn(
+                            'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors',
+                            c.Status === 'Completed' ? 'text-slate-300 cursor-not-allowed' : 'text-slate-500 hover:bg-red-50 hover:text-red-700 cursor-pointer'
+                          )}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        </button>
                       </ActionTooltip>
                     </div>
                   </td>
@@ -533,13 +572,18 @@ export function CampaignManagementScreen() {
       {createOpen && (
         <div className="lg:col-span-5 min-w-0">
         {templateOverlay}
-        <div className={cn('bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden', templateOverlay && 'hidden')}>
-          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">{mode === 'view' ? 'Campaign Details' : mode === 'edit' ? 'Edit Campaign' : 'Create Campaign'}</h2>
-              <p className="text-xs text-slate-500">
-                {mode === 'view' ? (selected?.Campaign_ID || 'Read-only campaign overview') : 'Configure audience, channels, schedule and budget'}
-              </p>
+        <div className={cn('bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden', templateOverlay && 'hidden')}>
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100/80 bg-gradient-to-r from-[#f5f0ff] via-[#f9f6ff] to-white px-5 py-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#6222cc] text-white shadow-xs">
+                <Target className="h-4 w-4" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-slate-900 truncate">{mode === 'view' ? 'Campaign Details' : mode === 'edit' ? 'Edit Campaign' : 'Create Campaign'}</h2>
+                <p className="text-xs text-slate-500 truncate">
+                  {mode === 'view' ? (selected?.Campaign_ID || 'Read-only campaign overview') : 'Configure audience, channels, schedule and budget'}
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               {selectedStatus && (
@@ -551,7 +595,7 @@ export function CampaignManagementScreen() {
                 type="button"
                 onClick={() => setMode(null)}
                 aria-label="Close campaign panel"
-                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -631,10 +675,10 @@ export function CampaignManagementScreen() {
               </div>
             </div>
           ) : (
-          <form onSubmit={handleSave} className="p-4 space-y-3 text-xs">
-            <fieldset disabled={saving} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <fieldset disabled={saving} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Campaign Name *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Campaign Name<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <Input
                   required
                   value={form.name}
@@ -662,12 +706,12 @@ export function CampaignManagementScreen() {
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Objective *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Objective<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <Input list="campaign-objectives" required value={form.objective} onChange={(event) => setForm({ ...form, objective: event.target.value })} className="h-9 text-xs" />
                 <datalist id="campaign-objectives">{objectives.map((objective) => <option key={objective} value={objective} />)}</datalist>
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="campaign-audience" className="font-semibold text-slate-700 block mb-1">Target Audience *</label>
+                <label htmlFor="campaign-audience" className="font-semibold text-slate-700 block mb-1">Target Audience<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <select
                   id="campaign-audience"
                   required
@@ -682,7 +726,7 @@ export function CampaignManagementScreen() {
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Start Date *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Start Date<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <Input
                   required
                   type="date"
@@ -692,7 +736,7 @@ export function CampaignManagementScreen() {
                 />
               </div>
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">End Date *</label>
+                <label className="font-semibold text-slate-700 block mb-1">End Date<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <Input
                   required
                   type="date"
@@ -723,7 +767,7 @@ export function CampaignManagementScreen() {
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="campaign-channels" className="font-semibold text-slate-700 block mb-1">Channels *</label>
+                <label htmlFor="campaign-channels" className="font-semibold text-slate-700 block mb-1">Channels<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     id="campaign-channels"
@@ -754,7 +798,7 @@ export function CampaignManagementScreen() {
                 </DropdownMenu>
               </div>
               <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Status *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Status<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <select
                   required
                   value={selectedStatus}

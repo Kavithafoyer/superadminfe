@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BarChart3, Building2, Calendar, Clock, Download, Eye, Filter, Handshake, IndianRupee,
-  LayoutGrid, List, Pencil, Plus, Search, Target, Trash2, TrendingUp, Trophy, X,
+  LayoutGrid, List, Pencil, Plus, Search, Target, Trash2, TrendingUp, Trophy, X, ArrowLeft,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ActionTooltip } from './ActionTooltip';
@@ -12,6 +12,7 @@ import { BulkAssignmentBar, useBulkAssignment } from './BulkAssignment';
 import { useBulkAssignGrowthRecordsMutation } from '@/service/api/growthBulkAssignmentApi';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { Input } from '@/components/ui/input';
+import { WritableSelect } from '@/components/ui/WritableSelect';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { useGetLeadOwnersDropdownQuery, useGetLeadProductDropdownQuery, useGetLeadsLookupsQuery } from '@/service/api/leadsApi';
@@ -21,6 +22,7 @@ import {
   useUpdateDealMutation, useDeleteDealMutation, useExportDealsMutation,
   type Deal, type DealFilters, type DealPayload, type DealTab,
 } from '@/service/api/salesPipelineApi';
+import { useUpdateDemoRequestMutation } from '@/service/api/demoRequestsApi';
 
 const STAGES = ['Qualified', 'Proposal', 'Negotiation', 'Won', 'Lost'];
 const STAGE_COLORS = ['bg-blue-50', 'bg-violet-50', 'bg-amber-50', 'bg-emerald-50', 'bg-rose-50'];
@@ -84,6 +86,9 @@ export function SalesPipelineScreen() {
   const [panel, setPanel] = useState<{ mode: 'create' } | { mode: 'view' | 'edit'; id: number }>();
   const [draft, setDraft] = useState<typeof emptyForm>();
   const [dealToDelete, setDealToDelete] = useState<Deal>();
+  const [cameFromLead, setCameFromLead] = useState(false);
+  const [cameFromDemo, setCameFromDemo] = useState(false);
+  const [sourceDemoId, setSourceDemoId] = useState<number | null>(null);
 
   useEffect(() => {
     const nextSearch = searchInput.trim();
@@ -94,6 +99,61 @@ export function SalesPipelineScreen() {
 
   const products = useGetLeadProductDropdownQuery().data ?? [];
   const owners = useGetLeadOwnersDropdownQuery().data ?? [];
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('action') !== 'create') return;
+    const isFromDemo = params.get('from') === 'demo' || Boolean(params.get('demoId'));
+    const demoIdParam = params.get('demoId');
+    setCameFromDemo(isFromDemo);
+    setSourceDemoId(demoIdParam && !Number.isNaN(Number(demoIdParam)) ? Number(demoIdParam) : null);
+    setCameFromLead(!isFromDemo && Boolean(params.get('leadId')));
+    const prodIdParam = params.get('productId');
+    const ownerIdParam = params.get('specialistId') || params.get('ownerId');
+    setPanel({ mode: 'create' });
+    setDraft({
+      ...emptyForm,
+      dealTitle: params.get('dealTitle') || '',
+      company: params.get('company') || '',
+      contactName: params.get('contactName') || '',
+      contactEmail: params.get('contactEmail') || '',
+      product: params.get('product') || '',
+      productId: prodIdParam && !Number.isNaN(Number(prodIdParam)) ? Number(prodIdParam) : null,
+      stage: params.get('stage') || emptyForm.stage,
+      owner: params.get('owner') || '',
+      ownerId: ownerIdParam && !Number.isNaN(Number(ownerIdParam)) ? Number(ownerIdParam) : null,
+      source: params.get('source') || '',
+      notes: params.get('notes') || '',
+    });
+  }, []);
+
+  useEffect(() => {
+    if (panel?.mode !== 'create' || !draft || !products.length) return;
+    if (draft.productId && !draft.product) {
+      const byId = products.find((p) => p.id === draft.productId);
+      if (byId) setDraft({ ...draft, product: byId.label });
+    } else if (draft.product) {
+      const byLabel = products.find((p) => p.label.toLowerCase() === draft.product.trim().toLowerCase());
+      if (byLabel && (byLabel.label !== draft.product || byLabel.id !== draft.productId)) {
+        const nextId = typeof byLabel.id === 'number' ? byLabel.id : draft.productId;
+        setDraft({ ...draft, product: byLabel.label, productId: nextId });
+      }
+    }
+  }, [panel?.mode, draft, products]);
+
+  useEffect(() => {
+    if (panel?.mode !== 'create' || !draft || !owners.length) return;
+    if (draft.ownerId && !draft.owner) {
+      const byId = owners.find((o) => o.id === draft.ownerId);
+      if (byId) setDraft({ ...draft, owner: byId.label });
+    } else if (draft.owner && !draft.ownerId) {
+      const byLabel = owners.find((o) => o.label.toLowerCase() === draft.owner.trim().toLowerCase());
+      if (byLabel && typeof byLabel.id === 'number') {
+        setDraft({ ...draft, owner: byLabel.label, ownerId: byLabel.id });
+      }
+    }
+  }, [panel?.mode, draft, owners]);
   const lookups = useGetLeadsLookupsQuery().data;
   const lookupSources = lookups?.growth?.lead_sources ?? lookups?.sources ?? [];
   const pipelineStages = lookups?.growth?.pipeline_stages ?? STAGES;
@@ -143,6 +203,7 @@ export function SalesPipelineScreen() {
   const [updateDeal, updating] = useUpdateDealMutation();
   const [deleteDeal, deleting] = useDeleteDealMutation();
   const [exportDeals, exporting] = useExportDealsMutation();
+  const [updateDemoRequest] = useUpdateDemoRequestMutation();
   const saving = creating.isLoading || updating.isLoading;
 
   function openPanel(next?: NonNullable<typeof panel>) {
@@ -175,6 +236,10 @@ export function SalesPipelineScreen() {
     try {
       if (panel.mode === 'create') {
         await createDeal(payload).unwrap();
+        if (sourceDemoId) {
+          await updateDemoRequest({ id: sourceDemoId, Status: 'Converted' }).unwrap().catch(() => {});
+          setSourceDemoId(null);
+        }
         setPage(1);
       } else if (record) {
         const original = toPayload(toForm(record));
@@ -247,6 +312,16 @@ export function SalesPipelineScreen() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {cameFromDemo && (
+            <Button type="button" variant="outline" size="sm" onClick={() => window.location.assign('/growth/demo-requests')} className="h-9 text-xs gap-1.5 bg-white border-purple-200 text-[#6222cc] hover:bg-purple-50">
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Demo Requests
+            </Button>
+          )}
+          {cameFromLead && (
+            <Button type="button" variant="outline" size="sm" onClick={() => window.location.assign('/growth/lead-enquiry-management')} className="h-9 text-xs gap-1.5 bg-white border-purple-200 text-[#6222cc] hover:bg-purple-50">
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Leads
+            </Button>
+          )}
           <Button type="button" size="sm" disabled={saving} onClick={() => openPanel({ mode: 'create' })} className="h-9 text-xs bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5">
             <Plus className="h-3.5 w-3.5" /> New Deal
           </Button>
@@ -261,21 +336,23 @@ export function SalesPipelineScreen() {
       {/* 5 KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Total Pipeline Value', value: metrics && currency.format(metrics.total_pipeline_value), icon: Handshake, bg: 'from-[#eff6ff] to-[#dbeafe]/60', iconText: 'text-blue-600' },
-          { label: 'Active Deals', value: metrics?.active_deals, icon: Target, bg: 'from-[#ecfdf5] to-[#d1fae5]/60', iconText: 'text-emerald-600' },
-          { label: 'Weighted Value', value: metrics && currency.format(metrics.weighted_value), icon: BarChart3, bg: 'from-[#fffbeb] to-[#fef3c7]/60', iconText: 'text-amber-600' },
-          { label: 'Expected Closure (This Quarter)', value: metrics && currency.format(metrics.expected_closure_this_qtr), icon: Calendar, bg: 'from-[#f5f3ff] to-[#ede9fe]/70', iconText: 'text-purple-600' },
-          { label: 'Deals Won (YTD)', value: metrics?.deals_won_ytd, icon: Trophy, bg: 'from-[#fff1f2] to-[#ffe4e6]/60', iconText: 'text-rose-600' },
-        ].map((k) => (
-          <div key={k.label} className={cn('rounded-[20px] border border-white/90 bg-gradient-to-br p-4 flex items-center gap-3.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)]', k.bg)}>
-            <div className={cn('h-11 w-11 rounded-full bg-white/85 flex items-center justify-center shrink-0', k.iconText)}>
-              <k.icon className="h-5 w-5" />
+          { label: 'Total Pipeline Value', tip: 'Sum of deal values across all open pipeline stages', value: metrics && currency.format(metrics.total_pipeline_value), icon: Handshake, bg: 'from-[#eff6ff] to-[#dbeafe]/60 border-blue-100/80', iconText: 'text-blue-600' },
+          { label: 'Active Deals', tip: 'Number of deals currently open in the pipeline', value: metrics?.active_deals, icon: Target, bg: 'from-[#ecfdf5] to-[#d1fae5]/60 border-emerald-100/80', iconText: 'text-emerald-600' },
+          { label: 'Weighted Value', tip: 'Expected revenue weighted by each deal win probability', value: metrics && currency.format(metrics.weighted_value), icon: BarChart3, bg: 'from-[#fffbeb] to-[#fef3c7]/60 border-amber-100/80', iconText: 'text-amber-600' },
+          { label: 'Expected Closure (This Quarter)', tip: 'Total value of deals expected to close this quarter', value: metrics && currency.format(metrics.expected_closure_this_qtr), icon: Calendar, bg: 'from-[#f5f3ff] to-[#ede9fe]/70 border-purple-100/80', iconText: 'text-purple-600' },
+          { label: 'Deals Won (YTD)', tip: 'Deals closed-won year to date', value: metrics?.deals_won_ytd, icon: Trophy, bg: 'from-[#fff1f2] to-[#ffe4e6]/60 border-rose-100/80', iconText: 'text-rose-600' },
+        ].map((k, idx) => (
+          <ActionTooltip key={k.label} label={k.tip}>
+            <div tabIndex={0} className={cn('h-full rounded-[20px] border bg-gradient-to-br p-4 flex flex-col justify-between gap-2.5 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] transition-all hover:-translate-y-0.5 hover:shadow-md min-w-0', k.bg, idx === 4 && 'col-span-2 sm:col-span-1')}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-600 leading-snug">{k.label}</span>
+                <div className={cn('h-8 w-8 rounded-xl bg-white/90 flex items-center justify-center shrink-0 shadow-2xs', k.iconText)}>
+                  <k.icon className="h-4 w-4" />
+                </div>
+              </div>
+              <div className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight tabular-nums tracking-tight break-words">{k.value ?? '—'}</div>
             </div>
-            <div className="min-w-0">
-              <div className="text-lg font-bold text-slate-900 leading-none truncate">{k.value ?? '—'}</div>
-              <div className="text-[11px] font-semibold text-slate-600 mt-1 truncate">{k.label}</div>
-            </div>
-          </div>
+          </ActionTooltip>
         ))}
       </div>
 
@@ -284,39 +361,43 @@ export function SalesPipelineScreen() {
         <section className="lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
           <h2 className="text-sm font-bold text-slate-900">Sales Pipeline Funnel</h2>
           {metrics?.sales_pipeline_funnel.stages.map((stage) => (
-            <div key={stage.key} className="space-y-1">
-              <div className="flex justify-between gap-2 text-xs text-slate-700"><span>{stage.label}</span><span>{stage.count} ({stage.percentage}%)</span></div>
-              <div className="h-1.5 rounded bg-slate-100"><div className="h-full rounded bg-violet-500" style={{ width: `${Math.min(100, stage.percentage)}%` }} /></div>
-            </div>
+            <ActionTooltip key={stage.key} label={`${stage.label}: ${stage.count} deals (${stage.percentage}%)`}>
+              <div tabIndex={0} className="space-y-1 rounded-md hover:bg-slate-50 p-1">
+                <div className="flex justify-between gap-2 text-xs text-slate-700"><span>{stage.label}</span><span>{stage.count} ({stage.percentage}%)</span></div>
+                <div className="h-1.5 rounded bg-slate-100"><div className="h-full rounded bg-violet-500" style={{ width: `${Math.min(100, stage.percentage)}%` }} /></div>
+              </div>
+            </ActionTooltip>
           ))}
         </section>
         <section className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
           <h2 className="text-sm font-bold text-slate-900">Pipeline by Product</h2>
           {metrics?.pipeline_by_product.breakdown.map((product) => (
-            <div key={product.product} className="flex justify-between gap-2 text-xs text-slate-700">
-              <span>{product.product}</span><span>{currency.format(product.value)} ({product.percentage}%)</span>
-            </div>
+            <ActionTooltip key={product.product} label={`${product.product}: ${currency.format(product.value)} (${product.percentage}%)`}>
+              <div tabIndex={0} className="flex justify-between gap-2 text-xs text-slate-700 rounded-md hover:bg-slate-50 px-1 py-0.5">
+                <span>{product.product}</span><span>{currency.format(product.value)} ({product.percentage}%)</span>
+              </div>
+            </ActionTooltip>
           ))}
           {metrics?.pipeline_by_product.breakdown.length === 0 && <p className="text-xs text-slate-500">No deals match the current filters.</p>}
         </section>
         <section className="lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-4 space-y-2">
           <h2 className="text-sm font-bold text-slate-900">Key Insights</h2>
           <ul className="space-y-2 text-xs text-slate-700">
-            <li className="flex items-center gap-2"><TrendingUp className="h-3.5 w-3.5 text-emerald-600" /> Win Rate <strong>{metrics ? `${metrics.key_insights.win_rate}%` : '—'}</strong></li>
-            <li className="flex items-center gap-2"><Clock className="h-3.5 w-3.5 text-[#6222cc]" /> Avg. Sales Cycle <strong>{metrics ? `${metrics.key_insights.avg_sales_cycle_days} days` : '—'}</strong></li>
-            <li className="flex items-center gap-2"><IndianRupee className="h-3.5 w-3.5 text-indigo-600" /> Avg. Deal Size <strong>{metrics ? currency.format(metrics.key_insights.avg_deal_size) : '—'}</strong></li>
+            <ActionTooltip label="Percentage of closed deals that were won"><li tabIndex={0} className="flex items-center gap-2 rounded-md hover:bg-slate-50 px-1 py-0.5"><TrendingUp className="h-3.5 w-3.5 text-emerald-600" /> Win Rate <strong>{metrics ? `${metrics.key_insights.win_rate}%` : '—'}</strong></li></ActionTooltip>
+            <ActionTooltip label="Average days from deal creation to close"><li tabIndex={0} className="flex items-center gap-2 rounded-md hover:bg-slate-50 px-1 py-0.5"><Clock className="h-3.5 w-3.5 text-[#6222cc]" /> Avg. Sales Cycle <strong>{metrics ? `${metrics.key_insights.avg_sales_cycle_days} days` : '—'}</strong></li></ActionTooltip>
+            <ActionTooltip label="Average monetary value per deal"><li tabIndex={0} className="flex items-center gap-2 rounded-md hover:bg-slate-50 px-1 py-0.5"><IndianRupee className="h-3.5 w-3.5 text-indigo-600" /> Avg. Deal Size <strong>{metrics ? currency.format(metrics.key_insights.avg_deal_size) : '—'}</strong></li></ActionTooltip>
           </ul>
         </section>
       </div>
 
       {/* Bottom Kanban / List Card */}
       <div className={cn(panel ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panel && 'lg:col-span-7')}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <div className="flex items-center gap-5 text-xs font-semibold">
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panel && 'hidden lg:block lg:col-span-7')}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100">
+          <div className="flex items-center gap-4 text-xs font-semibold overflow-x-auto max-w-full whitespace-nowrap">
             {TABS.map(({ key, label }) => (
               <button key={key} type="button" aria-pressed={tab === key} onClick={() => { setTab(key); setPage(1); }}
-                className={cn('pb-2 -mb-2.5 border-b-2 cursor-pointer', tab === key ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
+                className={cn('pb-2.5 border-b-2 cursor-pointer shrink-0', tab === key ? 'border-[#6222cc] text-[#6222cc]' : 'border-transparent text-slate-500')}>
                 {label}{board.currentData?.tab_counts[key] === undefined ? '' : ` (${board.currentData.tab_counts[key]})`}
               </button>
             ))}
@@ -442,11 +523,16 @@ export function SalesPipelineScreen() {
       </div>
 
       {panel && (
-        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
-          <div className="flex items-center justify-between gap-3 border-b border-purple-100 bg-[#f3eafa] p-4">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">{panelTitle}</h2>
-              {record?.Deal_Id && <p className="text-xs text-slate-500">{record.Deal_Id}</p>}
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-2xl shadow-sm overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-purple-100/80 bg-gradient-to-r from-[#f5f0ff] via-[#f9f6ff] to-white px-5 py-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#6222cc] text-white shadow-xs">
+                <Handshake className="h-4 w-4" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-slate-900 truncate">{panelTitle}</h2>
+                <p className="text-xs text-slate-500 truncate">{record?.Deal_Id || 'Configure deal details, value, and stage'}</p>
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#6222cc] text-white">
@@ -456,7 +542,7 @@ export function SalesPipelineScreen() {
                 type="button"
                 disabled={saving} onClick={() => openPanel()}
                 aria-label="Close deal panel"
-                className="rounded-lg p-1 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-purple-100 hover:text-slate-900 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -464,9 +550,9 @@ export function SalesPipelineScreen() {
           </div>
 
           {panel.mode !== 'create' && !record ? (
-            <p role="status" className="p-4 text-xs text-slate-500">{detail.isError ? 'Could not load deal.' : 'Loading deal…'}</p>
-          ) : <form onSubmit={handleSave} className="p-4 space-y-3 text-xs">
-            <fieldset disabled={saving || panel.mode === 'view'} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <p role="status" className="p-5 text-xs text-slate-500">{detail.isError ? 'Could not load deal.' : 'Loading deal…'}</p>
+          ) : <form onSubmit={handleSave} className="p-5 space-y-4 text-xs">
+            <fieldset disabled={saving || panel.mode === 'view'} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="sm:col-span-2">
                 <label htmlFor="deal-deal-opportunity-title" className="font-semibold text-slate-700 block mb-1">Deal / Opportunity Title</label>
                 <Input id="deal-deal-opportunity-title"
@@ -477,7 +563,7 @@ export function SalesPipelineScreen() {
                 />
               </div>
               <div>
-                <label htmlFor="deal-company-account" className="font-semibold text-slate-700 block mb-1">Company / Account *</label>
+                <label htmlFor="deal-company-account" className="font-semibold text-slate-700 block mb-1">Company / Account<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <Input id="deal-company-account"
                   required={panel.mode === 'create'}
                   value={form.company}
@@ -507,35 +593,40 @@ export function SalesPipelineScreen() {
               </div>
               <div>
                 <label htmlFor="deal-product" className="font-semibold text-slate-700 block mb-1">Product</label>
-                <select id="deal-product"
+                <WritableSelect
+                  id="deal-product"
+                  allowCustom={false}
                   value={form.productId === null ? form.product : String(form.productId)}
-                  onChange={(event) => {
-                    const value = event.target.value;
+                  onChange={(value) => {
                     const product = products.find((item) => String(item.id) === value);
                     setDraft({ ...form, product: product?.label ?? value, productId: product ? Number(product.id) : null });
                   }}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  <option value="">Select product</option>
-                  {products.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-                  {form.productId !== null && !products.some((item) => Number(item.id) === form.productId) && (
-                    <option value={form.productId}>{form.product || form.productId}</option>
-                  )}
-                  {form.productId === null && form.product && <option value={form.product}>{form.product}</option>}
-                </select>
+                  placeholder="Search product..."
+                  options={[
+                    ...products.map(({ id, label }) => ({ value: String(id), label })),
+                    ...(form.productId !== null && !products.some((item) => Number(item.id) === form.productId)
+                      ? [{ value: String(form.productId), label: form.product || String(form.productId) }]
+                      : []),
+                    ...(form.productId === null && form.product ? [{ value: form.product, label: form.product }] : []),
+                  ]}
+                  inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                />
               </div>
               <div>
-                <label htmlFor="deal-pipeline-stage" className="font-semibold text-slate-700 block mb-1">Pipeline Stage *</label>
-                <select id="deal-pipeline-stage"
+                <label htmlFor="deal-pipeline-stage" className="font-semibold text-slate-700 block mb-1">Pipeline Stage<span aria-hidden="true" className="text-red-600"> *</span></label>
+                <WritableSelect
+                  id="deal-pipeline-stage"
+                  required
+                  allowCustom={false}
                   value={form.stage}
-                  onChange={(e) => setDraft({ ...form, stage: e.target.value })}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  {[...new Set([...stageOptions, form.stage])].map((stage) => <option key={stage}>{stage}</option>)}
-                </select>
+                  onChange={(value) => setDraft({ ...form, stage: value })}
+                  placeholder="Search stage..."
+                  options={[...new Set([...stageOptions, form.stage].filter(Boolean))]}
+                  inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                />
               </div>
               <div>
-                <label htmlFor="deal-deal-value" className="font-semibold text-slate-700 block mb-1">Deal Value *</label>
+                <label htmlFor="deal-deal-value" className="font-semibold text-slate-700 block mb-1">Deal Value<span aria-hidden="true" className="text-red-600"> *</span></label>
                 <Input id="deal-deal-value"
                   required={panel.mode === 'create'}
                   type="number" min={0} step={1} max={2147483647}
@@ -568,34 +659,41 @@ export function SalesPipelineScreen() {
               </div>
               <div>
                 <label htmlFor="deal-deal-owner" className="font-semibold text-slate-700 block mb-1">Deal Owner</label>
-                <select id="deal-deal-owner"
-                  value={form.ownerId ?? (form.owner ? 'legacy' : '')}
-                  onChange={(event) => {
-                    const owner = owners.find((user) => String(user.id) === event.target.value);
+                <WritableSelect
+                  id="deal-deal-owner"
+                  allowCustom={false}
+                  value={form.ownerId != null ? String(form.ownerId) : (form.owner ? 'legacy' : '')}
+                  onChange={(value) => {
+                    const owner = owners.find((user) => String(user.id) === value);
                     setDraft({ ...form, owner: owner?.label ?? '', ownerId: typeof owner?.id === 'number' ? owner.id : null });
                   }}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  <option value="">Select owner</option>
-                  {owners.filter((owner) => !lookups?.growth?.deal_owners || lookups.growth.deal_owners.includes(owner.label) || owner.id === form.ownerId).map((owner) => (
-                    <option key={owner.id} value={owner.id}>{owner.label}{owners.filter((other) => other.label === owner.label).length > 1 ? ` (#${owner.id})` : ''}</option>
-                  ))}
-                  {form.owner && !form.ownerId && <option value="legacy">{form.owner} (legacy owner)</option>}
-                  {form.ownerId && !owners.some((owner) => owner.id === form.ownerId) && <option value={form.ownerId}>{form.owner || `User #${form.ownerId}`}</option>}
-                </select>
+                  placeholder="Search owner..."
+                  options={[
+                    ...owners
+                      .filter((owner) => !lookups?.growth?.deal_owners || lookups.growth.deal_owners.includes(owner.label) || owner.id === form.ownerId)
+                      .map((owner) => ({
+                        value: String(owner.id),
+                        label: `${owner.label}${owners.filter((other) => other.label === owner.label).length > 1 ? ` (#${owner.id})` : ''}`,
+                      })),
+                    ...(form.owner && !form.ownerId ? [{ value: 'legacy', label: `${form.owner} (legacy owner)` }] : []),
+                    ...(form.ownerId && !owners.some((owner) => owner.id === form.ownerId)
+                      ? [{ value: String(form.ownerId), label: form.owner || `User #${form.ownerId}` }]
+                      : []),
+                  ]}
+                  inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                />
               </div>
               <div>
                 <label htmlFor="deal-lead-source" className="font-semibold text-slate-700 block mb-1">Lead Source</label>
-                <select id="deal-lead-source"
+                <WritableSelect
+                  id="deal-lead-source"
+                  allowCustom={false}
                   value={form.source}
-                  onChange={(e) => setDraft({ ...form, source: e.target.value })}
-                  className="h-9 w-full rounded-md border border-slate-200 bg-white px-2.5 text-xs"
-                >
-                  <option value="">Select source</option>
-                  {Array.from(new Set([...lookupSources, form.source].filter(Boolean))).map((src) => (
-                    <option key={src} value={src}>{src}</option>
-                  ))}
-                </select>
+                  onChange={(value) => setDraft({ ...form, source: value })}
+                  placeholder="Search source..."
+                  options={Array.from(new Set([...lookupSources, form.source].filter(Boolean)))}
+                  inputClassName="h-9 text-xs bg-white border-slate-200 rounded-md"
+                />
               </div>
             </fieldset>
 

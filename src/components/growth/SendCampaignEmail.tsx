@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ContactRound, Eye, FileUp, Plus, Send, X } from 'lucide-react';
+import { ChevronDown, ContactRound, Eye, FileUp, Mail, Plus, Send, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -266,17 +266,17 @@ function RecipientPicker({ campaign, rows, setRows, reading, setReading, setRevi
     setReport('');
   }
 
-  return <div className="min-w-0 space-y-3">
+  return <div className="min-w-0 space-y-3 rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold text-slate-900">Recipients</h3>
-      <div className="flex flex-wrap gap-3">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Recipients</h3>
+      <div className="flex flex-wrap gap-2">
         {(['directory', 'file'] as const).map(key => {
           const Icon = key === 'directory' ? ContactRound : FileUp;
           return <button key={key} type="button" disabled={reading} aria-expanded={panel === key}
-            aria-controls={'recipient-' + key} className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#6222cc] hover:underline"
+            aria-controls={'recipient-' + key} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-purple-200 bg-white px-2.5 py-1 text-xs font-medium text-[#6222cc] shadow-2xs transition-colors hover:bg-purple-50"
             onClick={() => { clearFeedback(); setPanel(panel === key ? null : key); }}>
-            <Icon size={15} aria-hidden />{key === 'directory' ? 'Directory' : 'Choose File'}
-            <ChevronDown aria-hidden size={14} className={panel === key ? 'rotate-180' : ''} />
+            <Icon size={14} aria-hidden />{key === 'directory' ? 'Directory' : 'Choose File'}
+            <ChevronDown aria-hidden size={13} className={panel === key ? 'rotate-180 transition-transform' : 'transition-transform'} />
           </button>;
         })}
       </div>
@@ -533,11 +533,20 @@ function Composer({ campaign, close, checking, dirtyRef }: Props & { checking: b
 
 
   const notice = isLoading ? '' : issue;
-  return <section className="@container min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white text-sm text-slate-800 shadow-2xs">
-    <header className="flex items-center justify-between gap-3 bg-[#f3eafa] px-5 py-4">
-      <div className="min-w-0">
-        <h2 className="text-lg font-semibold tracking-tight text-slate-900">Send Campaign Email</h2>
-        <p className="break-words text-xs text-slate-600">{campaign.Campaign_Name}</p>
+  const periodLabel = (partner && campaign.Period_Label?.trim()) || [campaign.Start_Date, campaign.End_Date].filter(Boolean).join(' to ');
+  return <section className="@container min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white text-sm text-slate-800 shadow-sm">
+    <header className="flex items-center justify-between gap-3 border-b border-purple-100/80 bg-gradient-to-r from-[#f5f0ff] via-[#f9f6ff] to-white px-5 py-3.5">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#6222cc] text-white shadow-xs">
+          <Mail className="h-4 w-4" aria-hidden />
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold tracking-tight text-slate-900">Send Campaign Email</h2>
+            {periodLabel && <span className="rounded-full bg-purple-100/80 px-2 py-0.5 text-[10px] font-semibold text-[#6222cc]">{periodLabel}</span>}
+          </div>
+          <p className="truncate text-xs text-slate-500">{campaign.Campaign_Name}</p>
+        </div>
       </div>
       <Button type="button" size="sm" variant="outline" disabled={isLoading} className={secondary}
         onClick={() => {
@@ -550,107 +559,123 @@ function Composer({ campaign, close, checking, dirtyRef }: Props & { checking: b
           });
         }}>Cancel</Button>
     </header>
-    <fieldset disabled={isLoading} className="min-w-0 space-y-3 p-4 @md:p-5 [&_input:focus-visible]:border-[#6222cc] [&_input:focus-visible]:ring-purple-100">
+    <fieldset disabled={isLoading} className="min-w-0 space-y-3.5 p-4 @md:p-5 [&_input:focus-visible]:border-[#6222cc] [&_input:focus-visible]:ring-purple-100">
       <RecipientPicker setReviewing={setReviewing} campaign={campaign} rows={rows} setRows={setRows} reading={reading} setReading={setReading}
         search={search} setSearch={setSearch} />
-      <label className="block space-y-1 font-medium">Email template
-        <select className={selectStyle} disabled={library.isFetching || checking} value={draft ? draft.id ?? 'blank' : ''}
-          onChange={e => {
-            const nextId = e.target.value;
-            const applyTemplate = () => {
-              const chosen = templates.find(t => String(t.id) === nextId);
-              setDraft(compose(chosen));
-              setAttachment(''); setButtonName(''); setEdited(false);
-            };
-            if (edited || pendingLink) {
-              return confirmPrompt.ask({
-                title: 'Replace message?',
-                description: 'Replace the current message and links?',
-                confirmLabel: 'Replace',
-                onConfirm: applyTemplate,
-              });
-            }
-            applyTemplate();
-          }}>
-          <option value="" disabled>{library.isFetching ? 'Loading templates...' : 'Choose an email template'}</option>
-          <option value="blank">Start from scratch</option>
-          {templates.map(t => <option value={t.id} key={t.id}>{t.Template_Name}</option>)}
-        </select>
-      </label>
-      {library.isError ? <p role="alert">Templates could not be loaded. <button className="underline" onClick={() => library.refetch()}>Retry</button></p>
-        : !draft && mappedId && !library.isFetching && <p role="alert">The assigned template is unavailable. Choose another or start from scratch.</p>}
+      <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white">
+        <label className="flex flex-col gap-1.5 border-b border-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-600 sm:flex-row sm:items-center sm:gap-3">
+          <span className="w-24 shrink-0">Email template</span>
+          <select className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 text-xs font-medium text-slate-800 focus:border-[#6222cc] focus:bg-white focus:outline-none" disabled={library.isFetching || checking} value={draft ? draft.id ?? 'blank' : ''}
+            onChange={e => {
+              const nextId = e.target.value;
+              const applyTemplate = () => {
+                const chosen = templates.find(t => String(t.id) === nextId);
+                setDraft(compose(chosen));
+                setAttachment(''); setButtonName(''); setEdited(false);
+              };
+              if (edited || pendingLink) {
+                return confirmPrompt.ask({
+                  title: 'Replace message?',
+                  description: 'Replace the current message and links?',
+                  confirmLabel: 'Replace',
+                  onConfirm: applyTemplate,
+                });
+              }
+              applyTemplate();
+            }}>
+            <option value="" disabled>{library.isFetching ? 'Loading templates...' : 'Choose an email template'}</option>
+            <option value="blank">Start from scratch</option>
+            {templates.map(t => <option value={t.id} key={t.id}>{t.Template_Name}</option>)}
+          </select>
+        </label>
+        {library.isError ? <p role="alert" className="px-3.5 py-2 text-xs text-red-700">Templates could not be loaded. <button className="underline" onClick={() => library.refetch()}>Retry</button></p>
+          : !draft && mappedId && !library.isFetching && <p role="alert" className="px-3.5 py-2 text-xs text-amber-800">The assigned template is unavailable. Choose another or start from scratch.</p>}
+        {draft && <>
+          <label className="flex flex-col gap-1.5 border-b border-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-600 sm:flex-row sm:items-center sm:gap-3">
+            <span className="w-24 shrink-0">Subject</span>
+            <Input value={displayFields(draft.subject)} maxLength={partner ? 250 : 300} placeholder="Enter email subject..." className="h-8 border-0 bg-transparent px-0 text-sm font-medium text-slate-900 shadow-none focus-visible:ring-0" onChange={e => update({ subject: storeFields(e.target.value) })} />
+          </label>
+          <label className="block px-3.5 py-2.5 text-xs font-semibold text-slate-600">
+            <span className="sr-only">Body</span>
+            <textarea key={draft.id ?? 'blank'} className="block w-full resize-y border-0 bg-transparent p-0 text-sm font-normal leading-relaxed text-slate-800 focus:outline-none"
+              rows={8} defaultValue={draft.editor.initial} readOnly={!draft.editor.editable}
+              placeholder={draft.editor.editable ? 'Write your message...' : 'No editable body. Choose another template.'}
+              onChange={event => update({ message: draft.editor.apply(event.target.value), emptyBody: !event.target.value.trim() })} />
+          </label>
+          <div className="border-t border-slate-100 bg-slate-50/60 px-3.5 py-2">
+            <details className="text-[11px] text-slate-500">
+              <summary className="cursor-pointer font-medium text-[#6222cc] hover:underline">Personalization fields (click to view tokens)</summary>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {Object.values(fieldNames).map(name => (
+                  <span key={name} className="rounded-md border border-purple-200/80 bg-white px-2 py-0.5 font-mono text-[10px] text-[#521cb0]">[{name}]</span>
+                ))}
+              </div>
+            </details>
+          </div>
+        </>}
+      </div>
       {draft && <>
-        <div className="rounded-lg bg-slate-50 px-3 py-2 text-xs">
-          <strong>{campaign.Campaign_Name}</strong>
-          <p>Campaign period: {(partner && campaign.Period_Label?.trim()) || [campaign.Start_Date, campaign.End_Date].filter(Boolean).join(' to ') || 'Not set'}</p>
-          <p>Preview shows the details filled in for each recipient.</p>
-        </div>
-        <p className="text-xs text-slate-600">Changes apply to this email only. Your saved template stays unchanged.</p>
-        <label className="block space-y-1 font-medium">Subject
-          <Input value={displayFields(draft.subject)} maxLength={partner ? 250 : 300} onChange={e => update({ subject: storeFields(e.target.value) })} />
-        </label>
-        <label className="block space-y-1 font-medium">Body
-          <textarea key={draft.id ?? 'blank'} className="block w-full resize-y rounded-lg border border-slate-200 p-3 text-sm font-normal"
-            rows={9} defaultValue={draft.editor.initial} readOnly={!draft.editor.editable}
-            placeholder={draft.editor.editable ? 'Write your message' : 'No editable body. Choose another template.'}
-            onChange={event => update({ message: draft.editor.apply(event.target.value), emptyBody: !event.target.value.trim() })} />
-        </label>
-        <details className="text-xs text-slate-600">
-          <summary className="cursor-pointer">Personalization fields</summary>
-          <p>Copy a field into the subject or message. {Object.values(fieldNames).map(name => '[' + name + ']').join(' ')}</p>
-        </details>
-        {requiredLinks.length > 0 && <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">
-          <legend className="px-1 font-semibold">Template links</legend>
-          <p className="text-xs text-slate-600">These details are missing from the template. They apply only to this email.</p>
+        {requiredLinks.length > 0 && <fieldset className="space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5">
+          <legend className="px-1 text-xs font-semibold text-slate-700">Template links</legend>
+          <p className="text-xs text-slate-500">These details are missing from the template and apply only to this email.</p>
           {requiredLinks.map(({ key, label }) => <div key={key}>
-            <label className="block space-y-1 font-medium">{label}
+            <label className="block space-y-1 text-xs font-medium text-slate-700">{label}
               <Input type={key === 'support_email' ? 'email' : 'url'} value={draft.metadata?.[key] ?? ''}
                 placeholder={key === 'support_email' ? 'Support mailbox' : 'https://'}
                 onChange={e => update({ metadata: { ...draft.metadata, [key]: e.target.value } })} />
             </label>
-            {key === 'unsubscribe_url' && <p className="text-xs text-slate-600">Use a working opt-out page that all recipients can access.</p>}
+            {key === 'unsubscribe_url' && <p className="text-[11px] text-slate-500">Use a working opt-out page that all recipients can access.</p>}
           </div>)}
         </fieldset>}
-        <h3 className="font-medium">Links and attachments</h3>
-        {draft.media.map((m, i) => <div key={i} className="flex items-center justify-between gap-2">
-          <span className="min-w-0 break-all">{m.name}{m.type === 'send-button' && <span className="block text-xs text-slate-500">{m.url}</span>} {!validLink(m.url) && '(file delivery unavailable)'}</span>
-          <button type="button" className="text-red-700" onClick={() => update({ media: draft.media.filter((_, index) => index !== i) })}>Remove</button>
-        </div>)}
-        <div className="grid min-w-0 gap-2 @xl:grid-cols-2">
-          <label className="block min-w-0 space-y-1">Button name
-            <Input placeholder="Enter button name" value={buttonName} onChange={e => setButtonName(e.target.value)} />
-          </label>
-          <label className="block min-w-0 space-y-1">Button URL
-            <Input type="url" placeholder="https://example.com" value={attachment} onChange={e => setAttachment(e.target.value)} />
-          </label>
-          <div className="col-span-full flex items-center gap-2">
-            <Button type="button" variant="outline" className={secondary}
-              disabled={!buttonName.trim() || !validLink(attachment.trim()) || /[{}]/.test(attachment + buttonName)} onClick={() => {
-                update({ media: [...draft.media, { type: 'send-button', name: buttonName.trim(), url: attachment.trim() }] });
-                setAttachment(''); setButtonName('');
-              }}>Add button</Button>
-            <span className="text-xs text-slate-600">
-              {/[{}]/.test(attachment + buttonName) ? 'Use a fixed name and URL without braces.'
-                : attachment.trim() && !validLink(attachment.trim()) ? 'Enter a full http:// or https:// URL.'
-                : 'Added to the end of this email only.'}
-            </span>
+        <div className="space-y-2.5 rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-600">Links and attachments</h3>
+            <span className="text-[11px] text-slate-400">Optional · Added to this email only</span>
+          </div>
+          {draft.media.map((m, i) => <div key={i} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-1.5 text-xs">
+            <span className="min-w-0 break-all font-medium text-slate-800">{m.name}{m.type === 'send-button' && <span className="block text-[11px] font-normal text-slate-500">{m.url}</span>} {!validLink(m.url) && '(file delivery unavailable)'}</span>
+            <button type="button" className="shrink-0 text-xs font-medium text-red-700 hover:underline" onClick={() => update({ media: draft.media.filter((_, index) => index !== i) })}>Remove</button>
+          </div>)}
+          <div className="grid min-w-0 gap-2 @xl:grid-cols-2">
+            <label className="block min-w-0 space-y-1 text-xs font-medium text-slate-700">Button name
+              <Input placeholder="Enter button name" value={buttonName} className="h-8 bg-white text-xs" onChange={e => setButtonName(e.target.value)} />
+            </label>
+            <label className="block min-w-0 space-y-1 text-xs font-medium text-slate-700">Button URL
+              <Input type="url" placeholder="https://example.com" value={attachment} className="h-8 bg-white text-xs" onChange={e => setAttachment(e.target.value)} />
+            </label>
+            <div className="col-span-full flex flex-wrap items-center gap-2 pt-0.5">
+              <Button type="button" size="sm" variant="outline" className={secondary}
+                disabled={!buttonName.trim() || !validLink(attachment.trim()) || /[{}]/.test(attachment + buttonName)} onClick={() => {
+                  update({ media: [...draft.media, { type: 'send-button', name: buttonName.trim(), url: attachment.trim() }] });
+                  setAttachment(''); setButtonName('');
+                }}>Add button</Button>
+              <span className="text-[11px] text-slate-500">
+                {/[{}]/.test(attachment + buttonName) ? 'Use a fixed name and URL without braces.'
+                  : attachment.trim() && !validLink(attachment.trim()) ? 'Enter a full http:// or https:// URL.'
+                  : ''}
+              </span>
+            </div>
           </div>
         </div>
       </>}
 
-      {campaign.Mail_Sent && <p className="text-amber-800">Email has already been sent for this campaign. Check for previous recipients before sending again.</p>}
+      {campaign.Mail_Sent && <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Email has already been sent for this campaign. Check for previous recipients before sending again.</p>}
       {previewOpen && <div id="campaign-email-preview">{preview}</div>}
 
     </fieldset>
-    <footer className="flex flex-wrap justify-end gap-2 px-4 pb-4 @md:px-5 @md:pb-5">
-      {notice && <p id="send-mail-reason" role="status" className="w-full rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{notice}</p>}
-      <Button type="button" variant="outline" className={secondary} disabled={!draft || isLoading}
-        aria-expanded={previewOpen} aria-controls="campaign-email-preview" onClick={() => setPreviewOpen(open => !open)}>
-        <Eye aria-hidden />{previewOpen ? 'Hide preview' : 'Preview'}
-      </Button>
-      <Button type="button" className={primary} aria-describedby={notice ? "send-mail-reason" : undefined} disabled={isLoading || !!issue} onClick={() => setConfirm(true)}>
-        <Send aria-hidden />{isLoading ? 'Sending...' : 'Send Mail'}
-      </Button>
+    <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3.5">
+      <div className="min-w-0 flex-1">
+        {notice && <p id="send-mail-reason" role="status" className="text-xs font-medium text-amber-800">{notice}</p>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="outline" className={secondary} disabled={!draft || isLoading}
+          aria-expanded={previewOpen} aria-controls="campaign-email-preview" onClick={() => setPreviewOpen(open => !open)}>
+          <Eye aria-hidden />{previewOpen ? 'Hide preview' : 'Preview'}
+        </Button>
+        <Button type="button" className={primary} aria-describedby={notice ? "send-mail-reason" : undefined} disabled={isLoading || !!issue} onClick={() => setConfirm(true)}>
+          <Send aria-hidden />{isLoading ? 'Sending...' : 'Send Mail'}
+        </Button>
+      </div>
     </footer>
     <AlertDialog open={confirm} onOpenChange={setConfirm}>
       <AlertDialogContent>
