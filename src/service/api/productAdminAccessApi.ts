@@ -137,6 +137,35 @@ export interface UpdateProductAdminAccessPayload extends Partial<CreateProductAd
   Updated_By?: number;
 }
 
+export interface UserEffectiveAccessProductItem {
+  Assignment_Id: number;
+  Product_Id: number;
+  Product_Name: string;
+  Product_Code?: string | null;
+  Admin_Role?: { Role_Id: number; Role_Name: string } | null;
+  Access_Scope: string;
+  Tenants: Array<{ Tenant_Id: number; Tenant_Name: string; Tenant_Code?: string | null }>;
+  Modules: Array<{ id: number; Module_Name: string; Module_Code?: string | null }>;
+  Effective_Permission_Ids: number[];
+  Effective_From?: string | null;
+  Effective_To?: string | null;
+  Is_Active: boolean;
+}
+
+export interface UserEffectiveAccessResponse {
+  User_Id: number;
+  User_Name: string;
+  Email: string;
+  Is_Super_Admin: boolean;
+  Is_Product_Admin: boolean;
+  Individual_Roles: string[];
+  Individual_Permission_Ids: number[];
+  Group_Permission_Ids: number[];
+  Effective_Permission_Ids: number[];
+  Accessible_Product_Ids: number[];
+  Product_Access: UserEffectiveAccessProductItem[];
+}
+
 function normalizeList<T>(res: any): T[] {
   if (Array.isArray(res)) return res;
   if (Array.isArray(res?.results)) return res.results;
@@ -264,6 +293,14 @@ export const productAdminAccessApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_res, err) => (err ? [] : ['ProductAdminAccess']),
     }),
+
+    getUserEffectiveAccess: builder.query<UserEffectiveAccessResponse, void>({
+      query: () => ({
+        url: 'superadmin/UserEffectiveAccess/',
+        method: 'GET',
+      }),
+      providesTags: ['ProductAdminAccess', 'AccessGroups', 'Roles'],
+    }),
   }),
 });
 
@@ -278,4 +315,5 @@ export const {
   usePatchProductAdminAccessMutation,
   useRevokeProductAdminAccessMutation,
   useDeleteProductAdminAccessMutation,
+  useGetUserEffectiveAccessQuery,
 } = productAdminAccessApi;

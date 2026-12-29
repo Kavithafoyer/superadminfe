@@ -119,24 +119,43 @@ export async function fetchFromApi<T = any>(endpoint: string, options?: RequestI
 }
 
 export interface LoginResponse {
-  access_token: string;
+  access_token?: string;
   refresh_token?: string;
   session_id?: string;
   token?: string;
   user?: any;
   detail?: string;
   message?: string;
+  otp_required?: boolean;
+  challenge_id?: string;
+  email?: string;
+  max_concurrent_sessions?: number;
+  security_policy?: {
+    idle_timeout_minutes?: number;
+    max_concurrent_sessions?: number;
+    remember_me?: boolean;
+    enforce_https?: boolean;
+  };
 }
 
 /**
  * SuperAdmin Login API service
  * Calls: [main backend url] / [tenant] / useradmin/login/
  */
-export async function loginSuperAdminApi(username: string, password: string): Promise<LoginResponse> {
+export async function loginSuperAdminApi(
+  username: string,
+  password: string,
+  otp?: string,
+  challengeId?: string
+): Promise<LoginResponse> {
   const tenant = getTenantName();
   const primaryHost = normalizeApiUrl();
 
-  const payload = JSON.stringify({ username, password });
+  const payload = JSON.stringify({
+    username,
+    password,
+    ...(otp && challengeId ? { otp, challenge_id: challengeId } : {}),
+  });
   const headers = {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
@@ -161,6 +180,69 @@ export async function loginSuperAdminApi(username: string, password: string): Pr
   }
 
   return data;
+}
+
+export async function checkSessionStatusApi(sessionId: string): Promise<{ is_logged_in: boolean }> {
+  if (typeof window === 'undefined' || !sessionId) return { is_logged_in: true };
+  try {
+    const token =
+      localStorage.getItem('token') ||
+      localStorage.getItem('accesstoken') ||
+      localStorage.getItem('access_token') ||
+      '';
+    if (!token || token.startsWith('mock_')) return { is_logged_in: true };
+    const tenant = getTenantName();
+    const host = normalizeApiUrl();
+    const res = await fetch(
+      `${host}/${tenant}/useradmin/session-status/?session_id=${encodeURIComponent(sessionId)}`,
+      {
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          'Session-Id': sessionId,
+          db: tenant,
+        },
+      }
+    );
+    if (!res.ok) return { is_logged_in: true };
+    return await res.json();
+  } catch {
+    return { is_logged_in: true };
+  }
+}
+
+export async function logoutSuperAdminApi(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const token =
+      localStorage.getItem('token') ||
+      localStorage.getItem('accesstoken') ||
+      localStorage.getItem('access_token') ||
+      '';
+    const refresh =
+      localStorage.getItem('refreshToken') ||
+      localStorage.getItem('refreshtoken') ||
+      localStorage.getItem('refresh_token') ||
+      '';
+    const sessionId = localStorage.getItem('session_id') || '';
+    if (!token || !refresh || !sessionId) return;
+
+    const tenant = getTenantName();
+    const host = normalizeApiUrl();
+    await fetch(`${host}/${tenant}/useradmin/logout/`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${token}`,
+        'Session-Id': sessionId,
+        db: tenant,
+      },
+      body: JSON.stringify({ refresh }),
+    });
+  } catch {
+    // Ignore logout network errors so local logout always completes
+  }
 }
 
 /**

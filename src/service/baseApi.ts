@@ -76,6 +76,7 @@ export const baseApi = createApi({
     "ProductAdminAccess",
     "PartnerAdminAccess",
     "SuperAdminMenu",
+    "LoginSecurity",
     "Items",
     "SuperAdmin",
     "Plans",

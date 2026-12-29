@@ -79,6 +79,12 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [concurrentOtp, setConcurrentOtp] = useState<{
+    challengeId: string;
+    email: string;
+    message: string;
+  } | null>(null);
+  const [concurrentOtpCode, setConcurrentOtpCode] = useState('');
 
   const router = useRouter();
   const login = useAuthStore((state) => state.login);
@@ -114,7 +120,25 @@ export default function LoginPage() {
     setLoading(true);
     try {
       // 1. Call SuperAdmin Login API: [backend url] / [tenant] / useradmin/login/
-      const loginRes = await loginSuperAdminApi(trimmedUsername, pwd);
+      const loginRes = await loginSuperAdminApi(
+        trimmedUsername,
+        pwd,
+        concurrentOtp ? concurrentOtpCode.trim() : undefined,
+        concurrentOtp ? concurrentOtp.challengeId : undefined
+      );
+
+      if (loginRes.otp_required && loginRes.challenge_id) {
+        setConcurrentOtp({
+          challengeId: loginRes.challenge_id,
+          email: loginRes.email || '',
+          message:
+            loginRes.message ||
+            'Concurrent session limit reached. Enter the 6-digit OTP sent to your email to sign in and log out older device(s).',
+        });
+        setConcurrentOtpCode('');
+        toast.info(loginRes.message || 'Verification OTP sent to your email');
+        return;
+      }
 
       const accessToken = loginRes.access_token || loginRes.token;
       const refreshToken = loginRes.refresh_token || '';
@@ -153,6 +177,15 @@ export default function LoginPage() {
         localStorage.setItem('UserType', userType);
         localStorage.setItem('DBName', 'crmuseradmin1');
         localStorage.setItem('role', 'SuperAdmin');
+        if (loginRes.session_id) {
+          localStorage.setItem('session_id', String(loginRes.session_id));
+        }
+        if (loginRes.security_policy?.idle_timeout_minutes) {
+          localStorage.setItem(
+            'idle_timeout_minutes',
+            String(loginRes.security_policy.idle_timeout_minutes)
+          );
+        }
         localStorage.setItem(
           'UserDetails',
           JSON.stringify(userDetails || loginRes.user || { username: trimmedUsername, role: 'SuperAdmin' })
@@ -597,6 +630,39 @@ export default function LoginPage() {
                   </p>
 
                   <form onSubmit={handleLogin} className="space-y-4">
+                    {concurrentOtp ? (
+                      <div className="space-y-3">
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 leading-relaxed">
+                          {concurrentOtp.message}
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 block">
+                            6-Digit Verification OTP
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={6}
+                            placeholder="Enter 6-digit OTP"
+                            value={concurrentOtpCode}
+                            onChange={(e) => setConcurrentOtpCode(e.target.value.replace(/\D/g, ''))}
+                            className="w-full px-4 h-12 bg-[#edf3fd] border border-[#d6e3f8] rounded-2xl focus:outline-none focus:border-blue-500 focus:bg-white text-sm font-semibold tracking-widest text-center text-slate-800"
+                            autoFocus
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConcurrentOtp(null);
+                            setConcurrentOtpCode('');
+                            setError('');
+                          }}
+                          className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                        >
+                          &larr; Back to Sign In
+                        </button>
+                      </div>
+                    ) : (
+                      <>
                     {/* Username Input */}
                     <div className="space-y-1.5">
                       <label className="text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 block">
@@ -667,6 +733,8 @@ export default function LoginPage() {
                         Forgot Password?
                       </button>
                     </div>
+                      </>
+                    )}
 
                     {error && (
                       <div className="p-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/40 rounded-xl flex items-start gap-2 text-rose-600 dark:text-rose-400 text-xs">
