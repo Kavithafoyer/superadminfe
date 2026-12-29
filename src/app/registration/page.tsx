@@ -28,7 +28,9 @@ interface DecodedInviteUser {
 
 function getBackendTenantBaseUrl(): string {
   const rawBase =
-    process.env.NEXT_PUBLIC_API_BASE_URL || 'https://127.0.0.1:8000';
+    process.env.NEXT_PUBLIC_API_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    'https://127.0.0.1:8000';
   const cleanBase = rawBase.replace(/\/+$/, '');
   const hostname =
     typeof window !== 'undefined' ? window.location.hostname : '';
@@ -38,7 +40,7 @@ function getBackendTenantBaseUrl(): string {
     hostname !== '127.0.0.1' &&
     hostname.includes('.')
       ? hostname.split('.')[0]
-      : 'pegatto_superadmin';
+      : process.env.NEXT_PUBLIC_TENANT_NAME || 'pegatto_superadmin';
   return `${cleanBase}/${subdomain}`;
 }
 

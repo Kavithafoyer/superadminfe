@@ -45,7 +45,7 @@ import {
   useGetAccessPermissionsListQuery,
   useGetAccessProductModulesQuery,
 } from '@/service/api/accessGroupsApi';
-import { useGetRolesListQuery } from '@/service/api/rolesPermissionsApi';
+import { useGetSuperAdminRolesQuery } from '@/service/api/superAdminMenuRoleApi';
 import {
   ProductAdminAccessRecord,
   useCreateProductAdminAccessMutation,
@@ -239,7 +239,7 @@ export function ProductAdminAccessScreen() {
 
   // Shared reference data: Users, Roles, Permissions, Product Modules, Product Tenants
   const { data: usersList = [] } = useGetTicketSupportUsersQuery();
-  const { data: rolesList = [] } = useGetRolesListQuery();
+  const { data: rolesList = [] } = useGetSuperAdminRolesQuery();
   const { data: allPermissions = [] } = useGetAccessPermissionsListQuery();
   const { data: productModules = [] } = useGetAccessProductModulesQuery(
     selectedProductId ? [selectedProductId] : skipToken,
@@ -254,7 +254,7 @@ export function ProductAdminAccessScreen() {
   );
 
   const activeRoles = useMemo(
-    () => rolesList.filter((r) => !r.Is_Deleted),
+    () => rolesList.filter((r) => r.is_active !== false),
     [rolesList],
   );
 
@@ -331,7 +331,12 @@ export function ProductAdminAccessScreen() {
   const openEditModal = (rec: ProductAdminAccessRecord) => {
     setEditingRecord(rec);
     setFormUserId(rec.User_Id);
-    setFormRoleId(rec.Role_Id);
+    const matchedSaRole = activeRoles.find(
+      (r) =>
+        r.name.toLowerCase() === String(rec.Role_Details?.Role_Name || '').toLowerCase() ||
+        r.id === rec.Role_Id,
+    );
+    setFormRoleId(matchedSaRole ? matchedSaRole.id : '');
     setFormScope(rec.Access_Scope === 'Selected Tenants' ? 'Selected Tenants' : 'All Tenants');
     setFormTenantIds(rec.Assigned_Tenants || []);
     setFormModuleIds(rec.Modules || []);
@@ -352,12 +357,6 @@ export function ProductAdminAccessScreen() {
   const handleRoleChangeInForm = (newRoleIdStr: string) => {
     const newId = newRoleIdStr ? Number(newRoleIdStr) : '';
     setFormRoleId(newId);
-    if (newId) {
-      const roleObj = activeRoles.find((r) => r.id === newId);
-      setFormPermissionIds(roleObj?.permissions || []);
-    } else {
-      setFormPermissionIds([]);
-    }
   };
 
   const handleSaveAssignment = async (e: React.FormEvent) => {
@@ -391,7 +390,8 @@ export function ProductAdminAccessScreen() {
       Organization_Id: orgId,
       User_Id: Number(formUserId),
       Product_Id: selectedProductId,
-      Role_Id: Number(formRoleId),
+      SuperAdmin_Role_Id: Number(formRoleId),
+      Role_Name: selectedFormRole?.name,
       Access_Scope: formScope,
       Assigned_Tenants: formScope === 'Selected Tenants' ? formTenantIds : [],
       Modules: formModuleIds,
@@ -1413,7 +1413,7 @@ export function ProductAdminAccessScreen() {
                     <option value="">Select admin role...</option>
                     {activeRoles.map((r) => (
                       <option key={r.id} value={r.id}>
-                        {r.Role_Name}
+                        {r.name}{r.code ? ` (${r.code})` : ''}
                       </option>
                     ))}
                   </select>
@@ -1519,7 +1519,7 @@ export function ProductAdminAccessScreen() {
                   </label>
                   {selectedFormRole && (
                     <span className="text-[11px] text-purple-700">
-                      Role provides {(selectedFormRole.permissions || []).length} permissions
+                      Role provides {(selectedFormRole.permission_codes || []).length} menu permissions
                     </span>
                   )}
                 </div>

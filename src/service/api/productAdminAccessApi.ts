@@ -117,7 +117,9 @@ export interface CreateProductAdminAccessPayload {
   Organization_Id: number;
   User_Id: number;
   Product_Id: number;
-  Role_Id: number;
+  Role_Id?: number;
+  SuperAdmin_Role_Id?: number;
+  Role_Name?: string;
   Access_Scope: 'All Tenants' | 'Selected Tenants';
   Status?: 'Active' | 'Inactive' | 'Revoked';
   Assigned_Tenants?: number[];

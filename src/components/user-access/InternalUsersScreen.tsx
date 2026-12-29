@@ -42,8 +42,7 @@ import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
 import { cn } from '@/lib/utils';
 import { useTicketIdentity } from '@/components/ticket-management/ticketUiHelpers';
 import { extractTicketApiError } from '@/service/api/ticketManagementApi';
-import { useGetAccessRolesListQuery } from '@/service/api/accessGroupsApi';
-import { useGetAccessGroupsWithoutPaginationQuery } from '@/service/api/ticketAssignmentApi';
+import { useGetSuperAdminRolesQuery } from '@/service/api/superAdminMenuRoleApi';
 import {
   BackendInternalUserRecord,
   useDeleteInternalUserMutation,
@@ -250,8 +249,7 @@ export function InternalUsersScreen() {
     identityReady ? { Organization_Id: orgId } : skipToken
   );
 
-  const { data: accessRoles = [] } = useGetAccessRolesListQuery();
-  const { data: accessGroupOptions = [] } = useGetAccessGroupsWithoutPaginationQuery();
+  const { data: superAdminRoles = [] } = useGetSuperAdminRolesQuery();
   const [inviteInternalUser, { isLoading: isInvitingUser }] = useInviteInternalUserMutation();
   const [updateInternalUser, { isLoading: isUpdatingUser }] = useUpdateInternalUserMutation();
   const [deleteInternalUser, { isLoading: isDeletingUser }] = useDeleteInternalUserMutation();
@@ -268,13 +266,12 @@ export function InternalUsersScreen() {
   const isLoading = activeQuery.isLoading || activeQuery.isFetching;
 
   const roleOptions = useMemo(() => {
-    return accessRoles.filter((r) => !r.Is_Deleted && (r.Role_Name || r.name));
-  }, [accessRoles]);
+    return superAdminRoles.filter((r) => r.is_active !== false && Boolean(r.name));
+  }, [superAdminRoles]);
   const uniqueRoles = useMemo(() => {
     const set = new Set<string>();
     roleOptions.forEach((r) => {
-      const label = r.Role_Name || r.name;
-      if (label) set.add(label);
+      if (r.name) set.add(r.name);
     });
     users.forEach((u) => {
       if (u.role && u.role !== '—') set.add(u.role);
@@ -312,9 +309,9 @@ export function InternalUsersScreen() {
     const matchedRole = roleOptions.find(
       (r) =>
         String(r.id) === form.role ||
-        (r.Role_Name || r.name).toLowerCase() === form.role.trim().toLowerCase()
+        r.name.toLowerCase() === form.role.trim().toLowerCase()
     );
-    const roleLabel = matchedRole ? matchedRole.Role_Name || matchedRole.name : form.role.trim() || 'User';
+    const roleLabel = matchedRole ? matchedRole.name : form.role.trim() || 'User';
     try {
       if (editingId) {
         await updateInternalUser({
@@ -324,7 +321,7 @@ export function InternalUsersScreen() {
           username: form.email.trim(),
           UserType: form.userType || 'User',
           Roll_Name: roleLabel,
-          groups: matchedRole ? [matchedRole.id] : [],
+          Designation: roleLabel,
           is_active: true,
         }).unwrap();
         toast.success(`Updated user "${form.email.trim()}"`);
@@ -335,54 +332,62 @@ export function InternalUsersScreen() {
           (typeof window !== 'undefined' && window.location.hostname.split('.')[0]) ||
           'pegatto_superadmin';
         const mailhtml = `<!DOCTYPE html>
-<html>
-<body style="margin:0;padding:24px;background-color:#f5f3ff;font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e9d5ff;box-shadow:0 8px 24px rgba(98,34,204,0.08);">
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <meta name="supported-color-schemes" content="light" />
+</head>
+<body style="margin:0;padding:32px 16px;background-color:#f4f2fb;font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,'Helvetica Neue',Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;background-color:#ffffff;border:1px solid #e5dff5;border-radius:18px;overflow:hidden;box-shadow:0 12px 30px rgba(76,29,149,0.08);">
     <tr>
-      <td style="background:linear-gradient(135deg,#6222cc 0%,#7c3aed 50%,#4f46e5 100%);padding:28px 32px;color:#ffffff;">
-        <div style="font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:#e9d5ff;">Pegatto SuperAdmin</div>
-        <h1 style="margin:6px 0 0;font-size:22px;font-weight:700;color:#ffffff;">Welcome to Pegatto Platform!</h1>
+      <td style="background-color:#4c1d95;padding:30px 32px;color:#ffffff;">
+        <span style="display:inline-block;padding:4px 10px;border-radius:999px;background-color:#6d28d9;color:#ede9fe;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">Pegatto Workspace Invite</span>
+        <h1 style="margin:12px 0 4px;font-size:23px;font-weight:700;color:#ffffff;letter-spacing:-0.02em;">You&rsquo;re invited to Pegatto</h1>
+        <p style="margin:0;font-size:13px;color:#ddd6fe;">Complete your account setup to access your team workspace.</p>
       </td>
     </tr>
     <tr>
       <td style="padding:28px 32px;">
-        <p style="margin:0 0 12px;font-size:15px;font-weight:700;color:#0f172a;">Dear User,</p>
-        <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#475569;">
-          We are delighted to welcome you to our platform! In order to register and create your account, please follow the steps below:
+        <p style="margin:0 0 12px;font-size:15px;font-weight:600;color:#0f172a;">Hello,</p>
+        <p style="margin:0 0 20px;font-size:14px;line-height:1.65;color:#475569;">
+          An administrator has invited you to join <strong style="color:#0f172a;">Pegatto SuperAdmin</strong>. Review your assigned access details below and complete your registration within 24 hours.
         </p>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:22px;">
-          <tr>
-            <td style="padding:10px 14px;background:#faf5ff;border-left:4px solid #7c3aed;border-radius:8px;margin-bottom:8px;font-size:13px;color:#334155;">
-              <strong style="color:#6222cc;">Step 1:</strong> Go to our registration portal using the button below (<a href="{{url}}" style="color:#6222cc;font-weight:600;text-decoration:underline;">Click Here</a>).
-            </td>
+
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;margin-bottom:22px;font-size:13px;">
+          <tr style="border-bottom:1px solid #f1f5f9;">
+            <td style="padding:10px 16px;background-color:#f8fafc;color:#64748b;font-weight:600;width:38%;">Email</td>
+            <td style="padding:10px 16px;color:#0f172a;font-weight:600;">${form.email.trim()}</td>
           </tr>
-          <tr><td style="height:8px;"></td></tr>
-          <tr>
-            <td style="padding:10px 14px;background:#eff6ff;border-left:4px solid #3b82f6;border-radius:8px;font-size:13px;color:#334155;">
-              <strong style="color:#2563eb;">Step 2:</strong> Enter your personal details, including your full name, email address, and a secure password.
-            </td>
+          <tr style="border-bottom:1px solid #f1f5f9;">
+            <td style="padding:10px 16px;background-color:#f8fafc;color:#64748b;font-weight:600;">Assigned Role</td>
+            <td style="padding:10px 16px;color:#6222cc;font-weight:700;">${roleLabel}</td>
           </tr>
-          <tr><td style="height:8px;"></td></tr>
           <tr>
-            <td style="padding:10px 14px;background:#ecfdf5;border-left:4px solid #10b981;border-radius:8px;font-size:13px;color:#334155;">
-              <strong style="color:#059669;">Step 3:</strong> Click the <strong>"Complete Registration"</strong> button to verify and activate your account, then log in.
+            <td style="padding:10px 16px;background-color:#f8fafc;color:#64748b;font-weight:600;">Account Type</td>
+            <td style="padding:10px 16px;color:#0f172a;font-weight:500;">${form.userType || 'User'}</td>
+          </tr>
+        </table>
+
+        <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 22px;">
+          <tr>
+            <td align="center" style="border-radius:10px;background-color:#6222cc;">
+              <a href="{{url}}" style="display:inline-block;padding:13px 30px;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;letter-spacing:0.01em;">
+                Accept Invitation &amp; Register &rarr;
+              </a>
             </td>
           </tr>
         </table>
-        <div style="text-align:center;margin:24px 0;">
-          <a href="{{url}}" style="display:inline-block;padding:12px 28px;background:linear-gradient(135deg,#6222cc,#4f46e5);color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;border-radius:10px;">
-            Click Here to Register &rarr;
-          </a>
-        </div>
-        <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#64748b;">
-          If you have any issues during the registration process or require any assistance, please contact us at <a href="mailto:nrpatnaik@foyertech.com" style="color:#6222cc;font-weight:600;">nrpatnaik@foyertech.com</a>.
+
+        <p style="margin:0 0 14px;font-size:12px;line-height:1.6;color:#64748b;">
+          If the button above doesn&rsquo;t open, copy and paste this link into your browser:<br />
+          <a href="{{url}}" style="color:#6222cc;word-break:break-all;">{{url}}</a>
         </p>
-        <p style="margin:0 0 20px;font-size:13px;line-height:1.6;color:#64748b;">
-          Thank you for choosing our platform, and we look forward to having you as a member.
-        </p>
-        <div style="border-top:1px solid #f1f5f9;padding-top:16px;font-size:13px;color:#334155;">
-          Best regards,<br/>
-          <strong style="color:#6222cc;">Administrator</strong>
+
+        <div style="border-top:1px solid #e2e8f0;padding-top:16px;font-size:12px;color:#64748b;line-height:1.5;">
+          Need help? Contact <a href="mailto:nrpatnaik@foyertech.com" style="color:#6222cc;font-weight:600;text-decoration:none;">nrpatnaik@foyertech.com</a><br />
+          <strong style="color:#334155;">Pegatto SuperAdmin Team</strong>
         </div>
       </td>
     </tr>
@@ -396,14 +401,14 @@ export function InternalUsersScreen() {
           UserType: form.userType || 'User',
           Tenant: tenant,
           Url: `${origin}/registration`,
-          groups: matchedRole ? [matchedRole.id] : [],
-          user_permissions: matchedRole?.permissions || [],
+          groups: [],
+          user_permissions: [],
           mailhtml,
           Created_by: currentUserId || 1,
-          mailsubject: 'Mail for registration',
+          mailsubject: 'You are invited to Pegatto SuperAdmin',
           Designation: roleLabel,
           role: roleLabel,
-          permissions: matchedRole?.permissions || [],
+          permissions: matchedRole?.permission_codes || [],
         }).unwrap();
         toast.success(res?.Message || `Invitation sent to "${form.email.trim()}"`);
       }
@@ -696,14 +701,11 @@ export function InternalUsersScreen() {
                 className="w-full h-9 rounded-lg border border-slate-200 px-2.5 text-xs bg-white"
               >
                 <option value="">Select Role</option>
-                {roleOptions.map((r) => {
-                  const label = r.Role_Name || r.name;
-                  return (
-                    <option key={r.id} value={label}>
-                      {label}
-                    </option>
-                  );
-                })}
+                {roleOptions.map((r) => (
+                  <option key={r.id} value={r.name}>
+                    {r.name}
+                  </option>
+                ))}
               </select>
             </div>
             <DialogFooter className="pt-2">
