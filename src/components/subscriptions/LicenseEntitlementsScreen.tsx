@@ -64,6 +64,7 @@ import {
   useCreateLicenseAssignmentMutation,
   useDeleteLicenseAssignmentMutation,
   useGetLicenseRenewalsPaginatedQuery,
+  useGetPlanAddonsModulesFeaturesQuery,
   useGetLicenseCrmUsersQuery,
   LicenseMasterRecord,
   LicenseEntitlementRecord,
@@ -284,6 +285,26 @@ export function LicenseEntitlementsScreen() {
   } = useGetLicenseCrmUsersQuery(undefined, {
     skip: !isCreateLicenseMode && licenseRightTab !== 'edit',
   });
+  const {
+    currentData: createPlanItems,
+    isLoading: isCreatePlanItemsLoading,
+    isFetching: isCreatePlanItemsFetching,
+    isError: isCreatePlanItemsError,
+    refetch: refetchCreatePlanItems,
+  } = useGetPlanAddonsModulesFeaturesQuery(
+    isCreateLicenseMode && newLicenseForm.Plan_Id ? { plan_id: Number(newLicenseForm.Plan_Id) } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
+  const {
+    currentData: editPlanItems,
+    isLoading: isEditPlanItemsLoading,
+    isFetching: isEditPlanItemsFetching,
+    isError: isEditPlanItemsError,
+    refetch: refetchEditPlanItems,
+  } = useGetPlanAddonsModulesFeaturesQuery(
+    !isCreateLicenseMode && editingLicense?.Plan_Id ? { plan_id: Number(editingLicense.Plan_Id) } : skipToken,
+    { refetchOnMountOrArgChange: true }
+  );
   const { data: createCustomerProducts = [] } = useGetCustomerProductsQuery(
     isCreateLicenseMode && newLicenseForm.Customer_Id ? { Customer_Id: newLicenseForm.Customer_Id } : skipToken
   );
@@ -1026,18 +1047,31 @@ export function LicenseEntitlementsScreen() {
 
   // Add entitlement to the creation builder list
   const handleAddPresetEntitlement = () => {
-    if (!newEntitlementInputName.trim()) {
+    const trimmedName = newEntitlementInputName.trim();
+    if (!trimmedName) {
       toast.error('Enter an entitlement name');
       return;
     }
+    const typeItems =
+      newEntitlementInputType === 'Module'
+        ? createPlanItems?.modules ?? []
+        : newEntitlementInputType === 'Addon'
+          ? createPlanItems?.addons ?? []
+          : createPlanItems?.features ?? [];
+    const matchedItem = typeItems.find(
+      (item) => item.name.toLowerCase() === trimmedName.toLowerCase()
+    );
     const current = newLicenseForm.entitlements || [];
     setNewLicenseForm({
       ...newLicenseForm,
       entitlements: [
         ...current,
         {
-          Entitlement_Name: newEntitlementInputName.trim(),
+          Entitlement_Name: trimmedName,
           Entitlement_Type: newEntitlementInputType,
+          ...(newEntitlementInputType === 'Feature' && matchedItem ? { Feature_Id: matchedItem.id } : {}),
+          ...(newEntitlementInputType === 'Addon' && matchedItem ? { Addon_Id: matchedItem.id } : {}),
+          ...(newEntitlementInputType === 'Module' && matchedItem ? { Module_Id: matchedItem.id } : {}),
           Qty_Limit: newEntitlementInputLimit,
           ...(newEntitlementInputLimit === 'Limited'
             ? {
@@ -1978,6 +2012,7 @@ export function LicenseEntitlementsScreen() {
                                 ...newLicenseForm,
                                 Plan_Id: e.target.value ? Number(e.target.value) : '',
                                 ProductEdition_id: '',
+                                entitlements: [],
                               })}
                               className="w-full bg-slate-50/70 border border-slate-200 rounded-lg p-2 text-xs focus:ring-1 focus:ring-purple-500 outline-none disabled:opacity-60"
                             >
@@ -2170,127 +2205,119 @@ export function LicenseEntitlementsScreen() {
                           </div>
                         )}
 
-                        {/* Product Features Multi-Select */}
-                        <div className="space-y-1.5">
-                          <span className="font-semibold text-slate-700 text-[11px] block">
-                            Product Features
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-1">
-                            {(licenseLookups?.features || [])
-                              .filter((f) => !f.Product_Id_id || String(f.Product_Id_id) === String(newLicenseForm.Product_Id))
-                              .map((feat) => {
-                                const selected = (newLicenseForm.entitlements || []).some(
-                                  (e) => e.Feature_Id === feat.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === feat.Feature_Name)
-                                );
-                                return (
-                                  <label
-                                    key={feat.id}
-                                    className={cn(
-                                      'flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] cursor-pointer transition-all',
-                                      selected
-                                        ? 'bg-purple-50 border-purple-300 text-[#521cb0] font-semibold'
-                                        : 'bg-white border-slate-200 text-slate-700 hover:border-purple-200'
-                                    )}
+                        {/* Plan-Based Multi-Select for Selected Entitlement Type */}
+                        {(() => {
+                          const hasPlan = Boolean(newLicenseForm.Plan_Id);
+                          const isBusy = hasPlan && (isCreatePlanItemsLoading || isCreatePlanItemsFetching);
+                          const typeLabel =
+                            newEntitlementInputType === 'Module'
+                              ? 'Modules'
+                              : newEntitlementInputType === 'Addon'
+                                ? 'Add-ons'
+                                : 'Features';
+                          const planList =
+                            newEntitlementInputType === 'Module'
+                              ? createPlanItems?.modules ?? []
+                              : newEntitlementInputType === 'Addon'
+                                ? createPlanItems?.addons ?? []
+                                : createPlanItems?.features ?? [];
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-slate-700 text-[11px] block">
+                                  Plan {typeLabel}
+                                </span>
+                                {isCreatePlanItemsError && hasPlan && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void refetchCreatePlanItems()}
+                                    className="text-[10px] font-semibold text-rose-600 underline cursor-pointer"
                                   >
-                                    <input
-                                      type="checkbox"
-                                      checked={selected}
-                                      onChange={() => {
-                                        const current = newLicenseForm.entitlements || [];
-                                        const next = selected
-                                          ? current.filter(
-                                              (e) => !(e.Feature_Id === feat.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === feat.Feature_Name))
-                                            )
-                                          : [
-                                              ...current,
-                                              {
-                                                Entitlement_Name: feat.Feature_Name,
-                                                Entitlement_Type: 'Feature',
-                                                Feature_Id: feat.id,
-                                                Qty_Limit: newEntitlementInputLimit,
-                                                ...(newEntitlementInputLimit === 'Limited'
-                                                  ? { Limit_Value: Math.max(1, Number(newEntitlementInputLimitValue) || 100), Unit: newEntitlementInputUnit.trim() || 'Users' }
-                                                  : {}),
-                                                Status: newEntitlementInputStatus,
-                                                Is_Active: newEntitlementInputStatus === 'Enabled',
-                                                ...(newEntitlementInputScope.trim() ? { Scope: newEntitlementInputScope.trim() } : {}),
-                                                ...(newEntitlementInputDesc.trim() ? { Description: newEntitlementInputDesc.trim() } : {}),
-                                              },
-                                            ];
-                                        setNewLicenseForm({ ...newLicenseForm, entitlements: next });
-                                      }}
-                                      className="rounded border-slate-300 accent-[#6222cc] h-3.5 w-3.5 shrink-0"
-                                    />
-                                    <span className="truncate">{feat.Feature_Name}</span>
-                                  </label>
-                                );
-                              })}
-                            {(licenseLookups?.features || []).filter(
-                              (f) => !f.Product_Id_id || String(f.Product_Id_id) === String(newLicenseForm.Product_Id)
-                            ).length === 0 && (
-                              <p className="text-[11px] text-slate-400 col-span-2 py-1">No features for selected product.</p>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Marketplace Add-ons Multi-Select */}
-                        <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
-                          <span className="font-semibold text-slate-700 text-[11px] block">
-                            Marketplace Add-ons
-                          </span>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
-                            {(licenseLookups?.addons || []).map((addon) => {
-                              const selected = (newLicenseForm.entitlements || []).some(
-                                (e) => e.Addon_Id === addon.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === addon.Addon_Name)
-                              );
-                              return (
-                                <label
-                                  key={addon.id}
-                                  className={cn(
-                                    'flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] cursor-pointer transition-all',
-                                    selected
-                                      ? 'bg-purple-50 border-purple-300 text-purple-700 font-semibold'
-                                      : 'bg-white border-slate-200 text-slate-700 hover:border-purple-200'
-                                  )}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={selected}
-                                    onChange={() => {
-                                      const current = newLicenseForm.entitlements || [];
-                                      const next = selected
-                                        ? current.filter(
-                                            (e) => !(e.Addon_Id === addon.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === addon.Addon_Name))
-                                          )
-                                        : [
-                                            ...current,
-                                            {
-                                              Entitlement_Name: addon.Addon_Name,
-                                              Entitlement_Type: 'Addon',
-                                              Addon_Id: addon.id,
-                                              Qty_Limit: newEntitlementInputLimit,
-                                              ...(newEntitlementInputLimit === 'Limited'
-                                                ? { Limit_Value: Math.max(1, Number(newEntitlementInputLimitValue) || 100), Unit: newEntitlementInputUnit.trim() || 'Users' }
-                                                : {}),
-                                              Status: newEntitlementInputStatus,
-                                              Is_Active: newEntitlementInputStatus === 'Enabled',
-                                              ...(newEntitlementInputScope.trim() ? { Scope: newEntitlementInputScope.trim() } : {}),
-                                              ...(newEntitlementInputDesc.trim() ? { Description: newEntitlementInputDesc.trim() } : {}),
-                                            },
-                                          ];
-                                      setNewLicenseForm({ ...newLicenseForm, entitlements: next });
-                                    }}
-                                    className="rounded border-slate-300 accent-purple-600 h-3.5 w-3.5 shrink-0"
-                                  />
-                                  <span className="truncate">{addon.Addon_Name}</span>
-                                </label>
-                              );
-                            })}
-                            {(licenseLookups?.addons || []).length === 0 && (
-                              <p className="text-[11px] text-slate-400 col-span-2 py-1">No active add-ons available.</p>
-                            )}
-                          </div>
-                        </div>
+                                    Retry
+                                  </button>
+                                )}
+                              </div>
+                              {!hasPlan ? (
+                                <p className="text-[11px] text-slate-400 py-1.5 px-2.5 bg-white rounded-lg border border-dashed border-slate-200">
+                                  Select a Plan in Step 1 to load plan-based {typeLabel.toLowerCase()}.
+                                </p>
+                              ) : isBusy ? (
+                                <div className="flex items-center gap-2 text-[11px] text-slate-500 py-2 px-2.5 bg-white rounded-lg border border-slate-200">
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
+                                  <span>Loading plan {typeLabel.toLowerCase()}...</span>
+                                </div>
+                              ) : isCreatePlanItemsError ? (
+                                <p className="text-[11px] text-rose-600 py-1.5 px-2.5 bg-rose-50 rounded-lg border border-rose-200">
+                                  Could not load plan {typeLabel.toLowerCase()}.
+                                </p>
+                              ) : planList.length === 0 ? (
+                                <p className="text-[11px] text-slate-400 py-1.5 px-2.5 bg-white rounded-lg border border-dashed border-slate-200">
+                                  No {typeLabel.toLowerCase()} found for the selected plan.
+                                </p>
+                              ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
+                                  {planList.map((item) => {
+                                    const selected = (newLicenseForm.entitlements || []).some((e) =>
+                                      newEntitlementInputType === 'Module'
+                                        ? e.Module_Id === item.id || (e.Entitlement_Type === 'Module' && e.Entitlement_Name === item.name)
+                                        : newEntitlementInputType === 'Addon'
+                                          ? e.Addon_Id === item.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === item.name)
+                                          : e.Feature_Id === item.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === item.name)
+                                    );
+                                    return (
+                                      <label
+                                        key={`${newEntitlementInputType}-${item.id}`}
+                                        className={cn(
+                                          'flex items-center gap-2 px-2.5 py-2 rounded-lg border text-[11px] cursor-pointer transition-all',
+                                          selected
+                                            ? 'bg-purple-50 border-purple-300 text-[#521cb0] font-semibold'
+                                            : 'bg-white border-slate-200 text-slate-700 hover:border-purple-200'
+                                        )}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={selected}
+                                          onChange={() => {
+                                            const current = newLicenseForm.entitlements || [];
+                                            const next = selected
+                                              ? current.filter((e) =>
+                                                  !(newEntitlementInputType === 'Module'
+                                                    ? e.Module_Id === item.id || (e.Entitlement_Type === 'Module' && e.Entitlement_Name === item.name)
+                                                    : newEntitlementInputType === 'Addon'
+                                                      ? e.Addon_Id === item.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === item.name)
+                                                      : e.Feature_Id === item.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === item.name))
+                                                )
+                                              : [
+                                                  ...current,
+                                                  {
+                                                    Entitlement_Name: item.name,
+                                                    Entitlement_Type: newEntitlementInputType,
+                                                    ...(newEntitlementInputType === 'Feature' ? { Feature_Id: item.id } : {}),
+                                                    ...(newEntitlementInputType === 'Addon' ? { Addon_Id: item.id } : {}),
+                                                    ...(newEntitlementInputType === 'Module' ? { Module_Id: item.id } : {}),
+                                                    Qty_Limit: newEntitlementInputLimit,
+                                                    ...(newEntitlementInputLimit === 'Limited'
+                                                      ? { Limit_Value: Math.max(1, Number(newEntitlementInputLimitValue) || 100), Unit: newEntitlementInputUnit.trim() || 'Users' }
+                                                      : {}),
+                                                    Status: newEntitlementInputStatus,
+                                                    Is_Active: newEntitlementInputStatus === 'Enabled',
+                                                    ...(newEntitlementInputScope.trim() ? { Scope: newEntitlementInputScope.trim() } : {}),
+                                                    ...(newEntitlementInputDesc.trim() ? { Description: newEntitlementInputDesc.trim() } : {}),
+                                                  },
+                                                ];
+                                            setNewLicenseForm({ ...newLicenseForm, entitlements: next });
+                                          }}
+                                          className="rounded border-slate-300 accent-[#6222cc] h-3.5 w-3.5 shrink-0"
+                                        />
+                                        <span className="truncate">{item.name}</span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Custom / Rule Fields (matching Entitlements Catalog) */}
                         <div className="space-y-2.5 pt-2.5 border-t border-slate-200/80">
@@ -2298,7 +2325,7 @@ export function LicenseEntitlementsScreen() {
                             <div>
                               <label className="font-semibold text-slate-700 block mb-1">Entitlement Name *</label>
                               <Input
-                                placeholder="e.g. Cloud Storage"
+                                placeholder="e.g. Lead Management"
                                 value={newEntitlementInputName}
                                 onChange={(e) => setNewEntitlementInputName(e.target.value)}
                                 className="h-8 text-xs bg-white"
@@ -2306,8 +2333,9 @@ export function LicenseEntitlementsScreen() {
                             </div>
 
                             <div>
-                              <label className="font-semibold text-slate-700 block mb-1">Entitlement Type *</label>
+                              <label htmlFor="create-entitlement-type" className="font-semibold text-slate-700 block mb-1">Entitlement Type *</label>
                               <select
+                                id="create-entitlement-type"
                                 value={newEntitlementInputType}
                                 onChange={(e) => setNewEntitlementInputType(e.target.value as EntitlementType)}
                                 className="w-full h-8 text-xs bg-white border border-slate-200 rounded-lg px-2"
@@ -2315,8 +2343,6 @@ export function LicenseEntitlementsScreen() {
                                 <option value="Feature">Feature</option>
                                 <option value="Addon">Addon</option>
                                 <option value="Module">Module</option>
-                                <option value="Storage">Storage</option>
-                                <option value="API">API</option>
                               </select>
                             </div>
                           </div>
@@ -2861,14 +2887,12 @@ export function LicenseEntitlementsScreen() {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                               <select
                                 value={inlineEntitlementType}
-                                onChange={(e) => setInlineEntitlementType(e.target.value as any)}
+                                onChange={(e) => setInlineEntitlementType(e.target.value as EntitlementType)}
                                 className="bg-white border border-slate-200 rounded-lg p-1.5 text-[11px]"
                               >
                                 <option value="Feature">Feature</option>
                                 <option value="Addon">Addon</option>
                                 <option value="Module">Module</option>
-                                <option value="Storage">Storage</option>
-                                <option value="API">API</option>
                               </select>
 
                               <select
@@ -3234,120 +3258,115 @@ export function LicenseEntitlementsScreen() {
                               </div>
                             )}
 
-                            {/* Multi-select Product Features & Marketplace Add-ons */}
-                            <div className="pt-2 border-t border-slate-200/80 space-y-2.5">
-                              <div>
-                                <div className="text-[11px] font-semibold text-slate-600 mb-1.5">Product Features</div>
-                                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                                  {(licenseLookups?.features || [])
-                                    .filter((f) => !f.Product_Id_id || String(f.Product_Id_id) === String(editingLicense.Product_Id))
-                                    .map((feat) => {
-                                      const isSelected = editLicenseEntitlements.some(
-                                        (e) => e.Feature_Id === feat.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === feat.Feature_Name)
-                                      );
-                                      return (
-                                        <button
-                                          key={feat.id}
-                                          type="button"
-                                          onClick={() => {
-                                            if (isSelected) {
-                                              setEditLicenseEntitlements((prev) =>
-                                                prev.filter(
-                                                  (e) => !(e.Feature_Id === feat.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === feat.Feature_Name))
-                                                )
-                                              );
-                                            } else {
-                                              setEditLicenseEntitlements((prev) => [
-                                                ...prev,
-                                                {
-                                                  Entitlement_Name: feat.Feature_Name,
-                                                  Entitlement_Type: 'Feature',
-                                                  Feature_Id: feat.id,
-                                                  Qty_Limit: editEntitlementInputLimit,
-                                                  Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
-                                                  Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
-                                                  Status: editEntitlementInputStatus,
-                                                  Scope: editEntitlementInputScope,
-                                                  Description: editEntitlementInputDesc,
-                                                  Is_Active: editEntitlementInputStatus === 'Enabled',
-                                                },
-                                              ]);
-                                            }
-                                          }}
-                                          className={cn(
-                                            'inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border transition-colors cursor-pointer',
-                                            isSelected
-                                              ? 'bg-[#6222cc] text-white border-[#6222cc]'
-                                              : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'
-                                          )}
-                                        >
-                                          {isSelected ? <Check className="h-3 w-3 shrink-0" /> : <Plus className="h-3 w-3 shrink-0" />}
-                                          <span className="truncate">{feat.Feature_Name}</span>
-                                        </button>
-                                      );
-                                    })}
-                                  {(licenseLookups?.features || []).filter(
-                                    (f) => !f.Product_Id_id || String(f.Product_Id_id) === String(editingLicense.Product_Id)
-                                  ).length === 0 && (
-                                    <span className="text-[11px] text-slate-400 italic">No features for selected product.</span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div>
-                                <div className="text-[11px] font-semibold text-slate-600 mb-1.5">Marketplace Add-ons</div>
-                                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                                  {(licenseLookups?.addons || []).map((addon) => {
-                                    const isSelected = editLicenseEntitlements.some(
-                                      (e) => e.Addon_Id === addon.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === addon.Addon_Name)
-                                    );
-                                    return (
+                            {/* Plan-Based Multi-Select for Selected Entitlement Type */}
+                            {(() => {
+                              const hasPlan = Boolean(editingLicense.Plan_Id);
+                              const isBusy = hasPlan && (isEditPlanItemsLoading || isEditPlanItemsFetching);
+                              const typeLabel =
+                                editEntitlementInputType === 'Module'
+                                  ? 'Modules'
+                                  : editEntitlementInputType === 'Addon'
+                                    ? 'Add-ons'
+                                    : 'Features';
+                              const planList =
+                                editEntitlementInputType === 'Module'
+                                  ? editPlanItems?.modules ?? []
+                                  : editEntitlementInputType === 'Addon'
+                                    ? editPlanItems?.addons ?? []
+                                    : editPlanItems?.features ?? [];
+                              return (
+                                <div className="pt-2 border-t border-slate-200/80 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="text-[11px] font-semibold text-slate-600">Plan {typeLabel}</div>
+                                    {isEditPlanItemsError && hasPlan && (
                                       <button
-                                        key={addon.id}
                                         type="button"
-                                        onClick={() => {
-                                          if (isSelected) {
-                                            setEditLicenseEntitlements((prev) =>
-                                              prev.filter(
-                                                (e) => !(e.Addon_Id === addon.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === addon.Addon_Name))
-                                              )
-                                            );
-                                          } else {
-                                            setEditLicenseEntitlements((prev) => [
-                                              ...prev,
-                                              {
-                                                Entitlement_Name: addon.Addon_Name,
-                                                Entitlement_Type: 'Addon',
-                                                Addon_Id: addon.id,
-                                                Qty_Limit: editEntitlementInputLimit,
-                                                Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
-                                                Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
-                                                Status: editEntitlementInputStatus,
-                                                Scope: editEntitlementInputScope,
-                                                Description: editEntitlementInputDesc,
-                                                Is_Active: editEntitlementInputStatus === 'Enabled',
-                                              },
-                                            ]);
-                                          }
-                                        }}
-                                        className={cn(
-                                          'inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border transition-colors cursor-pointer',
-                                          isSelected
-                                            ? 'bg-[#6222cc] text-white border-[#6222cc]'
-                                            : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'
-                                        )}
+                                        onClick={() => void refetchEditPlanItems()}
+                                        className="text-[10px] font-semibold text-rose-600 underline cursor-pointer"
                                       >
-                                        {isSelected ? <Check className="h-3 w-3 shrink-0" /> : <Plus className="h-3 w-3 shrink-0" />}
-                                        <span className="truncate">{addon.Addon_Name}</span>
+                                        Retry
                                       </button>
-                                    );
-                                  })}
-                                  {(licenseLookups?.addons || []).length === 0 && (
-                                    <span className="text-[11px] text-slate-400 italic">No marketplace add-ons found.</span>
+                                    )}
+                                  </div>
+                                  {!hasPlan ? (
+                                    <span className="block text-[11px] text-slate-400 italic">
+                                      Select a Plan in Step 1 to load plan-based {typeLabel.toLowerCase()}.
+                                    </span>
+                                  ) : isBusy ? (
+                                    <div className="flex items-center gap-2 text-[11px] text-slate-500 py-1">
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />
+                                      <span>Loading plan {typeLabel.toLowerCase()}...</span>
+                                    </div>
+                                  ) : isEditPlanItemsError ? (
+                                    <span className="block text-[11px] text-rose-600">
+                                      Could not load plan {typeLabel.toLowerCase()}.
+                                    </span>
+                                  ) : planList.length === 0 ? (
+                                    <span className="block text-[11px] text-slate-400 italic">
+                                      No {typeLabel.toLowerCase()} found for the selected plan.
+                                    </span>
+                                  ) : (
+                                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                                      {planList.map((item) => {
+                                        const isSelected = editLicenseEntitlements.some((e) =>
+                                          editEntitlementInputType === 'Module'
+                                            ? e.Module_Id === item.id || (e.Entitlement_Type === 'Module' && e.Entitlement_Name === item.name)
+                                            : editEntitlementInputType === 'Addon'
+                                              ? e.Addon_Id === item.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === item.name)
+                                              : e.Feature_Id === item.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === item.name)
+                                        );
+                                        return (
+                                          <button
+                                            key={`${editEntitlementInputType}-${item.id}`}
+                                            type="button"
+                                            onClick={() => {
+                                              if (isSelected) {
+                                                setEditLicenseEntitlements((prev) =>
+                                                  prev.filter((e) =>
+                                                    !(editEntitlementInputType === 'Module'
+                                                      ? e.Module_Id === item.id || (e.Entitlement_Type === 'Module' && e.Entitlement_Name === item.name)
+                                                      : editEntitlementInputType === 'Addon'
+                                                        ? e.Addon_Id === item.id || (e.Entitlement_Type === 'Addon' && e.Entitlement_Name === item.name)
+                                                        : e.Feature_Id === item.id || (e.Entitlement_Type === 'Feature' && e.Entitlement_Name === item.name))
+                                                  )
+                                                );
+                                              } else {
+                                                setEditLicenseEntitlements((prev) => [
+                                                  ...prev,
+                                                  {
+                                                    Entitlement_Name: item.name,
+                                                    Entitlement_Type: editEntitlementInputType,
+                                                    ...(editEntitlementInputType === 'Feature' ? { Feature_Id: item.id } : {}),
+                                                    ...(editEntitlementInputType === 'Addon' ? { Addon_Id: item.id } : {}),
+                                                    ...(editEntitlementInputType === 'Module' ? { Module_Id: item.id } : {}),
+                                                    Qty_Limit: editEntitlementInputLimit,
+                                                    Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
+                                                    Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
+                                                    Status: editEntitlementInputStatus,
+                                                    Scope: editEntitlementInputScope,
+                                                    Description: editEntitlementInputDesc,
+                                                    Is_Active: editEntitlementInputStatus === 'Enabled',
+                                                  },
+                                                ]);
+                                              }
+                                            }}
+                                            className={cn(
+                                              'inline-flex items-center gap-1 text-[11px] px-2 py-1 rounded-md border transition-colors cursor-pointer',
+                                              isSelected
+                                                ? 'bg-[#6222cc] text-white border-[#6222cc]'
+                                                : 'bg-white text-slate-700 border-slate-200 hover:border-purple-300'
+                                            )}
+                                          >
+                                            {isSelected ? <Check className="h-3 w-3 shrink-0" /> : <Plus className="h-3 w-3 shrink-0" />}
+                                            <span className="truncate">{item.name}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
                                   )}
                                 </div>
-                              </div>
-                            </div>
+                              );
+                            })()}
 
                             {/* Custom Entitlement Fields */}
                             <div className="pt-2 border-t border-slate-200/80 space-y-2.5">
@@ -3363,8 +3382,9 @@ export function LicenseEntitlementsScreen() {
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                 <div>
-                                  <label className="font-semibold text-slate-700 block mb-1">Entitlement Type *</label>
+                                  <label htmlFor="edit-entitlement-type" className="font-semibold text-slate-700 block mb-1">Entitlement Type *</label>
                                   <select
+                                    id="edit-entitlement-type"
                                     value={editEntitlementInputType}
                                     onChange={(e) => setEditEntitlementInputType(e.target.value as EntitlementType)}
                                     className="w-full h-8 bg-white border border-slate-200 rounded-md px-2 text-xs outline-none focus:ring-1 focus:ring-purple-500"
@@ -3372,9 +3392,6 @@ export function LicenseEntitlementsScreen() {
                                     <option value="Feature">Feature</option>
                                     <option value="Addon">Addon</option>
                                     <option value="Module">Module</option>
-                                    <option value="Storage">Storage</option>
-                                    <option value="API">API</option>
-                                    <option value="User Limit">User Limit</option>
                                   </select>
                                 </div>
 
@@ -3460,11 +3477,23 @@ export function LicenseEntitlementsScreen() {
                                     toast.error('Please enter an entitlement name');
                                     return;
                                   }
+                                  const typeItems =
+                                    editEntitlementInputType === 'Module'
+                                      ? editPlanItems?.modules ?? []
+                                      : editEntitlementInputType === 'Addon'
+                                        ? editPlanItems?.addons ?? []
+                                        : editPlanItems?.features ?? [];
+                                  const matchedItem = typeItems.find(
+                                    (item) => item.name.toLowerCase() === name.toLowerCase()
+                                  );
                                   setEditLicenseEntitlements((prev) => [
                                     ...prev,
                                     {
                                       Entitlement_Name: name,
                                       Entitlement_Type: editEntitlementInputType,
+                                      ...(editEntitlementInputType === 'Feature' && matchedItem ? { Feature_Id: matchedItem.id } : {}),
+                                      ...(editEntitlementInputType === 'Addon' && matchedItem ? { Addon_Id: matchedItem.id } : {}),
+                                      ...(editEntitlementInputType === 'Module' && matchedItem ? { Module_Id: matchedItem.id } : {}),
                                       Qty_Limit: editEntitlementInputLimit,
                                       Limit_Value: editEntitlementInputLimit === 'Limited' ? editEntitlementInputLimitValue : undefined,
                                       Unit: editEntitlementInputLimit === 'Limited' ? editEntitlementInputUnit : '',
@@ -3759,9 +3788,8 @@ export function LicenseEntitlementsScreen() {
                   >
                     <option value="All">All Types</option>
                     <option value="Feature">Feature</option>
+                    <option value="Addon">Addon</option>
                     <option value="Module">Module</option>
-                    <option value="Storage">Storage</option>
-                    <option value="API">API</option>
                   </select>
                 </div>
               </div>
@@ -3905,8 +3933,6 @@ export function LicenseEntitlementsScreen() {
                         <option value="Feature">Feature</option>
                         <option value="Addon">Addon</option>
                         <option value="Module">Module</option>
-                        <option value="Storage">Storage</option>
-                        <option value="API">API</option>
                       </select>
                     </div>
 

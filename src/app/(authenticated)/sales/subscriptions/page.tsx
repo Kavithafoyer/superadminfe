@@ -80,6 +80,17 @@ export default function SubscriptionsPage() {
   const isEditRoute = pathname?.includes('/edit') || searchParams.get('mode') === 'edit' || searchParams.get('action') === 'edit';
   const routeEditId = (params?.id as string) || (pathname?.includes('/edit/') ? pathname.split('/edit/')[1]?.split('/')[0]?.split('?')[0] : undefined);
 
+  const [fromCustomerMaster, setFromCustomerMaster] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setFromCustomerMaster(
+        window.sessionStorage.getItem('from_customer_master') === '1' ||
+          searchParams.get('from') === 'customer-master' ||
+          Boolean(searchParams.get('account')),
+      );
+    }
+  }, [searchParams]);
+
   const { data: subscriptions = [], isLoading, refetch, isFetching } = useGetSubscriptionsListQuery(searchParams.get('account') ? {customerId: searchParams.get('account')!} : undefined);
   const { data: accounts = [], refetch: refetchAccounts } = useGetAccountsListQuery(undefined, { refetchOnMountOrArgChange: true });
   const { data: plans = [], refetch: refetchPlans } = useGetPlansListQuery(undefined, { refetchOnMountOrArgChange: true });
@@ -818,6 +829,21 @@ export default function SubscriptionsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2.5">
+          {fromCustomerMaster && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (typeof window !== 'undefined') window.sessionStorage.removeItem('from_customer_master');
+                router.push('/customer/master');
+              }}
+              className="gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" />
+              <span>Back to Customer Master</span>
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"

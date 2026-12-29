@@ -296,17 +296,19 @@ test.each(['campaign', 'partner_recruitment'] as const)('creates an isolated %s 
     expect(screen.getByLabelText(field).getAttribute('aria-required')).toBe('true');
   }
   expect(calls.some(path => path.includes('CommunicationTemplatelistwithoutpaginaton') && path.includes('module=' + module))).toBe(true);
-  change(screen.getByLabelText('Channel'), 'WhatsApp');
+  const channelSelect = screen.getByLabelText('Channel') as HTMLSelectElement;
+  expect(Array.from(channelSelect.options).map(o => o.value)).not.toContain('WhatsApp');
+  change(channelSelect, 'LinkedIn');
   click('Start from scratch');
   change(screen.getByLabelText('Template name'), 'Invite');
-  change(screen.getByPlaceholderText('Write your template message'), 'Welcome');
-  change(screen.getByPlaceholderText('e.g. Hello!'), 'Hi [Recipient name]');
+  change(screen.getByPlaceholderText('Write your template message'), 'Welcome [Recipient name]');
+  change(screen.getByPlaceholderText('e.g. Become a Pegatto Partner'), 'Hi Partner');
   click('Review message');
   click('Mobile');
   click('Save Template');
   await waitFor(() => expect(posts).toHaveLength(1));
-  expect(posts[0]).toMatchObject({ Module: module, Channel: 'WhatsApp', Subject: null, Body_Template: 'Welcome',
-    Channel_Metadata: { header_text: 'Hi {{name}}' }, Dynamic_Variables: expect.arrayContaining(['{{name}}']) });
+  expect(posts[0]).toMatchObject({ Module: module, Channel: 'LinkedIn', Subject: null, Body_Template: 'Welcome {{name}}',
+    Channel_Metadata: { headline: 'Hi Partner' }, Dynamic_Variables: expect.arrayContaining(['{{name}}']) });
 });
 
 test('copies an API email, reviews it and reopens the saved content visually', async () => {
@@ -382,7 +384,7 @@ test('edits an older email without dropping its layout or asking for code', asyn
 
 test('uses lookup defaults and guards a draft when leaving the templates tab', async () => {
   mockFetch({ Userlookuplist: [
-    { Lookupname: 'Template Channel', Values: ['Email', 'WhatsApp'], Defaultvalue: 'WhatsApp' },
+    { Lookupname: 'Template Channel', Values: ['Email', 'WhatsApp', 'LinkedIn'], Defaultvalue: 'LinkedIn' },
     { Lookupname: 'Template Category', Values: ['General', 'Updates'], Defaultvalue: 'Updates' },
     { Lookupname: 'Template Status', Values: ['Active', 'Inactive'], Defaultvalue: 'Inactive' },
   ] });
@@ -391,7 +393,9 @@ test('uses lookup defaults and guards a draft when leaving the templates tab', a
   click('Templates');
   click('Create Template');
   await screen.findByText('Start from scratch');
-  expect(screen.getByDisplayValue('WhatsApp')).toBeTruthy();
+  const chSelect = screen.getByLabelText('Channel') as HTMLSelectElement;
+  expect(Array.from(chSelect.options).map(o => o.value)).not.toContain('WhatsApp');
+  expect(screen.getByDisplayValue('LinkedIn')).toBeTruthy();
   click('Start from scratch');
   expect(screen.getByDisplayValue('Inactive')).toBeTruthy();
   change(screen.getByLabelText('Template name'), 'Draft name');
@@ -1056,7 +1060,7 @@ test.each(['campaign','partner_recruitment'] as const)('Back returns to %s templ
   await screen.findByRole('button', {name:'Create Template'});
 });
 
-test('SendCampaignWhatsApp saves editable credentials and sends WhatsApp message', async () => {
+test('SendCampaignWhatsApp sends WhatsApp message without inline configuration UI', async () => {
   const posts: unknown[] = [];
   const calls = mockFetch({
     WhatsAppConfig: { phone_number_id: '1334768803044747', graph_api_version: 'v27.0', token_masked: 'EAASjO...wZDZD', has_token: true, status: 'Connected', configured: true },
@@ -1064,10 +1068,8 @@ test('SendCampaignWhatsApp saves editable credentials and sends WhatsApp message
   }, posts);
   const campaign = { id: 20, Campaign_ID: 'C20', Campaign_Name: 'Demo', Status: 'Running', Channels: ['whatsapp'], Target_Audience: 'Leads' };
   render(<Provider store={createTestStore()}><SendCampaignWhatsApp campaign={campaign as any} close={vi.fn()} /></Provider>);
-  click('Settings');
-  change(await screen.findByLabelText('Phone Number ID'), '999888777');
-  click('Save Credentials');
-  await waitFor(() => expect(calls.some(c => c.includes('WhatsAppConfig'))).toBe(true));
+  expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  expect(screen.queryByText(/Manage in Integration Management/)).toBeNull();
   change(screen.getByPlaceholderText(/Enter phone with country code/), '+919876543210');
   click('Add');
   change(screen.getByPlaceholderText(/Write your WhatsApp message/), 'Hello {{name}}');

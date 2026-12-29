@@ -467,11 +467,15 @@ export function TemplateSidePanel(props: PanelProps) {
   const [source, setSource] = useState<CampaignTemplate | null | undefined>(template ?? undefined);
   const [preview, setPreview] = useState<CampaignTemplate | null>(null);
   const { growth, defaults } = lookup.data ?? {};
-  const channels = (growth?.template_channels ?? []) as TemplateChannel[];
+  const channels = ((growth?.template_channels ?? []) as TemplateChannel[]).filter((ch) => ch !== 'WhatsApp') as TemplateChannel[];
   const categories = growth?.template_categories ?? [];
   const statuses = (growth?.template_statuses ?? []) as TemplateStatus[];
   const [chosen, setChosen] = useState<TemplateChannel>();
-  const channel = template?.Channel ?? chosen ?? props.defaultChannel ?? (defaults?.template_channels as TemplateChannel | undefined) ?? channels[0];
+  const defaultCh = props.defaultChannel && props.defaultChannel !== 'WhatsApp' ? props.defaultChannel : undefined;
+  const lookupDefaultCh = defaults?.template_channels && defaults.template_channels !== 'WhatsApp'
+    ? (defaults.template_channels as TemplateChannel)
+    : undefined;
+  const channel = template?.Channel ?? chosen ?? defaultCh ?? lookupDefaultCh ?? channels[0];
   const choosing = mode === 'create' && source === undefined;
   const library = useCampaignTemplatesAllQuery({ module, channel, status: 'Active' },
     { skip: !choosing || !channel, refetchOnMountOrArgChange: true });
@@ -876,7 +880,7 @@ function TemplateBuilder({ module, mode, dirtyRef, source, channel, categories, 
 
 export function CampaignTemplatesPanel({ module, dirtyRef }: Pick<PanelProps, 'module' | 'dirtyRef'>) {
   const lookups = useGetLeadsLookupsQuery().data?.growth;
-  const templateChannels = lookups?.template_channels ?? [];
+  const templateChannels = (lookups?.template_channels ?? []).filter((ch) => ch !== 'WhatsApp');
   const templateStatuses = Array.from(new Set([...(lookups?.template_statuses ?? []), 'Draft']));
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
@@ -954,10 +958,10 @@ export function CampaignTemplatesPanel({ module, dirtyRef }: Pick<PanelProps, 'm
 
   return (
     <div className={cn(panel ? 'grid grid-cols-1 lg:grid-cols-12 gap-4 items-start' : '')}>
-      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3', panel && 'lg:col-span-7')}>
+      <div className={cn('bg-white rounded-2xl border border-slate-200/80 shadow-2xs p-4 space-y-3 min-w-0', panel && 'hidden lg:block lg:col-span-7')}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            <div className="relative min-w-0 flex-1 basis-full sm:basis-auto sm:min-w-[200px]">
               <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 value={search}
