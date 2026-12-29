@@ -8,6 +8,8 @@ import { TaxMastersScreen } from './TaxMastersScreen';
 vi.mock('@/service/api/slaEscalationsApi', () => ({
   useGetSLAPoliciesWithoutPaginationQuery: () => ({ data: [], isLoading: false }),
   useGetSLAEscalationLevelsWithoutPaginationQuery: () => ({ data: [], isLoading: false }),
+  useGetSLAPriorityMatrixQuery: () => ({ data: [], isLoading: false }),
+  useGetSLARolesWithoutPaginationQuery: () => ({ data: [], isLoading: false }),
   useCreateSLAPolicyMutation: () => [vi.fn(), { isLoading: false }],
   useUpdateSLAPolicyMutation: () => [vi.fn(), { isLoading: false }],
   useDeleteSLAPolicyMutation: () => [vi.fn(), { isLoading: false }],
