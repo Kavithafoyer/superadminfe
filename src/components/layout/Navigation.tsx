@@ -70,6 +70,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { useStore } from '@/store/useStore';
+import { useGetUserEffectiveAccessQuery } from '@/service/api/productAdminAccessApi';
 import { cn } from '@/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -481,7 +482,7 @@ export const getMenuGroups = (): MenuSection[] => [
           { label: 'Product Admin Access', path: '/user-access/product-admin-access' },
           { label: 'Partner Admin Access', path: '/user-access/partner-admin-access' },
           { label: 'Access Groups', path: '/user-access/access-groups' },
-          { label: 'Approval Workflows', path: '/user-access/approval-workflows' },
+          // { label: 'Approval Workflows', path: '/user-access/approval-workflows' },
           { label: 'Login & Security', path: '/user-access/login-security' },
           { label: 'MFA & SSO Policies', path: '/user-access/mfa-sso-policies' },
           { label: 'Access Reviews', path: '/user-access/access-reviews' },
@@ -1190,8 +1191,52 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
   const pathname = usePathname();
   const { primaryColor } = useStore();
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
+  const [hasAuthToken, setHasAuthToken] = useState(false);
 
-  const menuSections = React.useMemo(() => getMenuGroups(), []);
+  React.useEffect(() => {
+    try {
+      const token =
+        localStorage.getItem('access_token') ||
+        localStorage.getItem('token') ||
+        localStorage.getItem('access');
+      setHasAuthToken(Boolean(token));
+    } catch {
+      setHasAuthToken(false);
+    }
+  }, []);
+
+  const { data: effectiveAccess } = useGetUserEffectiveAccessQuery(undefined, {
+    skip: !hasAuthToken,
+  });
+
+  const menuSections = React.useMemo(() => {
+    const allGroups = getMenuGroups();
+    if (!effectiveAccess || effectiveAccess.Is_Super_Admin || !effectiveAccess.Is_Product_Admin) {
+      return allGroups;
+    }
+    const allowedSectionTitles = new Set([
+      'Dashboard',
+      'Subscriptions',
+      'Customer Management',
+      'Ticket Management',
+      'Knowledge Base',
+    ]);
+    const allowedSalesItems = new Set(['Usage', 'Reports & Analytics']);
+    return allGroups
+      .map((sec) => {
+        if (sec.title === 'Sales Module') {
+          return {
+            ...sec,
+            items: sec.items.filter((item) => allowedSalesItems.has(item.label)),
+          };
+        }
+        if (allowedSectionTitles.has(sec.title || '')) {
+          return sec;
+        }
+        return { ...sec, items: [] };
+      })
+      .filter((sec) => sec.items.length > 0);
+  }, [effectiveAccess]);
 
   // Universal auto-expand: expand any menu whose child (or nested child) is currently active
   React.useEffect(() => {

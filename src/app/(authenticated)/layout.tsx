@@ -13,7 +13,9 @@ import { rehydrateAuth } from '@/store/authSlice';
 import { cn } from '@/lib/utils';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/sonner';
+import { toast } from 'sonner';
 import { refreshAccessToken } from '@/service/tokenRefresh';
+import { logoutSuperAdminApi, checkSessionStatusApi } from '@/service/apiClient';
 
 export default function AuthenticatedLayout({
   children,
@@ -24,6 +26,7 @@ export default function AuthenticatedLayout({
   const dispatch = useDispatch();
   const { isSidebarOpen, mode, primaryColor, density } = useStore();
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const logout = useAuthStore((state) => state.logout);
   const [isMounted, setIsMounted] = useState(false);
 
   useEffect(() => {
@@ -71,6 +74,60 @@ export default function AuthenticatedLayout({
 
     return () => clearInterval(intervalId);
   }, [isMounted, isAuthenticated]);
+
+  // Idle Session Timeout (auto logout based on LoginPolicy.Idle_Timeout_Minutes)
+  useEffect(() => {
+    if (!isMounted || !isAuthenticated) return;
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const getIdleMs = () => {
+      const raw = Number(localStorage.getItem('idle_timeout_minutes'));
+      const minutes = Number.isFinite(raw) && raw > 0 ? raw : 30;
+      return minutes * 60 * 1000;
+    };
+
+    const handleIdleLogout = () => {
+      void logoutSuperAdminApi();
+      toast.warning('Session expired due to inactivity. Please sign in again.');
+      logout();
+      router.replace('/login');
+    };
+
+    const resetTimer = () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      timeoutId = setTimeout(handleIdleLogout, getIdleMs());
+    };
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    window.addEventListener('idle-policy-updated', resetTimer);
+    resetTimer();
+
+    return () => {
+      if (timeoutId) clearTimeout(timeoutId);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+      window.removeEventListener('idle-policy-updated', resetTimer);
+    };
+  }, [isMounted, isAuthenticated, logout, router]);
+
+  // Poll backend session status so older devices auto-logout when displaced by a new OTP login
+  useEffect(() => {
+    if (!isMounted || !isAuthenticated) return;
+    const sessionId = localStorage.getItem('session_id') || '';
+    if (!sessionId) return;
+
+    const intervalId = setInterval(async () => {
+      const statusRes = await checkSessionStatusApi(sessionId);
+      if (statusRes && statusRes.is_logged_in === false) {
+        toast.warning('You have been logged out because your account signed in on another device.');
+        logout();
+        router.replace('/login');
+      }
+    }, 15000);
+
+    return () => clearInterval(intervalId);
+  }, [isMounted, isAuthenticated, logout, router]);
 
   if (!isMounted || !isAuthenticated) {
     return null;
