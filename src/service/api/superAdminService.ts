@@ -563,15 +563,28 @@ export interface RenewalDueRecord {
   Renewal_Id: string;
   Customer_Name: string;
   Customer_Id?: any;
+  Product_Id?: any;
   Producttype?: string;
   PlanNetAmount?: number;
   RenewalAmount?: number | string;
   PlangrossAmount?: number;
   PlanTaxAmount?: number;
+  Total_Amount?: number | string;
+  Tax?: string;
+  TaxPercentage?: number;
+  Currency?: string;
+  Billing_Cycle?: string;
   Requestedusers?: number;
   RequestedPlan_Id?: any;
   old_Subscription_id?: any;
   new_Subscription_id?: any;
+  Invoice_id?: any;
+  proformaInvoice_id?: any;
+  InvoicegenFlag?: boolean;
+  proformainvoice_Flag?: boolean;
+  Invoiceemail_Sent_Flag?: boolean;
+  proformaemail_Sent_Flag?: boolean;
+  Payment_id?: any;
   Renewal_Status?: string;
   status?: string;
   Status?: string;
@@ -580,9 +593,41 @@ export interface RenewalDueRecord {
   Plan_Name?: string;
   Subscription_Id?: any;
   RenewalDate?: string;
+  Renewal_Due_Date?: string;
   TaxAmount?: any;
   Amount?: any;
   Created_Date?: string;
+  Updated_Date?: string;
+  Rejected_Reason?: string;
+  [key: string]: any;
+}
+
+export interface CRMRazorpayFeeMailResponse {
+  sent: number;
+  success: Array<{
+    account_id: number;
+    invoice_id?: number;
+    renewal_id?: number;
+    payment_link?: string | null;
+    payment_link_id?: string | null;
+  }>;
+  failed: Array<{
+    account?: string;
+    account_id?: number;
+    error: string;
+  }>;
+  error?: string;
+}
+
+export interface UserMailConfigurationRecord {
+  id?: number;
+  MailId?: string;
+  SMTPHost?: string;
+  SMTPPort?: string | number;
+  IMAPHost?: string;
+  IMAPPort?: string | number;
+  User_Id?: number | any;
+  Organization_Id?: number | any;
 }
 
 export interface CancelPlanRecord {
@@ -3819,6 +3864,7 @@ export const superAdminApi = baseApi.injectEndpoints({
         status?: string;
         search?: string;
         page?: number;
+        pageSize?: number;
       } | void
     >({
       query: (params) => {
@@ -3832,6 +3878,12 @@ export const superAdminApi = baseApi.injectEndpoints({
         if (params?.search && params.search.trim()) {
           queryParams.append("search", params.search.trim());
         }
+        if (params?.page) {
+          queryParams.append("page", String(params.page));
+        }
+        if (params?.pageSize) {
+          queryParams.append("page_size", String(params.pageSize));
+        }
         const qs = queryParams.toString();
         return `superadmin/renewallist/${qs ? `?${qs}` : ""}`;
       },
@@ -3840,6 +3892,25 @@ export const superAdminApi = baseApi.injectEndpoints({
         return Array.isArray(raw) ? raw : raw?.results ? raw.results : [];
       },
       providesTags: ["RenewalDues"],
+    }),
+    sendCRMRazorpayFeeMail: builder.mutation<CRMRazorpayFeeMailResponse, FormData>({
+      query: (body) => ({
+        url: "superadmin/CRMRazorpayFeeMail/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["RenewalDues", "Invoices", "Payments"],
+    }),
+    getUserMailConfiguration: builder.query<
+      UserMailConfigurationRecord | null,
+      { userId: string | number }
+    >({
+      query: ({ userId }) =>
+        `superadmin/UserMailConfigurationCRUD/?User_Id=${encodeURIComponent(String(userId))}`,
+      transformResponse: (res: any) => {
+        if (!res || Array.isArray(res)) return null;
+        return res?.MailId ? res : null;
+      },
     }),
     createRenewal: builder.mutation<any, Partial<RenewalDueRecord>>({
       query: (payload) => ({
@@ -6422,6 +6493,8 @@ export const {
   useUpdateAdditionalStorageMutation,
   useDeleteAdditionalStorageMutation,
   useGetRenewalDueListQuery,
+  useSendCRMRazorpayFeeMailMutation,
+  useGetUserMailConfigurationQuery,
   useCreateRenewalMutation,
   useUpdateRenewalMutation,
   useDeleteRenewalMutation,
