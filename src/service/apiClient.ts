@@ -190,9 +190,9 @@ export async function getPublicSecurityFlagsApi(): Promise<{
 }> {
   try {
     const tenant = getTenantName();
-    const host = normalizeApiUrl();
-    const res = await fetch(`${host}/${tenant}/useradmin/security-flags/`, {
-      headers: { Accept: 'application/json', db: tenant },
+    const res = await fetch(`/api/security-flags?tenant=${encodeURIComponent(tenant)}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
     });
     if (!res.ok) {
       return { enforce_https: true, remember_me: true, device_tracking: true, login_notifications: true };

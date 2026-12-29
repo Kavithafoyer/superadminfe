@@ -78,7 +78,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
-  const [allowRememberMe, setAllowRememberMe] = useState(true);
+  const [allowRememberMe, setAllowRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [concurrentOtp, setConcurrentOtp] = useState<{
     challengeId: string;
@@ -734,7 +734,7 @@ export default function LoginPage() {
                           </span>
                         </label>
                       ) : (
-                        <span className="text-[11px] text-slate-400">Remember Me disabled by admin</span>
+                        <span />
                       )}
 
                       <button
