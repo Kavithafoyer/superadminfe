@@ -203,6 +203,60 @@ function normalizePaginated<T>(raw: any): PaginatedResponse<T> {
   };
 }
 
+function formatTime12h(hhmm?: string): string {
+  if (!hhmm || typeof hhmm !== "string") return "";
+  const [hStr, mStr] = hhmm.trim().split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm;
+  const period = h >= 12 ? "PM" : "AM";
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${hour12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function formatBusinessHoursItem(item: any): string {
+  const explicit = String(
+    item?.Business_Hours_Label ||
+      item?.business_hours_label ||
+      item?.business_hours ||
+      item?.working_hours ||
+      item?.label ||
+      item?.display_name ||
+      item?.title ||
+      item?.Schedule_Name ||
+      item?.schedule_name ||
+      item?.Shift_Name ||
+      item?.shift_name ||
+      item?.name ||
+      item?.Name ||
+      item?.value ||
+      ""
+  ).trim();
+  if (explicit) return explicit;
+
+  const days = [
+    { short: "Mon", active: Boolean(item?.Monday_Chekbox ?? item?.Monday_Checkbox), start: item?.Monday_Starttime, end: item?.Monday_EndTime ?? item?.Monday_Endtime },
+    { short: "Tue", active: Boolean(item?.Tuesday_Chekbox ?? item?.Tuesday_Checkbox), start: item?.Tuesday_Starttime, end: item?.Tuesday_EndTime ?? item?.Tuesday_Endtime },
+    { short: "Wed", active: Boolean(item?.Wednessday_Chekbox ?? item?.Wednesday_Chekbox ?? item?.Wednesday_Checkbox), start: item?.Wednessday_Starttime ?? item?.Wednesday_Starttime, end: item?.Wednessday_Endtime ?? item?.Wednesday_EndTime ?? item?.Wednesday_Endtime },
+    { short: "Thu", active: Boolean(item?.Thursday_Chekbox ?? item?.Thursday_Checkbox), start: item?.Thursday_Starttime, end: item?.Thursday_EndTime ?? item?.Thursday_Endtime },
+    { short: "Fri", active: Boolean(item?.Friday_Chekbox ?? item?.Friday_Checkbox), start: item?.Friday_Starttime, end: item?.Friday_EndTime ?? item?.Friday_Endtime },
+    { short: "Sat", active: Boolean(item?.Saturday_Chekbox ?? item?.Saturday_Checkbox), start: item?.Saturday_Starttime, end: item?.Saturday_EndTime ?? item?.Saturday_Endtime },
+    { short: "Sun", active: Boolean(item?.Sunday_Chekbox ?? item?.Sunday_Checkbox), start: item?.Sunday_Starttime, end: item?.Sunday_EndTime ?? item?.Sunday_Endtime },
+  ];
+  const activeDays = days.filter((d) => d.active);
+  const code = String(item?.Businesshours_Id || item?.BusinessHours_Id || "").trim();
+  if (activeDays.length > 0) {
+    const first = activeDays[0];
+    const last = activeDays[activeDays.length - 1];
+    const dayRange = activeDays.length === 1 ? first.short : `${first.short}-${last.short}`;
+    const start = formatTime12h(first.start);
+    const end = formatTime12h(first.end);
+    const timeRange = start && end ? `, ${start}-${end}` : "";
+    return code ? `${dayRange}${timeRange} (${code})` : `${dayRange}${timeRange}`;
+  }
+  return code || (item?.id != null ? `Schedule #${item.id}` : "");
+}
+
 // --------------------------------------------------
 // RTK QUERY API (ALL 34 sa_notifications SLA ENDPOINTS)
 // --------------------------------------------------
@@ -769,6 +823,36 @@ export const slaEscalationsApi = baseApi
             .filter((r) => r.name.length > 0);
         },
       }),
+      // Business Hours dropdown (GET /useradmin/BusinessHoursDropdownList/)
+      getBusinessHoursDropdownList: builder.query<
+        Array<{ id: number | string; label: string; value: string }>,
+        void
+      >({
+        query: () => "useradmin/BusinessHoursDropdownList/",
+        transformResponse: (res: any) => {
+          let raw = extractList<any>(res);
+          if (!raw.length && res && typeof res === "object") {
+            const container = res?.data && typeof res.data === "object" && !Array.isArray(res.data) ? res.data : res;
+            const firstArray = Object.values(container).find((v) => Array.isArray(v));
+            if (Array.isArray(firstArray)) raw = firstArray;
+          }
+          const seen = new Set<string>();
+          const items: Array<{ id: number | string; label: string; value: string }> = [];
+          raw.forEach((item, index) => {
+            if (item && typeof item === "object" && item.Is_Deleted) return;
+            const label =
+              typeof item === "string" ? item.trim() : formatBusinessHoursItem(item);
+            if (!label || seen.has(label)) return;
+            seen.add(label);
+            items.push({
+              id: typeof item === "object" && item?.id != null ? item.id : index + 1,
+              label,
+              value: label,
+            });
+          });
+          return items;
+        },
+      }),
     }),
     overrideExisting: false,
   });
@@ -831,4 +915,5 @@ export const {
   useLazyExportSLARulesQuery,
   useEvaluateSLARuleMutation,
   useGetSLARolesWithoutPaginationQuery,
+  useGetBusinessHoursDropdownListQuery,
 } = slaEscalationsApi;

@@ -37,7 +37,7 @@ export interface InviteInternalUserPayload {
   MailPassword?: string;
   Designation?: string;
   role?: string;
-  permissions?: number[];
+  permissions?: Array<number | string>;
 }
 export interface CreateOrUpdateInternalUserPayload {
   id?: number;

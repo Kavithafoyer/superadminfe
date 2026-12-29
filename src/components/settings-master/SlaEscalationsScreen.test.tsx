@@ -6,8 +6,11 @@ import {
   useCreateSLAPolicyMutation,
   useDeleteSLAPolicyMutation,
   useEvaluateSLAEscalationMutation,
+  useGetBusinessHoursDropdownListQuery,
   useGetSLAEscalationLevelsWithoutPaginationQuery,
   useGetSLAPoliciesWithoutPaginationQuery,
+  useGetSLAPriorityMatrixQuery,
+  useGetSLARolesWithoutPaginationQuery,
   useLazyExportSLAEscalationLevelsQuery,
   useLazyExportSLAPoliciesQuery,
   useUpdateSLAPolicyMutation,
@@ -16,6 +19,9 @@ import {
 vi.mock('@/service/api/slaEscalationsApi', () => ({
   useGetSLAPoliciesWithoutPaginationQuery: vi.fn(),
   useGetSLAEscalationLevelsWithoutPaginationQuery: vi.fn(),
+  useGetSLAPriorityMatrixQuery: vi.fn(),
+  useGetSLARolesWithoutPaginationQuery: vi.fn(),
+  useGetBusinessHoursDropdownListQuery: vi.fn(),
   useCreateSLAPolicyMutation: vi.fn(),
   useUpdateSLAPolicyMutation: vi.fn(),
   useDeleteSLAPolicyMutation: vi.fn(),
@@ -86,6 +92,49 @@ beforeEach(() => {
     isLoading: false,
   } as any);
 
+  vi.mocked(useGetSLAPriorityMatrixQuery).mockReturnValue({
+    data: [
+      {
+        priority: 'High',
+        SLAPolicy_Id: 101,
+        SLAPolicy_Code: 'SLA_EXIST',
+        Policy_Name: 'Existing API SLA',
+        Response_Time: 30,
+        Response_Unit: 'Minutes',
+        Resolution_Time: 24,
+        Resolution_Unit: 'Hours',
+        escalation_levels: [
+          {
+            id: 201,
+            SLAPolicy_Id: 101,
+            Level_No: 1,
+            Level_Code: 'L1',
+            Escalate_To_Role: 'Team Lead',
+            After_Breach_Value: 15,
+            After_Breach_Unit: 'Minutes',
+            Notify_Channels: ['Email', 'In-App'],
+          },
+        ],
+      },
+    ],
+    isLoading: false,
+  } as any);
+
+  vi.mocked(useGetSLARolesWithoutPaginationQuery).mockReturnValue({
+    data: [
+      { id: 1, name: 'Team Lead' },
+      { id: 2, name: 'Support Manager' },
+    ],
+    isLoading: false,
+  } as any);
+
+  vi.mocked(useGetBusinessHoursDropdownListQuery).mockReturnValue({
+    data: [
+      { id: 1, label: 'Mon-Fri, 9:00 AM-6:00 PM', value: 'Mon-Fri, 9:00 AM-6:00 PM' },
+      { id: 2, label: '24 x 7', value: '24 x 7' },
+    ],
+    isLoading: false,
+  } as any);
   vi.mocked(useCreateSLAPolicyMutation).mockReturnValue([createPolicySpy, { isLoading: false }] as any);
   vi.mocked(useUpdateSLAPolicyMutation).mockReturnValue([updatePolicySpy, { isLoading: false }] as any);
   vi.mocked(useDeleteSLAPolicyMutation).mockReturnValue([deletePolicySpy, { isLoading: false }] as any);
@@ -158,4 +207,81 @@ it('does not insert an Untitled policy row when clicking Add Rule and integrates
 
   fireEvent.click(screen.getByRole('button', { name: 'Delete Existing API SLA' }));
   await waitFor(() => expect(deletePolicySpy).toHaveBeenCalledWith(101));
+});
+
+it('renders priority matrix, role dropdown, escalation delay units, full SLA flow, and saves matrix & alert updates on API rows', async () => {
+  evaluateSpy.mockReturnValueOnce({
+    unwrap: () =>
+      Promise.resolve({
+        started_at: '2026-12-29T07:00:00Z',
+        response_due: '2026-12-29T07:30:00Z',
+        warning_at: '2026-12-30T06:45:00Z',
+        resolution_due: '2026-12-30T07:00:00Z',
+        is_breached: false,
+        escalations: [
+          {
+            level_no: 1,
+            level_code: 'L1',
+            escalate_to_role: 'Team Lead',
+            trigger_at: '2026-12-30T07:15:00Z',
+            breached: false,
+          },
+        ],
+      }),
+  });
+
+  render(<SlaEscalationsScreen />);
+
+  // Priority-wise SLA & Escalation Matrix table exists and selects row on Configure/Selected
+  expect(screen.getByRole('table', { name: 'Priority-wise SLA & Escalation Matrix' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Selected' })).toBeTruthy();
+
+  // Full SLA flow steps are displayed
+  expect(screen.getByText('Response SLA')).toBeTruthy();
+  expect(screen.getByText('Warning')).toBeTruthy();
+  expect(screen.getByText('Resolution Breach')).toBeTruthy();
+
+  // Add a second level on the API row -> should use role dropdown and Minutes/Hours/Days units only
+  fireEvent.click(screen.getByRole('button', { name: 'Add Level' }));
+  const roleSelect = screen.getByLabelText('Level 2 recipient') as HTMLSelectElement;
+  expect(roleSelect.tagName).toBe('SELECT');
+  fireEvent.change(roleSelect, { target: { value: 'Support Manager' } });
+
+  const unitSelect = screen.getByLabelText('Level 2 delay unit') as HTMLSelectElement;
+  const unitLabels = Array.from(unitSelect.options).map(o => o.text);
+  expect(unitLabels).toEqual(['Minutes', 'Hours', 'Days']);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Save Matrix (API)' }));
+  await waitFor(() =>
+    expect(bulkSaveSpy).toHaveBeenCalledWith({
+      SLAPolicy_Id: 101,
+      levels: [
+        {
+          Level_No: 1,
+          Level_Code: 'L1',
+          Escalate_To_Role: 'Team Lead',
+          After_Breach_Value: 15,
+          After_Breach_Unit: 'Minutes',
+          Notify_Channels: ['Email', 'In-App'],
+        },
+        {
+          Level_No: 2,
+          Level_Code: 'L2',
+          Escalate_To_Role: 'Support Manager',
+          After_Breach_Value: 1,
+          After_Breach_Unit: 'Hours',
+          Notify_Channels: ['Email', 'In-App'],
+        },
+      ],
+    }),
+  );
+
+  // Formatted deadline preview renders Escalation Triggers
+  fireEvent.click(screen.getByRole('button', { name: 'Evaluate Deadlines' }));
+  await waitFor(() => expect(screen.getByText('On Track')).toBeTruthy());
+  expect(screen.getByText('Escalation Triggers')).toBeTruthy();
+
+  // Save Alert Settings directly from SLA Monitoring & Alerts card
+  fireEvent.click(screen.getByRole('button', { name: 'Save Alert Settings (API)' }));
+  await waitFor(() => expect(updatePolicySpy).toHaveBeenCalledWith(expect.objectContaining({ id: 101 })));
 });

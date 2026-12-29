@@ -4,6 +4,7 @@ import { Menu, Bell, ClipboardCheck, RefreshCw, Sun, Moon, Monitor, Sparkles, La
 import { useStore } from '@/store/useStore';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/useAuthStore';
+import { logoutSuperAdminApi } from '@/service/apiClient';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -631,6 +632,7 @@ export function Header() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={() => {
+                    void logoutSuperAdminApi();
                     logout();
                     toast.info('Logged out');
                     router.push('/login');

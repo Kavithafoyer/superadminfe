@@ -40,7 +40,9 @@ import {
   useGetTicketSupportUsersQuery,
 } from '@/service/api/ticketManagementApi';
 import {
+  AccessGroupAccessType,
   AccessGroupDetailRecord,
+  AccessGroupEffectivePreviewResponse,
   PermissionOptionRecord,
   useCreateAccessGroupMutation,
   useDeleteAccessGroupMutation,
@@ -49,10 +51,11 @@ import {
   useGetAccessGroupListWithPaginationQuery,
   useGetAccessPermissionsListQuery,
   useGetAccessProductModulesQuery,
-  useGetAccessRolesListQuery,
+  usePreviewAccessGroupEffectivePermissionsMutation,
   useSearchAccessGroupsQuery,
   useUpdateAccessGroupMutation,
 } from '@/service/api/accessGroupsApi';
+import { useGetSuperAdminRolesQuery } from '@/service/api/superAdminMenuRoleApi';
 import { formatTicketDateCell, useTicketIdentity } from '../ticket-management/ticketUiHelpers';
 
 const PAGE_SIZE = 10;
@@ -72,6 +75,7 @@ interface GroupFormState {
   Organization_Id: string;
   Group_Name: string;
   Description: string;
+  Access_Type: AccessGroupAccessType;
   Users: number[];
   Roles: number[];
   Products: number[];
@@ -84,6 +88,7 @@ function createEmptyForm(orgId: number | null): GroupFormState {
     Organization_Id: orgId ? String(orgId) : '',
     Group_Name: '',
     Description: '',
+    Access_Type: 'Existing',
     Users: [],
     Roles: [],
     Products: [],
@@ -319,7 +324,7 @@ function buildPermissionMatrix(allPermissions: PermissionOptionRecord[]): Module
 }
 
 export function AccessGroupsScreen() {
-  const { currentOrgId } = useTicketIdentity();
+  const { currentOrgId, currentOrgName } = useTicketIdentity();
 
   const [currentPage, setCurrentPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
@@ -340,6 +345,12 @@ export function AccessGroupsScreen() {
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState<AccessGroupDetailRecord | null>(null);
 
+  // Effective Access Preview state
+  const [previewUserId, setPreviewUserId] = useState<string>('');
+  const [previewData, setPreviewData] = useState<AccessGroupEffectivePreviewResponse | null>(null);
+  const [previewEffectivePermissions, { isLoading: isPreviewLoading }] =
+    usePreviewAccessGroupEffectivePermissionsMutation();
+
   // 400ms search debounce & page reset
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -353,11 +364,24 @@ export function AccessGroupsScreen() {
   // Organizations & Lookups
   const { data: organizations = [] } = useGetTicketOrganizationsQuery();
   const effectiveOrgId = currentOrgId ?? organizations[0]?.id ?? null;
+  const resolvedOrgName = useMemo(() => {
+    const targetId = Number(formState.Organization_Id) || effectiveOrgId;
+    const matched = organizations.find((o) => o.id === targetId);
+    if (matched?.name) return matched.name;
+    if (currentOrgName) return currentOrgName;
+    return targetId ? `Organization #${targetId}` : 'Loading organization...';
+  }, [organizations, formState.Organization_Id, effectiveOrgId, currentOrgName]);
+
+  useEffect(() => {
+    if (effectiveOrgId && !formState.Organization_Id && !editingGroup) {
+      setFormState((s) => ({ ...s, Organization_Id: String(effectiveOrgId) }));
+    }
+  }, [effectiveOrgId, formState.Organization_Id, editingGroup]);
 
   const { data: usersList = [], isLoading: loadingUsers } = useGetTicketSupportUsersQuery();
   const { data: productsList = [], isLoading: loadingProducts } =
     useGetTicketModulesDropdownQuery();
-  const { data: rolesList = [], isLoading: loadingRoles } = useGetAccessRolesListQuery();
+  const { data: superAdminRolesList = [], isLoading: loadingRoles } = useGetSuperAdminRolesQuery();
   const { data: permissionsList = [], isLoading: loadingPerms } =
     useGetAccessPermissionsListQuery();
   const {
@@ -502,9 +526,10 @@ export function AccessGroupsScreen() {
 
   const filteredRoles = useMemo(() => {
     const q = roleSearch.trim().toLowerCase();
-    if (!q) return rolesList;
-    return rolesList.filter((r) => r.name.toLowerCase().includes(q));
-  }, [rolesList, roleSearch]);
+    const activeOnly = superAdminRolesList.filter((r) => r.is_active);
+    if (!q) return activeOnly;
+    return activeOnly.filter((r) => r.name.toLowerCase().includes(q) || r.code.toLowerCase().includes(q));
+  }, [superAdminRolesList, roleSearch]);
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -519,6 +544,8 @@ export function AccessGroupsScreen() {
     setRoleSearch('');
     setProductSearch('');
     setModalPermSearch('');
+    setPreviewUserId('');
+    setPreviewData(null);
     setModalOpen(true);
   };
 
@@ -529,8 +556,13 @@ export function AccessGroupsScreen() {
       Organization_Id: orgIdVal ? String(orgIdVal) : '',
       Group_Name: group.Group_Name || '',
       Description: group.Description || '',
+      Access_Type: group.Access_Type || 'Existing',
       Users: Array.isArray(group.Users) ? group.Users : [],
-      Roles: Array.isArray(group.Roles) ? group.Roles : [],
+      Roles: Array.isArray(group.SuperAdmin_Roles) && group.SuperAdmin_Roles.length > 0
+        ? group.SuperAdmin_Roles
+        : Array.isArray(group.Roles)
+          ? group.Roles
+          : [],
       Products: Array.isArray(group.Products) ? group.Products : [],
       Permissions: Array.isArray(group.Permissions) ? group.Permissions : [],
       is_active: Boolean(group.is_active),
@@ -539,6 +571,8 @@ export function AccessGroupsScreen() {
     setRoleSearch('');
     setProductSearch('');
     setModalPermSearch('');
+    setPreviewUserId('');
+    setPreviewData(null);
     setModalOpen(true);
   };
 
@@ -566,6 +600,13 @@ export function AccessGroupsScreen() {
       toast.error('Group Name is required');
       return;
     }
+    if (formState.Access_Type === 'Role_Based' && formState.Roles.length === 0) {
+      toast.error('Please select at least one Role for Role-Based Access.');
+      return;
+    }
+
+    const sanitizedSuperAdminRoles = formState.Access_Type === 'Role_Based' ? formState.Roles : [];
+    const sanitizedPermissions = formState.Access_Type === 'Custom' ? formState.Permissions : [];
 
     try {
       if (editingGroup) {
@@ -574,10 +615,12 @@ export function AccessGroupsScreen() {
           Organization_Id: orgIdNum,
           Group_Name: formState.Group_Name.trim(),
           Description: formState.Description.trim() || null,
+          Access_Type: formState.Access_Type,
           Users: formState.Users,
-          Roles: formState.Roles,
+          Roles: [],
+          SuperAdmin_Roles: sanitizedSuperAdminRoles,
           Products: formState.Products,
-          Permissions: formState.Permissions,
+          Permissions: sanitizedPermissions,
           is_active: formState.is_active,
         }).unwrap();
         toast.success(`Access group "${formState.Group_Name.trim()}" updated`);
@@ -586,10 +629,12 @@ export function AccessGroupsScreen() {
           Organization_Id: orgIdNum,
           Group_Name: formState.Group_Name.trim(),
           Description: formState.Description.trim() || null,
+          Access_Type: formState.Access_Type,
           Users: formState.Users,
-          Roles: formState.Roles,
+          Roles: [],
+          SuperAdmin_Roles: sanitizedSuperAdminRoles,
           Products: formState.Products,
-          Permissions: formState.Permissions,
+          Permissions: sanitizedPermissions,
           is_active: formState.is_active,
         }).unwrap();
         toast.success(`Access group "${formState.Group_Name.trim()}" created`);
@@ -904,22 +949,12 @@ export function AccessGroupsScreen() {
                     <label className="font-semibold text-slate-700 block mb-1">
                       Organization *
                     </label>
-                    <select
-                      value={formState.Organization_Id}
-                      onChange={(e) =>
-                        setFormState((s) => ({ ...s, Organization_Id: e.target.value }))
-                      }
-                      disabled={Boolean(editingGroup)}
-                      className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs disabled:bg-slate-50"
-                      required
-                    >
-                      <option value="">Select Organization</option>
-                      {organizations.map((org) => (
-                        <option key={org.id} value={String(org.id)}>
-                          {org.name}
-                        </option>
-                      ))}
-                    </select>
+                    <Input
+                      value={resolvedOrgName}
+                      readOnly
+                      disabled
+                      className="w-full h-9 rounded-lg border border-slate-200 bg-slate-100 px-2.5 text-xs text-slate-700 cursor-not-allowed"
+                    />
                   </div>
                   <div>
                     <label className="font-semibold text-slate-700 block mb-1">
@@ -953,10 +988,10 @@ export function AccessGroupsScreen() {
                 </div>
               </div>
 
-              {/* 2. Users, Roles & Products Dropdowns */}
+              {/* 2. Users & Products */}
               <div className="space-y-3 pt-1">
                 <div className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
-                  2. Users, Roles &amp; Products
+                  2. Users &amp; Products
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <MultiSelectDropdown
@@ -974,37 +1009,169 @@ export function AccessGroupsScreen() {
                   />
 
                   <MultiSelectDropdown
-                    label="Roles"
-                    placeholder="Select Roles"
-                    loading={loadingRoles}
-                    selectedIds={formState.Roles}
-                    onToggle={(id) => toggleIdInList('Roles', id)}
-                    onClear={() => setFormState((s) => ({ ...s, Roles: [] }))}
-                    options={filteredRoles.map((r) => ({
-                      id: r.id,
-                      label: r.name,
+                    label="Products"
+                    placeholder="Select Products"
+                    loading={loadingProducts}
+                    selectedIds={formState.Products}
+                    onToggle={(id) => toggleIdInList('Products', id)}
+                    onClear={() => setFormState((s) => ({ ...s, Products: [] }))}
+                    options={filteredProducts.map((p) => ({
+                      id: Number(p.id),
+                      label: p.name,
                     }))}
                   />
                 </div>
-
-                <MultiSelectDropdown
-                  label="Products"
-                  placeholder="Select Products"
-                  loading={loadingProducts}
-                  selectedIds={formState.Products}
-                  onToggle={(id) => toggleIdInList('Products', id)}
-                  onClear={() => setFormState((s) => ({ ...s, Products: [] }))}
-                  options={filteredProducts.map((p) => ({
-                    id: Number(p.id),
-                    label: p.name,
-                  }))}
-                />
               </div>
 
-              {/* 3. Product Modules, Features & Permissions */}
+              {/* 3. Access Configuration */}
               <div className="space-y-3 pt-1">
                 <div className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
-                  3. Product Modules, Features &amp; Permissions
+                  3. Access Configuration
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                  <div>
+                    <label className="font-semibold text-slate-700 block mb-1">
+                      Access Type *
+                    </label>
+                    <select
+                      value={formState.Access_Type}
+                      onChange={(e) => {
+                        const nextType = e.target.value as AccessGroupAccessType;
+                        setFormState((s) => ({
+                          ...s,
+                          Access_Type: nextType,
+                          Roles: nextType === 'Role_Based' ? s.Roles : [],
+                          Permissions: nextType === 'Custom' ? s.Permissions : [],
+                        }));
+                        setPreviewData(null);
+                      }}
+                      className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                    >
+                      <option value="Existing">Existing User Permissions</option>
+                      <option value="Role_Based">Role-Based Access</option>
+                      <option value="Custom">Custom Access</option>
+                    </select>
+                  </div>
+
+                  {formState.Access_Type === 'Role_Based' && (
+                    <MultiSelectDropdown
+                      label="Roles *"
+                      placeholder="Select Roles"
+                      loading={loadingRoles}
+                      selectedIds={formState.Roles}
+                      onToggle={(id) => toggleIdInList('Roles', id)}
+                      onClear={() => setFormState((s) => ({ ...s, Roles: [] }))}
+                      options={filteredRoles.map((r) => ({
+                        id: r.id,
+                        label: r.name,
+                      }))}
+                    />
+                  )}
+                </div>
+
+                {formState.Access_Type === 'Existing' && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 text-xs text-blue-900">
+                    Members retain their existing individual permissions. This group does not grant additional access.
+                  </div>
+                )}
+
+                {formState.Access_Type === 'Role_Based' && (
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/60 px-3.5 py-2.5 text-xs text-purple-900">
+                    Selected role permissions will be granted through this group. Existing individual roles will remain unchanged.
+                  </div>
+                )}
+
+                {formState.Users.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-slate-700">
+                        Effective Access Preview (Non-Destructive)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={previewUserId}
+                          onChange={(e) => {
+                            setPreviewUserId(e.target.value);
+                            setPreviewData(null);
+                          }}
+                          className="h-7 px-2 text-[11px] rounded-lg border border-slate-200 bg-white"
+                        >
+                          <option value="">Select member to preview...</option>
+                          {formState.Users.map((uid) => {
+                            const u = usersList.find((x) => x.id === uid);
+                            return (
+                              <option key={uid} value={uid}>
+                                {u ? u.name : `User #${uid}`}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!previewUserId || isPreviewLoading}
+                          onClick={async () => {
+                            if (!previewUserId) return;
+                            try {
+                              const res = await previewEffectivePermissions({
+                                User_Id: Number(previewUserId),
+                                Organization_Id: Number(formState.Organization_Id) || effectiveOrgId || undefined,
+                                Group_Id: editingGroup?.id,
+                                Access_Type: formState.Access_Type,
+                                Roles: formState.Access_Type === 'Role_Based' ? formState.Roles : [],
+                                Permissions: formState.Access_Type === 'Custom' ? formState.Permissions : [],
+                              }).unwrap();
+                              setPreviewData(res);
+                            } catch {
+                              toast.error('Failed to preview effective access.');
+                            }
+                          }}
+                          className="h-7 text-[11px] rounded-lg"
+                        >
+                          {isPreviewLoading ? 'Calculating...' : 'Preview'}
+                        </Button>
+                      </div>
+                    </div>
+                    {previewData && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-1">
+                        <div className="bg-white rounded-lg p-2 border border-slate-200">
+                          <div className="text-slate-500">Individual Roles</div>
+                          <div className="font-semibold text-slate-900 truncate">
+                            {previewData.Individual_Roles.join(', ') || 'None'}
+                          </div>
+                        </div>
+                        <div className="bg-white rounded-lg p-2 border border-slate-200">
+                          <div className="text-slate-500">Individual Perms</div>
+                          <div className="font-semibold text-slate-900">
+                            {previewData.Individual_Permission_Ids.length}
+                          </div>
+                        </div>
+                        <div className="bg-white rounded-lg p-2 border border-slate-200">
+                          <div className="text-slate-500">This Group Grant</div>
+                          <div className="font-semibold text-purple-700">
+                            +{previewData.Proposed_Group_Permission_Ids.length}
+                          </div>
+                        </div>
+                        <div className="bg-white rounded-lg p-2 border border-slate-200">
+                          <div className="text-slate-500">Final Effective</div>
+                          <div className="font-semibold text-emerald-700">
+                            {previewData.Effective_Permission_Ids.length}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Product Modules, Features & Permissions (Only for Role_Based or Custom) */}
+              {formState.Access_Type !== 'Existing' && (
+              <div className="space-y-3 pt-1">
+                <div className="text-[11px] font-bold tracking-wide text-slate-500 uppercase">
+                  4. Product Modules, Features &amp; Permissions{' '}
+                  {formState.Access_Type === 'Role_Based' ? '(Read-Only Role Inheritance)' : '(Custom Selection)'}
                 </div>
 
                 {formState.Products.length === 0 ? (
@@ -1115,13 +1282,19 @@ export function AccessGroupsScreen() {
                                             {permId ? (
                                               <input
                                                 type="checkbox"
-                                                checked={formState.Permissions.includes(
-                                                  permId
-                                                )}
+                                                disabled={formState.Access_Type === 'Role_Based'}
+                                                checked={
+                                                  formState.Access_Type === 'Role_Based'
+                                                    ? formState.Roles.some((rid) => {
+                                                        const r = superAdminRolesList.find((x) => x.id === rid);
+                                                        return (r?.permission_codes || []).length > 0 && formState.Permissions.includes(permId);
+                                                      })
+                                                    : formState.Permissions.includes(permId)
+                                                }
                                                 onChange={() =>
                                                   toggleIdInList('Permissions', permId)
                                                 }
-                                                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#6222cc] cursor-pointer"
+                                                className="h-3.5 w-3.5 rounded border-slate-300 accent-[#6222cc] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                                               />
                                             ) : (
                                               <span className="text-slate-300">—</span>
@@ -1183,6 +1356,8 @@ export function AccessGroupsScreen() {
                     );
                   })()
                 )}
+              </div>
+              )}
 
                 <div className="inline-flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-1.5">
                   <span className="font-semibold text-slate-800 text-xs">Active Status</span>
@@ -1206,7 +1381,6 @@ export function AccessGroupsScreen() {
                     />
                   </button>
                 </div>
-              </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                 <Button

@@ -28,17 +28,19 @@ interface DecodedInviteUser {
 
 function getBackendTenantBaseUrl(): string {
   const rawBase =
-    process.env.NEXT_PUBLIC_API_BASE_URL || 'https://127.0.0.1:8000';
+    process.env.NEXT_PUBLIC_API_URL ||
+    process.env.NEXT_PUBLIC_API_BASE_URL ||
+    'https://127.0.0.1:8000';
   const cleanBase = rawBase.replace(/\/+$/, '');
   const hostname =
     typeof window !== 'undefined' ? window.location.hostname : '';
   const subdomain =
     hostname &&
-    hostname !== 'localhost' &&
-    hostname !== '127.0.0.1' &&
-    hostname.includes('.')
+      hostname !== 'localhost' &&
+      hostname !== '127.0.0.1' &&
+      hostname.includes('.')
       ? hostname.split('.')[0]
-      : 'pegatto_superadmin';
+      : process.env.NEXT_PUBLIC_TENANT_NAME || 'pegatto_superadmin';
   return `${cleanBase}/${subdomain}`;
 }
 
@@ -50,6 +52,7 @@ function RegistrationContent() {
 
   const [verifying, setVerifying] = useState(true);
   const [tokenError, setTokenError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [inviteData, setInviteData] = useState<DecodedInviteUser | null>(null);
 
   // Profile photo
@@ -143,21 +146,30 @@ function RegistrationContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inviteData) return;
+    setSubmitError(null);
 
     if (!username.trim() || !email.trim()) {
-      toast.error('Username and Email are required');
+      const msg = 'Username and Email are required';
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
     if (!psw || psw !== pswrepeat) {
-      toast.error('Password and Confirm Password must match');
+      const msg = 'Password and Confirm Password must match';
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
     if (!firstname.trim() || !lastname.trim()) {
-      toast.error('First Name and Last Name are required');
+      const msg = 'First Name and Last Name are required';
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
     if (!designation.trim() || !phone.trim()) {
-      toast.error('Designation and Phone Number are required');
+      const msg = 'Designation and Phone Number are required';
+      setSubmitError(msg);
+      toast.error(msg);
       return;
     }
 
@@ -195,12 +207,17 @@ function RegistrationContent() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data?.error || data?.message || 'Registration failed');
+        const rawMsg = Array.isArray(data?.error)
+          ? data.error.join(' ')
+          : String(data?.error || data?.message || 'Registration failed').replace(/^\[['"]|['"]\]$/g, '');
+        throw new Error(rawMsg);
       }
       setCompleted(true);
       toast.success('Account registered successfully! You can now log in.');
     } catch (err: any) {
-      toast.error(err?.message || 'Registration failed');
+      const msg = err?.message || 'Registration failed';
+      setSubmitError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -267,6 +284,12 @@ function RegistrationContent() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6 text-xs">
+              {submitError && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                  <AlertCircle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="font-medium leading-relaxed">{submitError}</div>
+                </div>
+              )}
               {/* Profile Photo Upload */}
               <div className="flex flex-col items-center gap-2">
                 <input
