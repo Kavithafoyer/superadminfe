@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useStore } from '@/store/useStore';
 import { toast } from 'sonner';
-import { loginSuperAdminApi, getUserDetailsApi } from '@/service/apiClient';
+import { loginSuperAdminApi, getUserDetailsApi, getPublicSecurityFlagsApi } from '@/service/apiClient';
 import {
   User,
   Lock,
@@ -78,6 +78,7 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  const [allowRememberMe, setAllowRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [concurrentOtp, setConcurrentOtp] = useState<{
     challengeId: string;
@@ -90,8 +91,18 @@ export default function LoginPage() {
   const login = useAuthStore((state) => state.login);
   const { updateUserProfile } = useStore();
 
-  // Load remembered credentials on mount
+  // Load remembered credentials & security flags on mount
   useEffect(() => {
+    let mounted = true;
+    getPublicSecurityFlagsApi().then((flags) => {
+      if (!mounted) return;
+      setAllowRememberMe(flags.remember_me);
+      if (!flags.remember_me && typeof window !== 'undefined') {
+        setRememberMe(false);
+        localStorage.removeItem('remembered_username');
+        localStorage.removeItem('remembered_password');
+      }
+    });
     if (typeof window !== 'undefined') {
       const savedUsername = localStorage.getItem('remembered_username') || localStorage.getItem('LUserName');
       const savedPassword = localStorage.getItem('remembered_password') || localStorage.getItem('LPassword');
@@ -103,6 +114,9 @@ export default function LoginPage() {
         setRememberMe(true);
       }
     }
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -706,18 +720,22 @@ export default function LoginPage() {
 
                     {/* Remember Me & Forgot Password Row */}
                     <div className="flex items-center justify-between pt-1 pb-1">
-                      <label htmlFor="remember-me" className="flex items-center gap-2 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          id="remember-me"
-                          checked={rememberMe}
-                          onChange={(e) => setRememberMe(e.target.checked)}
-                          className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
-                          Remember Me
-                        </span>
-                      </label>
+                      {allowRememberMe ? (
+                        <label htmlFor="remember-me" className="flex items-center gap-2 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            id="remember-me"
+                            checked={rememberMe}
+                            onChange={(e) => setRememberMe(e.target.checked)}
+                            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          />
+                          <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+                            Remember Me
+                          </span>
+                        </label>
+                      ) : (
+                        <span className="text-[11px] text-slate-400">Remember Me disabled by admin</span>
+                      )}
 
                       <button
                         type="button"
