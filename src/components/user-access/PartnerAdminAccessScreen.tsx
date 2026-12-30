@@ -47,6 +47,7 @@ import {
   useGetAccessPermissionsListQuery,
 } from '@/service/api/accessGroupsApi';
 import { useGetRolesListQuery } from '@/service/api/rolesPermissionsApi';
+import { useGetSuperAdminRolesQuery } from '@/service/api/superAdminMenuRoleApi';
 import { useGetProductMasterListWithoutPaginationQuery } from '@/service/api/productAdminAccessApi';
 import {
   PartnerAdminAccessRecord,
@@ -237,6 +238,11 @@ export function PartnerAdminAccessScreen() {
 
   useEffect(() => {
     setUserPage(1);
+    setUserSearchInput('');
+    setDebouncedUserSearch('');
+    setStatusFilter('');
+    setRoleFilter('');
+    setProductFilter('');
     setSelectedUserAssignmentId(null);
     setMappingProductId(null);
   }, [selectedPartnerId]);
@@ -284,12 +290,36 @@ export function PartnerAdminAccessScreen() {
   // Master Reference Data
   const { data: allProducts = [] } = useGetProductMasterListWithoutPaginationQuery();
   const { data: allUsers = [] } = useGetTicketSupportUsersQuery();
+  const { data: superAdminRoles = [] } = useGetSuperAdminRolesQuery();
   const { data: allRoles = [] } = useGetRolesListQuery();
   const { data: allPermissions = [] } = useGetAccessPermissionsListQuery();
 
-  const activeRoles = useMemo(() => allRoles.filter((r) => !r.Is_Deleted), [allRoles]);
+  const activeRoles = useMemo(() => {
+    const source = superAdminRoles.length > 0
+      ? superAdminRoles.map((r: any) => ({
+          id: r.id,
+          Role_Name: r.name || r.Role_Name || `Role #${r.id}`,
+          Is_Deleted: r.Is_Deleted,
+          Scope: r.Scope || r.scope || '',
+        }))
+      : allRoles;
+    return source.filter((r: any) => {
+      if (r.Is_Deleted) return false;
+      const rn = String(r.Role_Name || '').toLowerCase();
+      if (rn === 'superadmin' || rn === 'super admin' || rn === 'platform super admin') {
+        return false;
+      }
+      return true;
+    });
+  }, [superAdminRoles, allRoles]);
+
   const activeExistingUsers = useMemo(
-    () => allUsers.filter((u) => u.is_active !== false),
+    () =>
+      allUsers.filter((u: any) => {
+        if (u.is_active === false) return false;
+        const ut = String(u.UserType || '').toLowerCase();
+        return ut === 'partner' || ut === 'partner_user';
+      }),
     [allUsers],
   );
 
@@ -526,13 +556,15 @@ export function PartnerAdminAccessScreen() {
   const openEditUserModal = (rec: PartnerAdminAccessRecord) => {
     setEditingUserRecord(rec);
     setUserCreationMode('existing');
+    const matchedRole = activeRoles.find((r) => Number(r.id) === Number(rec.Role_Id))
+      || activeRoles.find((r) => r.Role_Name === rec.Role_Details?.Role_Name);
     setUForm({
       User_Id: rec.User_Id,
       User_Name: rec.User_Details?.Name || '',
       Email: rec.User_Details?.Email || '',
       Mobile_Number: rec.User_Details?.Phone || '',
       Designation: rec.User_Details?.Designation || 'Partner Admin',
-      Role_Id: rec.Role_Id,
+      Role_Id: matchedRole ? matchedRole.id : rec.Role_Id,
       Product_Access_Scope:
         rec.Product_Access_Scope === 'Selected Products'
           ? 'Selected Products'
@@ -591,9 +623,12 @@ export function PartnerAdminAccessScreen() {
         ? Array.from(new Set(partnerTenantIds))
         : uForm.Assigned_Tenants;
 
+    const selectedRoleObj = activeRoles.find((r) => Number(r.id) === Number(uForm.Role_Id));
     const payload: any = {
       Partner_Id: selectedPartner.Partner_Id,
-      Role_Id: Number(uForm.Role_Id),
+      ...(superAdminRoles.length > 0
+        ? { SuperAdmin_Role_Id: Number(uForm.Role_Id), Role_Name: selectedRoleObj?.Role_Name }
+        : { Role_Id: Number(uForm.Role_Id) }),
       Product_Access_Scope: uForm.Product_Access_Scope,
       Products: effectiveProducts,
       Customer_Access_Scope: uForm.Customer_Access_Scope,
@@ -982,7 +1017,9 @@ export function PartnerAdminAccessScreen() {
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={!selectedPartner.is_active}
                     onClick={openAssignProductsModal}
+                    title={!selectedPartner.is_active ? 'Activate partner before assigning products' : undefined}
                     className="h-9 px-3 rounded-xl text-xs gap-1.5"
                   >
                     <Settings className="w-3.5 h-3.5" />
@@ -991,10 +1028,23 @@ export function PartnerAdminAccessScreen() {
                 </div>
               </div>
 
+              {!selectedPartner.is_active && (
+                <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-800">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold">
+                      {String(selectedPartner.Status).toLowerCase() === 'under review'
+                        ? 'This partner is under review. Approval and activation are required before partner access can be enabled.'
+                        : `Partner status is "${selectedPartner.Status}". Active partner status is required before partner access can be enabled.`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               {/* 5 Tabs */}
               <div className="flex flex-wrap items-center gap-1.5 mt-4 mb-4 border-b border-slate-100 pb-3">
                 {[
-                  { id: 'users', label: `Partner Admin Users (${totalUsersCount})` },
+                  { id: 'users', label: `Partner Users (${totalUsersCount})` },
                   { id: 'products', label: 'Product Access' },
                   { id: 'permissions', label: 'Permissions' },
                   { id: 'portal', label: 'Portal Privileges' },
@@ -1060,7 +1110,9 @@ export function PartnerAdminAccessScreen() {
                     </div>
                     <Button
                       size="sm"
+                      disabled={!selectedPartner.is_active}
                       onClick={openAddUserModal}
+                      title={!selectedPartner.is_active ? 'Partner must be Active to add users' : undefined}
                       className="h-8 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" />

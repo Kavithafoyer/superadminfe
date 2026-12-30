@@ -484,7 +484,7 @@ export const getMenuGroups = (): MenuSection[] => [
           { label: 'Access Groups', path: '/user-access/access-groups' },
           // { label: 'Approval Workflows', path: '/user-access/approval-workflows' },
           { label: 'Login & Security', path: '/user-access/login-security' },
-          { label: 'MFA & SSO Policies', path: '/user-access/mfa-sso-policies' },
+          // { label: 'MFA & SSO Policies', path: '/user-access/mfa-sso-policies' },
           { label: 'Access Reviews', path: '/user-access/access-reviews' },
           { label: 'Admin Activity Logs', path: '/user-access/admin-activity-logs' },
         ],

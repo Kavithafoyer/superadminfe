@@ -249,12 +249,22 @@ export function ProductAdminAccessScreen() {
   );
 
   const activeUsers = useMemo(
-    () => usersList.filter((u) => u.is_active !== false),
+    () =>
+      usersList.filter((u: any) => {
+        if (u.is_active === false) return false;
+        const ut = String(u.UserType || '').toLowerCase();
+        return ut !== 'partner' && ut !== 'partner_user' && ut !== 'customer';
+      }),
     [usersList],
   );
 
   const activeRoles = useMemo(
-    () => rolesList.filter((r) => r.is_active !== false),
+    () =>
+      rolesList.filter((r) => {
+        if (r.is_active === false) return false;
+        const rn = String(r.name || '').toLowerCase();
+        return rn !== 'superadmin' && rn !== 'super admin' && rn !== 'platform super admin';
+      }),
     [rolesList],
   );
 
@@ -269,7 +279,7 @@ export function ProductAdminAccessScreen() {
   const [editingRecord, setEditingRecord] = useState<ProductAdminAccessRecord | null>(null);
   const [formUserId, setFormUserId] = useState<number | ''>('');
   const [formRoleId, setFormRoleId] = useState<number | ''>('');
-  const [formScope, setFormScope] = useState<'All Tenants' | 'Selected Tenants'>('All Tenants');
+  const [formScope, setFormScope] = useState<'All Tenants' | 'Selected Tenants'>('Selected Tenants');
   const [formTenantIds, setFormTenantIds] = useState<number[]>([]);
   const [formModuleIds, setFormModuleIds] = useState<number[]>([]);
   const [formPermissionIds, setFormPermissionIds] = useState<number[]>([]);
@@ -315,7 +325,7 @@ export function ProductAdminAccessScreen() {
     setEditingRecord(null);
     setFormUserId('');
     setFormRoleId('');
-    setFormScope('All Tenants');
+    setFormScope('Selected Tenants');
     setFormTenantIds([]);
     setFormModuleIds(productModules.map((m) => m.id));
     setFormPermissionIds([]);

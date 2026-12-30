@@ -154,7 +154,9 @@ export interface CreatePartnerAdminAccessPayload {
   Email?: string;
   Mobile_Number?: string;
   Designation?: string;
-  Role_Id: number;
+  Role_Id?: number;
+  SuperAdmin_Role_Id?: number;
+  Role_Name?: string;
   Product_Access_Scope: 'All Assigned Products' | 'Selected Products';
   Products?: number[];
   Customer_Access_Scope: 'All Assigned Customers' | 'Selected Customers';
@@ -340,6 +342,15 @@ export const partnerAdminAccessApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_res, err) => (err ? [] : ['PartnerAdminAccess']),
     }),
+
+    getPartnerEffectiveAccess: builder.query<any, { Partner_Id?: number } | void>({
+      query: (params) => ({
+        url: 'superadmin/PartnerEffectiveAccess/',
+        method: 'GET',
+        params: params || undefined,
+      }),
+      providesTags: ['PartnerAdminAccess'],
+    }),
   }),
 });
 
@@ -355,4 +366,5 @@ export const {
   useUpdatePartnerAdminAccessMutation,
   usePatchPartnerAdminAccessMutation,
   useRevokePartnerAdminAccessMutation,
+  useGetPartnerEffectiveAccessQuery,
 } = partnerAdminAccessApi;
