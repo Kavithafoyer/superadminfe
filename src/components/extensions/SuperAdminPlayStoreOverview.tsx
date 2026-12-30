@@ -90,26 +90,26 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
     data.Whats_New && data.Whats_New.length > 0
       ? data.Whats_New
       : [
-          'Synced with SuperAdmin catalog & billing',
-          'Instant tenant activation upon payment confirmation',
-        ];
+        'Synced with SuperAdmin catalog & billing',
+        'Instant tenant activation upon payment confirmation',
+      ];
   const requirements =
     data.Module_Requirements && data.Module_Requirements.length > 0
       ? data.Module_Requirements
       : [
-          `Project Code: ${data.Project_Code}`,
-          `Component Key: ${data.Component_Key}`,
-          `Tax (GST): ${data.Tax_Percentage ?? 18}%`,
-          `Free Months: ${data.Annual_Free_Months ?? 0}`,
-        ];
+        `Project Code: ${data.Project_Code}`,
+        `Component Key: ${data.Component_Key}`,
+        `Tax (GST): ${data.Tax_Percentage ?? 18}%`,
+        `Free Months: ${data.Annual_Free_Months ?? 0}`,
+      ];
   const dataSafety =
     data.Data_Safety_Items && data.Data_Safety_Items.length > 0
       ? data.Data_Safety_Items
       : [
-          'No cross-tenant data sharing',
-          'Encrypted in transit via HTTPS/Bearer token',
-          'SuperAdmin billing & audit trail enabled',
-        ];
+        'No cross-tenant data sharing',
+        'Encrypted in transit via HTTPS/Bearer token',
+        'SuperAdmin billing & audit trail enabled',
+      ];
   const screenshots = (data.Screenshots || []).filter((s) => Boolean(s?.image_url?.trim()));
 
   const avgRating = reviewData?.Rating_Summary?.average_rating ?? 0;
@@ -225,10 +225,10 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
       </div>
 
       {/* Play Store Body */}
-      <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-8 space-y-6">
+      <div className="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 bg-slate-50/40">
+        <div className="lg:col-span-8 space-y-5">
           {/* Screenshots */}
-          <div className="space-y-3">
+          <div className="rounded-xl border border-sky-200/80 bg-gradient-to-br from-sky-50/50 via-white to-indigo-50/40 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">
                 Screenshots ({screenshots.length})
@@ -289,12 +289,15 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
           </div>
 
           {/* About */}
-          <div className="space-y-2.5">
+          <div className="rounded-xl border border-purple-200/80 bg-gradient-to-br from-purple-50/50 via-white to-indigo-50/40 p-4 space-y-2.5">
             <h3 className="text-sm font-bold text-slate-900">About this extension</h3>
             <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">{about}</p>
             <div className="flex flex-wrap gap-1.5 pt-1">
               {featureTags.map((tag, i) => (
-                <Badge key={i} variant="outline" className="rounded-full text-[11px]">
+                <Badge
+                  key={i}
+                  className="rounded-full text-[11px] bg-[#e9dfff] text-[#34205e] border-purple-200 hover:bg-[#e9dfff]"
+                >
                   {tag}
                 </Badge>
               ))}
@@ -324,7 +327,7 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
           </div>
 
           {/* Ratings Summary */}
-          <div className="space-y-3 border-t pt-4">
+          <div className="rounded-xl border border-amber-200/80 bg-gradient-to-br from-amber-50/50 via-white to-orange-50/40 p-4 space-y-3">
             <h3 className="text-sm font-bold text-slate-900">Ratings &amp; Reviews ({totalReviews})</h3>
             <div className="flex items-center gap-6">
               <div>
@@ -333,9 +336,8 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
                   {[1, 2, 3, 4, 5].map((s) => (
                     <Star
                       key={s}
-                      className={`h-3 w-3 ${
-                        s <= Math.round(avgRating) ? 'fill-[#01875f] text-[#01875f]' : 'text-slate-300'
-                      }`}
+                      className={`h-3 w-3 ${s <= Math.round(avgRating) ? 'fill-[#01875f] text-[#01875f]' : 'text-slate-300'
+                        }`}
                     />
                   ))}
                 </div>
@@ -359,9 +361,9 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
           </div>
 
           {/* Data safety */}
-          <div className="space-y-2 border-t pt-4">
+          <div className="rounded-xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/50 via-white to-teal-50/40 p-4 space-y-2">
             <h3 className="text-sm font-bold text-slate-900">Data safety</h3>
-            <div className="rounded-xl border p-3.5 space-y-2 text-xs text-slate-600">
+            <div className="space-y-2 text-xs text-slate-600">
               {dataSafety.map((item, i) => (
                 <div key={i} className="flex items-start gap-2">
                   <ShieldCheck className="h-3.5 w-3.5 text-[#01875f] shrink-0 mt-0.5" />
@@ -372,12 +374,12 @@ export function SuperAdminPlayStoreOverview({ data }: { data: PlayStoreOverviewD
           </div>
 
           {/* What's new */}
-          <div className="space-y-2 border-t pt-4">
+          <div className="rounded-xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/50 via-white to-purple-50/40 p-4 space-y-2">
             <h3 className="text-sm font-bold text-slate-900">What&apos;s new</h3>
             <ul className="space-y-1 text-xs text-slate-600">
               {whatsNew.map((w, i) => (
                 <li key={i} className="flex items-start gap-2">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[#01875f] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#6222cc] shrink-0 mt-0.5" />
                   <span>{w}</span>
                 </li>
               ))}

@@ -7,8 +7,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   Download,
-  Settings,
-  Filter,
   RotateCcw,
   CheckCircle2,
   XCircle,
@@ -36,7 +34,6 @@ import {
   useGetAdminActivityLogsQuery,
   useLazyGetAdminActivityLogByIdQuery,
   useGetAdminActivityLogDashboardQuery,
-  useGetAdminActivityTrendQuery,
   useGetAdminActivityByModuleQuery,
   useGetRecentCriticalActionsQuery,
   useGetAdminActivityLogFilterOptionsQuery,
@@ -160,6 +157,128 @@ function formatTimestamp(iso?: string | null): string {
   });
 }
 
+function formatFieldName(key: string): string {
+  return key
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatPermToken(val: unknown): string {
+  const s = String(val ?? '');
+  if (s.includes(':')) {
+    const [menu, act] = s.split(':', 2);
+    const prettyMenu = menu.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    return `${prettyMenu} (${act.toUpperCase()})`;
+  }
+  return s;
+}
+
+function formatScalar(val: unknown): string {
+  if (val === null || val === undefined || val === '') return '—';
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
+interface GroupedToken {
+  label: string;
+  actions: string[];
+}
+
+function groupArrayTokens(tokens: unknown[]): GroupedToken[] {
+  const groups = new Map<string, string[]>();
+  const order: string[] = [];
+
+  for (const raw of tokens) {
+    const s = String(raw ?? '').trim();
+    if (!s) continue;
+    if (s.includes(':')) {
+      const [menu, act] = s.split(':', 2);
+      const prettyMenu = menu.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      const prettyAct = act.charAt(0).toUpperCase() + act.slice(1).toLowerCase();
+      if (!groups.has(prettyMenu)) {
+        groups.set(prettyMenu, []);
+        order.push(prettyMenu);
+      }
+      groups.get(prettyMenu)!.push(prettyAct);
+    } else {
+      if (!groups.has(s)) {
+        groups.set(s, []);
+        order.push(s);
+      }
+    }
+  }
+
+  return order.map((label) => ({ label, actions: groups.get(label) || [] }));
+}
+
+interface ComputedDiff {
+  mode: 'create' | 'delete' | 'update';
+  scalarChanges: Array<{ field: string; from: string; to: string }>;
+  arrayChanges: Array<{
+    field: string;
+    added: GroupedToken[];
+    removed: GroupedToken[];
+    addedCount: number;
+    removedCount: number;
+  }>;
+}
+
+function computeAuditDiff(oldData: unknown, newData: unknown): ComputedDiff {
+  const oldObj =
+    oldData && typeof oldData === 'object' && !Array.isArray(oldData)
+      ? (oldData as Record<string, unknown>)
+      : {};
+  const newObj =
+    newData && typeof newData === 'object' && !Array.isArray(newData)
+      ? (newData as Record<string, unknown>)
+      : {};
+
+  const oldKeys = Object.keys(oldObj);
+  const newKeys = Object.keys(newObj);
+  const mode: ComputedDiff['mode'] =
+    oldKeys.length === 0 && newKeys.length > 0
+      ? 'create'
+      : newKeys.length === 0 && oldKeys.length > 0
+        ? 'delete'
+        : 'update';
+
+  const keys = Array.from(new Set([...oldKeys, ...newKeys])).filter(
+    (k) => k.toLowerCase() !== 'id'
+  );
+  const scalarChanges: ComputedDiff['scalarChanges'] = [];
+  const arrayChanges: ComputedDiff['arrayChanges'] = [];
+
+  for (const key of keys) {
+    const oldVal = oldObj[key];
+    const newVal = newObj[key];
+    if (Array.isArray(oldVal) || Array.isArray(newVal)) {
+      const oldArr = Array.isArray(oldVal) ? oldVal.map(String) : [];
+      const newArr = Array.isArray(newVal) ? newVal.map(String) : [];
+      const oldSet = new Set(oldArr);
+      const newSet = new Set(newArr);
+      const addedRaw = newArr.filter((x) => !oldSet.has(x));
+      const removedRaw = oldArr.filter((x) => !newSet.has(x));
+      if (addedRaw.length > 0 || removedRaw.length > 0) {
+        arrayChanges.push({
+          field: formatFieldName(key),
+          added: groupArrayTokens(addedRaw),
+          removed: groupArrayTokens(removedRaw),
+          addedCount: addedRaw.length,
+          removedCount: removedRaw.length,
+        });
+      }
+    } else if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
+      scalarChanges.push({
+        field: formatFieldName(key),
+        from: formatScalar(oldVal),
+        to: formatScalar(newVal),
+      });
+    }
+  }
+  return { mode, scalarChanges, arrayChanges };
+}
+
 function buildPageNumbers(current: number, totalPages: number): Array<number | '...'> {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, i) => i + 1);
@@ -189,8 +308,6 @@ export function AdminActivityLogsScreen() {
     [filterParams, page, pageSize]
   );
 
-  const trendDays = appliedFilters.dateRange === '7' ? 7 : appliedFilters.dateRange === '1' ? 1 : 30;
-
   const {
     data: logsData,
     isLoading: isLogsLoading,
@@ -200,7 +317,6 @@ export function AdminActivityLogsScreen() {
   } = useGetAdminActivityLogsQuery(listParams);
 
   const { data: dashboardData } = useGetAdminActivityLogDashboardQuery(filterParams);
-  const { data: trendData } = useGetAdminActivityTrendQuery({ days: trendDays });
   const { data: moduleData } = useGetAdminActivityByModuleQuery(filterParams);
   const { data: criticalData } = useGetRecentCriticalActionsQuery({ limit: 3 });
   const { data: filterOptions } = useGetAdminActivityLogFilterOptionsQuery();
@@ -229,6 +345,16 @@ export function AdminActivityLogsScreen() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
+  };
+
+  const updateFilterImmediate = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
+    setDraftFilters((prev) => {
+      const next = { ...prev, [key]: value };
+      setAppliedFilters(next);
+      return next;
+    });
+    setPage(1);
+    setSelectedIds([]);
   };
 
   const handleApplyFilters = () => {
@@ -283,39 +409,6 @@ export function AdminActivityLogsScreen() {
     }
   };
 
-  // Build SVG trend chart points from live API
-  const trendChart = useMemo(() => {
-    const points = trendData?.Activity_Trend ?? [];
-    if (points.length === 0) {
-      return { linePath: '', areaPath: '', coords: [] as Array<{ x: number; y: number; label: string; count: number }> };
-    }
-    const maxVal = Math.max(1, ...points.map((p) => p.Total_Activities));
-    const width = 280;
-    const height = 52;
-    const padX = 10;
-    const padY = 10;
-    const coords = points.map((p, idx) => {
-      const x =
-        points.length === 1
-          ? padX + width / 2
-          : padX + (idx / (points.length - 1)) * width;
-      const y = padY + height - (p.Total_Activities / maxVal) * height;
-      return {
-        x: Number(x.toFixed(1)),
-        y: Number(y.toFixed(1)),
-        label: p.Date,
-        count: p.Total_Activities,
-      };
-    });
-    const linePath = coords
-      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x} ${c.y}`)
-      .join(' ');
-    const last = coords[coords.length - 1];
-    const first = coords[0];
-    const areaPath = `${linePath} L ${last.x} 68 L ${first.x} 68 Z`;
-    return { linePath, areaPath, coords };
-  }, [trendData]);
-
   // Build SVG donut segments from live module breakdown
   const donutSegments = useMemo(() => {
     const items = moduleData?.Activity_By_Module ?? [];
@@ -344,74 +437,37 @@ export function AdminActivityLogsScreen() {
       title="Admin Activity Logs"
       description="Track and monitor all administrative activities, changes and critical actions in the system."
     >
-      {/* Top KPI + Trend Chart Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <KpiTile
-            label="Total Activities"
-            value={(dashboardData?.Total_Activities ?? 0).toLocaleString()}
-            icon={ClipboardList}
-            tone="purple"
-          />
-          <KpiTile
-            label="Admin Users"
-            value={dashboardData?.Admin_Users ?? 0}
-            icon={Users}
-            tone="green"
-          />
-          <KpiTile
-            label="Critical Actions"
-            value={(dashboardData?.Critical_Actions ?? 0).toLocaleString()}
-            icon={ShieldCheck}
-            tone="blue"
-          />
-          <KpiTile
-            label="Failed / Blocked"
-            value={(dashboardData?.Failed_Blocked ?? 0).toLocaleString()}
-            icon={AlertTriangle}
-            tone="amber"
-          />
-        </div>
-
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3.5 flex flex-col justify-between">
-          <div className="text-xs font-bold text-slate-900 mb-1">
-            Activity Trend (Last {trendDays} {trendDays === 1 ? 'Day' : 'Days'})
-          </div>
-          {trendChart.coords.length > 0 ? (
-            <svg viewBox="0 0 300 72" className="w-full h-16">
-              <defs>
-                <linearGradient id="trendGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#6222cc" stopOpacity="0.25" />
-                  <stop offset="100%" stopColor="#6222cc" stopOpacity="0.02" />
-                </linearGradient>
-              </defs>
-              <path d={trendChart.areaPath} fill="url(#trendGrad)" />
-              <path d={trendChart.linePath} fill="none" stroke="#6222cc" strokeWidth="2" />
-              {trendChart.coords.map((pt, i) => (
-                <circle
-                  key={i}
-                  cx={pt.x}
-                  cy={pt.y}
-                  r="2.2"
-                  fill="#ffffff"
-                  stroke="#6222cc"
-                  strokeWidth="1.5"
-                >
-                  <title>{`${pt.label}: ${pt.count} activities`}</title>
-                </circle>
-              ))}
-            </svg>
-          ) : (
-            <div className="h-16 flex items-center justify-center text-[11px] text-slate-400">
-              No trend data available
-            </div>
-          )}
-        </div>
+      {/* Top KPI Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <KpiTile
+          label="Total Activities"
+          value={(dashboardData?.Total_Activities ?? 0).toLocaleString()}
+          icon={ClipboardList}
+          tone="purple"
+        />
+        <KpiTile
+          label="Admin Users"
+          value={dashboardData?.Admin_Users ?? 0}
+          icon={Users}
+          tone="green"
+        />
+        <KpiTile
+          label="Critical Actions"
+          value={(dashboardData?.Critical_Actions ?? 0).toLocaleString()}
+          icon={ShieldCheck}
+          tone="blue"
+        />
+        <KpiTile
+          label="Failed / Blocked"
+          value={(dashboardData?.Failed_Blocked ?? 0).toLocaleString()}
+          icon={AlertTriangle}
+          tone="amber"
+        />
       </div>
 
       {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-3 flex flex-wrap items-center gap-2.5 text-xs">
-        <div className="relative">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -420,15 +476,13 @@ export function AdminActivityLogsScreen() {
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleApplyFilters();
             }}
-            placeholder="Search user, details, IP..."
-            className="h-9 w-48 rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-3 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20"
+            placeholder="Search user, details, IP... (Press Enter)"
+            className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50/70 pl-8 pr-3 font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/20"
           />
         </div>
         <select
           value={draftFilters.dateRange}
-          onChange={(e) =>
-            setDraftFilters((f) => ({ ...f, dateRange: e.target.value as DateRangeOption }))
-          }
+          onChange={(e) => updateFilterImmediate('dateRange', e.target.value as DateRangeOption)}
           className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 font-medium text-slate-700"
         >
           <option value="30">Last 30 Days</option>
@@ -437,20 +491,8 @@ export function AdminActivityLogsScreen() {
           <option value="all">All Time</option>
         </select>
         <select
-          value={draftFilters.activity}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, activity: e.target.value }))}
-          className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 font-medium text-slate-700"
-        >
-          <option value="">All Activities</option>
-          {(filterOptions?.Activities ?? []).map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
-        <select
           value={draftFilters.userId}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, userId: e.target.value }))}
+          onChange={(e) => updateFilterImmediate('userId', e.target.value)}
           className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 font-medium text-slate-700"
         >
           <option value="">All Admin Users</option>
@@ -462,7 +504,7 @@ export function AdminActivityLogsScreen() {
         </select>
         <select
           value={draftFilters.module}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, module: e.target.value }))}
+          onChange={(e) => updateFilterImmediate('module', e.target.value)}
           className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 font-medium text-slate-700"
         >
           <option value="">All Modules</option>
@@ -474,7 +516,7 @@ export function AdminActivityLogsScreen() {
         </select>
         <select
           value={draftFilters.status}
-          onChange={(e) => setDraftFilters((f) => ({ ...f, status: e.target.value }))}
+          onChange={(e) => updateFilterImmediate('status', e.target.value)}
           className="h-9 rounded-lg border border-slate-200 bg-slate-50/70 px-3 font-medium text-slate-700"
         >
           <option value="">All Status</option>
@@ -482,23 +524,15 @@ export function AdminActivityLogsScreen() {
           <option value="Failed">Failed</option>
           <option value="Blocked">Blocked</option>
         </select>
-        <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-200 bg-slate-50/70 font-medium text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={draftFilters.isCritical}
-            onChange={(e) => setDraftFilters((f) => ({ ...f, isCritical: e.target.checked }))}
-            className="rounded border-slate-300 accent-[#6222cc]"
-          />
-          Critical Only
-        </label>
-        <Button
-          type="button"
-          size="sm"
-          onClick={handleApplyFilters}
-          className="h-9 bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5"
-        >
-          <Filter className="h-3.5 w-3.5" /> Apply Filters
-        </Button>
+        {appliedFilters.isCritical && (
+          <button
+            type="button"
+            onClick={() => updateFilterImmediate('isCritical', false)}
+            className="h-9 px-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold inline-flex items-center gap-1"
+          >
+            Critical Only <X className="h-3 w-3" />
+          </button>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -510,9 +544,8 @@ export function AdminActivityLogsScreen() {
         </Button>
       </div>
 
-      {/* Bottom Grid: Logs Table + Breakdown & Critical Actions */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <div className="lg:col-span-9 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
+      {/* Full-Width Activity Logs Table */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <ClipboardList className="h-4 w-4 text-[#6222cc]" /> Activity Logs (
@@ -536,15 +569,6 @@ export function AdminActivityLogsScreen() {
                   <Download className="h-3.5 w-3.5" />
                 )}
                 {selectedIds.length > 0 ? `Export (${selectedIds.length})` : 'Export Logs'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => toast.info('Log retention: 365 days')}
-                className="h-8 text-xs gap-1.5"
-              >
-                <Settings className="h-3.5 w-3.5" /> Log Settings
               </Button>
             </div>
           </div>
@@ -769,11 +793,12 @@ export function AdminActivityLogsScreen() {
               </select>
             </div>
           </div>
-        </div>
+      </div>
 
-        <div className="lg:col-span-3 space-y-4">
-          {/* Activity by Module Donut */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3">
+      {/* Breakdown & Critical Actions Row */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+        {/* Activity by Module Donut */}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 space-y-3 flex flex-col justify-between">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
               <ClipboardList className="h-4 w-4 text-[#6222cc]" /> Activity by Module
             </h3>
@@ -860,88 +885,210 @@ export function AdminActivityLogsScreen() {
                   </button>
                 ))
               )}
-            </div>
           </div>
         </div>
       </div>
 
       {/* Activity Log Detail Modal */}
       {detailLog && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <ClipboardList className="h-4 w-4 text-[#6222cc]" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  Activity Log #{detailLog.id}
-                </h3>
-                {isDetailLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />}
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden">
+            {/* Clean Header without numeric ID */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-gradient-to-r from-indigo-50/60 via-white to-white">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="h-9 w-9 rounded-xl bg-[#6222cc]/10 text-[#6222cc] flex items-center justify-center shrink-0">
+                  {React.createElement(getActivityIcon(detailLog.Activity), { className: 'h-4 w-4' })}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 truncate">
+                      {detailLog.Activity}
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-semibold">
+                      {detailLog.Module}
+                    </span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold',
+                        detailLog.Status === 'Success'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : 'bg-rose-50 text-rose-700'
+                      )}
+                    >
+                      {detailLog.Status}
+                    </span>
+                    {detailLog.Is_Critical && (
+                      <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                        Critical
+                      </span>
+                    )}
+                    {isDetailLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6222cc]" />}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    {detailLog.Details || 'Administrative action overview'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailLog(null)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 shrink-0"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="p-5 space-y-3 text-xs max-h-[75vh] overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-slate-400 text-[11px]">Timestamp</div>
-                  <div className="font-semibold text-slate-800">{formatTimestamp(detailLog.Created_Date)}</div>
-                </div>
-                <div>
-                  <div className="text-slate-400 text-[11px]">Admin User</div>
-                  <div className="font-semibold text-slate-800">{detailLog.User_Name || '—'}</div>
-                </div>
-                <div>
-                  <div className="text-slate-400 text-[11px]">Activity</div>
-                  <div className="font-semibold text-slate-800">{detailLog.Activity}</div>
-                </div>
-                <div>
-                  <div className="text-slate-400 text-[11px]">Module</div>
-                  <div className="font-semibold text-slate-800">{detailLog.Module}</div>
-                </div>
-                <div>
-                  <div className="text-slate-400 text-[11px]">IP Address</div>
-                  <div className="font-mono text-slate-800">{detailLog.IP_Address || '—'}</div>
-                </div>
-                <div>
-                  <div className="text-slate-400 text-[11px]">Status</div>
-                  <div className="font-semibold text-slate-800">
-                    {detailLog.Status} {detailLog.Is_Critical ? '(Critical)' : ''}
+
+            <div className="p-5 space-y-4 text-xs max-h-[72vh] overflow-y-auto">
+              {/* Actor & Context Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50/80 p-3.5 rounded-xl border border-slate-100">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={cn(
+                      'h-8 w-8 rounded-full flex items-center justify-center font-bold text-[11px] shrink-0',
+                      getAvatarTone(detailLog.User_Name || 'System Admin')
+                    )}
+                  >
+                    {getInitials(detailLog.User_Name || 'System Admin')}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-slate-400 text-[10px] uppercase tracking-wide">Performed By</div>
+                    <div className="font-semibold text-slate-800 truncate">
+                      {detailLog.User_Name || 'System Admin'}
+                    </div>
                   </div>
                 </div>
-                {detailLog.Record_Id && (
-                  <div className="col-span-2">
-                    <div className="text-slate-400 text-[11px]">Record ID</div>
-                    <div className="font-mono text-slate-800">{detailLog.Record_Id}</div>
+                <div>
+                  <div className="text-slate-400 text-[10px] uppercase tracking-wide">Date &amp; Time</div>
+                  <div className="font-semibold text-slate-800 mt-0.5">
+                    {formatTimestamp(detailLog.Created_Date)}
                   </div>
-                )}
-              </div>
-              <div>
-                <div className="text-slate-400 text-[11px] mb-1">Details</div>
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
-                  {detailLog.Details || '—'}
                 </div>
-              </div>
-              {detailLog.Old_Data != null && (
                 <div>
-                  <div className="text-slate-400 text-[11px] mb-1">Previous Data</div>
-                  <pre className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] overflow-x-auto text-slate-700">
-                    {JSON.stringify(detailLog.Old_Data, null, 2)}
-                  </pre>
+                  <div className="text-slate-400 text-[10px] uppercase tracking-wide">IP Address</div>
+                  <div className="font-mono font-semibold text-slate-800 mt-0.5">
+                    {detailLog.IP_Address || '—'}
+                  </div>
                 </div>
-              )}
-              {detailLog.New_Data != null && (
-                <div>
-                  <div className="text-slate-400 text-[11px] mb-1">New Data</div>
-                  <pre className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] overflow-x-auto text-slate-700">
-                    {JSON.stringify(detailLog.New_Data, null, 2)}
-                  </pre>
-                </div>
-              )}
+              </div>
+
+              {(() => {
+                const diff = computeAuditDiff(detailLog.Old_Data, detailLog.New_Data);
+                const hasChanges = diff.scalarChanges.length > 0 || diff.arrayChanges.length > 0;
+                const sectionTitle =
+                  diff.mode === 'create'
+                    ? 'Created Details'
+                    : diff.mode === 'delete'
+                      ? 'Deleted Details'
+                      : 'Changes Made';
+                return (
+                  <div className="space-y-3">
+                    <div className="text-slate-800 font-bold text-xs">{sectionTitle}</div>
+                    {!hasChanges ? (
+                      <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-500 text-[11px]">
+                        No additional field changes were recorded for this action.
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {diff.scalarChanges.length > 0 && (
+                          <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                            {diff.scalarChanges.map((c) => (
+                              <div key={c.field} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-white">
+                                <span className="font-semibold text-slate-600">{c.field}</span>
+                                {diff.mode === 'create' ? (
+                                  <span className="px-2.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold text-[11px]">
+                                    {c.to}
+                                  </span>
+                                ) : diff.mode === 'delete' ? (
+                                  <span className="px-2.5 py-0.5 rounded-md bg-rose-50 text-rose-700 font-semibold text-[11px]">
+                                    {c.from}
+                                  </span>
+                                ) : (
+                                  <div className="flex items-center gap-2 text-[11px]">
+                                    <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 line-through">
+                                      {c.from}
+                                    </span>
+                                    <span className="text-slate-400">&rarr;</span>
+                                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">
+                                      {c.to}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {diff.arrayChanges.map((arr) => (
+                          <div key={arr.field} className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-2.5">
+                            <div className="font-semibold text-slate-700">{arr.field}</div>
+                            {arr.added.length > 0 && (
+                              <div className="space-y-1.5">
+                                {diff.mode !== 'create' && (
+                                  <div className="text-[11px] font-semibold text-emerald-700">
+                                    + Added ({arr.addedCount})
+                                  </div>
+                                )}
+                                <div className="divide-y divide-emerald-100 rounded-lg border border-emerald-200 overflow-hidden">
+                                  {arr.added.map((g) => (
+                                    <div
+                                      key={`add-${g.label}`}
+                                      className="px-3 py-2 bg-emerald-50/40 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <span className="font-semibold text-emerald-950">{g.label}</span>
+                                      {g.actions.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {g.actions.map((act) => (
+                                            <span
+                                              key={act}
+                                              className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold"
+                                            >
+                                              {act}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                            {arr.removed.length > 0 && (
+                              <div className="space-y-1.5">
+                                {diff.mode !== 'delete' && (
+                                  <div className="text-[11px] font-semibold text-rose-700">
+                                    − Removed ({arr.removedCount})
+                                  </div>
+                                )}
+                                <div className="divide-y divide-rose-100 rounded-lg border border-rose-200 overflow-hidden">
+                                  {arr.removed.map((g) => (
+                                    <div
+                                      key={`rem-${g.label}`}
+                                      className="px-3 py-2 bg-rose-50/40 text-[11px] flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <span className="font-semibold text-rose-950">{g.label}</span>
+                                      {g.actions.length > 0 && (
+                                        <div className="flex flex-wrap gap-1">
+                                          {g.actions.map((act) => (
+                                            <span
+                                              key={act}
+                                              className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-semibold"
+                                            >
+                                              {act}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             <div className="px-5 py-3 border-t border-slate-100 flex justify-end">
               <Button type="button" size="sm" variant="outline" onClick={() => setDetailLog(null)}>
