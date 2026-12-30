@@ -64,7 +64,7 @@ import {
   useWebhookDeliveryListQuery,
   useWebhookListQuery,
 } from '@/service/api/integrationPhase3Api';
-import { resolveProviderSchema } from './providerCredentialSchemas';
+import { RegistryCredentialForm } from './RegistryCredentialForm';
 import {
   BrandAvatar,
   CategoryPill,
@@ -192,19 +192,7 @@ export function IntegrationRegistryScreen() {
   const [credPanelOpen, setCredPanelOpen] = useState(false);
   const [editingCred, setEditingCred] = useState<IntegrationCredentialRecord | null>(null);
   const [deleteCredTarget, setDeleteCredTarget] = useState<IntegrationCredentialRecord | null>(null);
-  const [credAuthMethod, setCredAuthMethod] = useState('');
-  const [credAccountLabel, setCredAccountLabel] = useState('Default');
-  const [credExtra, setCredExtra] = useState<Record<string, string>>({});
-  const [credForm, setCredForm] = useState({
-    Integration_Id: '',
-    App_Id: '',
-    Phone_Instance_Id: '',
-    Waba_Id: '',
-    Api_Key: '',
-    Api_Secret: '',
-    Access_Token: '',
-    Verify_Token: '',
-  });
+  const [credentialProviderId, setCredentialProviderId] = useState<number>();
 
   // API Usage & Logs filters
   const [usageIntegrationId, setUsageIntegrationId] = useState('');
@@ -436,80 +424,33 @@ export function IntegrationRegistryScreen() {
 
   const openAddCredential = (providerId?: number) => {
     setEditingCred(null);
-    const matched = (allProvidersDropdownQuery.data ?? providers).find((p) => p.id === providerId);
-    const schema = resolveProviderSchema(matched?.Provider_Name, matched?.Provider_Code);
-    setCredAuthMethod(schema.authMethods[0] || 'API Key');
-    setCredAccountLabel('Default');
-    setCredExtra({});
-    setCredForm({
-      Integration_Id: providerId ? String(providerId) : '',
-      App_Id: '',
-      Phone_Instance_Id: '',
-      Waba_Id: '',
-      Api_Key: '',
-      Api_Secret: '',
-      Access_Token: '',
-      Verify_Token: '',
-    });
+    setCredentialProviderId(providerId);
     setCredPanelOpen(true);
   };
 
-  const selectedCredProvider = (allProvidersDropdownQuery.data ?? providers).find(
-    (p) => String(p.id) === credForm.Integration_Id,
-  );
-  const selectedCredSchema = resolveProviderSchema(
-    selectedCredProvider?.Provider_Name,
-    selectedCredProvider?.Provider_Code,
-  );
-  const activeAuthMethod =
-    credAuthMethod && selectedCredSchema.authMethods.includes(credAuthMethod)
-      ? credAuthMethod
-      : selectedCredSchema.authMethods[0];
-  const dynamicCredFields = selectedCredSchema.fieldsByAuth[activeAuthMethod] ?? [];
-
-  const handleSaveCredential = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!credForm.Integration_Id) {
-      toast.error('Select an Integration.');
-      return;
-    }
-    for (const f of dynamicCredFields) {
-      if (!f.required) continue;
-      const val = f.target.startsWith('extra:')
-        ? credExtra[f.target.slice(6)]
-        : credForm[f.target as keyof typeof credForm];
-      if (!String(val ?? '').trim()) {
-        toast.error(`${f.label} is required for ${selectedCredSchema.label}.`);
-        return;
-      }
-    }
+  const handleSaveCredential = async (payload: Partial<IntegrationCredentialRecord>, connect: boolean) => {
     try {
-      const payload = {
-        Integration_Id: Number(credForm.Integration_Id),
-        App_Id: credForm.App_Id.trim() || null,
-        Phone_Instance_Id: credForm.Phone_Instance_Id.trim() || null,
-        Waba_Id: credForm.Waba_Id.trim() || null,
-        Api_Key: credForm.Api_Key.trim() || null,
-        Api_Secret: credForm.Api_Secret.trim() || null,
-        Access_Token: credForm.Access_Token.trim() || null,
-        Verify_Token: credForm.Verify_Token.trim() || null,
-        Extra_Config: {
-          ...credExtra,
-          auth_method: activeAuthMethod,
-          account_label: credAccountLabel.trim() || 'Default',
-        },
-      };
       if (editingCred) {
         await updateCredential({ id: editingCred.id, ...payload }).unwrap();
-        toast.success('Credential updated. Re-test connection to validate.');
       } else {
         await createCredential(payload).unwrap();
-        toast.success('Credential saved.');
       }
       setCredPanelOpen(false);
       setEditingCred(null);
     } catch (err) {
       toast.error(extractError(err));
+      return;
+    }
+    if (!connect || !payload.Integration_Id) {
+      toast.success(editingCred ? 'Credential updated. Re-test connection to validate.' : 'Credential saved.');
+      return;
+    }
+    try {
+      const result = await testConnection({ id: payload.Integration_Id }).unwrap();
+      if (result.success) toast.success(result.message || 'LinkedIn account connected.');
+      else toast.error(result.message || 'Credentials saved. LinkedIn verification failed.');
+    } catch (err) {
+      toast.error('Credentials saved. ' + extractError(err));
     }
   };
 
@@ -1030,26 +971,6 @@ export function IntegrationRegistryScreen() {
                             type="button"
                             onClick={() => {
                               setEditingCred(c);
-                              const extraObj = (c.Extra_Config && typeof c.Extra_Config === 'object' ? c.Extra_Config : {}) as Record<string, unknown>;
-                              const nextExtra: Record<string, string> = {};
-                              for (const [k, v] of Object.entries(extraObj)) {
-                                if (k !== 'auth_method' && k !== 'account_label' && v !== undefined && v !== null) {
-                                  nextExtra[k] = String(v);
-                                }
-                              }
-                              setCredAuthMethod(typeof extraObj.auth_method === 'string' ? extraObj.auth_method : '');
-                              setCredAccountLabel(typeof extraObj.account_label === 'string' ? extraObj.account_label : 'Default');
-                              setCredExtra(nextExtra);
-                              setCredForm({
-                                Integration_Id: String(c.Integration_Id),
-                                App_Id: c.App_Id || '',
-                                Phone_Instance_Id: c.Phone_Instance_Id || '',
-                                Waba_Id: c.Waba_Id || '',
-                                Api_Key: c.Api_Key || '',
-                                Api_Secret: c.Api_Secret || '',
-                                Access_Token: c.Access_Token || '',
-                                Verify_Token: c.Verify_Token || '',
-                              });
                               setCredPanelOpen(true);
                             }}
                             className="p-1 text-slate-500 hover:text-[#6222cc] cursor-pointer"
@@ -1077,106 +998,18 @@ export function IntegrationRegistryScreen() {
                 </button>
               </div>
               <CardContent className="p-5">
-                <form onSubmit={handleSaveCredential} className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">Integration *</Label>
-                    <select
-                      required
-                      value={credForm.Integration_Id}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        const p = (allProvidersDropdownQuery.data ?? providers).find((x) => String(x.id) === nextId);
-                        const schema = resolveProviderSchema(p?.Provider_Name, p?.Provider_Code);
-                        setCredAuthMethod(schema.authMethods[0] || 'API Key');
-                        setCredExtra({});
-                        setCredForm((f) => ({ ...f, Integration_Id: nextId }));
-                      }}
-                      className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-                    >
-                      <option value="">Select integration</option>
-                      {(allProvidersDropdownQuery.data ?? []).map((p) => (
-                        <option key={p.id} value={p.id}>{p.Provider_Name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  {selectedCredProvider && (
-                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
-                      <span>Schema: <strong className="text-slate-900">{selectedCredSchema.label}</strong></span>
-                      <span>Category: <strong className="text-slate-900">{categoryNameMap.get(selectedCredProvider.Category_Id ?? 0) || 'Custom'}</strong></span>
-                    </div>
-                  )}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Account Label</Label>
-                      <Input
-                        value={credAccountLabel}
-                        onChange={(e) => setCredAccountLabel(e.target.value)}
-                        placeholder="Default / Production"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Auth Method</Label>
-                      <select
-                        value={activeAuthMethod}
-                        onChange={(e) => setCredAuthMethod(e.target.value)}
-                        className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-                      >
-                        {selectedCredSchema.authMethods.map((m) => (
-                          <option key={m} value={m}>{m}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  {dynamicCredFields.map((field) => {
-                    const isExtra = field.target.startsWith('extra:');
-                    const extraKey = isExtra ? field.target.slice(6) : '';
-                    const val = isExtra
-                      ? (credExtra[extraKey] ?? '')
-                      : String(credForm[field.target as keyof typeof credForm] ?? '');
-                    const setVal = (next: string) => {
-                      if (isExtra) {
-                        setCredExtra((prev) => ({ ...prev, [extraKey]: next }));
-                      } else {
-                        setCredForm((prev) => ({ ...prev, [field.target]: next }));
-                      }
-                    };
-                    return (
-                      <div key={field.key} className="space-y-1.5">
-                        <Label className="text-xs font-semibold">
-                          {field.label} {field.required && <span className="text-rose-500">*</span>}
-                        </Label>
-                        {field.type === 'select' ? (
-                          <select
-                            value={val}
-                            onChange={(e) => setVal(e.target.value)}
-                            className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
-                          >
-                            <option value="">Select {field.label}</option>
-                            {(field.options ?? []).map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <Input
-                            type={field.secret ? 'password' : field.type === 'number' ? 'number' : 'text'}
-                            required={Boolean(field.required) && !editingCred}
-                            value={val}
-                            onChange={(e) => setVal(e.target.value)}
-                            placeholder={field.placeholder || ''}
-                            className="h-9 text-xs"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                  <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                    <Button type="button" variant="outline" size="sm" onClick={() => setCredPanelOpen(false)}>Cancel</Button>
-                    <Button type="submit" size="sm" disabled={createCredState.isLoading || updateCredState.isLoading} className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
-                      Save
-                    </Button>
-                  </div>
-                </form>
+                <RegistryCredentialForm
+                  key={editingCred?.id ?? 'new'}
+                  credential={editingCred}
+                  initialProviderId={credentialProviderId}
+                  providers={allProvidersDropdownQuery.data ?? providers}
+                  categories={categoryNameMap}
+                  protocols={PROTOCOLS}
+                  loading={allProvidersDropdownQuery.isLoading}
+                  busy={createCredState.isLoading || updateCredState.isLoading || testConnectionState.isLoading}
+                  onSave={handleSaveCredential}
+                  onCancel={() => setCredPanelOpen(false)}
+                />
               </CardContent>
             </Card>
           )}

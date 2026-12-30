@@ -349,8 +349,30 @@ export const PROVIDER_CREDENTIAL_SCHEMAS: ProviderCredentialSchema[] = [
   },
 ];
 
-export function resolveProviderSchema(providerName?: string | null, providerCode?: string | null): ProviderCredentialSchema {
-  const haystack = `${providerName || ''} ${providerCode || ''}`.toLowerCase();
-  const match = PROVIDER_CREDENTIAL_SCHEMAS.find((s) => haystack.includes(s.key));
-  return match ?? PROVIDER_CREDENTIAL_SCHEMAS[PROVIDER_CREDENTIAL_SCHEMAS.length - 1];
+export function resolveProviderSchema(providerName?: string | null, providerCode?: string | null, protocol?: string) {
+  const byKey = (key: string) => PROVIDER_CREDENTIAL_SCHEMAS.find((schema) => schema.key === key);
+  const identifiers = [providerCode, providerName].map((value) =>
+    (value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(),
+  );
+  for (const id of identifiers) {
+    if (/^custom ?api\b/.test(id)) return byKey('custom');
+    const match = PROVIDER_CREDENTIAL_SCHEMAS.find(({ key }) =>
+      key !== 'custom' && key !== 'smtp' &&
+      (id.split(' ').includes(key) || id.replaceAll(' ', '').startsWith(key) && key.length > 3),
+    );
+    if (match) return match;
+  }
+  if (protocol?.toUpperCase() === 'SMTP' || identifiers.some(id => /\bsmtp\b|^email$/.test(id))) return byKey('smtp');
+  if (identifiers.includes('custom')) return byKey('custom');
+}
+
+export function credentialCategory(key: string) {
+  if (['smtp', 'gmail', 'godaddy', 'outlook', 'zoho', 'sendgrid', 'mailgun', 'ses'].includes(key)) return 'Email';
+  if (['razorpay', 'stripe', 'cashfree', 'payu', 'paypal'].includes(key)) return 'Payment Gateway';
+  if (['msg91', 'twilio', 'textlocal'].includes(key)) return 'SMS';
+  if (['linkedin', 'instagram', 'facebook'].includes(key)) return 'Social Media';
+  if (['whatsapp', 'slack'].includes(key)) return 'Messaging';
+  if (['salesforce', 'hubspot'].includes(key)) return 'CRM';
+  if (['google', 'microsoft'].includes(key)) return 'Productivity';
+  return key === 's3' ? 'Storage' : 'Custom API';
 }
