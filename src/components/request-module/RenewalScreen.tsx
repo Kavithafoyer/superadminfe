@@ -6,15 +6,17 @@ import {
   Calendar,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
   Copy,
-  Edit2,
   ExternalLink,
   Eye,
+  FilePlus2,
   FileText,
   Loader2,
   Mail,
   Paperclip,
   Plus,
+  Printer,
   RefreshCw,
   Save,
   Search,
@@ -38,6 +40,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
+  useCreateInvoiceMutation,
   useCreateRenewalMutation,
   useDeleteRenewalMutation,
   useGetAccountFullListQuery,
@@ -45,6 +48,8 @@ import {
   useGetPlansListQuery,
   useGetRenewalDueListQuery,
   useGetUserMailConfigurationQuery,
+  usePatchRenewalMutation,
+  useSendAddonApprovalMailMutation,
   useSendCRMRazorpayFeeMailMutation,
   useUpdateRenewalMutation,
   type InvoiceRecord,
@@ -155,14 +160,36 @@ function getInvoiceCode(rec: RenewalDueRecord): string {
   return '';
 }
 
-function getSubscriptionCode(rec: RenewalDueRecord): string {
-  const sub =
+function getSubscriptionObject(rec: RenewalDueRecord): Record<string, any> | null {
+  return (
     (rec.new_Subscription_id && typeof rec.new_Subscription_id === 'object' && rec.new_Subscription_id) ||
     (rec.old_Subscription_id && typeof rec.old_Subscription_id === 'object' && rec.old_Subscription_id) ||
-    null;
+    null
+  );
+}
+
+function getSubscriptionCode(rec: RenewalDueRecord): string {
+  const sub = getSubscriptionObject(rec);
   if (sub?.Subscription_Id) return String(sub.Subscription_Id);
   if (sub?.Subscription_Name) return String(sub.Subscription_Name);
   return '—';
+}
+
+function getOrganizationNumericId(rec: RenewalDueRecord): number {
+  const invObj = getInvoiceObject(rec);
+  const subObj = getSubscriptionObject(rec);
+  const accObj = rec.Customer_Id && typeof rec.Customer_Id === 'object' ? rec.Customer_Id : null;
+  const raw =
+    invObj?.Organization_Id?.id ??
+    invObj?.Organization_Id ??
+    subObj?.Organization_Id?.id ??
+    subObj?.Organization_Id ??
+    accObj?.Organization_Id?.id ??
+    accObj?.Organization_Id ??
+    (typeof window !== 'undefined' ? localStorage.getItem('OrganizationId') : null) ??
+    1;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : 1;
 }
 
 function getRenewalDueDate(rec: RenewalDueRecord): string {
@@ -280,8 +307,18 @@ export function RenewalScreen() {
 
   const [createRenewal, { isLoading: isCreating }] = useCreateRenewalMutation();
   const [updateRenewal, { isLoading: isUpdating }] = useUpdateRenewalMutation();
+  const [patchRenewal, { isLoading: isPatching }] = usePatchRenewalMutation();
   const [deleteRenewal, { isLoading: isDeleting }] = useDeleteRenewalMutation();
+  const [createInvoice, { isLoading: isGeneratingInvoice }] = useCreateInvoiceMutation();
+  const [sendAddonApprovalMail, { isLoading: isSendingApprovalMail }] =
+    useSendAddonApprovalMailMutation();
   const [sendRazorpayFeeMail, { isLoading: isSendingMail }] = useSendCRMRazorpayFeeMailMutation();
+
+  // Action button modals: Generate Invoice | Print Invoice | Apply
+  const [genInvoiceRecord, setGenInvoiceRecord] = useState<RenewalDueRecord | null>(null);
+  const [printInvoiceRecord, setPrintInvoiceRecord] = useState<RenewalDueRecord | null>(null);
+  const [applyRecord, setApplyRecord] = useState<RenewalDueRecord | null>(null);
+  const [isApplyCancelConfirmOpen, setIsApplyCancelConfirmOpen] = useState(false);
 
   // Lookups loaded only when create/edit form is opened
   const { data: accountsList = [] } = useGetAccountFullListQuery(undefined, {
@@ -378,7 +415,7 @@ export function RenewalScreen() {
       return;
     }
     if (!mailInvoiceId) {
-      setMailError('Please select an invoice. CRMRazorpayFeeMail requires an Invoice ID to generate the Razorpay payment link.');
+      setMailError('Please select an invoice to generate the Razorpay payment link.');
       return;
     }
     if (!mailSubject.trim()) {
@@ -424,15 +461,126 @@ export function RenewalScreen() {
         setMailError(reason);
         toast.error(reason);
       }
-    } catch (err: any) {
-      const message =
-        err?.data?.error ||
-        err?.data?.Error ||
-        err?.data?.detail ||
-        err?.message ||
-        'Failed to send Razorpay payment link email.';
-      setMailError(String(message));
-      toast.error(String(message));
+    } catch {
+      const message = 'Failed to send Razorpay payment link email. Please check your mail settings and try again.';
+      setMailError(message);
+      toast.error(message);
+    }
+  };
+
+  const handleConfirmGenerateInvoice = async () => {
+    if (!genInvoiceRecord) return;
+    const rec = genInvoiceRecord;
+    const customerId = Number(getCustomerNumericId(rec));
+    if (!customerId) {
+      toast.error('This renewal is not linked to a valid customer account.');
+      return;
+    }
+    const subObj = getSubscriptionObject(rec);
+    const orgId = getOrganizationNumericId(rec);
+    const userId = Number(getCurrentUserId() || 1);
+    const amountCandidates = [
+      subObj?.SuscriptionAmount,
+      subObj?.UnitPrice,
+      rec.PlangrossAmount,
+      rec.PlanNetAmount,
+      rec.Total_Amount,
+      rec.RenewalAmount,
+    ];
+    const rawGross =
+      amountCandidates
+        .map((v) => Number(v))
+        .find((n) => Number.isFinite(n) && n > 0) ?? 0;
+    const taxCandidates = [subObj?.TaxAmount, rec.PlanTaxAmount, rec.TaxAmount];
+    const rawTax =
+      taxCandidates
+        .map((v) => Number(v))
+        .find((n) => Number.isFinite(n) && n > 0) ?? 0;
+    const netAmount = rawGross + rawTax;
+    const productObj =
+      rec.Product_Id && typeof rec.Product_Id === 'object' ? rec.Product_Id : null;
+    const productId = Number(
+      productObj?.id ?? rec.Product_Id ?? subObj?.Product_Id?.id ?? subObj?.Product_Id ?? 0
+    );
+
+    const invoicePayload: Record<string, any> = {
+      Organization_Id: orgId,
+      Customer_Id: customerId,
+      InvoiceFor: 'Subscription Renewal',
+      Invoice_Date: new Date().toISOString(),
+      InvoiceAmount: rawGross,
+      TaxAmount: rawTax,
+      NetAmount: netAmount,
+      Payment_Status: 'Unpaid',
+      Created_By: userId,
+      Updated_By: userId,
+    };
+    if (subObj?.id) {
+      invoicePayload.Subscription_Id = Number(subObj.id);
+    }
+    if (productId > 0) {
+      invoicePayload.Product_Id = productId;
+    }
+
+    try {
+      const created = await createInvoice(invoicePayload as any).unwrap();
+      const createdId = created?.id ?? created?.data?.id;
+      if (!createdId) {
+        toast.error('Invoice was created, but its ID could not be read.');
+        return;
+      }
+
+      const patchPayload: Record<string, any> = {
+        id: rec.id,
+        Invoice_id: Number(createdId),
+      };
+      if (Number(rec.PlangrossAmount || 0) <= 0 && rawGross > 0) {
+        patchPayload.PlangrossAmount = rawGross;
+        patchPayload.PlanTaxAmount = rawTax;
+        patchPayload.PlanNetAmount = netAmount;
+      }
+      await patchRenewal(patchPayload as any).unwrap();
+
+      toast.success(`Invoice ${created?.Invoice_Id || `#${createdId}`} generated and linked.`);
+      setGenInvoiceRecord(null);
+      refetch();
+    } catch {
+      toast.error('Failed to generate invoice. Please check the renewal and subscription details.');
+    }
+  };
+
+  const handleConfirmApply = async () => {
+    if (!applyRecord) return;
+    const rec = applyRecord;
+    try {
+      await patchRenewal({
+        id: rec.id,
+        Renewal_Status: 'Approved',
+      }).unwrap();
+
+      const customerEmail = getCustomerEmail(rec);
+      if (customerEmail) {
+        const custName = getCustomerContactName(rec);
+        const planName = getPlanName(rec);
+        const dueDate = formatDateLabel(getRenewalDueDate(rec));
+        const amount = formatMoney(getRenewalAmount(rec), getCurrencySymbol(rec));
+        await sendAddonApprovalMail({
+          subject: `Renewal Approved — ${rec.Renewal_Id || `REN-${rec.id}`}`,
+          To: customerEmail,
+          Body: `<p>Dear ${custName},</p><p>Your subscription renewal request (<strong>${rec.Renewal_Id || `REN-${rec.id}`}</strong>) for <strong>${planName}</strong> has been approved.</p><p><strong>Renewal Date:</strong> ${dueDate}<br/><strong>Amount:</strong> ${amount}</p><p>Thank you for continuing with us.</p>`,
+        }).unwrap();
+      }
+
+      toast.success(
+        customerEmail
+          ? 'Renewal applied and approval email sent.'
+          : 'Renewal applied (no email address found on customer account).'
+      );
+      setApplyRecord(null);
+      setIsApplyCancelConfirmOpen(false);
+      refetch();
+    } catch {
+      toast.error('Failed to apply renewal. Please try again.');
     }
   };
 
@@ -905,8 +1053,7 @@ export function RenewalScreen() {
           <div className="m-4 p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs flex items-center justify-between gap-3">
             <span className="inline-flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
-              Failed to load renewals from server.{' '}
-              {(error as any)?.data?.detail || (error as any)?.error || ''}
+              Unable to load renewals right now. Please try again.
             </span>
             <Button variant="outline" size="sm" onClick={() => refetch()}>
               Retry
@@ -953,6 +1100,9 @@ export function RenewalScreen() {
                   const dueDate = getRenewalDueDate(rec);
                   const amt = getRenewalAmount(rec);
                   const symbol = getCurrencySymbol(rec);
+                  const invId = getInvoiceNumericId(rec);
+                  const hasInvoice = Boolean(invId);
+                  const hasPaymentFlag = Boolean(rec.InvoicegenFlag);
                   const mailSent = Boolean(rec.Invoiceemail_Sent_Flag);
 
                   return (
@@ -1025,15 +1175,52 @@ export function RenewalScreen() {
                       </td>
                       <td className="text-right">
                         <div className="inline-flex items-center gap-1">
+                          {!hasInvoice ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setGenInvoiceRecord(rec)}
+                              className="h-8 w-8 text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50"
+                              aria-label="Invoice Generator"
+                              title="Invoice Generator"
+                            >
+                              <FilePlus2 className="h-4 w-4" />
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => setPrintInvoiceRecord(rec)}
+                              className="h-8 w-8 text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50"
+                              aria-label="Print Invoice"
+                              title="Print Invoice"
+                            >
+                              <Printer className="h-4 w-4" />
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!hasPaymentFlag && !paid}
+                            onClick={() => setApplyRecord(rec)}
+                            className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-40"
+                            aria-label="Apply"
+                            title={
+                              hasPaymentFlag || paid
+                                ? 'Apply'
+                                : 'Complete payment first to apply renewal'
+                            }
+                          >
+                            <ClipboardCheck className="h-4 w-4" />
+                          </Button>
                           <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => handleOpenMail(rec)}
-                            className={`h-8 w-8 ${
-                              mailSent
+                            className={`h-8 w-8 ${mailSent
                                 ? 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50'
                                 : 'text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50'
-                            }`}
+                              }`}
                             aria-label="Send Payment Mail"
                             title={
                               mailSent
@@ -1055,16 +1242,6 @@ export function RenewalScreen() {
                             title="View Details"
                           >
                             <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleOpenEdit(rec)}
-                            className="h-8 w-8 text-slate-500 hover:text-[#6222cc]"
-                            aria-label="Edit Renewal"
-                            title="Edit Renewal"
-                          >
-                            <Edit2 className="h-4 w-4" />
                           </Button>
                           <Button
                             variant="ghost"
@@ -1107,9 +1284,8 @@ export function RenewalScreen() {
               Send Razorpay Payment Mail
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Generates a Razorpay payment link via <code>CRMRazorpayFeeMail</code> and emails it to
-              the customer. When paid, <code>RazorpayWebhookCRM</code> automatically records the
-              payment and marks the invoice &amp; renewal as Paid.
+              Generates a Razorpay payment link and emails it to the customer. Once paid, the
+              payment is recorded automatically and both the invoice and renewal are marked as Paid.
             </DialogDescription>
           </DialogHeader>
 
@@ -1154,8 +1330,8 @@ export function RenewalScreen() {
                 <div className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 p-2.5 flex items-start gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>
-                    This customer account has no email address (<code>Mail</code>). Add an email on
-                    the customer profile before sending the payment mail.
+                    This customer account has no email address. Add an email on the customer profile
+                    before sending the payment mail.
                   </span>
                 </div>
               )}
@@ -1164,9 +1340,8 @@ export function RenewalScreen() {
                 <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 p-2.5 flex items-start gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>
-                    No SMTP record found in <code>UserMailConfiguration</code> for your user account
-                    (User ID: {mailUserId}). Sending will fail with &ldquo;Mail config not found&rdquo;
-                    until configured.
+                    No SMTP mail configuration was found for your account. Please configure your
+                    sender email settings before sending payment links.
                   </span>
                 </div>
               )}
@@ -1181,10 +1356,27 @@ export function RenewalScreen() {
                     Loading customer invoices...
                   </div>
                 ) : availableInvoices.length === 0 ? (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 p-2.5">
-                    {isInvoicesError
-                      ? 'Could not load invoices for this customer.'
-                      : 'No invoice found for this customer. CRMRazorpayFeeMail requires an existing invoice to generate a Razorpay payment link.'}
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 p-2.5 space-y-2">
+                    <p>
+                      {isInvoicesError
+                        ? 'Could not load invoices for this customer.'
+                        : 'No invoice found for this customer. Generate an invoice first to create a Razorpay payment link.'}
+                    </p>
+                    {!isInvoicesError && mailRecord && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5 h-7 text-[11px]"
+                        onClick={() => {
+                          const rec = mailRecord;
+                          setIsMailOpen(false);
+                          setGenInvoiceRecord(rec);
+                        }}
+                      >
+                        <FilePlus2 className="h-3 w-3" />
+                        Generate Invoice First
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   <select
@@ -1443,6 +1635,320 @@ export function RenewalScreen() {
             )}
             <Button variant="outline" onClick={() => setIsViewOpen(false)}>
               Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 1. Generate Invoice Confirmation Dialog */}
+      <Dialog open={Boolean(genInvoiceRecord)} onOpenChange={(open) => !open && setGenInvoiceRecord(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <FilePlus2 className="h-4 w-4 text-[#6222cc]" />
+              Invoice Generator
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Do you want to generate an invoice for this subscription?
+            </DialogDescription>
+          </DialogHeader>
+          {genInvoiceRecord && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Renewal ID</span>
+                <span className="font-mono font-semibold text-[#6222cc]">
+                  {genInvoiceRecord.Renewal_Id || `REN-${genInvoiceRecord.id}`}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Customer</span>
+                <span className="font-semibold text-slate-900">
+                  {getCustomerName(genInvoiceRecord)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Subscription</span>
+                <span className="font-mono text-slate-800">
+                  {getSubscriptionCode(genInvoiceRecord)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Amount</span>
+                <span className="font-bold text-slate-900">
+                  {formatMoney(
+                    Number(
+                      getSubscriptionObject(genInvoiceRecord)?.SuscriptionAmount ??
+                        getSubscriptionObject(genInvoiceRecord)?.UnitPrice ??
+                        getRenewalAmount(genInvoiceRecord)
+                    ),
+                    getCurrencySymbol(genInvoiceRecord)
+                  )}
+                </span>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isGeneratingInvoice || isPatching}
+              onClick={() => setGenInvoiceRecord(null)}
+            >
+              No
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
+              disabled={isGeneratingInvoice || isPatching}
+              onClick={handleConfirmGenerateInvoice}
+            >
+              {(isGeneratingInvoice || isPatching) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Yes, Generate Invoice
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 2. Print Invoice Preview Dialog (prints ONLY #renewal-print-invoice) */}
+      <Dialog open={Boolean(printInvoiceRecord)} onOpenChange={(open) => !open && setPrintInvoiceRecord(null)}>
+        <DialogContent className="max-w-lg print:border-0 print:shadow-none print:max-w-none print:p-0">
+          <DialogHeader className="print:hidden">
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Printer className="h-4 w-4 text-[#6222cc]" />
+              Invoice Preview
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Subscription invoice summary ready to print.
+            </DialogDescription>
+          </DialogHeader>
+          {printInvoiceRecord && (() => {
+            const invObj = getInvoiceObject(printInvoiceRecord);
+            const symbol = getCurrencySymbol(printInvoiceRecord);
+            const invAmount = Number(invObj?.InvoiceAmount ?? getRenewalAmount(printInvoiceRecord));
+            const taxAmount = Number(invObj?.TaxAmount ?? printInvoiceRecord.PlanTaxAmount ?? 0);
+            const netAmount = Number(invObj?.NetAmount ?? invAmount + taxAmount);
+            return (
+              <div
+                id="renewal-print-invoice"
+                className="space-y-4 text-xs border border-slate-200 rounded-xl p-5 bg-white print:border-0 print:rounded-none print:p-8"
+              >
+                <style>{`
+                  @media print {
+                    body * { visibility: hidden !important; }
+                    #renewal-print-invoice, #renewal-print-invoice * { visibility: visible !important; }
+                    #renewal-print-invoice {
+                      position: fixed !important;
+                      inset: 0 !important;
+                      width: 100% !important;
+                      background: #ffffff !important;
+                      z-index: 99999 !important;
+                      padding: 32px !important;
+                    }
+                  }
+                `}</style>
+                <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500">
+                      Subscription Renewal Invoice
+                    </div>
+                    <div className="text-base font-bold text-slate-900 mt-1">
+                      {getCustomerName(printInvoiceRecord)}
+                    </div>
+                    <div className="text-slate-500">
+                      {getCustomerEmail(printInvoiceRecord) || '—'}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono text-sm font-bold text-[#6222cc]">
+                      {getInvoiceCode(printInvoiceRecord) || '—'}
+                    </div>
+                    <div className="text-slate-500 mt-0.5">
+                      Date:{' '}
+                      {formatDateLabel(
+                        invObj?.Invoice_Date ? String(invObj.Invoice_Date).slice(0, 10) : ''
+                      )}
+                    </div>
+                    <div className="mt-1">
+                      <Badge variant="outline" className="text-[10px] uppercase">
+                        {invObj?.Payment_Status || printInvoiceRecord.Payment_Status || 'Unpaid'}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 py-1">
+                  <div>
+                    <div className="text-[10px] uppercase text-slate-500">Renewal ID</div>
+                    <div className="font-mono font-semibold text-slate-800">
+                      {printInvoiceRecord.Renewal_Id || `REN-${printInvoiceRecord.id}`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-slate-500">Subscription</div>
+                    <div className="font-mono font-semibold text-slate-800">
+                      {getSubscriptionCode(printInvoiceRecord)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-slate-500">Plan</div>
+                    <div className="font-medium text-slate-800">
+                      {getPlanName(printInvoiceRecord)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase text-slate-500">Due Date</div>
+                    <div className="font-medium text-slate-800">
+                      {formatDateLabel(getRenewalDueDate(printInvoiceRecord))}
+                    </div>
+                  </div>
+                </div>
+                <div className="border border-slate-200 rounded-lg overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2 font-semibold text-slate-700">Description</th>
+                        <th className="px-3 py-2 font-semibold text-slate-700 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-slate-100">
+                        <td className="px-3 py-2.5 text-slate-800">
+                          {invObj?.InvoiceFor || 'Subscription Renewal'} —{' '}
+                          {getPlanName(printInvoiceRecord)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-medium text-slate-900">
+                          {formatMoney(invAmount, symbol)}
+                        </td>
+                      </tr>
+                      <tr className="border-b border-slate-100">
+                        <td className="px-3 py-2 text-slate-600">Tax</td>
+                        <td className="px-3 py-2 text-right text-slate-800">
+                          {formatMoney(taxAmount, symbol)}
+                        </td>
+                      </tr>
+                      <tr className="bg-purple-50/50">
+                        <td className="px-3 py-2.5 font-bold text-slate-900">Net Total</td>
+                        <td className="px-3 py-2.5 text-right font-bold text-sm text-[#6222cc]">
+                          {formatMoney(netAmount, symbol)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+          <DialogFooter className="gap-2 print:hidden">
+            <Button type="button" variant="outline" size="sm" onClick={() => setPrintInvoiceRecord(null)}>
+              Close
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
+              onClick={() => window.print()}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print Invoice
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 3. Apply Renewal Dialog */}
+      <Dialog
+        open={Boolean(applyRecord)}
+        onOpenChange={(open) => {
+          if (!open) setIsApplyCancelConfirmOpen(true);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <ClipboardCheck className="h-4 w-4 text-amber-600" />
+              Apply Renewal
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Confirm renewal details to approve and send the confirmation email to the customer.
+            </DialogDescription>
+          </DialogHeader>
+          {applyRecord && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Renewal ID</span>
+                <span className="font-mono font-semibold text-[#6222cc]">
+                  {applyRecord.Renewal_Id || `REN-${applyRecord.id}`}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Customer Name</span>
+                <span className="font-semibold text-slate-900">
+                  {getCustomerName(applyRecord)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Plan Name</span>
+                <span>{getPlanName(applyRecord)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Renewal Date</span>
+                <span>{formatDateLabel(getRenewalDueDate(applyRecord))}</span>
+              </div>
+              <div className="flex justify-between gap-2 pt-1 border-t border-slate-200">
+                <span className="text-slate-500">Renewal Amount</span>
+                <span className="font-bold text-[#6222cc]">
+                  {formatMoney(getRenewalAmount(applyRecord), getCurrencySymbol(applyRecord))}
+                </span>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isPatching || isSendingApprovalMail}
+              onClick={() => setIsApplyCancelConfirmOpen(true)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
+              disabled={isPatching || isSendingApprovalMail}
+              onClick={handleConfirmApply}
+            >
+              {(isPatching || isSendingApprovalMail) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Apply
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel confirmation for Apply dialog */}
+      <Dialog open={isApplyCancelConfirmOpen} onOpenChange={setIsApplyCancelConfirmOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-base">Discard Apply Action?</DialogTitle>
+            <DialogDescription className="text-xs">
+              Are you sure you want to cancel applying this renewal?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setIsApplyCancelConfirmOpen(false)}>
+              No, Keep Open
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setIsApplyCancelConfirmOpen(false);
+                setApplyRecord(null);
+              }}
+            >
+              Yes, Cancel
             </Button>
           </DialogFooter>
         </DialogContent>

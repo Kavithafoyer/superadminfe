@@ -3928,6 +3928,21 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["RenewalDues", "Subscriptions"],
     }),
+    patchRenewal: builder.mutation<any, Record<string, any> & { id: string | number }>({
+      query: (payload) => ({
+        url: "superadmin/renewalCRUD/",
+        method: "PATCH",
+        body: payload,
+      }),
+      invalidatesTags: ["RenewalDues", "Subscriptions"],
+    }),
+    sendAddonApprovalMail: builder.mutation<any, { subject: string; To: string; Body: string }>({
+      query: (payload) => ({
+        url: "superadmin/AddonMailSending/",
+        method: "POST",
+        body: payload,
+      }),
+    }),
     deleteRenewal: builder.mutation<any, { id: string | number }>({
       query: ({ id }) => ({
         url: `superadmin/renewalCRUD/?id=${id}`,
@@ -6443,6 +6458,7 @@ export const {
   useCreateInvoiceMutation,
   useUpdateInvoiceMutation,
   useGetPaymentsListQuery,
+  useLazyGetPaymentsListQuery,
   useGetPaymentsFullListQuery,
   useCreatePaymentMutation,
   useDeletePaymentMutation,
@@ -6497,6 +6513,8 @@ export const {
   useGetUserMailConfigurationQuery,
   useCreateRenewalMutation,
   useUpdateRenewalMutation,
+  usePatchRenewalMutation,
+  useSendAddonApprovalMailMutation,
   useDeleteRenewalMutation,
   useGetCancelPlanListQuery,
   useCreateCancelPlanMutation,
