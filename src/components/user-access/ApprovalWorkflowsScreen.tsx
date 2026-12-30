@@ -149,12 +149,14 @@ export function ApprovalWorkflowsScreen() {
             </Button>
           </div>
           <div className="relative">
+
             <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search workflow by name or process..." className="pl-8 h-9 text-xs bg-slate-50/70" />
           </div>
 
           <div className="divide-y divide-slate-100 text-xs">
-            <div className="grid grid-cols-12 py-2 px-2 text-[11px] font-semibold text-slate-500 items-center">
+            <div className="grid grid-cols-12 py-2 px-2 text-[11px] font-sem
+            ibold text-slate-500 items-center">
               <span className="col-span-5 flex items-center gap-2"><input type="checkbox" className="rounded border-slate-300 accent-[#6222cc]" /> Workflow Name</span>
               <span className="col-span-3">Process / Module</span>
               <span className="col-span-2 text-center">Levels</span>
