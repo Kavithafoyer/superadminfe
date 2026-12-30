@@ -10,8 +10,9 @@ import {
   KeyRound,
   UserCheck,
   Search,
-  Upload,
+  UserPlus,
   Plus,
+  Eye,
   Pencil,
   Trash2,
   Crown,
@@ -69,6 +70,11 @@ interface InternalUser {
   accessGroupIds: number[];
   status: 'Active' | 'Pending' | 'Suspended';
   lastLogin: string;
+  phone: string;
+  username: string;
+  userType: string;
+  allRoles: string[];
+  isSuperuser: boolean;
 }
 
 const AVATAR_TONES = [
@@ -160,6 +166,11 @@ function mapBackendUser(u: BackendInternalUserRecord, idx: number): InternalUser
     accessGroupIds: Array.isArray(u.Access_Group_Ids) ? u.Access_Group_Ids : [],
     status,
     lastLogin: formatLastLogin(u.last_login),
+    phone: (u as any).PhoneNo || (u as any).phone || '—',
+    username: u.username || '—',
+    userType: u.UserType || 'User',
+    allRoles: Array.isArray(u.Role_Names) && u.Role_Names.length > 0 ? u.Role_Names : [primaryRole],
+    isSuperuser: Boolean(u.is_superuser),
   };
 }
 
@@ -175,6 +186,7 @@ export function InternalUsersScreen() {
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [viewUser, setViewUser] = useState<InternalUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InternalUser | null>(null);
   const [form, setForm] = useState({
     email: '',
@@ -273,11 +285,8 @@ export function InternalUsersScreen() {
     roleOptions.forEach((r) => {
       if (r.name) set.add(r.name);
     });
-    users.forEach((u) => {
-      if (u.role && u.role !== '—') set.add(u.role);
-    });
     return ['All Roles', ...Array.from(set)];
-  }, [roleOptions, users]);
+  }, [roleOptions]);
 
   const openCreate = () => {
     setEditingId(null);
@@ -380,11 +389,6 @@ export function InternalUsersScreen() {
           </tr>
         </table>
 
-        <p style="margin:0 0 14px;font-size:12px;line-height:1.6;color:#64748b;">
-          If the button above doesn&rsquo;t open, copy and paste this link into your browser:<br />
-          <a href="{{url}}" style="color:#6222cc;word-break:break-all;">{{url}}</a>
-        </p>
-
         <div style="border-top:1px solid #e2e8f0;padding-top:16px;font-size:12px;color:#64748b;line-height:1.5;">
           Need help? Contact <a href="mailto:nrpatnaik@foyertech.com" style="color:#6222cc;font-weight:600;text-decoration:none;">nrpatnaik@foyertech.com</a><br />
           <strong style="color:#334155;">Pegatto SuperAdmin Team</strong>
@@ -467,19 +471,6 @@ export function InternalUsersScreen() {
                 <option key={r} value={r}>{r}</option>
               ))}
             </select>
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
-            >
-              <option value="Active">Active</option>
-              <option value="All Status">All Status</option>
-              <option value="Pending">Pending</option>
-              <option value="Suspended">Suspended</option>
-            </select>
             <Button
               type="button"
               variant="outline"
@@ -492,16 +483,6 @@ export function InternalUsersScreen() {
             >
               <RefreshCw className={cn('h-3.5 w-3.5', isLoading && 'animate-spin')} />
               Refresh
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => toast.info('CSV import template ready')}
-              className="h-9 text-xs gap-1.5 cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import
             </Button>
             <Button
               type="button"
@@ -604,22 +585,30 @@ export function InternalUsersScreen() {
                       </td>
                       <td className="py-3 px-3 text-slate-500 whitespace-nowrap">{u.lastLogin}</td>
                       <td className="py-3 px-3 text-right">
-                        <div className="inline-flex items-center gap-1">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewUser(u)}
+                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-indigo-600 hover:border-indigo-300 hover:bg-indigo-50 transition-colors cursor-pointer"
+                            title="View Overview"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEdit(u)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-[#6222cc] hover:bg-indigo-50 cursor-pointer"
+                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-[#6222cc] hover:border-purple-300 hover:bg-purple-50 transition-colors cursor-pointer"
                             title="Edit User"
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            <Pencil className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(u)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 transition-colors cursor-pointer"
                             title="Delete User"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </td>
@@ -664,52 +653,203 @@ export function InternalUsersScreen() {
         </div>
       </div>
 
+      {/* User Overview Modal */}
+      <Dialog open={Boolean(viewUser)} onOpenChange={(open) => !open && setViewUser(null)}>
+        <DialogContent className="sm:max-w-lg p-0 overflow-hidden rounded-2xl border-slate-200">
+          {viewUser && (
+            <>
+              <div className="bg-gradient-to-r from-[#6222cc] to-[#8344e8] px-6 py-4 text-white">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={cn(
+                        'h-11 w-11 rounded-full flex items-center justify-center font-bold text-sm border-2 border-white/40 shadow-xs shrink-0',
+                        viewUser.avatarColor
+                      )}
+                    >
+                      {viewUser.initials}
+                    </span>
+                    <div>
+                      <DialogTitle className="text-base font-bold text-white">
+                        {viewUser.name}
+                      </DialogTitle>
+                      <p className="text-xs text-purple-100 mt-0.5">
+                        {viewUser.employeeId} &bull; {viewUser.email}
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold',
+                      viewUser.status === 'Active'
+                        ? 'bg-emerald-500/20 text-emerald-100 border border-emerald-300/40'
+                        : viewUser.status === 'Pending'
+                          ? 'bg-amber-500/20 text-amber-100 border border-amber-300/40'
+                          : 'bg-rose-500/20 text-rose-100 border border-rose-300/40'
+                    )}
+                  >
+                    {viewUser.status}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-4 bg-slate-50/40 text-xs">
+                <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3">
+                  <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider text-[#6222cc]">
+                    Account &amp; Contact Information
+                  </h4>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <span className="text-slate-500 block">Employee ID</span>
+                      <span className="font-semibold text-slate-900">{viewUser.employeeId}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Username</span>
+                      <span className="font-semibold text-slate-900">{viewUser.username}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Email Address</span>
+                      <span className="font-semibold text-slate-900 break-all">{viewUser.email}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Mobile Number</span>
+                      <span className="font-semibold text-slate-900">{viewUser.phone}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">User Type</span>
+                      <span className="font-semibold text-slate-900">{viewUser.userType}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block">Designation</span>
+                      <span className="font-semibold text-slate-900">{viewUser.department}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3">
+                  <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider text-[#6222cc]">
+                    Roles, Access &amp; Activity
+                  </h4>
+                  <div className="space-y-2.5">
+                    <div>
+                      <span className="text-slate-500 block mb-1">Assigned Roles</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewUser.allRoles.map((r) => (
+                          <span
+                            key={r}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200 text-[11px] font-semibold"
+                          >
+                            <Shield className="h-3 w-3" />
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <span className="text-slate-500 block">Access Groups</span>
+                        <span className="font-semibold text-slate-900">{viewUser.accessGroups}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Last Login</span>
+                        <span className="font-semibold text-slate-900">{viewUser.lastLogin}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="pt-1">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setViewUser(null)}>
+                    Close
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const target = viewUser;
+                      setViewUser(null);
+                      openEdit(target);
+                    }}
+                    className="bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit User
+                  </Button>
+                </DialogFooter>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
       {/* Add/Edit User Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{editingId ? 'Edit Internal User' : 'Add Internal User'}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSave} className="space-y-3 text-xs">
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Email Id *</label>
-              <Input
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-                placeholder="Enter Email Id"
-                className="h-9 text-xs"
-                required
-              />
+        <DialogContent className="sm:max-w-lg p-0 overflow-hidden rounded-2xl border-slate-200">
+          <div className="bg-gradient-to-r from-[#6222cc] to-[#8344e8] px-6 py-4 text-white">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-white/15 flex items-center justify-center">
+                {editingId ? <Pencil className="h-4 w-4 text-white" /> : <UserPlus className="h-4 w-4 text-white" />}
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-white">
+                  {editingId ? 'Edit Internal User' : 'Add Internal User'}
+                </DialogTitle>
+                <p className="text-xs text-purple-100 mt-0.5">
+                  {editingId
+                    ? 'Update employee email, user type, and assigned role.'
+                    : 'Send a secure registration invitation to onboard an internal employee.'}
+                </p>
+              </div>
             </div>
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">User Type</label>
-              <select
-                value={form.userType}
-                onChange={(e) => setForm({ ...form, userType: e.target.value })}
-                className="w-full h-9 rounded-lg border border-slate-200 px-2.5 text-xs bg-white"
-              >
-                <option value="User">User</option>
-                <option value="Admin">Admin</option>
-              </select>
+          </div>
+
+          <form onSubmit={handleSave} className="p-5 space-y-4 bg-slate-50/40 text-xs">
+            <div className="rounded-xl border border-slate-200/90 bg-white p-4 space-y-3.5">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1.5">Email Id *</label>
+                <Input
+                  type="email"
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="e.g. employee@foyertech.com"
+                  className="h-9 text-xs"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1.5">User Type</label>
+                  <select
+                    value={form.userType}
+                    onChange={(e) => setForm({ ...form, userType: e.target.value })}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="User">User</option>
+                    <option value="Admin">Admin</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1.5">Role</label>
+                  <select
+                    value={form.role}
+                    onChange={(e) => setForm({ ...form, role: e.target.value })}
+                    className="w-full h-9 rounded-lg border border-slate-200 px-3 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="">Select Role</option>
+                    {roleOptions.map((r) => (
+                      <option key={r.id} value={r.name}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Role</label>
-              <select
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value })}
-                className="w-full h-9 rounded-lg border border-slate-200 px-2.5 text-xs bg-white"
-              >
-                <option value="">Select Role</option>
-                {roleOptions.map((r) => (
-                  <option key={r.id} value={r.name}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)} disabled={isSavingUser}>Cancel</Button>
+
+            <DialogFooter className="pt-1">
+              <Button type="button" variant="outline" size="sm" onClick={() => setModalOpen(false)} disabled={isSavingUser}>
+                Cancel
+              </Button>
               <Button type="submit" size="sm" disabled={isSavingUser} className="bg-[#6222cc] hover:bg-[#521cb0] text-white gap-1.5 cursor-pointer">
                 {isSavingUser ? (
                   <>

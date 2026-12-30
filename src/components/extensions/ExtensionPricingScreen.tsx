@@ -34,6 +34,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import {
+  CurrencyOptionRecord,
+  listCurrenciesWithoutPagination,
   listProjectExtensions,
   ProjectExtensionComponentRecord,
   updateProjectExtension,
@@ -96,6 +98,19 @@ export function ExtensionPricingScreen() {
   const [projectFilter, setProjectFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [form, setForm] = useState<PricingForm>(emptyPricingForm);
+  const [currencies, setCurrencies] = useState<CurrencyOptionRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    listCurrenciesWithoutPagination()
+      .then((list) => {
+        if (active) setCurrencies(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -415,9 +430,26 @@ export function ExtensionPricingScreen() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="INR">INR (₹)</SelectItem>
-                      <SelectItem value="USD">USD ($)</SelectItem>
-                      <SelectItem value="EUR">EUR (€)</SelectItem>
+                      {currencies.length === 0 ? (
+                        <SelectItem value={form.Currency_Code || 'INR'}>
+                          {form.Currency_Code || 'INR'}
+                        </SelectItem>
+                      ) : (
+                        <>
+                          {form.Currency_Code &&
+                            !currencies.some((c) => c.Currency_Code === form.Currency_Code) && (
+                              <SelectItem value={form.Currency_Code}>
+                                {form.Currency_Code}
+                              </SelectItem>
+                            )}
+                          {currencies.map((c) => (
+                            <SelectItem key={c.id} value={c.Currency_Code}>
+                              {c.Currency_Code}
+                              {c.Symbol ? ` (${c.Symbol})` : c.Currency_Name ? ` - ${c.Currency_Name}` : ''}
+                            </SelectItem>
+                          ))}
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                 </div>

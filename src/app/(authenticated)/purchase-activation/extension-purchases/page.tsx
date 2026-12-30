@@ -56,10 +56,14 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   createExtensionPurchaseRequest,
   ExtensionActivationRecord,
+  ExtensionCustomerAccountRecord,
   ExtensionInvoiceRecord,
   ExtensionPurchaseKPIData,
   ExtensionPurchaseRequestRecord,
+  ExtensionTenantRecord,
   getExtensionPurchaseKPI,
+  listAccountsForExtensionPurchase,
+  listCustomerTenantsForExtension,
   listExtensionActivations,
   listExtensionInvoices,
   listExtensionPurchases,
@@ -67,6 +71,7 @@ import {
   performExtensionPurchaseAction,
   ProjectExtensionComponentRecord,
 } from '@/service/api/extensionService';
+import { useGetProductMasterListWithoutPaginationQuery } from '@/service/api/productAdminAccessApi';
 
 const PROJECT_OPTIONS = ['ALL', 'IT_CRM', 'EDUCATION_CRM', 'REALESTATE_CRM'];
 
@@ -126,10 +131,18 @@ export default function ExtensionPurchasesPage() {
   const [autoActivate, setAutoActivate] = useState(true);
 
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const { data: products = [] } = useGetProductMasterListWithoutPaginationQuery();
+  const [selectedProductId, setSelectedProductId] = useState<string>('');
+  const [productCustomers, setProductCustomers] = useState<ExtensionCustomerAccountRecord[]>([]);
+  const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [customerTenants, setCustomerTenants] = useState<ExtensionTenantRecord[]>([]);
+  const [loadingTenants, setLoadingTenants] = useState(false);
+  const [selectedTenantId, setSelectedTenantId] = useState<string>('');
+
   const [newForm, setNewForm] = useState({
     Customer_Id: '',
     Customer_Name: '',
-    Project_Code: 'IT_CRM',
+    Project_Code: '',
     Component_Key: '',
     Tenant_Slug: '',
     Organization_Id: '',
@@ -176,10 +189,120 @@ export default function ExtensionPurchasesPage() {
     loadData();
   }, [loadData]);
 
-  const filteredCatalogForNew = useMemo(
-    () => catalog.filter((c) => c.Project_Code === newForm.Project_Code),
-    [catalog, newForm.Project_Code]
+  const selectedProductObj = useMemo(
+    () => products.find((p) => String(p.id) === selectedProductId) || null,
+    [products, selectedProductId]
   );
+
+  const filteredCatalogForNew = useMemo(() => {
+    if (!selectedProductId) return [];
+    const pidNum = Number(selectedProductId);
+    const pLabel = (selectedProductObj?.label || '').trim().toLowerCase();
+    return catalog.filter((c) => {
+      if (Number(c.Product_Id) === pidNum) return true;
+      if (Array.isArray(c.Product_Ids) && c.Product_Ids.map(Number).includes(pidNum)) return true;
+      if (pLabel && String(c.Project_Code || '').trim().toLowerCase() === pLabel) return true;
+      if (pLabel && String((c as any).Product_Name || '').trim().toLowerCase() === pLabel) return true;
+      return false;
+    });
+  }, [catalog, selectedProductId, selectedProductObj]);
+
+  const handleProductChange = async (pidStr: string | null) => {
+    const val = pidStr || '';
+    setSelectedProductId(val);
+    const prod = products.find((p) => String(p.id) === val);
+    const prodLabel = prod?.label || '';
+    setNewForm((f) => ({
+      ...f,
+      Project_Code: prodLabel,
+      Component_Key: '',
+      Customer_Id: '',
+      Customer_Name: '',
+      Tenant_Slug: '',
+      Organization_Name: '',
+      Admin_Name: '',
+      Admin_Email: '',
+    }));
+    setSelectedTenantId('');
+    setCustomerTenants([]);
+    if (!val) {
+      setProductCustomers([]);
+      return;
+    }
+    setLoadingCustomers(true);
+    try {
+      const list = await listAccountsForExtensionPurchase();
+      const pidNum = Number(val);
+      const pLabelLower = prodLabel.trim().toLowerCase();
+      const filtered = list.filter((acc) => {
+        const accPid =
+          typeof acc.Product_Id === 'object' && acc.Product_Id !== null
+            ? acc.Product_Id.id
+            : acc.Product_Id;
+        if (accPid != null && Number(accPid) === pidNum) return true;
+        if (pLabelLower && String(acc.Primary_Product || '').trim().toLowerCase() === pLabelLower) return true;
+        return false;
+      });
+      setProductCustomers(filtered);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load customers for product');
+      setProductCustomers([]);
+    } finally {
+      setLoadingCustomers(false);
+    }
+  };
+
+  const handleCustomerChange = async (customerIdStr: string | null) => {
+    const val = customerIdStr || '';
+    const cust = productCustomers.find((c) => String(c.id) === val);
+    const custName = cust?.Organization_Name || cust?.Contact_Name || '';
+    setNewForm((f) => ({
+      ...f,
+      Customer_Id: val,
+      Customer_Name: custName,
+      Organization_Name: cust?.Organization_Name || custName,
+      Tenant_Slug: '',
+      Admin_Name: cust?.Contact_Name || '',
+      Admin_Email: cust?.Mail || '',
+    }));
+    setSelectedTenantId('');
+    if (!val) {
+      setCustomerTenants([]);
+      return;
+    }
+    setLoadingTenants(true);
+    try {
+      const tenants = await listCustomerTenantsForExtension(val);
+      const pidNum = Number(selectedProductId);
+      const pLabelLower = (selectedProductObj?.label || '').trim().toLowerCase();
+      const scopedTenants = selectedProductId
+        ? tenants.filter(
+            (t) =>
+              (t.product != null && Number(t.product) === pidNum) ||
+              (pLabelLower && String(t.product_name || '').trim().toLowerCase() === pLabelLower)
+          )
+        : tenants;
+      setCustomerTenants(scopedTenants.length > 0 ? scopedTenants : tenants);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load tenants for customer');
+      setCustomerTenants([]);
+    } finally {
+      setLoadingTenants(false);
+    }
+  };
+
+  const handleTenantChange = (tenantIdStr: string | null) => {
+    const val = tenantIdStr || '';
+    setSelectedTenantId(val);
+    const t = customerTenants.find((item) => String(item.id) === val);
+    if (!t) return;
+    setNewForm((f) => ({
+      ...f,
+      Tenant_Slug: t.subdomain || t.tenant_code || '',
+      Admin_Name: t.primary_contact_name || f.Admin_Name || '',
+      Admin_Email: t.primary_contact_email || f.Admin_Email || '',
+    }));
+  };
 
   const handleAction = async (
     record: ExtensionPurchaseRequestRecord,
@@ -946,123 +1069,224 @@ export default function ExtensionPurchasesPage() {
 
       {/* New Purchase Request Modal */}
       <Dialog open={isNewModalOpen} onOpenChange={setIsNewModalOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Create Extension Purchase Request</DialogTitle>
-            <DialogDescription>
-              Submit a new extension purchase request for a CRM tenant/admin.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-3 py-2">
-            <div className="space-y-1">
-              <Label>Project</Label>
-              <Select
-                value={newForm.Project_Code}
-                onValueChange={(v) => setNewForm((f) => ({ ...f, Project_Code: v || 'IT_CRM', Component_Key: '' }))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="IT_CRM">IT_CRM</SelectItem>
-                  <SelectItem value="EDUCATION_CRM">EDUCATION_CRM</SelectItem>
-                  <SelectItem value="REALESTATE_CRM">REALESTATE_CRM</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Extension Component</Label>
-              <Select
-                value={newForm.Component_Key}
-                onValueChange={(v) => setNewForm((f) => ({ ...f, Component_Key: v || '' }))}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select extension" />
-                </SelectTrigger>
-                <SelectContent>
-                  {filteredCatalogForNew.map((c) => (
-                    <SelectItem key={c.Extension_Id} value={c.Component_Key}>
-                      {c.Component_Name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label>Customer Name</Label>
-              <Input
-                placeholder="e.g. CBS Technologies"
-                value={newForm.Customer_Name}
-                onChange={(e) => setNewForm((f) => ({ ...f, Customer_Name: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Customer ID (optional)</Label>
-              <Input
-                placeholder="e.g. ACC000000001 or 1"
-                value={newForm.Customer_Id}
-                onChange={(e) => setNewForm((f) => ({ ...f, Customer_Id: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Tenant Slug (optional — after tenant created)</Label>
-              <Input
-                placeholder="e.g. cbs"
-                value={newForm.Tenant_Slug}
-                onChange={(e) => setNewForm((f) => ({ ...f, Tenant_Slug: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Organization Name (optional)</Label>
-              <Input
-                placeholder="e.g. CBS Organization"
-                value={newForm.Organization_Name}
-                onChange={(e) => setNewForm((f) => ({ ...f, Organization_Name: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Admin Name</Label>
-              <Input
-                value={newForm.Admin_Name}
-                onChange={(e) => setNewForm((f) => ({ ...f, Admin_Name: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>Admin Email</Label>
-              <Input
-                value={newForm.Admin_Email}
-                onChange={(e) => setNewForm((f) => ({ ...f, Admin_Email: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-1 col-span-2">
-              <Label>Billing Cycle</Label>
-              <Select
-                value={newForm.Billing_Cycle}
-                onValueChange={(v: 'MONTHLY' | 'ANNUAL') => setNewForm((f) => ({ ...f, Billing_Cycle: v }))}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="MONTHLY">Monthly</SelectItem>
-                  <SelectItem value="ANNUAL">Annual</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1 col-span-2">
-              <Label>Notes</Label>
-              <Textarea
-                rows={2}
-                value={newForm.Notes}
-                onChange={(e) => setNewForm((f) => ({ ...f, Notes: e.target.value }))}
-              />
+        <DialogContent className="max-w-2xl p-0 overflow-hidden rounded-2xl border-slate-200 dark:border-slate-800">
+          <div className="bg-gradient-to-r from-[#6222cc] to-[#8344e8] px-6 py-4 text-white">
+            <div className="flex items-center gap-2.5">
+              <div className="h-9 w-9 rounded-xl bg-white/15 flex items-center justify-center">
+                <Sparkles className="h-4 w-4 text-white" />
+              </div>
+              <div>
+                <DialogTitle className="text-base font-bold text-white">
+                  Create Extension Purchase Request
+                </DialogTitle>
+                <DialogDescription className="text-xs text-purple-100 mt-0.5">
+                  Select a product, extension component, customer, and tenant to submit a purchase request.
+                </DialogDescription>
+              </div>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsNewModalOpen(false)}>
+
+          <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto bg-slate-50/40 dark:bg-slate-950/40">
+            {/* Section 1: Product & Extension */}
+            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#6222cc]">
+                <Layers className="h-3.5 w-3.5" />
+                <span>Product &amp; Extension Component</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Product *
+                  </Label>
+                  <select
+                    value={selectedProductId}
+                    onChange={(e) => handleProductChange(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="">Select product...</option>
+                    {products.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Extension Component *
+                  </Label>
+                  <select
+                    value={newForm.Component_Key}
+                    onChange={(e) => setNewForm((f) => ({ ...f, Component_Key: e.target.value }))}
+                    disabled={!selectedProductId}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="">
+                      {!selectedProductId
+                        ? 'Select product first'
+                        : filteredCatalogForNew.length === 0
+                          ? 'No extensions for this product'
+                          : 'Select extension...'}
+                    </option>
+                    {filteredCatalogForNew.map((c) => (
+                      <option key={c.Extension_Id} value={c.Component_Key}>
+                        {c.Component_Name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Customer, Tenant & Admin */}
+            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#6222cc]">
+                <PackageCheck className="h-3.5 w-3.5" />
+                <span>Customer, Tenant &amp; Admin Details</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Customer Name *
+                  </Label>
+                  <select
+                    value={newForm.Customer_Id}
+                    onChange={(e) => handleCustomerChange(e.target.value)}
+                    disabled={!selectedProductId || loadingCustomers}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="">
+                      {!selectedProductId
+                        ? 'Select product first'
+                        : loadingCustomers
+                          ? 'Loading customers...'
+                          : productCustomers.length === 0
+                            ? 'No customers found'
+                            : 'Select customer...'}
+                    </option>
+                    {productCustomers.map((c) => (
+                      <option key={c.id} value={String(c.id)}>
+                        {c.Organization_Name || c.Contact_Name || `Customer #${c.id}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Tenant *
+                  </Label>
+                  <select
+                    value={selectedTenantId}
+                    onChange={(e) => handleTenantChange(e.target.value)}
+                    disabled={!newForm.Customer_Id || loadingTenants}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 disabled:bg-slate-100 disabled:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="">
+                      {!newForm.Customer_Id
+                        ? 'Select customer first'
+                        : loadingTenants
+                          ? 'Loading tenants...'
+                          : customerTenants.length === 0
+                            ? 'No tenants found'
+                            : 'Select tenant...'}
+                    </option>
+                    {customerTenants.map((t) => (
+                      <option key={t.id} value={String(t.id)}>
+                        {t.tenant_name || t.tenant_code} ({t.tenant_code || t.subdomain || t.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Admin Name
+                  </Label>
+                  <Input
+                    className="h-9 text-xs"
+                    placeholder="Auto-filled from tenant"
+                    value={newForm.Admin_Name}
+                    onChange={(e) => setNewForm((f) => ({ ...f, Admin_Name: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Admin Email
+                  </Label>
+                  <Input
+                    className="h-9 text-xs"
+                    placeholder="Auto-filled from tenant"
+                    value={newForm.Admin_Email}
+                    onChange={(e) => setNewForm((f) => ({ ...f, Admin_Email: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Section 3: Billing & Notes */}
+            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Billing Cycle
+                  </Label>
+                  <select
+                    value={newForm.Billing_Cycle}
+                    onChange={(e) =>
+                      setNewForm((f) => ({
+                        ...f,
+                        Billing_Cycle: (e.target.value as 'MONTHLY' | 'ANNUAL') || 'MONTHLY',
+                      }))
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#6222cc]/30"
+                  >
+                    <option value="MONTHLY">Monthly</option>
+                    <option value="ANNUAL">Annual</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Tenant Slug
+                  </Label>
+                  <Input
+                    className="h-9 text-xs bg-slate-50 dark:bg-slate-800"
+                    placeholder="Auto-filled from tenant"
+                    value={newForm.Tenant_Slug}
+                    onChange={(e) => setNewForm((f) => ({ ...f, Tenant_Slug: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Notes
+                  </Label>
+                  <Textarea
+                    rows={2}
+                    className="text-xs"
+                    placeholder="Optional purchase notes..."
+                    value={newForm.Notes}
+                    onChange={(e) => setNewForm((f) => ({ ...f, Notes: e.target.value }))}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+            <Button variant="outline" size="sm" onClick={() => setIsNewModalOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={handleCreatePurchaseRequest}>Submit Request</Button>
+            <Button
+              size="sm"
+              className="bg-[#6222cc] hover:bg-[#521cb0] text-white"
+              onClick={handleCreatePurchaseRequest}
+            >
+              Submit Request
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

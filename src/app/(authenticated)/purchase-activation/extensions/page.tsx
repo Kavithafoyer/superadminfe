@@ -56,11 +56,13 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import {
+  CurrencyOptionRecord,
   deleteExtensionReview,
   deleteProjectExtension,
   ExtensionReviewListResponse,
   ExtensionReviewRecord,
   ExtensionScreenshotItem,
+  listCurrenciesWithoutPagination,
   listExtensionReviews,
   listProjectExtensions,
   ProjectExtensionComponentRecord,
@@ -169,6 +171,19 @@ export default function ExtensionCatalogPage() {
   };
 
   const [form, setForm] = useState(emptyForm);
+  const [currencies, setCurrencies] = useState<CurrencyOptionRecord[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    listCurrenciesWithoutPagination()
+      .then((list) => {
+        if (active) setCurrencies(list);
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -254,7 +269,7 @@ export default function ExtensionCatalogPage() {
           : [];
     setForm({
       Project_Code: item.Project_Code,
-      Product_Ids: resolvedIds,
+      Product_Ids: resolvedIds.length > 0 ? [resolvedIds[0]] : [],
       Component_Key: item.Component_Key,
       Component_Name: item.Component_Name,
       Category: item.Category || '',
@@ -343,6 +358,7 @@ export default function ExtensionCatalogPage() {
         Project_Code: resolvedProjectCode,
         Product_Ids: form.Product_Ids,
         Product_Id: form.Product_Ids[0] ?? null,
+        Product_Name: firstSelected?.label || '',
         Component_Key: form.Component_Key.trim(),
         Component_Name: form.Component_Name.trim(),
         Category: form.Category.trim() || null,
@@ -956,50 +972,37 @@ export default function ExtensionCatalogPage() {
                     </div>
 
                     <div className="space-y-1.5 md:col-span-2">
-                      <Label>Supported Products *</Label>
-                      <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/40 min-h-[40px]">
-                        {form.Product_Ids.map((pid) => {
-                          const prod = products.find((p) => p.id === pid);
-                          const fallbackProd = editingItem?.Supported_Products?.find((p) => p.id === pid);
-                          const label = prod?.label || fallbackProd?.Product_Name || `Product #${pid}`;
-                          return (
-                            <span
-                              key={pid}
-                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#e9dfff] text-[#34205e] dark:bg-purple-900 dark:text-purple-100 text-xs font-medium"
-                            >
-                              {label}
-                              <button
-                                type="button"
-                                onClick={() => handleToggleProduct(pid)}
-                                className="hover:text-rose-600 cursor-pointer"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
-                          );
-                        })}
-                        <select
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              handleToggleProduct(Number(e.target.value));
-                              e.target.value = '';
-                            }
-                          }}
-                          className="h-7 text-xs bg-transparent border-0 text-slate-500 focus:ring-0 cursor-pointer"
-                          defaultValue=""
-                        >
-                          <option value="" disabled>
-                            + Add product...
-                          </option>
-                          {products
-                            .filter((p) => !form.Product_Ids.includes(p.id))
-                            .map((p) => (
-                              <option key={p.id} value={String(p.id)}>
-                                {p.label}
-                              </option>
-                            ))}
-                        </select>
-                      </div>
+                      <Label>Supported Product *</Label>
+                      <Select
+                        value={form.Product_Ids[0] ? String(form.Product_Ids[0]) : ''}
+                        onValueChange={(v) =>
+                          setForm((f) => ({ ...f, Product_Ids: v ? [Number(v)] : [] }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select a product...">
+                            {form.Product_Ids[0]
+                              ? products.find((p) => p.id === form.Product_Ids[0])?.label ||
+                              editingItem?.Supported_Products?.find((p) => p.id === form.Product_Ids[0])?.Product_Name ||
+                              `Product #${form.Product_Ids[0]}`
+                              : undefined}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {form.Product_Ids[0] &&
+                            !products.some((p) => p.id === form.Product_Ids[0]) && (
+                              <SelectItem value={String(form.Product_Ids[0])}>
+                                {editingItem?.Supported_Products?.find((p) => p.id === form.Product_Ids[0])?.Product_Name ||
+                                  `Product #${form.Product_Ids[0]}`}
+                              </SelectItem>
+                            )}
+                          {products.map((p) => (
+                            <SelectItem key={p.id} value={String(p.id)}>
+                              {p.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                       {editingItem?.Project_Code && form.Product_Ids.length === 0 && (
                         <p className="text-[11px] text-slate-500">
                           Legacy Project Code: <span className="font-mono font-semibold">{editingItem.Project_Code}</span>
@@ -1070,9 +1073,26 @@ export default function ExtensionCatalogPage() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="INR">INR (₹)</SelectItem>
-                            <SelectItem value="USD">USD ($)</SelectItem>
-                            <SelectItem value="EUR">EUR (€)</SelectItem>
+                            {currencies.length === 0 ? (
+                              <SelectItem value={form.Currency_Code || 'INR'}>
+                                {form.Currency_Code || 'INR'}
+                              </SelectItem>
+                            ) : (
+                              <>
+                                {form.Currency_Code &&
+                                  !currencies.some((c) => c.Currency_Code === form.Currency_Code) && (
+                                    <SelectItem value={form.Currency_Code}>
+                                      {form.Currency_Code}
+                                    </SelectItem>
+                                  )}
+                                {currencies.map((c) => (
+                                  <SelectItem key={c.id} value={c.Currency_Code}>
+                                    {c.Currency_Code}
+                                    {c.Symbol ? ` (${c.Symbol})` : c.Currency_Name ? ` - ${c.Currency_Name}` : ''}
+                                  </SelectItem>
+                                ))}
+                              </>
+                            )}
                           </SelectContent>
                         </Select>
                       </div>

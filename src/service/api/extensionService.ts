@@ -491,3 +491,89 @@ export async function deleteExtensionReview(id: number): Promise<void> {
     method: 'DELETE',
   });
 }
+
+export interface CurrencyOptionRecord {
+  id: number;
+  Currency_Id?: string;
+  Currency_Name: string;
+  Currency_Code: string;
+  Symbol?: string | null;
+  Status?: string | null;
+  Is_Active?: boolean;
+  Is_Deleted?: boolean;
+}
+
+export async function listCurrenciesWithoutPagination(): Promise<CurrencyOptionRecord[]> {
+  const res = await superAdminFetch<
+    CurrencyOptionRecord[] | { results?: CurrencyOptionRecord[]; data?: CurrencyOptionRecord[]; Data?: CurrencyOptionRecord[] }
+  >('Currencylistwithoutpaginaton/');
+  const list = Array.isArray(res)
+    ? res
+    : Array.isArray(res?.results)
+      ? res.results
+      : Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.Data)
+          ? res.Data
+          : [];
+  return list.filter((c) => c.Is_Deleted !== true && c.Is_Active !== false);
+}
+
+export interface ExtensionCustomerAccountRecord {
+  id: number;
+  Account_Id?: string | null;
+  Organization_Name?: string | null;
+  Contact_Name?: string | null;
+  Mail?: string | null;
+  Phone_Number?: string | null;
+  Product_Id?: number | { id: number; Product_Name?: string } | null;
+  Primary_Product?: string | null;
+}
+
+export interface ExtensionTenantRecord {
+  id: number;
+  tenant_code?: string | null;
+  tenant_name?: string | null;
+  subdomain?: string | null;
+  product?: number | null;
+  product_name?: string | null;
+  primary_contact_name?: string | null;
+  primary_contact_email?: string | null;
+  primary_contact_phone?: string | null;
+  status?: string | null;
+}
+
+export async function listAccountsForExtensionPurchase(): Promise<ExtensionCustomerAccountRecord[]> {
+  const res = await superAdminFetch<
+    ExtensionCustomerAccountRecord[] | { results?: ExtensionCustomerAccountRecord[]; data?: ExtensionCustomerAccountRecord[] }
+  >('AccountAdditional/?Is_Deleted=False');
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.results)) return res.results;
+  if (Array.isArray(res?.data)) return res.data;
+  return [];
+}
+
+export async function listCustomerTenantsForExtension(
+  customerId: number | string
+): Promise<ExtensionTenantRecord[]> {
+  const token =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('token') || localStorage.getItem('accesstoken') || localStorage.getItem('access_token')
+      : null;
+  const headers = new Headers();
+  if (token && token !== 'null' && token !== 'undefined') {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  const res = await fetch(
+    `${BASE_URL.replace(/\/+$/, '')}/tenant-management/customers/${encodeURIComponent(String(customerId))}/tenants/`,
+    { method: 'GET', headers }
+  );
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(json?.message || `Failed to load customer tenants (${res.status})`);
+  }
+  if (Array.isArray(json)) return json;
+  if (Array.isArray(json?.data)) return json.data;
+  if (Array.isArray(json?.results)) return json.results;
+  return [];
+}
