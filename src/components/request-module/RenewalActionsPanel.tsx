@@ -8,11 +8,14 @@ import {
   ClipboardCheck,
   Copy,
   ExternalLink,
+  Eye,
   FilePlus2,
+  Link2,
   Loader2,
   Mail,
   Paperclip,
   Printer,
+  RotateCcw,
   Send,
   X,
 } from 'lucide-react';
@@ -60,11 +63,13 @@ interface RenewalActionsPanelProps {
   isInvoicesError: boolean;
   mailInvoiceId: string;
   setMailInvoiceId: (id: string) => void;
+  mailWebsiteUrl: string;
+  setMailWebsiteUrl: (v: string) => void;
   selectedInvoiceDetails: Record<string, any> | null;
   mailSubject: string;
   setMailSubject: (v: string) => void;
-  mailWebsiteUrl: string;
-  setMailWebsiteUrl: (v: string) => void;
+  mailBody: string;
+  setMailBody: (v: string) => void;
   mailAttachment: File | null;
   setMailAttachment: (f: File | null) => void;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
@@ -110,11 +115,13 @@ export function RenewalActionsPanel({
   isInvoicesError,
   mailInvoiceId,
   setMailInvoiceId,
+  mailWebsiteUrl,
+  setMailWebsiteUrl,
   selectedInvoiceDetails,
   mailSubject,
   setMailSubject,
-  mailWebsiteUrl,
-  setMailWebsiteUrl,
+  mailBody,
+  setMailBody,
   mailAttachment,
   setMailAttachment,
   fileInputRef,
@@ -127,9 +134,57 @@ export function RenewalActionsPanel({
   setIsApplyCancelConfirmOpen,
   onConfirmApply,
 }: RenewalActionsPanelProps) {
+  const [mailMode, setMailMode] = React.useState<'compose' | 'preview'>('compose');
+  const mailBodyRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+  React.useEffect(() => {
+    if (mailPaymentLink) {
+      setMailMode('preview');
+    }
+  }, [mailPaymentLink]);
+
+  React.useEffect(() => {
+    setMailMode('compose');
+  }, [record.id]);
+
+  const buildDefaultMailBody = () => {
+    const customerName = getCustomerName(record);
+    const planName = getPlanName(record);
+    const invCode =
+      selectedInvoiceDetails?.Invoice_Id || getInvoiceCode(record) || '';
+    const dueLabel = formatDateLabel(getRenewalDueDate(record));
+    const renCode = record.Renewal_Id || `REN-${record.id}`;
+    return [
+      `Dear ${customerName || 'Customer'},`,
+      '',
+      `An invoice${invCode ? ` (${invCode})` : ''} has been generated for your ${planName !== '—' ? `${planName} ` : ''}subscription renewal (${renCode}).`,
+      `Please review the invoice summary below and complete your payment${dueLabel !== '—' ? ` on or before ${dueLabel}` : ''} to ensure uninterrupted service.`,
+      '',
+      `Pay securely here: {{PAYMENT_LINK}}`,
+      '',
+      `If you have already completed this payment, please disregard this email.`,
+    ].join('\n');
+  };
+
+  const handleInsertPaymentLink = () => {
+    const token = '{{PAYMENT_LINK}}';
+    const el = mailBodyRef.current;
+    if (!el) {
+      setMailBody(mailBody.includes(token) ? mailBody : `${mailBody.trimEnd()}\n\nPay securely here: ${token}`);
+      return;
+    }
+    const start = el.selectionStart ?? mailBody.length;
+    const end = el.selectionEnd ?? mailBody.length;
+    const next = mailBody.slice(0, start) + token + mailBody.slice(end);
+    setMailBody(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
   const paid = isRenewalPaid(record);
   const hasInvoice = Boolean(getInvoiceNumericId(record));
-  const hasPaymentFlag = Boolean(record.InvoicegenFlag);
   const symbol = getCurrencySymbol(record);
   const invObj = getInvoiceObject(record);
   const subObj = getSubscriptionObject(record);
@@ -208,60 +263,6 @@ export function RenewalActionsPanel({
           aria-label="Close panel"
         >
           <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Pill Tab Bar matching ProductCategoryScreen */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs print:hidden">
-        <button
-          type="button"
-          onClick={() => onChangeTab('view', record)}
-          className={cn(
-            'px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap cursor-pointer transition-colors',
-            activePanel === 'view'
-              ? 'bg-[#6222cc] text-white shadow-xs'
-              : 'bg-slate-100 text-slate-700 hover:bg-purple-50 hover:text-[#6222cc]'
-          )}
-        >
-          Overview
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeTab(hasInvoice ? 'print' : 'invoice', record)}
-          className={cn(
-            'px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap cursor-pointer transition-colors',
-            activePanel === 'invoice' || activePanel === 'print'
-              ? 'bg-[#6222cc] text-white shadow-xs'
-              : 'bg-slate-100 text-slate-700 hover:bg-purple-50 hover:text-[#6222cc]'
-          )}
-        >
-          {hasInvoice ? 'Print Invoice' : 'Invoice Generator'}
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeTab('mail', record)}
-          className={cn(
-            'px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap cursor-pointer transition-colors',
-            activePanel === 'mail'
-              ? 'bg-[#6222cc] text-white shadow-xs'
-              : 'bg-slate-100 text-slate-700 hover:bg-purple-50 hover:text-[#6222cc]'
-          )}
-        >
-          Payment Mail
-        </button>
-        <button
-          type="button"
-          disabled={!hasPaymentFlag && !paid}
-          onClick={() => onChangeTab('apply', record)}
-          className={cn(
-            'px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-colors',
-            activePanel === 'apply'
-              ? 'bg-[#6222cc] text-white shadow-xs cursor-pointer'
-              : 'bg-slate-100 text-slate-700 hover:bg-purple-50 hover:text-[#6222cc] cursor-pointer',
-            !hasPaymentFlag && !paid && 'opacity-45 cursor-not-allowed hover:bg-slate-100 hover:text-slate-700'
-          )}
-        >
-          Apply
         </button>
       </div>
 
@@ -637,6 +638,24 @@ export function RenewalActionsPanel({
           </div>
 
           <div className="space-y-1.5">
+            <Label htmlFor="mail-website-url" className="text-xs font-semibold">
+              Website URL <span className="text-rose-500">*</span>
+            </Label>
+            <Input
+              id="mail-website-url"
+              type="url"
+              value={mailWebsiteUrl}
+              onChange={(e) => setMailWebsiteUrl(e.target.value)}
+              placeholder="https://example.com"
+              className="text-xs h-9"
+              required
+            />
+            <p className="text-[11px] text-slate-500">
+              Included in the payment email footer link (must start with http:// or https://).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
             <Label htmlFor="mail-subject" className="text-xs font-semibold">
               Subject <span className="text-rose-500">*</span>
             </Label>
@@ -651,18 +670,208 @@ export function RenewalActionsPanel({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="mail-website" className="text-xs font-semibold">
-              Website URL <span className="text-rose-500">*</span>
-            </Label>
-            <Input
-              id="mail-website"
-              type="url"
-              value={mailWebsiteUrl}
-              onChange={(e) => setMailWebsiteUrl(e.target.value)}
-              placeholder="https://crmfarm.app"
-              className="text-xs h-9"
-              required
-            />
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="mail-body" className="text-xs font-semibold">
+                Email Message <span className="text-rose-500">*</span>
+              </Label>
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setMailMode('compose')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1',
+                    mailMode === 'compose'
+                      ? 'bg-[#6222cc] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  )}
+                >
+                  <Mail className="h-3 w-3" />
+                  Compose
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMailMode('preview')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors inline-flex items-center gap-1',
+                    mailMode === 'preview'
+                      ? 'bg-[#6222cc] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  )}
+                >
+                  <Eye className="h-3 w-3" />
+                  Preview
+                </button>
+              </div>
+            </div>
+
+            {mailMode === 'compose' ? (
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:border-[#6222cc] focus-within:ring-2 focus-within:ring-purple-100 transition-all">
+                {/* Compose toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 bg-slate-50/90 border-b border-slate-200">
+                  <button
+                    type="button"
+                    onClick={handleInsertPaymentLink}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-purple-50 hover:bg-purple-100 border border-purple-200 text-[#6222cc] text-[11px] font-semibold transition-colors"
+                  >
+                    <Link2 className="h-3 w-3" />
+                    Insert Payment Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMailBody(buildDefaultMailBody())}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-slate-200/70 text-slate-600 text-[11px] font-medium transition-colors"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset Template
+                  </button>
+                </div>
+
+                {/* Editable mail body */}
+                <textarea
+                  ref={mailBodyRef}
+                  id="mail-body"
+                  value={mailBody}
+                  onChange={(e) => setMailBody(e.target.value)}
+                  rows={8}
+                  required
+                  placeholder="Write your renewal payment message here..."
+                  className="w-full px-3 py-2.5 text-xs text-slate-800 leading-relaxed bg-white focus:outline-none resize-y min-h-[168px]"
+                />
+
+                {/* Inline Razorpay link block attached to the mail */}
+                <div className="px-3 py-2.5 bg-purple-50/60 border-t border-purple-100 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-semibold text-[#6222cc] flex items-center gap-1.5">
+                      <Link2 className="h-3.5 w-3.5 shrink-0" />
+                      {mailPaymentLink ? 'Razorpay Payment Link Ready' : 'Razorpay Payment Link (auto-attached)'}
+                    </div>
+                    <p className="text-[11px] text-slate-600 truncate mt-0.5 font-mono">
+                      {mailPaymentLink
+                        ? mailPaymentLink
+                        : selectedInvoiceDetails
+                          ? `Pay ${formatMoney(Number(selectedInvoiceDetails.NetAmount || 0), symbol)} securely — generated when you click Send`
+                          : 'Select an invoice above to attach the payment link'}
+                    </p>
+                  </div>
+                  {mailBody.includes('{{PAYMENT_LINK}}') && (
+                    <span className="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white border border-purple-200 text-[#6222cc]">
+                      Inline linked
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* Branded Email Preview matching the sent email layout */
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-[#f4f3f9] p-2.5">
+                <div className="rounded-xl border border-purple-100 bg-white overflow-hidden shadow-2xs">
+                  <div className="bg-gradient-to-r from-[#6222cc] to-[#4a16a1] px-4 py-3 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-extrabold text-white">Renewal Billing</div>
+                      <div className="text-[10px] text-purple-100">Subscription Billing &amp; Renewal Notice</div>
+                    </div>
+                    <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-white/20 text-white border border-white/30">
+                      INVOICE DUE
+                    </span>
+                  </div>
+                  <div className="p-4 space-y-3 text-[11px] text-slate-700 leading-relaxed">
+                    <div className="whitespace-pre-wrap break-words">
+                      {mailBody.split('{{PAYMENT_LINK}}').map((part, idx, arr) => (
+                        <React.Fragment key={idx}>
+                          {part}
+                          {idx < arr.length - 1 && (
+                            mailPaymentLink ? (
+                              <a
+                                href={mailPaymentLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[#6222cc] font-semibold underline break-all"
+                              >
+                                {mailPaymentLink}
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[#6222cc] font-mono text-[10px]">
+                                <Link2 className="h-2.5 w-2.5" />
+                                razorpay payment link
+                              </span>
+                            )
+                          )}
+                        </React.Fragment>
+                      ))}
+                    </div>
+
+                    <div className="rounded-lg border border-slate-200 overflow-hidden text-[11px]">
+                      <div className="bg-slate-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6222cc] border-b border-slate-200">
+                        Invoice Summary
+                      </div>
+                      <div className="divide-y divide-slate-100">
+                        <div className="flex justify-between px-3 py-1.5">
+                          <span className="text-slate-500">Invoice Number</span>
+                          <span className="font-mono font-semibold text-slate-900">
+                            {selectedInvoiceDetails?.Invoice_Id || getInvoiceCode(record) || '—'}
+                          </span>
+                        </div>
+                        <div className="flex justify-between px-3 py-1.5">
+                          <span className="text-slate-500">Renewal Reference</span>
+                          <span className="font-mono font-semibold text-[#6222cc]">
+                            {record.Renewal_Id || `REN-${record.id}`}
+                          </span>
+                        </div>
+                        <div className="flex justify-between px-3 py-1.5">
+                          <span className="text-slate-500">Plan</span>
+                          <span className="font-medium text-slate-900">{getPlanName(record)}</span>
+                        </div>
+                        <div className="flex justify-between px-3 py-2 bg-purple-50/60">
+                          <span className="font-bold text-slate-900">Total Amount Due</span>
+                          <span className="font-bold text-[#6222cc]">
+                            {formatMoney(
+                              Number(selectedInvoiceDetails?.NetAmount ?? getRenewalAmount(record)),
+                              symbol
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-center pt-1">
+                      <span className="inline-block bg-[#6222cc] text-white font-bold text-[11px] px-5 py-2 rounded-lg">
+                        Pay{' '}
+                        {formatMoney(
+                          Number(selectedInvoiceDetails?.NetAmount ?? getRenewalAmount(record)),
+                          symbol
+                        )}{' '}
+                        Securely
+                      </span>
+                      <p className="text-[10px] text-slate-500 mt-1.5 break-all">
+                        {mailPaymentLink
+                          ? mailPaymentLink
+                          : 'Secure Razorpay payment link will appear here once sent'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="bg-slate-50 border-t border-slate-200 px-4 py-2 text-center text-[10px] text-slate-500 break-all">
+                    {mailWebsiteUrl.trim() ? (
+                      /^https?:\/\//i.test(mailWebsiteUrl.trim()) ? (
+                        <>
+                          Visit us at{' '}
+                          <a
+                            href={mailWebsiteUrl.trim()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#6222cc] font-semibold underline"
+                          >
+                            {mailWebsiteUrl.trim()}
+                          </a>
+                        </>
+                      ) : (
+                        <>Visit us at {mailWebsiteUrl.trim()}</>
+                      )
+                    ) : (
+                      'Website URL footer link will appear here'
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-1.5">

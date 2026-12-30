@@ -3901,6 +3901,42 @@ export const superAdminApi = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["RenewalDues", "Invoices", "Payments"],
     }),
+    updateRenewalPayment: builder.mutation<
+      {
+        status: boolean;
+        message: string;
+        data?: {
+          duplicate?: boolean;
+          payment_id?: string;
+          payment_db_id?: number;
+          invoice_status?: string;
+          proforma_status?: string;
+          renewal_status?: string | null;
+          subscription_status?: string | null;
+          subscription_end_date?: string | null;
+          tenant_sync?: string;
+          user_renewal_sync?: string;
+        };
+      },
+      {
+        renewal_id?: number | string;
+        invoice_id?: number | string;
+        proforma_invoice_id?: number | string;
+        payment_id?: string;
+        payment_link_id?: string;
+        razorpay_signature?: string;
+        amount?: number;
+        mark_approved?: boolean;
+        approved_by?: number | string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RenewalPaymentUpdate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["RenewalDues", "Invoices", "Payments", "Subscriptions"],
+    }),
     getUserMailConfiguration: builder.query<
       UserMailConfigurationRecord | null,
       { userId: string | number }
@@ -6510,6 +6546,7 @@ export const {
   useDeleteAdditionalStorageMutation,
   useGetRenewalDueListQuery,
   useSendCRMRazorpayFeeMailMutation,
+  useUpdateRenewalPaymentMutation,
   useGetUserMailConfigurationQuery,
   useCreateRenewalMutation,
   useUpdateRenewalMutation,

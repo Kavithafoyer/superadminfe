@@ -43,6 +43,7 @@ import {
   usePatchRenewalMutation,
   useSendAddonApprovalMailMutation,
   useSendCRMRazorpayFeeMailMutation,
+  useUpdateRenewalPaymentMutation,
   useUpdateRenewalMutation,
   type InvoiceRecord,
   type RenewalDueRecord,
@@ -223,6 +224,21 @@ function isRenewalPaid(rec: RenewalDueRecord): boolean {
   return payStatus === 'paid' || payStatus === 'success' || invStatus === 'paid';
 }
 
+function getProformaNumericId(rec: RenewalDueRecord): string {
+  const raw = rec.proformaInvoice_id;
+  if (raw && typeof raw === 'object') {
+    return raw.id != null ? String(raw.id) : '';
+  }
+  if (raw != null && /^\d+$/.test(String(raw))) {
+    return String(raw);
+  }
+  return '';
+}
+
+function getPaymentObject(rec: RenewalDueRecord): Record<string, any> | null {
+  return rec.Payment_id && typeof rec.Payment_id === 'object' ? rec.Payment_id : null;
+}
+
 interface RenewalFormState {
   Renewal_Id: string;
   Customer_Id: string;
@@ -270,8 +286,9 @@ export function RenewalScreen() {
   const [mailRecord, setMailRecord] = useState<RenewalDueRecord | null>(null);
   const [mailUserId, setMailUserId] = useState('');
   const [mailInvoiceId, setMailInvoiceId] = useState('');
-  const [mailSubject, setMailSubject] = useState('');
   const [mailWebsiteUrl, setMailWebsiteUrl] = useState('');
+  const [mailSubject, setMailSubject] = useState('');
+  const [mailBody, setMailBody] = useState('');
   const [mailAttachment, setMailAttachment] = useState<File | null>(null);
   const [mailError, setMailError] = useState('');
   const [mailPaymentLink, setMailPaymentLink] = useState('');
@@ -305,6 +322,8 @@ export function RenewalScreen() {
   const [sendAddonApprovalMail, { isLoading: isSendingApprovalMail }] =
     useSendAddonApprovalMailMutation();
   const [sendRazorpayFeeMail, { isLoading: isSendingMail }] = useSendCRMRazorpayFeeMailMutation();
+  const [updateRenewalPayment, { isLoading: isUpdatingRenewalPayment }] =
+    useUpdateRenewalPaymentMutation();
 
   // Docked right-side Actions Overview panel state (matches ProductCategoryScreen split layout)
   const [activePanel, setActivePanel] = useState<'view' | 'invoice' | 'print' | 'mail' | 'apply' | null>(null);
@@ -332,17 +351,27 @@ export function RenewalScreen() {
       const uid = getCurrentUserId();
       const linkedInvId = getInvoiceNumericId(rec);
       const invCode = getInvoiceCode(rec);
-      const origin =
-        typeof window !== 'undefined' && window.location?.origin
-          ? window.location.origin
-          : 'https://crmfarm.app';
+      const customerName = getCustomerName(rec);
+      const planName = getPlanName(rec);
+      const dueLabel = formatDateLabel(getRenewalDueDate(rec));
+      const renCode = rec.Renewal_Id || `REN-${rec.id}`;
       setMailRecord(rec);
       setMailUserId(uid);
       setMailInvoiceId(linkedInvId);
-      setMailSubject(
-        `Renewal Payment Link - ${rec.Renewal_Id || `REN-${rec.id}`}${invCode ? ` (${invCode})` : ''}`
+      setMailWebsiteUrl('');
+      setMailSubject(`Renewal Payment Link - ${renCode}${invCode ? ` (${invCode})` : ''}`);
+      setMailBody(
+        [
+          `Dear ${customerName || 'Customer'},`,
+          '',
+          `An invoice${invCode ? ` (${invCode})` : ''} has been generated for your ${planName !== '—' ? `${planName} ` : ''}subscription renewal (${renCode}).`,
+          `Please review the invoice summary below and complete your payment${dueLabel !== '—' ? ` on or before ${dueLabel}` : ''} to ensure uninterrupted service.`,
+          '',
+          `Pay securely here: {{PAYMENT_LINK}}`,
+          '',
+          `If you have already completed this payment, please disregard this email.`,
+        ].join('\n')
       );
-      setMailWebsiteUrl(origin);
       setMailAttachment(null);
       setMailError('');
       setMailPaymentLink('');
@@ -434,12 +463,27 @@ export function RenewalScreen() {
       setMailError('Please select an invoice to generate the Razorpay payment link.');
       return;
     }
+    const trimmedWebsiteUrl = mailWebsiteUrl.trim();
+    if (!trimmedWebsiteUrl) {
+      setMailError('Website URL is required.');
+      return;
+    }
+    try {
+      const parsedUrl = new URL(trimmedWebsiteUrl);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        setMailError('Website URL must start with http:// or https://');
+        return;
+      }
+    } catch {
+      setMailError('Please enter a valid Website URL (e.g. https://example.com).');
+      return;
+    }
     if (!mailSubject.trim()) {
       setMailError('Email subject is required.');
       return;
     }
-    if (!mailWebsiteUrl.trim()) {
-      setMailError('Website URL is required.');
+    if (!mailBody.trim()) {
+      setMailError('Email message body is required.');
       return;
     }
 
@@ -447,8 +491,9 @@ export function RenewalScreen() {
     payload.append('Account_Id', accountId);
     payload.append('Invoice_Id', mailInvoiceId);
     payload.append('User_Id', mailUserId);
-    payload.append('website_url', mailWebsiteUrl.trim());
+    payload.append('website_url', trimmedWebsiteUrl);
     payload.append('subject', mailSubject.trim());
+    payload.append('message', mailBody.trim());
     if (mailRecord.id != null && /^\d+$/.test(String(mailRecord.id))) {
       payload.append('Renewal_Id', String(mailRecord.id));
     }
@@ -568,35 +613,80 @@ export function RenewalScreen() {
   const handleConfirmApply = async () => {
     if (!applyRecord) return;
     const rec = applyRecord;
+    const paid = isRenewalPaid(rec);
+    const hasPaymentFlag = Boolean(rec.InvoicegenFlag);
+    if (!paid && !hasPaymentFlag) {
+      toast.error('Payment must be verified before applying this renewal.');
+      return;
+    }
+
+    const invoiceId = getInvoiceNumericId(rec);
+    const proformaId = getProformaNumericId(rec);
+    if (!invoiceId && !proformaId) {
+      toast.error('No invoice or proforma invoice is linked to this renewal.');
+      return;
+    }
+
+    const paymentObj = getPaymentObject(rec);
+    const userIdNum = Number(getCurrentUserId());
+    const hasValidUser = Number.isFinite(userIdNum) && userIdNum > 0;
+
     try {
-      await patchRenewal({
-        id: rec.id,
-        Renewal_Status: 'Approved',
+      const payRes = await updateRenewalPayment({
+        renewal_id: rec.id,
+        ...(proformaId ? { proforma_invoice_id: Number(proformaId) } : {}),
+        ...(!proformaId && invoiceId ? { invoice_id: Number(invoiceId) } : {}),
+        ...(paymentObj?.Transaction_No ? { payment_id: String(paymentObj.Transaction_No) } : {}),
+        ...(paymentObj?.razorpay_order_id
+          ? { payment_link_id: String(paymentObj.razorpay_order_id) }
+          : {}),
+        mark_approved: true,
+        ...(hasValidUser ? { approved_by: userIdNum } : {}),
       }).unwrap();
 
+      const tenantSyncStatus = payRes?.data?.tenant_sync;
+      const subEndDate = payRes?.data?.subscription_end_date;
+
+      let mailSentOk = false;
       const customerEmail = getCustomerEmail(rec);
       if (customerEmail) {
-        const custName = getCustomerContactName(rec);
-        const planName = getPlanName(rec);
-        const dueDate = formatDateLabel(getRenewalDueDate(rec));
-        const amount = formatMoney(getRenewalAmount(rec), getCurrencySymbol(rec));
-        await sendAddonApprovalMail({
-          subject: `Renewal Approved — ${rec.Renewal_Id || `REN-${rec.id}`}`,
-          To: customerEmail,
-          Body: `<p>Dear ${custName},</p><p>Your subscription renewal request (<strong>${rec.Renewal_Id || `REN-${rec.id}`}</strong>) for <strong>${planName}</strong> has been approved.</p><p><strong>Renewal Date:</strong> ${dueDate}<br/><strong>Amount:</strong> ${amount}</p><p>Thank you for continuing with us.</p>`,
-        }).unwrap();
+        try {
+          const custName = getCustomerContactName(rec);
+          const planName = getPlanName(rec);
+          const dueDate = formatDateLabel(subEndDate || getRenewalDueDate(rec));
+          const amount = formatMoney(getRenewalAmount(rec), getCurrencySymbol(rec));
+          await sendAddonApprovalMail({
+            subject: `Renewal Approved — ${rec.Renewal_Id || `REN-${rec.id}`}`,
+            To: customerEmail,
+            Body: `<p>Dear ${custName},</p><p>Your subscription renewal request (<strong>${rec.Renewal_Id || `REN-${rec.id}`}</strong>) for <strong>${planName}</strong> has been approved.</p><p><strong>Valid Until / Renewal Date:</strong> ${dueDate}<br/><strong>Amount:</strong> ${amount}</p><p>Thank you for continuing with us.</p>`,
+          }).unwrap();
+          mailSentOk = true;
+        } catch {
+          toast.warning('Renewal applied, but the approval email failed to send.');
+        }
       }
 
-      toast.success(
-        customerEmail
-          ? 'Renewal applied and approval email sent.'
-          : 'Renewal applied (no email address found on customer account).'
-      );
+      const syncNote =
+        tenantSyncStatus === 'SUCCESS'
+          ? ' and tenant synced'
+          : tenantSyncStatus === 'FAILED'
+            ? ' (tenant sync failed — check logs)'
+            : '';
+      if (mailSentOk) {
+        toast.success(`Renewal applied${syncNote}, and approval email sent.`);
+      } else if (!customerEmail) {
+        toast.success(`Renewal applied${syncNote} (no email address found on customer account).`);
+      }
       setActivePanel('view');
       setIsApplyCancelConfirmOpen(false);
       refetch();
-    } catch {
-      toast.error('Failed to apply renewal. Please try again.');
+    } catch (err: any) {
+      const msg =
+        err?.data?.message ||
+        err?.data?.error ||
+        err?.data?.Error ||
+        'Failed to apply renewal. Please try again.';
+      toast.error(String(msg));
     }
   };
 
@@ -1319,7 +1409,7 @@ export function RenewalScreen() {
             formatDateLabel={formatDateLabel}
             isRenewalPaid={isRenewalPaid}
             isGeneratingInvoice={isGeneratingInvoice}
-            isPatching={isPatching}
+            isPatching={isPatching || isUpdatingRenewalPayment}
             onGenerateInvoice={handleConfirmGenerateInvoice}
             mailUserId={mailUserId}
             mailCustomerEmail={mailCustomerEmail}
@@ -1330,11 +1420,13 @@ export function RenewalScreen() {
             isInvoicesError={isInvoicesError}
             mailInvoiceId={mailInvoiceId}
             setMailInvoiceId={setMailInvoiceId}
+            mailWebsiteUrl={mailWebsiteUrl}
+            setMailWebsiteUrl={setMailWebsiteUrl}
             selectedInvoiceDetails={selectedInvoiceDetails}
             mailSubject={mailSubject}
             setMailSubject={setMailSubject}
-            mailWebsiteUrl={mailWebsiteUrl}
-            setMailWebsiteUrl={setMailWebsiteUrl}
+            mailBody={mailBody}
+            setMailBody={setMailBody}
             mailAttachment={mailAttachment}
             setMailAttachment={setMailAttachment}
             fileInputRef={fileInputRef}
