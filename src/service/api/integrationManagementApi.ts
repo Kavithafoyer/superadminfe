@@ -68,6 +68,7 @@ export interface IntegrationCredentialRecord {
   Integration_Id: number;
   App_Id: string | null;
   Phone_Instance_Id: string | null;
+  Waba_Id?: string | null;
   Access_Token: string | null;
   Verify_Token: string | null;
   Api_Key: string | null;
@@ -110,6 +111,10 @@ export interface IntegrationLogsSummaryKpi {
   failed_rate: number;
   in_progress: number;
   in_progress_rate: number;
+  avg_response_time_ms?: number;
+  api_key_requests_total?: number;
+  api_key_requests_failed?: number;
+  api_key_rate_limited?: number;
 }
 
 // --------------------------------------------------

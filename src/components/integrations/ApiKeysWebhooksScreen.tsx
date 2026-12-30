@@ -913,7 +913,7 @@ export function ApiKeysWebhooksScreen({
                   {editingWh?.Signing_Secret && (
                     <div>
                       <Label>Signing Secret</Label>
-                      <Input readOnly value={editingWh.Signing_Secret} className="font-mono text-xs" />
+                      <Input type="password" readOnly value={editingWh.Signing_Secret} className="font-mono text-xs" />
                     </div>
                   )}
                   <div className="flex justify-end gap-2 pt-2">

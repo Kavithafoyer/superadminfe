@@ -47,11 +47,19 @@ export interface ExtensionScreenshotItem {
   image_url: string;
 }
 
+export interface SupportedExtensionProduct {
+  id: number;
+  Product_Name: string;
+  Product_Code?: string | null;
+}
+
 export interface ProjectExtensionComponentRecord {
   id: number;
   Extension_Id: string;
   Product_Id?: number | null;
   Product_Name?: string | null;
+  Product_Ids?: number[];
+  Supported_Products?: SupportedExtensionProduct[];
   Project_Code: string;
   Component_Key: string;
   Component_Name: string;
@@ -241,6 +249,7 @@ function toQuery(params?: Record<string, string | boolean | number | undefined |
 
 export async function listProjectExtensions(params?: {
   Project_Code?: string;
+  Product_Id?: number | string;
   Is_Active?: boolean;
   Has_Offer?: boolean;
   search?: string;

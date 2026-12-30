@@ -1,30 +1,44 @@
 import { baseApi } from '../baseApi';
+import { downloadSuperAdminExportCsv } from './exportCsvHelper';
 
-export interface AdminActivityLogItem {
+export interface AdminActivityLogRecord {
   id: number;
-  Organization_Id?: number;
-  User_Id: number | null;
-  User_Name: string | null;
+  Organization_Id?: number | null;
+  User_Id?: number | null;
+  User_Name?: string | null;
   Activity: string;
   Module: string;
-  Details: string | null;
+  Details?: string | null;
   Record_Id?: string | null;
-  Old_Data?: Record<string, any>;
-  New_Data?: Record<string, any>;
-  IP_Address: string | null;
+  Old_Data?: unknown;
+  New_Data?: unknown;
+  IP_Address?: string | null;
   Status: 'Success' | 'Failed' | 'Blocked' | string;
   Is_Critical: boolean;
   Created_Date: string;
 }
 
-export interface AdminActivityLogListResponse {
+export interface PaginatedAdminActivityLogsResponse {
   count: number;
   next: string | null;
   previous: string | null;
-  results: AdminActivityLogItem[];
+  results: AdminActivityLogRecord[];
 }
 
-export interface AdminActivityDashboardResponse {
+export interface AdminActivityLogQueryParams {
+  From_Date?: string;
+  To_Date?: string;
+  Activity?: string;
+  User_Id?: number | string;
+  Module?: string;
+  Status?: string;
+  Is_Critical?: boolean | string;
+  search?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface AdminActivityLogDashboardResponse {
   Status: string;
   Total_Activities: number;
   Admin_Users: number;
@@ -47,7 +61,7 @@ export interface AdminActivityTrendResponse {
   Activity_Trend: AdminActivityTrendPoint[];
 }
 
-export interface AdminActivityByModuleItem {
+export interface AdminActivityModuleItem {
   Module: string;
   Total_Activities: number;
   Percentage: number;
@@ -56,120 +70,137 @@ export interface AdminActivityByModuleItem {
 export interface AdminActivityByModuleResponse {
   Status: string;
   Total_Activities: number;
-  Activity_By_Module: AdminActivityByModuleItem[];
+  Activity_By_Module: AdminActivityModuleItem[];
 }
 
 export interface RecentCriticalActionsResponse {
   Status: string;
   Total_Critical_Actions: number;
-  Recent_Critical_Actions: AdminActivityLogItem[];
+  Recent_Critical_Actions: AdminActivityLogRecord[];
 }
 
-export interface AdminActivityFilterOptionsResponse {
+export interface AdminActivityLogFilterOptionsResponse {
   Status: string;
   Activities: string[];
   Modules: string[];
-  Users: { id: number; name: string }[];
+  Users: Array<{ id: number; name: string }>;
 }
 
-export interface AdminActivityQueryParams {
-  From_Date?: string;
-  To_Date?: string;
-  Activity?: string;
-  User_Id?: number | string;
-  Module?: string;
-  Status?: string;
-  Is_Critical?: string;
-  search?: string;
-  page?: number;
-  page_size?: number;
-}
-
-function cleanParams(params?: AdminActivityQueryParams): Record<string, string | number> | undefined {
-  if (!params) return undefined;
-  const out: Record<string, string | number> = {};
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '') {
-      out[k] = v as string | number;
+function buildFilterQueryString(params?: AdminActivityLogQueryParams | void): string {
+  if (!params) return '';
+  const search = new URLSearchParams();
+  const entries: Array<[string, string | number | boolean | undefined]> = [
+    ['From_Date', params.From_Date],
+    ['To_Date', params.To_Date],
+    ['Activity', params.Activity],
+    ['User_Id', params.User_Id],
+    ['Module', params.Module],
+    ['Status', params.Status],
+    ['Is_Critical', params.Is_Critical],
+    ['search', params.search],
+    ['page', params.page],
+    ['page_size', params.page_size],
+  ];
+  for (const [key, val] of entries) {
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      search.set(key, String(val).trim());
     }
-  });
-  return Object.keys(out).length > 0 ? out : undefined;
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : '';
 }
 
 export const adminActivityLogsApi = baseApi.injectEndpoints({
-  overrideExisting: true,
   endpoints: (builder) => ({
-    getAdminActivityLogDashboard: builder.query<
-      AdminActivityDashboardResponse,
-      AdminActivityQueryParams | void
+    getAdminActivityLogs: builder.query<
+      PaginatedAdminActivityLogsResponse,
+      AdminActivityLogQueryParams | void
     >({
-      query: (params) => ({
-        url: 'superadmin/AdminActivityLogDashboard/',
-        method: 'GET',
-        params: cleanParams(params || undefined),
-      }),
+      query: (params) => `superadmin/AdminActivityLogList/${buildFilterQueryString(params)}`,
+      providesTags: ['AdminActivityLogs'],
     }),
 
-    getAdminActivityTrend: builder.query<AdminActivityTrendResponse, { days?: number } | void>({
-      query: (params) => ({
-        url: 'superadmin/AdminActivityTrend/',
-        method: 'GET',
-        params: params?.days ? { days: params.days } : { days: 30 },
-      }),
+    getAdminActivityLogById: builder.query<AdminActivityLogRecord, number>({
+      query: (id) => `superadmin/AdminActivityLogRetrieve/${id}/`,
+      providesTags: ['AdminActivityLogs'],
+    }),
+
+    getAdminActivityLogDashboard: builder.query<
+      AdminActivityLogDashboardResponse,
+      AdminActivityLogQueryParams | void
+    >({
+      query: (params) =>
+        `superadmin/AdminActivityLogDashboard/${buildFilterQueryString(params)}`,
+      providesTags: ['AdminActivityLogs'],
+    }),
+
+    getAdminActivityTrend: builder.query<
+      AdminActivityTrendResponse,
+      { days?: number } | void
+    >({
+      query: (params) => {
+        const days = params?.days ?? 30;
+        return `superadmin/AdminActivityTrend/?days=${days}`;
+      },
+      providesTags: ['AdminActivityLogs'],
     }),
 
     getAdminActivityByModule: builder.query<
       AdminActivityByModuleResponse,
-      AdminActivityQueryParams | void
+      AdminActivityLogQueryParams | void
     >({
-      query: (params) => ({
-        url: 'superadmin/AdminActivityByModule/',
-        method: 'GET',
-        params: cleanParams(params || undefined),
-      }),
+      query: (params) =>
+        `superadmin/AdminActivityByModule/${buildFilterQueryString(params)}`,
+      providesTags: ['AdminActivityLogs'],
     }),
 
-    getRecentCriticalActions: builder.query<RecentCriticalActionsResponse, { limit?: number } | void>({
-      query: (params) => ({
-        url: 'superadmin/RecentCriticalActions/',
-        method: 'GET',
-        params: params?.limit ? { limit: params.limit } : { limit: 5 },
-      }),
-    }),
-
-    getAdminActivityFilterOptions: builder.query<AdminActivityFilterOptionsResponse, void>({
-      query: () => ({
-        url: 'superadmin/AdminActivityLogFilterOptions/',
-        method: 'GET',
-      }),
-    }),
-
-    getAdminActivityLogsList: builder.query<
-      AdminActivityLogListResponse,
-      AdminActivityQueryParams | void
+    getRecentCriticalActions: builder.query<
+      RecentCriticalActionsResponse,
+      { limit?: number } | void
     >({
-      query: (params) => ({
-        url: 'superadmin/AdminActivityLogList/',
-        method: 'GET',
-        params: cleanParams(params || undefined),
-      }),
+      query: (params) => {
+        const limit = params?.limit ?? 5;
+        return `superadmin/RecentCriticalActions/?limit=${limit}`;
+      },
+      providesTags: ['AdminActivityLogs'],
     }),
 
-    getAdminActivityLogDetail: builder.query<AdminActivityLogItem, number>({
-      query: (id) => ({
-        url: `superadmin/AdminActivityLogRetrieve/${id}/`,
-        method: 'GET',
-      }),
+    getAdminActivityLogFilterOptions: builder.query<
+      AdminActivityLogFilterOptionsResponse,
+      void
+    >({
+      query: () => 'superadmin/AdminActivityLogFilterOptions/',
+      providesTags: ['AdminActivityLogs'],
     }),
   }),
 });
 
 export const {
+  useGetAdminActivityLogsQuery,
+  useLazyGetAdminActivityLogByIdQuery,
   useGetAdminActivityLogDashboardQuery,
   useGetAdminActivityTrendQuery,
   useGetAdminActivityByModuleQuery,
   useGetRecentCriticalActionsQuery,
-  useGetAdminActivityFilterOptionsQuery,
-  useGetAdminActivityLogsListQuery,
-  useGetAdminActivityLogDetailQuery,
+  useGetAdminActivityLogFilterOptionsQuery,
 } = adminActivityLogsApi;
+
+export async function exportAdminActivityLogsCsv(
+  params?: AdminActivityLogQueryParams & { ids?: number[] }
+): Promise<boolean> {
+  return downloadSuperAdminExportCsv({
+    endpoint: 'AdminActivityLogExport/',
+    query: {
+      From_Date: params?.From_Date,
+      To_Date: params?.To_Date,
+      Activity: params?.Activity,
+      User_Id: params?.User_Id,
+      Module: params?.Module,
+      Status: params?.Status,
+      Is_Critical: params?.Is_Critical !== undefined ? String(params.Is_Critical) : undefined,
+      search: params?.search,
+      ids: params?.ids && params.ids.length > 0 ? params.ids.join(',') : undefined,
+    },
+    defaultFilename: 'AdminActivityLogs.csv',
+  });
+}

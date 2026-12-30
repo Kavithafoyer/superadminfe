@@ -179,6 +179,7 @@ export const baseApi = createApi({
     "PegattoCmsProductPages",
     "InstanceRequests",
     "InstanceCreations",
+    "AdminActivityLogs",
   ],
   endpoints: () => ({}),
 });

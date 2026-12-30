@@ -104,7 +104,12 @@ export async function GET(request: Request) {
     if (val) params[key] = val;
   }
 
-  const token = resolveToken(request.headers.get('x-meta-token') ?? undefined);
+  const explicitToken = request.headers.get('x-meta-token') ?? undefined;
+  const hasAuth = Boolean(request.headers.get('authorization')?.trim());
+  if (!explicitToken && !hasAuth && (process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_ACCESS_TOKEN)) {
+    return Response.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+  const token = resolveToken(explicitToken);
   return fetchMetaTemplates({ wabaId, graphApiVersion, token, params });
 }
 
@@ -120,7 +125,12 @@ export async function POST(request: Request) {
 
   const wabaId = parsed.data.waba_id || DEFAULT_WABA_ID;
   const graphApiVersion = parsed.data.graph_api_version || DEFAULT_GRAPH_VERSION;
-  const token = resolveToken(parsed.data.token);
+  const explicitToken = parsed.data.token;
+  const hasAuth = Boolean(request.headers.get('authorization')?.trim());
+  if (!explicitToken && !hasAuth && (process.env.WHATSAPP_ACCESS_TOKEN || process.env.META_ACCESS_TOKEN)) {
+    return Response.json({ error: 'Authentication required.' }, { status: 401 });
+  }
+  const token = resolveToken(explicitToken);
 
   return fetchMetaTemplates({
     wabaId,
