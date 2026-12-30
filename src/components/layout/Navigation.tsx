@@ -484,7 +484,7 @@ export const getMenuGroups = (): MenuSection[] => [
           { label: 'Access Groups', path: '/user-access/access-groups' },
           // { label: 'Approval Workflows', path: '/user-access/approval-workflows' },
           { label: 'Login & Security', path: '/user-access/login-security' },
-          { label: 'MFA & SSO Policies', path: '/user-access/mfa-sso-policies' },
+          // { label: 'MFA & SSO Policies', path: '/user-access/mfa-sso-policies' },
           { label: 'Access Reviews', path: '/user-access/access-reviews' },
           { label: 'Admin Activity Logs', path: '/user-access/admin-activity-logs' },
         ],
@@ -1211,29 +1211,84 @@ export function Navigation({ collapsed = false, onNavigate }: { collapsed?: bool
 
   const menuSections = React.useMemo(() => {
     const allGroups = getMenuGroups();
-    if (!effectiveAccess || effectiveAccess.Is_Super_Admin || !effectiveAccess.Is_Product_Admin) {
+    if (!effectiveAccess) {
+      return allGroups.filter((sec) => sec.title === 'Dashboard');
+    }
+    if (effectiveAccess.Is_Super_Admin) {
       return allGroups;
     }
-    const allowedSectionTitles = new Set([
+
+    const allowedRoutes = new Set(
+      (effectiveAccess.Allowed_Routes ?? []).map((r) => r.replace(/\/+$/, '').toLowerCase() || '/')
+    );
+    const allowedNames = new Set(
+      (effectiveAccess.Allowed_Menu_Names ?? []).map((n) => n.trim().toLowerCase())
+    );
+
+    const isPermittedByRole = (path?: string, label?: string): boolean => {
+      if (label && allowedNames.has(label.trim().toLowerCase())) return true;
+      if (!path) return false;
+      const norm = path.replace(/\/+$/, '').toLowerCase() || '/';
+      if (allowedRoutes.has(norm)) return true;
+      for (const route of allowedRoutes) {
+        if (route !== '/' && norm.startsWith(`${route}/`)) return true;
+      }
+      return false;
+    };
+
+    const productAdminSectionTitles = new Set([
       'Dashboard',
       'Subscriptions',
       'Customer Management',
       'Ticket Management',
       'Knowledge Base',
     ]);
-    const allowedSalesItems = new Set(['Usage', 'Reports & Analytics']);
+    const productAdminSalesItems = new Set(['Usage', 'Reports & Analytics']);
+
+    type NavSubItem = NonNullable<MenuItem['subItems']>[number];
+    const filterSubItems = (items: NavSubItem[]): NavSubItem[] =>
+      items
+        .map((sub) => {
+          const nested = sub.subItems ? filterSubItems(sub.subItems) : undefined;
+          const selfAllowed = isPermittedByRole(sub.path, sub.label);
+          if (selfAllowed) return sub;
+          if (nested && nested.length > 0) return { ...sub, subItems: nested };
+          return null;
+        })
+        .filter((x): x is NavSubItem => x !== null);
+
     return allGroups
       .map((sec) => {
-        if (sec.title === 'Sales Module') {
-          return {
-            ...sec,
-            items: sec.items.filter((item) => allowedSalesItems.has(item.label)),
-          };
-        }
-        if (allowedSectionTitles.has(sec.title || '')) {
+        const secAllowedByRole = isPermittedByRole(undefined, sec.title);
+        const secAllowedByProductAdmin =
+          effectiveAccess.Is_Product_Admin && productAdminSectionTitles.has(sec.title || '');
+
+        if (secAllowedByRole || secAllowedByProductAdmin) {
           return sec;
         }
-        return { ...sec, items: [] };
+
+        const filteredItems = sec.items
+          .map((item) => {
+            const itemAllowedByProductAdmin =
+              effectiveAccess.Is_Product_Admin &&
+              sec.title === 'Sales Module' &&
+              productAdminSalesItems.has(item.label);
+
+            if (itemAllowedByProductAdmin || isPermittedByRole(item.path, item.label)) {
+              return item;
+            }
+
+            if (item.subItems) {
+              const allowedSubs = filterSubItems(item.subItems);
+              if (allowedSubs.length > 0) {
+                return { ...item, subItems: allowedSubs };
+              }
+            }
+            return null;
+          })
+          .filter((x): x is MenuItem => x !== null);
+
+        return { ...sec, items: filteredItems };
       })
       .filter((sec) => sec.items.length > 0);
   }, [effectiveAccess]);
