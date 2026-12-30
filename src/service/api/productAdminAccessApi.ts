@@ -156,6 +156,13 @@ export interface UserEffectiveAccessResponse {
   User_Id: number;
   User_Name: string;
   Email: string;
+  User_Type?: string | null;
+  Role_Name?: string | null;
+  Role_Code?: string | null;
+  Role_Permission_Codes?: string[];
+  Allowed_Menu_Codes?: string[];
+  Allowed_Menu_Names?: string[];
+  Allowed_Routes?: string[];
   Is_Super_Admin: boolean;
   Is_Product_Admin: boolean;
   Individual_Roles: string[];

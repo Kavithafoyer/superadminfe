@@ -182,6 +182,27 @@ export async function loginSuperAdminApi(
   return data;
 }
 
+export async function getPublicSecurityFlagsApi(): Promise<{
+  enforce_https: boolean;
+  remember_me: boolean;
+  device_tracking: boolean;
+  login_notifications: boolean;
+}> {
+  try {
+    const tenant = getTenantName();
+    const res = await fetch(`/api/security-flags?tenant=${encodeURIComponent(tenant)}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      return { enforce_https: true, remember_me: true, device_tracking: true, login_notifications: true };
+    }
+    return await res.json();
+  } catch {
+    return { enforce_https: true, remember_me: true, device_tracking: true, login_notifications: true };
+  }
+}
+
 export async function checkSessionStatusApi(sessionId: string): Promise<{ is_logged_in: boolean }> {
   if (typeof window === 'undefined' || !sessionId) return { is_logged_in: true };
   try {

@@ -40,7 +40,7 @@ export const USER_ACCESS_TABS: Array<{
   { id: 'access-groups', label: 'Access Groups', href: '/user-access/access-groups', icon: UserCheck },
   // { id: 'approval-workflows', label: 'Approval Workflows', href: '/user-access/approval-workflows', icon: GitBranch },
   { id: 'login-security', label: 'Login & Security', href: '/user-access/login-security', icon: Lock },
-  { id: 'mfa-sso-policies', label: 'MFA & SSO Policies', href: '/user-access/mfa-sso-policies', icon: KeyRound },
+  // { id: 'mfa-sso-policies', label: 'MFA & SSO Policies', href: '/user-access/mfa-sso-policies', icon: KeyRound },
   { id: 'access-reviews', label: 'Access Reviews', href: '/user-access/access-reviews', icon: ShieldCheck },
   { id: 'admin-activity-logs', label: 'Admin Activity Logs', href: '/user-access/admin-activity-logs', icon: ClipboardList },
 ];

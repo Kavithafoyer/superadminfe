@@ -77,6 +77,7 @@ export const baseApi = createApi({
     "PartnerAdminAccess",
     "SuperAdminMenu",
     "LoginSecurity",
+    "AccessReviews",
     "Items",
     "SuperAdmin",
     "Plans",
@@ -178,6 +179,7 @@ export const baseApi = createApi({
     "PegattoCmsProductPages",
     "InstanceRequests",
     "InstanceCreations",
+    "AdminActivityLogs",
   ],
   endpoints: () => ({}),
 });
