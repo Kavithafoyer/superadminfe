@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -167,9 +169,6 @@ export function WhatsAppEmailScreen({ defaultTab = 'overview' }: { defaultTab?: 
       }).unwrap();
       if (savedToken) {
         setMetaToken(savedToken);
-        if (typeof window !== 'undefined') {
-          window.sessionStorage.setItem('wa_meta_token', savedToken);
-        }
       }
       setTokenInput('');
       setVerifyInfo(null);
@@ -253,9 +252,7 @@ export function WhatsAppEmailScreen({ defaultTab = 'overview' }: { defaultTab?: 
   };
   const DEFAULT_WABA_ID = '3166049346937528';
   const [metaWabaId, setMetaWabaId] = useState(DEFAULT_WABA_ID);
-  const [metaToken, setMetaToken] = useState(() =>
-    typeof window !== 'undefined' ? window.sessionStorage.getItem('wa_meta_token') || '' : '',
-  );
+  const [metaToken, setMetaToken] = useState('');
   const [showMetaToken, setShowMetaToken] = useState(false);
   const [metaStatusFilter, setMetaStatusFilter] = useState('');
   const [metaNameFilter, setMetaNameFilter] = useState('');
@@ -276,9 +273,15 @@ export function WhatsAppEmailScreen({ defaultTab = 'overview' }: { defaultTab?: 
     setMetaLoading(true);
     setMetaError(null);
     try {
+      const authToken = typeof window !== 'undefined'
+        ? (window.localStorage.getItem('access_token') || window.localStorage.getItem('token') || '')
+        : '';
       const res = await fetch('/api/whatsapp-templates', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
         body: JSON.stringify({
           waba_id: wabaId,
           graph_api_version: graphVersion,
@@ -1374,7 +1377,13 @@ export function WhatsAppEmailScreen({ defaultTab = 'overview' }: { defaultTab?: 
             <CardHeader><CardTitle className="text-base font-bold">Connected Messaging Providers</CardTitle></CardHeader>
             <CardContent className="divide-y divide-slate-100">
               {providers.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-500">No providers registered yet. Register providers in Integration Registry.</p>
+                <p className="py-6 text-center text-xs text-slate-500">
+                  No providers registered yet.{' '}
+                  <Link href="/integrations/registry" className="font-semibold text-[#6222cc] hover:underline">
+                    Register providers in Integration Registry
+                  </Link>
+                  .
+                </p>
               ) : providers.map((p) => (
                 <div key={p.id} className="py-3 flex items-center justify-between text-xs">
                   <div>

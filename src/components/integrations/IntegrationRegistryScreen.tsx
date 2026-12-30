@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
@@ -40,6 +42,7 @@ import {
   useIntCredentialListQuery,
   useIntCredentialUpdateMutation,
   useIntLogListQuery,
+  useIntLogFilterQuery,
   useIntLogSearchQuery,
   useIntLogsSummaryKpiQuery,
   useIntProviderCreateMutation,
@@ -58,7 +61,10 @@ import {
 import {
   useIntegrationOverviewDashboardQuery,
   useIntegrationProviderInterlinkQuery,
+  useWebhookDeliveryListQuery,
+  useWebhookListQuery,
 } from '@/service/api/integrationPhase3Api';
+import { resolveProviderSchema } from './providerCredentialSchemas';
 import {
   BrandAvatar,
   CategoryPill,
@@ -186,18 +192,27 @@ export function IntegrationRegistryScreen() {
   const [credPanelOpen, setCredPanelOpen] = useState(false);
   const [editingCred, setEditingCred] = useState<IntegrationCredentialRecord | null>(null);
   const [deleteCredTarget, setDeleteCredTarget] = useState<IntegrationCredentialRecord | null>(null);
+  const [credAuthMethod, setCredAuthMethod] = useState('');
+  const [credAccountLabel, setCredAccountLabel] = useState('Default');
+  const [credExtra, setCredExtra] = useState<Record<string, string>>({});
   const [credForm, setCredForm] = useState({
     Integration_Id: '',
     App_Id: '',
     Phone_Instance_Id: '',
+    Waba_Id: '',
     Api_Key: '',
     Api_Secret: '',
     Access_Token: '',
     Verify_Token: '',
   });
 
-  // Logs filters
+  // API Usage & Logs filters
+  const [usageIntegrationId, setUsageIntegrationId] = useState('');
+  const [usageFromDate, setUsageFromDate] = useState('');
+  const [usageToDate, setUsageToDate] = useState('');
   const [logSearch, setLogSearch] = useState('');
+  const [logIntegrationId, setLogIntegrationId] = useState('');
+  const [logTypeFilter, setLogTypeFilter] = useState('');
   const [logPage, setLogPage] = useState(1);
 
   // --------------------------------------------------
@@ -242,7 +257,7 @@ export function IntegrationRegistryScreen() {
   const totalPages = Math.max(1, Math.ceil(totalProviders / PAGE_SIZE));
 
   const allProvidersDropdownQuery = useIntProviderWithoutPaginationQuery(undefined, {
-    skip: activeTab !== 'credentials',
+    skip: activeTab !== 'credentials' && activeTab !== 'api-usage' && activeTab !== 'logs' && activeTab !== 'webhooks',
   });
   const providerNameMap = useMemo(() => {
     const map = new Map<number, string>();
@@ -270,20 +285,43 @@ export function IntegrationRegistryScreen() {
     ? credentials.find((c) => Number(c.Integration_Id) === selectedProvider.id) ?? null
     : null;
 
-  const logKpiQuery = useIntLogsSummaryKpiQuery(undefined, {
-    skip: activeTab !== 'logs' && activeTab !== 'api-usage',
-  });
+  const logKpiQuery = useIntLogsSummaryKpiQuery(
+    {
+      ...(usageIntegrationId ? { Integration_Id: Number(usageIntegrationId) } : {}),
+      ...(usageFromDate && usageToDate ? { fromdate: usageFromDate, todate: usageToDate } : {}),
+    },
+    { skip: activeTab !== 'logs' && activeTab !== 'api-usage' },
+  );
+  const hasLogFilter = Boolean(logIntegrationId || logTypeFilter);
   const logListQuery = useIntLogListQuery(
     { page: logPage, page_size: PAGE_SIZE },
-    { skip: (activeTab !== 'logs' && activeTab !== 'integrations') || logSearch.trim().length > 0 },
+    { skip: (activeTab !== 'logs' && activeTab !== 'integrations') || logSearch.trim().length > 0 || hasLogFilter },
+  );
+  const logFilterQuery = useIntLogFilterQuery(
+    {
+      page: logPage,
+      page_size: PAGE_SIZE,
+      ...(logIntegrationId ? { Integration_Id: Number(logIntegrationId) } : {}),
+      ...(logTypeFilter ? { Log_Type: logTypeFilter } : {}),
+    },
+    { skip: activeTab !== 'logs' || logSearch.trim().length > 0 || !hasLogFilter },
   );
   const logSearchQuery = useIntLogSearchQuery(
     { search: logSearch.trim(), page: logPage },
     { skip: activeTab !== 'logs' || logSearch.trim().length === 0 },
   );
-  const activeLogQuery = logSearch.trim() ? logSearchQuery : logListQuery;
+  const activeLogQuery = logSearch.trim() ? logSearchQuery : hasLogFilter ? logFilterQuery : logListQuery;
   const logs = activeLogQuery.data?.results ?? [];
   const totalLogs = activeLogQuery.data?.count ?? 0;
+
+  const webhooksQuery = useWebhookListQuery(
+    { page: 1, page_size: 50 },
+    { skip: activeTab !== 'webhooks' },
+  );
+  const webhookDeliveriesQuery = useWebhookDeliveryListQuery(
+    { page: 1, page_size: 20 },
+    { skip: activeTab !== 'webhooks' },
+  );
 
   // --------------------------------------------------
   // MUTATIONS
@@ -374,6 +412,12 @@ export function IntegrationRegistryScreen() {
 
   const handleToggleProvider = async (provider: IntegrationProviderRecord) => {
     const nextActive = !provider.Is_Active;
+    if (!nextActive && provider.Status === 'Connected') {
+      const confirmed = typeof window !== 'undefined'
+        ? window.confirm(`Disable connected integration "${provider.Provider_Name}"? New outbound operations will be paused.`)
+        : true;
+      if (!confirmed) return;
+    }
     try {
       await toggleStatus({
         id: provider.id,
@@ -392,10 +436,16 @@ export function IntegrationRegistryScreen() {
 
   const openAddCredential = (providerId?: number) => {
     setEditingCred(null);
+    const matched = (allProvidersDropdownQuery.data ?? providers).find((p) => p.id === providerId);
+    const schema = resolveProviderSchema(matched?.Provider_Name, matched?.Provider_Code);
+    setCredAuthMethod(schema.authMethods[0] || 'API Key');
+    setCredAccountLabel('Default');
+    setCredExtra({});
     setCredForm({
       Integration_Id: providerId ? String(providerId) : '',
       App_Id: '',
       Phone_Instance_Id: '',
+      Waba_Id: '',
       Api_Key: '',
       Api_Secret: '',
       Access_Token: '',
@@ -404,25 +454,54 @@ export function IntegrationRegistryScreen() {
     setCredPanelOpen(true);
   };
 
+  const selectedCredProvider = (allProvidersDropdownQuery.data ?? providers).find(
+    (p) => String(p.id) === credForm.Integration_Id,
+  );
+  const selectedCredSchema = resolveProviderSchema(
+    selectedCredProvider?.Provider_Name,
+    selectedCredProvider?.Provider_Code,
+  );
+  const activeAuthMethod =
+    credAuthMethod && selectedCredSchema.authMethods.includes(credAuthMethod)
+      ? credAuthMethod
+      : selectedCredSchema.authMethods[0];
+  const dynamicCredFields = selectedCredSchema.fieldsByAuth[activeAuthMethod] ?? [];
+
   const handleSaveCredential = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!credForm.Integration_Id) {
       toast.error('Select an Integration.');
       return;
     }
+    for (const f of dynamicCredFields) {
+      if (!f.required) continue;
+      const val = f.target.startsWith('extra:')
+        ? credExtra[f.target.slice(6)]
+        : credForm[f.target as keyof typeof credForm];
+      if (!String(val ?? '').trim()) {
+        toast.error(`${f.label} is required for ${selectedCredSchema.label}.`);
+        return;
+      }
+    }
     try {
       const payload = {
         Integration_Id: Number(credForm.Integration_Id),
         App_Id: credForm.App_Id.trim() || null,
         Phone_Instance_Id: credForm.Phone_Instance_Id.trim() || null,
+        Waba_Id: credForm.Waba_Id.trim() || null,
         Api_Key: credForm.Api_Key.trim() || null,
         Api_Secret: credForm.Api_Secret.trim() || null,
         Access_Token: credForm.Access_Token.trim() || null,
         Verify_Token: credForm.Verify_Token.trim() || null,
+        Extra_Config: {
+          ...credExtra,
+          auth_method: activeAuthMethod,
+          account_label: credAccountLabel.trim() || 'Default',
+        },
       };
       if (editingCred) {
         await updateCredential({ id: editingCred.id, ...payload }).unwrap();
-        toast.success('Credential updated.');
+        toast.success('Credential updated. Re-test connection to validate.');
       } else {
         await createCredential(payload).unwrap();
         toast.success('Credential saved.');
@@ -751,7 +830,13 @@ export function IntegrationRegistryScreen() {
                   <StatusPill
                     active={selectedProvider.Status === 'Connected'}
                     activeLabel="Connected"
-                    inactiveLabel={selectedProvider.Status || 'Disconnected'}
+                    inactiveLabel={
+                      selectedProvider.Last_Test_Message?.startsWith('Not Supported')
+                        ? 'Not Supported'
+                        : !selectedProvider.Last_Tested_At && selectedProvider.Status === 'Disconnected'
+                        ? 'Not Tested'
+                        : selectedProvider.Status || 'Not Tested'
+                    }
                   />
                 </div>
               </CardHeader>
@@ -807,6 +892,52 @@ export function IntegrationRegistryScreen() {
                         className="text-xs"
                       >
                         {selectedProvider.Is_Active ? 'Disable' : 'Enable'}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setActiveTab('credentials');
+                          openAddCredential(selectedProvider.id);
+                        }}
+                        className="text-xs"
+                      >
+                        Configure Credentials
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setActiveTab('webhooks')}
+                        className="text-xs"
+                      >
+                        Manage Webhooks
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setUsageIntegrationId(String(selectedProvider.id));
+                          setActiveTab('api-usage');
+                        }}
+                        className="text-xs"
+                      >
+                        View API Usage
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setLogIntegrationId(String(selectedProvider.id));
+                          setLogPage(1);
+                          setActiveTab('logs');
+                        }}
+                        className="text-xs"
+                      >
+                        View Logs
                       </Button>
                     </div>
                   </div>
@@ -899,10 +1030,21 @@ export function IntegrationRegistryScreen() {
                             type="button"
                             onClick={() => {
                               setEditingCred(c);
+                              const extraObj = (c.Extra_Config && typeof c.Extra_Config === 'object' ? c.Extra_Config : {}) as Record<string, unknown>;
+                              const nextExtra: Record<string, string> = {};
+                              for (const [k, v] of Object.entries(extraObj)) {
+                                if (k !== 'auth_method' && k !== 'account_label' && v !== undefined && v !== null) {
+                                  nextExtra[k] = String(v);
+                                }
+                              }
+                              setCredAuthMethod(typeof extraObj.auth_method === 'string' ? extraObj.auth_method : '');
+                              setCredAccountLabel(typeof extraObj.account_label === 'string' ? extraObj.account_label : 'Default');
+                              setCredExtra(nextExtra);
                               setCredForm({
                                 Integration_Id: String(c.Integration_Id),
                                 App_Id: c.App_Id || '',
                                 Phone_Instance_Id: c.Phone_Instance_Id || '',
+                                Waba_Id: c.Waba_Id || '',
                                 Api_Key: c.Api_Key || '',
                                 Api_Secret: c.Api_Secret || '',
                                 Access_Token: c.Access_Token || '',
@@ -941,7 +1083,14 @@ export function IntegrationRegistryScreen() {
                     <select
                       required
                       value={credForm.Integration_Id}
-                      onChange={(e) => setCredForm((f) => ({ ...f, Integration_Id: e.target.value }))}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const p = (allProvidersDropdownQuery.data ?? providers).find((x) => String(x.id) === nextId);
+                        const schema = resolveProviderSchema(p?.Provider_Name, p?.Provider_Code);
+                        setCredAuthMethod(schema.authMethods[0] || 'API Key');
+                        setCredExtra({});
+                        setCredForm((f) => ({ ...f, Integration_Id: nextId }));
+                      }}
                       className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
                     >
                       <option value="">Select integration</option>
@@ -950,26 +1099,77 @@ export function IntegrationRegistryScreen() {
                       ))}
                     </select>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">App ID</Label>
-                    <Input value={credForm.App_Id} onChange={(e) => setCredForm((f) => ({ ...f, App_Id: e.target.value }))} className="h-9 text-xs" />
+                  {selectedCredProvider && (
+                    <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
+                      <span>Schema: <strong className="text-slate-900">{selectedCredSchema.label}</strong></span>
+                      <span>Category: <strong className="text-slate-900">{categoryNameMap.get(selectedCredProvider.Category_Id ?? 0) || 'Custom'}</strong></span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Account Label</Label>
+                      <Input
+                        value={credAccountLabel}
+                        onChange={(e) => setCredAccountLabel(e.target.value)}
+                        placeholder="Default / Production"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold">Auth Method</Label>
+                      <select
+                        value={activeAuthMethod}
+                        onChange={(e) => setCredAuthMethod(e.target.value)}
+                        className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                      >
+                        {selectedCredSchema.authMethods.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">API Key</Label>
-                    <Input value={credForm.Api_Key} onChange={(e) => setCredForm((f) => ({ ...f, Api_Key: e.target.value }))} className="h-9 text-xs" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">API Secret</Label>
-                    <Input type="password" value={credForm.Api_Secret} onChange={(e) => setCredForm((f) => ({ ...f, Api_Secret: e.target.value }))} className="h-9 text-xs" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">Access Token</Label>
-                    <Input type="password" value={credForm.Access_Token} onChange={(e) => setCredForm((f) => ({ ...f, Access_Token: e.target.value }))} className="h-9 text-xs" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">Verify Token</Label>
-                    <Input value={credForm.Verify_Token} onChange={(e) => setCredForm((f) => ({ ...f, Verify_Token: e.target.value }))} className="h-9 text-xs" />
-                  </div>
+                  {dynamicCredFields.map((field) => {
+                    const isExtra = field.target.startsWith('extra:');
+                    const extraKey = isExtra ? field.target.slice(6) : '';
+                    const val = isExtra
+                      ? (credExtra[extraKey] ?? '')
+                      : String(credForm[field.target as keyof typeof credForm] ?? '');
+                    const setVal = (next: string) => {
+                      if (isExtra) {
+                        setCredExtra((prev) => ({ ...prev, [extraKey]: next }));
+                      } else {
+                        setCredForm((prev) => ({ ...prev, [field.target]: next }));
+                      }
+                    };
+                    return (
+                      <div key={field.key} className="space-y-1.5">
+                        <Label className="text-xs font-semibold">
+                          {field.label} {field.required && <span className="text-rose-500">*</span>}
+                        </Label>
+                        {field.type === 'select' ? (
+                          <select
+                            value={val}
+                            onChange={(e) => setVal(e.target.value)}
+                            className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-xs"
+                          >
+                            <option value="">Select {field.label}</option>
+                            {(field.options ?? []).map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <Input
+                            type={field.secret ? 'password' : field.type === 'number' ? 'number' : 'text'}
+                            required={Boolean(field.required) && !editingCred}
+                            value={val}
+                            onChange={(e) => setVal(e.target.value)}
+                            placeholder={field.placeholder || ''}
+                            className="h-9 text-xs"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
                   <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                     <Button type="button" variant="outline" size="sm" onClick={() => setCredPanelOpen(false)}>Cancel</Button>
                     <Button type="submit" size="sm" disabled={createCredState.isLoading || updateCredState.isLoading} className="bg-[#6222cc] hover:bg-[#521bb0] text-white">
@@ -987,22 +1187,77 @@ export function IntegrationRegistryScreen() {
           TAB 4: WEBHOOKS
       ================================================== */}
       {activeTab === 'webhooks' && (
-        <Card className="border-slate-200/90 shadow-xs">
-          <CardHeader><CardTitle className="text-base font-bold text-slate-900">Registered Webhook Endpoints</CardTitle></CardHeader>
-          <CardContent className="divide-y divide-slate-100">
-            {providers.filter((p) => p.Webhook_URL).length === 0 ? (
-              <p className="py-6 text-center text-xs text-slate-500">No webhook URLs configured on registered integrations.</p>
-            ) : providers.filter((p) => p.Webhook_URL).map((item) => (
-              <div key={item.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{item.Provider_Name}</p>
-                  <p className="text-xs text-slate-500 font-mono">{item.Webhook_URL}</p>
-                </div>
-                <StatusPill active={item.Status === 'Connected'} activeLabel="Connected" inactiveLabel={item.Status} />
+        <div className="space-y-4">
+          <Card className="border-slate-200/90 shadow-xs">
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">Webhook Endpoints ({webhooksQuery.data?.count ?? 0})</CardTitle>
+                <p className="text-xs text-slate-500 mt-0.5">Centralized outgoing &amp; incoming webhook configurations linked to registered integrations.</p>
               </div>
-            ))}
-          </CardContent>
-        </Card>
+              <Link href="/integrations/api-keys-webhooks" className="text-xs font-semibold text-[#6222cc] hover:underline">
+                Manage in API Keys &amp; Webhooks →
+              </Link>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {(webhooksQuery.data?.results ?? []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">No webhook endpoints registered yet.</p>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                      <th className="py-2.5 px-2">Webhook</th>
+                      <th className="py-2.5 px-2">Integration</th>
+                      <th className="py-2.5 px-2">Endpoint URL</th>
+                      <th className="py-2.5 px-2">Events</th>
+                      <th className="py-2.5 px-2">Last Delivery</th>
+                      <th className="py-2.5 px-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(webhooksQuery.data?.results ?? []).map((wh) => (
+                      <tr key={wh.id}>
+                        <td className="py-2.5 px-2 font-semibold text-slate-900">{wh.Webhook_Name}</td>
+                        <td className="py-2.5 px-2 text-slate-600">{wh.Provider_Id ? (providerNameMap.get(wh.Provider_Id) || `#${wh.Provider_Id}`) : 'Global'}</td>
+                        <td className="py-2.5 px-2 font-mono text-[11px] text-slate-600 max-w-xs truncate">{wh.Endpoint_URL}</td>
+                        <td className="py-2.5 px-2 text-slate-600">{(wh.Subscribed_Events ?? []).join(', ') || 'All'}</td>
+                        <td className="py-2.5 px-2 text-slate-500">{wh.Last_Delivery_Status || 'Pending'}</td>
+                        <td className="py-2.5 px-2"><StatusPill active={Boolean(wh.Is_Active)} activeLabel="Enabled" inactiveLabel="Disabled" /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </CardContent>
+          </Card>
+
+          {(webhookDeliveriesQuery.data?.results ?? []).length > 0 && (
+            <Card className="border-slate-200/90 shadow-xs">
+              <CardHeader><CardTitle className="text-sm font-bold text-slate-900">Recent Webhook Deliveries</CardTitle></CardHeader>
+              <CardContent className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 font-semibold">
+                      <th className="py-2 px-2">Delivery ID</th>
+                      <th className="py-2 px-2">Event</th>
+                      <th className="py-2 px-2">HTTP</th>
+                      <th className="py-2 px-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(webhookDeliveriesQuery.data?.results ?? []).slice(0, 10).map((d) => (
+                      <tr key={d.id}>
+                        <td className="py-2 px-2 font-mono text-[#6222cc]">{d.Delivery_Id}</td>
+                        <td className="py-2 px-2">{d.Event_Name}</td>
+                        <td className="py-2 px-2">{d.HTTP_Status ?? '—'}</td>
+                        <td className="py-2 px-2"><StatusPill active={d.Status === 'Success'} activeLabel="Delivered" inactiveLabel={d.Status} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
       {/* ==================================================
@@ -1010,12 +1265,44 @@ export function IntegrationRegistryScreen() {
       ================================================== */}
       {activeTab === 'api-usage' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className="border-slate-200/90 shadow-xs">
+            <CardContent className="pt-4 flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-600">Integration</Label>
+                <select
+                  value={usageIntegrationId}
+                  onChange={(e) => setUsageIntegrationId(e.target.value)}
+                  className="h-8 rounded-md border border-input bg-white px-2.5 text-xs"
+                >
+                  <option value="">All Integrations</option>
+                  {(allProvidersDropdownQuery.data ?? providers).map((p) => (
+                    <option key={p.id} value={p.id}>{p.Provider_Name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-600">From Date</Label>
+                <Input type="date" value={usageFromDate} onChange={(e) => setUsageFromDate(e.target.value)} className="h-8 text-xs" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-semibold text-slate-600">To Date</Label>
+                <Input type="date" value={usageToDate} onChange={(e) => setUsageToDate(e.target.value)} className="h-8 text-xs" />
+              </div>
+              {(usageIntegrationId || usageFromDate || usageToDate) && (
+                <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={() => { setUsageIntegrationId(''); setUsageFromDate(''); setUsageToDate(''); }}>
+                  Reset
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             {[
-              { label: 'Total Requests', value: logKpiQuery.data?.total_requests ?? 0, sub: 'All logged calls' },
+              { label: 'Total Requests', value: logKpiQuery.data?.total_requests ?? 0, sub: 'External provider calls' },
               { label: 'Successful', value: logKpiQuery.data?.successful ?? 0, sub: `${logKpiQuery.data?.success_rate ?? 0}%` },
               { label: 'Failed', value: logKpiQuery.data?.failed ?? 0, sub: `${logKpiQuery.data?.failed_rate ?? 0}%` },
-              { label: 'In Progress', value: logKpiQuery.data?.in_progress ?? 0, sub: `${logKpiQuery.data?.in_progress_rate ?? 0}%` },
+              { label: 'Avg Response Time', value: `${logKpiQuery.data?.avg_response_time_ms ?? 0} ms`, sub: 'Logged latency' },
+              { label: 'Pegatto API Key Calls', value: logKpiQuery.data?.api_key_requests_total ?? 0, sub: `Rate limited: ${logKpiQuery.data?.api_key_rate_limited ?? 0}` },
             ].map((k) => (
               <Card key={k.label} className="border-slate-200/90 shadow-xs">
                 <CardContent className="pt-5">
@@ -1058,7 +1345,29 @@ export function IntegrationRegistryScreen() {
         <Card className="border-slate-200/90 shadow-xs">
           <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-2">
             <CardTitle className="text-base font-bold text-slate-900">Integration Logs ({totalLogs})</CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Filter logs by integration"
+                value={logIntegrationId}
+                onChange={(e) => { setLogIntegrationId(e.target.value); setLogPage(1); }}
+                className="h-8 rounded-md border border-input bg-white px-2 text-xs"
+              >
+                <option value="">All Integrations</option>
+                {(allProvidersDropdownQuery.data ?? providers).map((p) => (
+                  <option key={p.id} value={p.id}>{p.Provider_Name}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter logs by type"
+                value={logTypeFilter}
+                onChange={(e) => { setLogTypeFilter(e.target.value); setLogPage(1); }}
+                className="h-8 rounded-md border border-input bg-white px-2 text-xs"
+              >
+                <option value="">All Types</option>
+                {['API Call', 'Webhook', 'Sync', 'Connection Test', 'Auth'].map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
               <Input
                 value={logSearch}
                 onChange={(e) => {
@@ -1066,7 +1375,7 @@ export function IntegrationRegistryScreen() {
                   setLogPage(1);
                 }}
                 placeholder="Search logs..."
-                className="h-8 w-48 text-xs"
+                className="h-8 w-44 text-xs"
               />
               <Button type="button" variant="outline" size="sm" onClick={() => exportIntegrationLogsCsv()} className="h-8 text-xs gap-1.5">
                 <Download className="h-3.5 w-3.5" /> Export

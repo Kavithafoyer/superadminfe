@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import React, { useMemo, useState } from 'react';
 import {
   ArrowUpDown,
@@ -113,17 +115,19 @@ export function IntegrationLogsScreen() {
       dateTime: item.Created_Date
         ? new Date(item.Created_Date).toLocaleString()
         : item.Timestamp || '-',
-      integration: item.Provider_Name || item.Source || item.Integration_Name || 'Integration',
-      brandKey: String(item.Provider_Name || item.Source || 'webhook').toLowerCase().replace(/\s+/g, ''),
-      logType: (item.Log_Type === 'Webhook' || item.Log_Type === 'Sync' ? item.Log_Type : 'API Call') as DetailedLogRecord['logType'],
-      endpoint: item.Endpoint || item.Action || '-',
+      integration: item.Integration_Name || item.Provider_Name || item.Source || 'Integration',
+      brandKey: String(item.Integration_Name || item.Provider_Name || item.Source || 'webhook').toLowerCase().replace(/\s+/g, ''),
+      logType: (['Webhook', 'Sync', 'Connection Test', 'Auth'].includes(item.Log_Type) ? item.Log_Type : 'API Call') as DetailedLogRecord['logType'],
+      endpoint: item.Endpoint_Or_Event || item.Endpoint || item.Action || '-',
       method: (item.Method === 'GET' ? 'GET' : 'POST') as DetailedLogRecord['method'],
       status: (item.Status === 'Failed' || item.Status === 'In Progress' ? item.Status : 'Success') as DetailedLogRecord['status'],
       responseTimeMs: Number(item.Response_Time_Ms ?? 0),
       message: item.Message || item.Details || '-',
       requestId: item.Request_Id || `req_${item.id ?? idx}`,
       payload:
-        item.Payload && typeof item.Payload === 'object'
+        item.Request_Metadata || item.Response_Metadata
+          ? { request: item.Request_Metadata, response: item.Response_Metadata }
+          : item.Payload && typeof item.Payload === 'object'
           ? item.Payload
           : { tenant: selectedTenant, raw: item },
     }));
@@ -507,19 +511,38 @@ export function IntegrationLogsScreen() {
 
       {activeTab !== 'logs' && activeTab !== 'settings' && (
         <Card className="border-slate-200/90 shadow-xs">
-          <CardContent className="p-6 text-xs text-slate-600 flex items-center justify-between">
+          <CardContent className="p-6 text-xs text-slate-600 flex flex-wrap items-center justify-between gap-3">
             <span>
-              Viewing filtered activity summary for{' '}
-              <strong className="text-slate-900 uppercase">{activeTab}</strong>.
+              Viewing <strong className="text-slate-900 uppercase">{activeTab}</strong> logs ({allLogs.filter((l) =>
+                activeTab === 'webhooks' ? l.logType === 'Webhook'
+                  : activeTab === 'sync-jobs' ? l.logType === 'Sync'
+                  : activeTab === 'api-keys' ? String(l.logType) === 'Auth' || l.endpoint.includes('APIKey')
+                  : true
+              ).length} matching records).
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setActiveTab('logs')}
-            >
-              Return to All Logs
-            </Button>
+            <div className="flex items-center gap-2">
+              <Link
+                href={
+                  activeTab === 'integrations' ? '/integrations/registry'
+                    : activeTab === 'sync-jobs' ? '/integrations/third-party-connectors'
+                    : '/integrations/api-keys-webhooks'
+                }
+                className="inline-flex h-8 items-center rounded-md border border-purple-200 bg-[#f3eafa] px-3 text-xs font-semibold text-[#6222cc] hover:bg-purple-100"
+              >
+                Open {activeTab === 'integrations' ? 'Integration Registry' : activeTab === 'sync-jobs' ? 'Connectors' : 'API Keys & Webhooks'}
+              </Link>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setLogTypeFilter(activeTab === 'webhooks' ? 'Webhook' : activeTab === 'sync-jobs' ? 'Sync' : 'All Logs');
+                  setActiveTab('logs');
+                }}
+              >
+                View in All Logs
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}

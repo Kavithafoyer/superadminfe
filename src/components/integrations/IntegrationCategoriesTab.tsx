@@ -210,6 +210,7 @@ export function IntegrationCategoriesTab() {
                 <tr className="border-b border-slate-200 text-slate-500 font-semibold">
                   <th className="py-2.5 px-2">Code</th>
                   <th className="py-2.5 px-2">Category Name</th>
+                  <th className="py-2.5 px-2">Integrations</th>
                   <th className="py-2.5 px-2">Description</th>
                   <th className="py-2.5 px-2">Status</th>
                   <th className="py-2.5 px-2 text-right">Actions</th>
@@ -237,6 +238,11 @@ export function IntegrationCategoriesTab() {
                       </td>
                       <td className="py-3 px-2 font-semibold text-slate-900">
                         {row.Category_Name}
+                      </td>
+                      <td className="py-3 px-2">
+                        <span className="rounded-full bg-[#f3eafa] px-2 py-0.5 text-[11px] font-semibold text-[#6222cc]">
+                          {row.Provider_Count ?? 0}
+                        </span>
                       </td>
                       <td className="py-3 px-2 text-slate-500 max-w-xs truncate">
                         {row.Description || '—'}

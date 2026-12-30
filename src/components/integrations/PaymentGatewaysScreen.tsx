@@ -82,6 +82,7 @@ export function PaymentGatewaysScreen() {
     Live_Key_Id: '',
     Live_Key_Secret: '',
     Webhook_Secret: '',
+    Is_Enabled: false,
     Enable_Subscriptions: true,
     Enable_Addons: true,
     Enable_Invoices: true,
@@ -114,6 +115,7 @@ export function PaymentGatewaysScreen() {
       Live_Key_Id: '',
       Live_Key_Secret: '',
       Webhook_Secret: '',
+      Is_Enabled: false,
       Enable_Subscriptions: true,
       Enable_Addons: true,
       Enable_Invoices: true,
@@ -133,6 +135,7 @@ export function PaymentGatewaysScreen() {
       Live_Key_Id: g.Live_Key_Id || '',
       Live_Key_Secret: g.Live_Key_Secret || '',
       Webhook_Secret: g.Webhook_Secret || '',
+      Is_Enabled: Boolean(g.Is_Enabled),
       Enable_Subscriptions: Boolean(g.Enable_Subscriptions),
       Enable_Addons: Boolean(g.Enable_Addons),
       Enable_Invoices: Boolean(g.Enable_Invoices),
@@ -278,13 +281,52 @@ export function PaymentGatewaysScreen() {
                       </select>
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold">Test Key ID</Label>
-                    <Input value={form.Test_Key_Id} onChange={(e) => setForm((f) => ({ ...f, Test_Key_Id: e.target.value }))} className="h-9 text-xs" />
+                  {form.Mode === 'Test' ? (
+                    <>
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Test Key ID</Label>
+                        <Input value={form.Test_Key_Id} onChange={(e) => setForm((f) => ({ ...f, Test_Key_Id: e.target.value }))} className="h-9 text-xs" />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Test Key Secret</Label>
+                        <Input type="password" value={form.Test_Key_Secret} onChange={(e) => setForm((f) => ({ ...f, Test_Key_Secret: e.target.value }))} className="h-9 text-xs" />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Live Key ID</Label>
+                        <Input value={form.Live_Key_Id} onChange={(e) => setForm((f) => ({ ...f, Live_Key_Id: e.target.value }))} className="h-9 text-xs" />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Live Key Secret</Label>
+                        <Input type="password" value={form.Live_Key_Secret} onChange={(e) => setForm((f) => ({ ...f, Live_Key_Secret: e.target.value }))} className="h-9 text-xs" />
+                      </div>
+                    </>
+                  )}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs font-semibold">Currency</Label>
+                      <Input value={form.Supported_Currency} onChange={(e) => setForm((f) => ({ ...f, Supported_Currency: e.target.value.toUpperCase() }))} placeholder="INR" className="h-9 text-xs" />
+                    </div>
+                    <label className="flex items-center gap-2 self-end pb-2 text-xs font-medium text-slate-700 cursor-pointer">
+                      <input type="checkbox" checked={form.Is_Enabled} onChange={(e) => setForm((f) => ({ ...f, Is_Enabled: e.target.checked }))} className="size-4 accent-[#6222cc]" />
+                      Enable Gateway
+                    </label>
                   </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-semibold">Test Key Secret</Label>
-                    <Input type="password" value={form.Test_Key_Secret} onChange={(e) => setForm((f) => ({ ...f, Test_Key_Secret: e.target.value }))} className="h-9 text-xs" />
+                  <div className="flex flex-wrap gap-4 pt-1 text-xs text-slate-700">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={form.Enable_Subscriptions} onChange={(e) => setForm((f) => ({ ...f, Enable_Subscriptions: e.target.checked }))} className="size-3.5 accent-[#6222cc]" />
+                      Subscriptions
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={form.Enable_Addons} onChange={(e) => setForm((f) => ({ ...f, Enable_Addons: e.target.checked }))} className="size-3.5 accent-[#6222cc]" />
+                      Add-ons
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={form.Enable_Invoices} onChange={(e) => setForm((f) => ({ ...f, Enable_Invoices: e.target.checked }))} className="size-3.5 accent-[#6222cc]" />
+                      Invoices
+                    </label>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Webhook Secret</Label>
@@ -308,9 +350,30 @@ export function PaymentGatewaysScreen() {
             {(txQuery.data?.results ?? []).length === 0 ? (
               <p className="py-6 text-center text-xs text-slate-500">No gateway transactions recorded yet.</p>
             ) : (
-              <pre className="text-xs bg-slate-50 p-3 rounded-lg overflow-x-auto">
-                {JSON.stringify(txQuery.data?.results, null, 2)}
-              </pre>
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50/70 text-[11px] font-semibold text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2.5">Transaction ID</th>
+                    <th className="px-3 py-2.5">Reference</th>
+                    <th className="px-3 py-2.5">Mode</th>
+                    <th className="px-3 py-2.5">Amount</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Date</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(txQuery.data?.results ?? []).map((tx, idx) => (
+                    <tr key={String(tx.id ?? tx.Transaction_Id ?? idx)} className="hover:bg-purple-50/30">
+                      <td className="px-3 py-2.5 font-mono font-medium text-[#6222cc]">{String(tx.Transaction_Id || tx.id || '—')}</td>
+                      <td className="px-3 py-2.5 font-mono text-slate-600">{String(tx.Payment_Reference || tx.Gateway_Order_Id || '—')}</td>
+                      <td className="px-3 py-2.5 text-slate-600">{String(tx.Payment_Mode || '—')}</td>
+                      <td className="px-3 py-2.5 font-semibold text-slate-800">{String(tx.Currency_Code || 'INR')} {String(tx.Amount_Paid ?? tx.Total_Amount ?? 0)}</td>
+                      <td className="px-3 py-2.5"><StatusPill active={String(tx.Payment_Status).toLowerCase() === 'paid' || String(tx.Payment_Status).toLowerCase() === 'success'} activeLabel={String(tx.Payment_Status || 'Success')} inactiveLabel={String(tx.Payment_Status || 'Pending')} /></td>
+                      <td className="px-3 py-2.5 text-slate-500">{tx.Created_Date ? String(tx.Created_Date).slice(0, 10) : '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </CardContent>
         </Card>

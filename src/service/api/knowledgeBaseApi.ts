@@ -30,6 +30,9 @@ export interface Article extends Omit<ArticleInput, 'Category' | 'Content_Type'>
   Content_Type: number | null;
   Current_Version: number | null;
   Published_Version: number | null;
+  Current_Version_Status?: string | null;
+  Current_Version_Number?: string | null;
+  Published_Version_Number?: string | null;
   Status: string;
   Updated_Date: string;
 }
@@ -62,6 +65,7 @@ export interface ContentTypeInput {
   Description: string;
   ContentType_Icon: string;
   Display_Order: number;
+  Approval_Required?: boolean;
   Status: 'Active' | 'Inactive';
 }
 
@@ -73,14 +77,23 @@ export interface ContentType extends ContentTypeInput {
 export interface Version {
   id: number;
   Article: number;
+  Article_Code?: string;
   Article_Title: string;
+  Content_Kind?: ContentKind | string;
+  Category_Name?: string | null;
+  Content_Type_Name?: string | null;
   Article_Content: string;
   Summary: string | null;
   Version_Number: string;
   Version_Sequence: number;
   Status: string;
+  Approval_Status?: string;
+  Publication_Status?: string;
+  Is_Published_Version?: boolean;
   Change_Description: string | null;
+  Created_By_Name?: string | null;
   Created_Date: string;
+  Updated_Date?: string;
 }
 
 export interface ApprovalRecord {
@@ -121,7 +134,7 @@ export interface KbResources {
 export type KbResource = keyof KbResources;
 export type KbItem = KbResources[KbResource];
 export type KbParams = Record<string, string | number | undefined>;
-export type WorkflowAction = 'submit' | 'publish' | 'archive' | 'restore';
+export type WorkflowAction = 'submit' | 'publish' | 'archive' | 'restore' | 'request_changes';
 
 export interface KbListArgs {
   resource: KbResource;
@@ -139,22 +152,42 @@ type SaveRecord =
   | { resource: 'Category'; id?: number; body: CategoryInput }
   | { resource: 'ContentType'; id?: number; body: ContentTypeInput | Pick<ContentTypeInput, 'Status'> };
 
+export interface KbStatusOption {
+  label: string;
+  value: string;
+  isDefault: boolean;
+}
+
 export interface KbLookups {
-  articleStatuses: string[];
+  articleStatuses: KbStatusOption[];
+  entryStatuses: KbStatusOption[];
+  masterStatuses: KbStatusOption[];
+  versionStatuses: KbStatusOption[];
+  approvalStatuses: KbStatusOption[];
   visibilities: KbVisibility[];
   contentKinds: { label: string; value: ContentKind }[];
 }
 
-function extractLookupValues(rows: unknown[], names: string[]): string[] {
+function lookupOptions(rows: unknown[], names: string[]): KbStatusOption[] {
   const match = rows.find((item: any) =>
     typeof item?.Lookupname === 'string' &&
     !item?.Is_Deleted &&
     names.includes(item.Lookupname.trim().toLowerCase()),
-  ) as { Values?: unknown[] } | undefined;
+  ) as { Values?: unknown[]; Defaultvalue?: string } | undefined;
   if (!match || !Array.isArray(match.Values)) return [];
-  return match.Values.map((v: any) =>
-    typeof v === 'object' && v !== null ? String(v.value ?? v.label ?? v.name ?? '') : String(v ?? ''),
-  ).filter(Boolean);
+  const options = new Map<string, KbStatusOption>();
+  for (const raw of match.Values) {
+    const item = typeof raw === 'string' ? { value: raw } : raw as { value?: string; label?: string; name?: string } | null;
+    const value = String(item?.value ?? item?.label ?? item?.name ?? '').trim();
+    if (!value || options.has(value)) continue;
+    const label = String(item?.label ?? item?.name ?? '').trim() || value;
+    options.set(value, { value, label, isDefault: match.Defaultvalue === value || match.Defaultvalue === label });
+  }
+  return Array.from(options.values());
+}
+
+function extractLookupValues(rows: unknown[], names: string[]): string[] {
+  return lookupOptions(rows, names).map(option => option.value);
 }
 
 const suffixes = {
@@ -198,7 +231,7 @@ export const knowledgeBaseApi = baseApi.enhanceEndpoints({ addTagTypes: ['Knowle
       query: ({ resource, id }) => ({ url: endpoint(resource, 'CRUD'), method: 'DELETE', params: { id } }),
       invalidatesTags: (_result, error) => error ? [] : ['KnowledgeBase'],
     }),
-    kbWorkflow: builder.mutation<Article, { id: number; Action: WorkflowAction; Version?: number; Remarks?: string }>({
+    kbWorkflow: builder.mutation<Article, { id: number; Action: WorkflowAction; Version?: number; Version_Number?: string; Remarks?: string }>({
       query: (body) => ({ url: endpoint('Article', 'Workflow'), method: 'POST', body }),
       invalidatesTags: (_result, error) => error ? [] : ['KnowledgeBase', 'Approvals', 'Notifications'],
     }),
@@ -220,8 +253,9 @@ export const knowledgeBaseApi = baseApi.enhanceEndpoints({ addTagTypes: ['Knowle
         const raw = (res as { data?: unknown; results?: unknown })?.data ??
           (res as { results?: unknown })?.results ??
           res;
-        const rows = Array.isArray(raw) ? raw : [];
-        const articleStatuses = extractLookupValues(rows, [
+        const nested = (raw as { results?: unknown })?.results;
+        const rows = Array.isArray(raw) ? raw : Array.isArray(nested) ? nested : [];
+        const articleStatuses = lookupOptions(rows, [
           'knowledge base status',
           'knowledgebase status',
           'kb status',
@@ -241,7 +275,13 @@ export const knowledgeBaseApi = baseApi.enhanceEndpoints({ addTagTypes: ['Knowle
           label: value.toLowerCase() === 'faq' ? 'FAQ' : value.charAt(0).toUpperCase() + value.slice(1),
           value: (value.toLowerCase() === 'faq' ? 'faq' : 'article') as ContentKind,
         }));
-        return { articleStatuses, visibilities, contentKinds };
+        return {
+          articleStatuses, visibilities, contentKinds,
+          entryStatuses: lookupOptions(rows, ['knowledge base entry status']),
+          masterStatuses: lookupOptions(rows, ['knowledge base master status']),
+          versionStatuses: lookupOptions(rows, ['knowledge base version status']),
+          approvalStatuses: lookupOptions(rows, ['knowledge base approval status']),
+        };
       },
       providesTags: ['KnowledgeBase'],
     }),

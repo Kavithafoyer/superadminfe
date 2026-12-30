@@ -128,6 +128,7 @@ export interface PaymentGatewayConfigRecord {
   Supported_Currency: string;
   Supported_Methods: string[];
   Description: string | null;
+  Is_Enabled?: boolean;
   Enable_Subscriptions: boolean;
   Enable_Addons: boolean;
   Enable_Invoices: boolean;
@@ -426,9 +427,11 @@ export const integrationPhase2Api = baseApi
           params: cleanParams(params || { page: 1 }),
         }),
         transformResponse: (r: unknown) => toPage<Record<string, unknown>>(r),
+        providesTags: ['PaymentGatewayConfig'],
       }),
       pgWebhookVerify: builder.mutation<unknown, Record<string, unknown>>({
         query: (body) => ({ url: 'superadmin/PaymentGatewayWebhookVerify/', method: 'POST', body }),
+        invalidatesTags: ['PaymentGatewayConfig'],
       }),
     }),
     overrideExisting: false,
