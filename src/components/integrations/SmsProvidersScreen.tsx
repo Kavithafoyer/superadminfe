@@ -239,6 +239,10 @@ export function SmsProvidersScreen() {
       toast.error('Display Name, API Key, and Base URL are required.');
       return;
     }
+    if (!/^https:\/\/[^\s/$.?#].[^\s]*$/i.test(draft.baseUrl.trim())) {
+      toast.error('Base URL must be a valid HTTPS URL.');
+      return;
+    }
     const next = providers.map((p) =>
       p.id === draft.id ? { ...draft, name: draft.displayName.trim() } : p
     );
@@ -477,10 +481,10 @@ export function SmsProvidersScreen() {
                         <Label className="text-xs font-semibold text-slate-700">
                           API Key <span className="text-rose-500">*</span>
                         </Label>
-                        <Input
+                        <SecretInput
                           value={draft.apiKey}
-                          onChange={(e) =>
-                            setDraft((prev) => ({ ...prev, apiKey: e.target.value }))
+                          onChange={(val) =>
+                            setDraft((prev) => ({ ...prev, apiKey: val }))
                           }
                         />
                       </div>
@@ -693,7 +697,7 @@ export function SmsProvidersScreen() {
                           {tpl.Channel || tpl.Category || 'SMS'}
                         </td>
                         <td className="py-3 px-3 text-slate-600 max-w-md truncate">
-                          {tpl.Body || tpl.Subject || tpl.content || '-'}
+                          {tpl.Body_Template || tpl.Body || tpl.Subject || tpl.content || '-'}
                         </td>
                         <td className="py-3 px-3">
                           <StatusPill active={tpl.Status !== 'Inactive'} activeLabel="Active" />
@@ -799,9 +803,9 @@ export function SmsProvidersScreen() {
                           {log.Created_Date ? new Date(log.Created_Date).toLocaleString() : log.Timestamp || '-'}
                         </td>
                         <td className="py-3 px-3 font-semibold text-slate-800">
-                          {log.Provider_Name || log.Source || 'SMS'}
+                          {log.Integration_Name || log.Provider_Name || log.Source || 'SMS'}
                         </td>
-                        <td className="py-3 px-3 text-slate-700">{log.Action || log.Endpoint || '-'}</td>
+                        <td className="py-3 px-3 text-slate-700">{log.Endpoint_Or_Event || log.Log_Type || log.Action || log.Endpoint || '-'}</td>
                         <td className="py-3 px-3">
                           <StatusPill
                             active={log.Status !== 'Failed'}

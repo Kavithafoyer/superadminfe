@@ -67,8 +67,15 @@ test('GET uses WHATSAPP_ACCESS_TOKEN from env and defaults to WABA ID 3166049346
   const mockFetch = vi.fn().mockResolvedValueOnce(Response.json({ data: [] }));
   vi.stubGlobal('fetch', mockFetch);
 
-  const res = await GET(
+  const unauthRes = await GET(
     new Request('https://local.invalid/api/whatsapp-templates?limit=10'),
+  );
+  expect(unauthRes.status).toBe(401);
+
+  const res = await GET(
+    new Request('https://local.invalid/api/whatsapp-templates?limit=10', {
+      headers: { authorization: 'Bearer crm-session-token' },
+    }),
   );
   expect(res.status).toBe(200);
   const [url, init] = mockFetch.mock.calls[0];

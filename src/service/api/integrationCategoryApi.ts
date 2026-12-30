@@ -8,6 +8,7 @@ export interface IntegrationCategoryRecord {
   Category_Name: string;
   Category_Code: string | null;
   Description: string | null;
+  Provider_Count?: number;
   Is_Active: boolean;
   Is_Deleted: boolean;
   Created_By: number | null;
