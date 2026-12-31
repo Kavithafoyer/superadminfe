@@ -311,8 +311,40 @@ export function RenewalScreen() {
       search: debouncedSearch || undefined,
       pageSize: 500,
     },
-    { refetchOnMountOrArgChange: true }
+    {
+      refetchOnMountOrArgChange: true,
+      pollingInterval: 15000,
+      skipPollingIfUnfocused: true,
+    }
   );
+
+  // Track paid renewal IDs so auto-polling alerts the team the moment a DUE row turns PAID
+  const paidIdsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (isLoading || renewalsData.length === 0) return;
+    const currentPaid = new Set<string>();
+    const newlyPaid: RenewalDueRecord[] = [];
+    for (const rec of renewalsData) {
+      const key = String(rec.id);
+      if (isRenewalPaid(rec)) {
+        currentPaid.add(key);
+        if (paidIdsRef.current && !paidIdsRef.current.has(key)) {
+          newlyPaid.push(rec);
+        }
+      }
+    }
+    paidIdsRef.current = currentPaid;
+    if (newlyPaid.length > 0) {
+      newlyPaid.slice(0, 3).forEach((rec) => {
+        const label = rec.Renewal_Id || `REN-${rec.id}`;
+        const customer = getCustomerName(rec);
+        toast.success(`Payment received for ${label} (${customer}) — ready to Apply.`);
+      });
+      if (newlyPaid.length > 3) {
+        toast.success(`${newlyPaid.length - 3} more renewal payments received.`);
+      }
+    }
+  }, [renewalsData, isLoading]);
 
   const [createRenewal, { isLoading: isCreating }] = useCreateRenewalMutation();
   const [updateRenewal, { isLoading: isUpdating }] = useUpdateRenewalMutation();
@@ -464,19 +496,17 @@ export function RenewalScreen() {
       return;
     }
     const trimmedWebsiteUrl = mailWebsiteUrl.trim();
-    if (!trimmedWebsiteUrl) {
-      setMailError('Website URL is required.');
-      return;
-    }
-    try {
-      const parsedUrl = new URL(trimmedWebsiteUrl);
-      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-        setMailError('Website URL must start with http:// or https://');
+    if (trimmedWebsiteUrl) {
+      try {
+        const parsedUrl = new URL(trimmedWebsiteUrl);
+        if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+          setMailError('Website URL must start with http:// or https://');
+          return;
+        }
+      } catch {
+        setMailError('Please enter a valid Website URL (e.g. https://example.com).');
         return;
       }
-    } catch {
-      setMailError('Please enter a valid Website URL (e.g. https://example.com).');
-      return;
     }
     if (!mailSubject.trim()) {
       setMailError('Email subject is required.');
@@ -491,7 +521,9 @@ export function RenewalScreen() {
     payload.append('Account_Id', accountId);
     payload.append('Invoice_Id', mailInvoiceId);
     payload.append('User_Id', mailUserId);
-    payload.append('website_url', trimmedWebsiteUrl);
+    if (trimmedWebsiteUrl) {
+      payload.append('website_url', trimmedWebsiteUrl);
+    }
     payload.append('subject', mailSubject.trim());
     payload.append('message', mailBody.trim());
     if (mailRecord.id != null && /^\d+$/.test(String(mailRecord.id))) {
@@ -620,16 +652,16 @@ export function RenewalScreen() {
       return;
     }
 
+    const paymentObj = getPaymentObject(rec);
+    const userIdNum = Number(getCurrentUserId());
+    const hasValidUser = Number.isFinite(userIdNum) && userIdNum > 0;
+
     const invoiceId = getInvoiceNumericId(rec);
     const proformaId = getProformaNumericId(rec);
     if (!invoiceId && !proformaId) {
       toast.error('No invoice or proforma invoice is linked to this renewal.');
       return;
     }
-
-    const paymentObj = getPaymentObject(rec);
-    const userIdNum = Number(getCurrentUserId());
-    const hasValidUser = Number.isFinite(userIdNum) && userIdNum > 0;
 
     try {
       const payRes = await updateRenewalPayment({
@@ -645,6 +677,7 @@ export function RenewalScreen() {
       }).unwrap();
 
       const tenantSyncStatus = payRes?.data?.tenant_sync;
+      const userRenewalSyncStatus = payRes?.data?.user_renewal_sync;
       const subEndDate = payRes?.data?.subscription_end_date;
 
       let mailSentOk = false;
@@ -666,12 +699,16 @@ export function RenewalScreen() {
         }
       }
 
+      const syncParts: string[] = [];
+      if (tenantSyncStatus === 'SUCCESS') syncParts.push('tenant synced');
+      if (userRenewalSyncStatus === 'SUCCESS') syncParts.push('user renewal synced');
+      const failParts: string[] = [];
+      if (tenantSyncStatus === 'FAILED') failParts.push('tenant sync failed');
+      if (userRenewalSyncStatus === 'FAILED') failParts.push('user renewal sync failed');
       const syncNote =
-        tenantSyncStatus === 'SUCCESS'
-          ? ' and tenant synced'
-          : tenantSyncStatus === 'FAILED'
-            ? ' (tenant sync failed — check logs)'
-            : '';
+        syncParts.length || failParts.length
+          ? ` (${[...syncParts, ...failParts].join(', ')})`
+          : '';
       if (mailSentOk) {
         toast.success(`Renewal applied${syncNote}, and approval email sent.`);
       } else if (!customerEmail) {
@@ -1126,266 +1163,266 @@ export function RenewalScreen() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className={cn(requestCardClass, activePanel && activePanelRecord ? 'lg:col-span-7' : 'lg:col-span-12')}>
-        <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-[#6222cc]" />
-            <Input
-              placeholder="Search by customer, renewal ID, or product..."
-              value={searchTerm}
-              onChange={(e) => {
-                setSearchTerm(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="pl-8 text-xs h-9"
-            />
+          <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-[#6222cc]" />
+              <Input
+                placeholder="Search by customer, renewal ID, or product..."
+                value={searchTerm}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="pl-8 text-xs h-9"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'all' | 'due' | 'paid');
+                  setCurrentPage(1);
+                }}
+                className="h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700"
+              >
+                <option value="all">All Statuses</option>
+                <option value="due">Renewal Due / Pending</option>
+                <option value="paid">Renewed / Paid</option>
+              </select>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as 'all' | 'due' | 'paid');
-                setCurrentPage(1);
-              }}
-              className="h-9 px-3 rounded-md border border-slate-200 bg-white text-xs font-medium text-slate-700"
-            >
-              <option value="all">All Statuses</option>
-              <option value="due">Renewal Due / Pending</option>
-              <option value="paid">Renewed / Paid</option>
-            </select>
-          </div>
-        </div>
 
-        {isError && (
-          <div className="m-4 p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs flex items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              Unable to load renewals right now. Please try again.
-            </span>
-            <Button variant="outline" size="sm" onClick={() => refetch()}>
-              Retry
-            </Button>
-          </div>
-        )}
+          {isError && (
+            <div className="m-4 p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                Unable to load renewals right now. Please try again.
+              </span>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>
+                Retry
+              </Button>
+            </div>
+          )}
 
-        <div className="overflow-x-auto">
-          <table className={requestTableClass}>
-            <thead>
-              <tr>
-                <th>Renewal ID</th>
-                <th>Customer Tenant</th>
-                <th>Plan</th>
-                <th>Invoice</th>
-                <th>Due Date</th>
-                <th>Amount</th>
-                <th>Status</th>
-                <th className="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
+          <div className="overflow-x-auto">
+            <table className={requestTableClass}>
+              <thead>
                 <tr>
-                  <td colSpan={8} className="text-center py-12 text-slate-500">
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
-                      Loading renewal list...
-                    </span>
-                  </td>
+                  <th>Renewal ID</th>
+                  <th>Customer Tenant</th>
+                  <th>Plan</th>
+                  <th>Invoice</th>
+                  <th>Due Date</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
                 </tr>
-              ) : paginatedRecords.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="text-center py-10 text-slate-500">
-                    No renewal records found.
-                  </td>
-                </tr>
-              ) : (
-                paginatedRecords.map((rec) => {
-                  const paid = isRenewalPaid(rec);
-                  const custName = getCustomerName(rec);
-                  const custEmail = getCustomerEmail(rec);
-                  const invCode = getInvoiceCode(rec);
-                  const dueDate = getRenewalDueDate(rec);
-                  const amt = getRenewalAmount(rec);
-                  const symbol = getCurrencySymbol(rec);
-                  const invId = getInvoiceNumericId(rec);
-                  const hasInvoice = Boolean(invId);
-                  const hasPaymentFlag = Boolean(rec.InvoicegenFlag);
-                  const mailSent = Boolean(rec.Invoiceemail_Sent_Flag);
+              </thead>
+              <tbody>
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={8} className="text-center py-12 text-slate-500">
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#6222cc]" />
+                        Loading renewal list...
+                      </span>
+                    </td>
+                  </tr>
+                ) : paginatedRecords.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="text-center py-10 text-slate-500">
+                      No renewal records found.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedRecords.map((rec) => {
+                    const paid = isRenewalPaid(rec);
+                    const custName = getCustomerName(rec);
+                    const custEmail = getCustomerEmail(rec);
+                    const invCode = getInvoiceCode(rec);
+                    const dueDate = getRenewalDueDate(rec);
+                    const amt = getRenewalAmount(rec);
+                    const symbol = getCurrencySymbol(rec);
+                    const invId = getInvoiceNumericId(rec);
+                    const hasInvoice = Boolean(invId);
+                    const hasPaymentFlag = Boolean(rec.InvoicegenFlag);
+                    const mailSent = Boolean(rec.Invoiceemail_Sent_Flag);
 
-                  const isRowSelected = Boolean(activePanel && activePanelRecord?.id === rec.id);
-                  return (
-                    <tr
-                      key={rec.id}
-                      onClick={() => openPanel('view', rec)}
-                      className={cn(
-                        'hover:bg-purple-50/30 transition-colors cursor-pointer',
-                        isRowSelected && 'bg-purple-50/70'
-                      )}
-                    >
-                      <td>
-                        <div className="font-mono font-semibold text-[#6222cc]">
-                          {rec.Renewal_Id || `REN-${rec.id}`}
-                        </div>
-                        {rec.Producttype && (
-                          <div className="text-[11px] text-slate-500">{rec.Producttype}</div>
+                    const isRowSelected = Boolean(activePanel && activePanelRecord?.id === rec.id);
+                    return (
+                      <tr
+                        key={rec.id}
+                        onClick={() => openPanel('view', rec)}
+                        className={cn(
+                          'hover:bg-purple-50/30 transition-colors cursor-pointer',
+                          isRowSelected && 'bg-purple-50/70'
                         )}
-                      </td>
-                      <td>
-                        <div className="font-semibold text-slate-900">{custName}</div>
-                        {custEmail && (
-                          <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
-                            {custEmail}
+                      >
+                        <td>
+                          <div className="font-mono font-semibold text-[#6222cc]">
+                            {rec.Renewal_Id || `REN-${rec.id}`}
                           </div>
-                        )}
-                      </td>
-                      <td>
-                        <Badge variant="outline" className="text-[11px]">
-                          {getPlanName(rec)}
-                        </Badge>
-                      </td>
-                      <td>
-                        <div className="flex flex-col gap-1 items-start">
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700">
-                            {invCode ? (
-                              <>
-                                <FileText className="h-3 w-3 text-slate-400" />
-                                {invCode}
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </span>
-                          {mailSent && (
-                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0">
-                              Mail Sent
-                            </Badge>
+                          {rec.Producttype && (
+                            <div className="text-[11px] text-slate-500">{rec.Producttype}</div>
                           )}
-                        </div>
-                      </td>
-                      <td className="text-slate-600">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                          {formatDateLabel(dueDate)}
-                        </span>
-                      </td>
-                      <td className="font-semibold text-slate-900">{formatMoney(amt, symbol)}</td>
-                      <td>
-                        <div className="flex flex-col gap-1 items-start">
-                          <Badge
-                            className={
-                              paid
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]'
-                                : 'bg-amber-50 text-amber-700 border-amber-200 text-[11px]'
-                            }
-                          >
-                            {paid ? 'PAID' : 'DUE'}
+                        </td>
+                        <td>
+                          <div className="font-semibold text-slate-900">{custName}</div>
+                          {custEmail && (
+                            <div className="text-[11px] text-slate-500 truncate max-w-[200px]">
+                              {custEmail}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <Badge variant="outline" className="text-[11px]">
+                            {getPlanName(rec)}
                           </Badge>
-                          {rec.Renewal_Status &&
-                            rec.Renewal_Status.toLowerCase() !== (paid ? 'paid' : 'due') && (
-                              <span className="text-[10px] uppercase tracking-wide text-slate-500">
-                                {rec.Renewal_Status}
-                              </span>
+                        </td>
+                        <td>
+                          <div className="flex flex-col gap-1 items-start">
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700">
+                              {invCode ? (
+                                <>
+                                  <FileText className="h-3 w-3 text-slate-400" />
+                                  {invCode}
+                                </>
+                              ) : (
+                                '—'
+                              )}
+                            </span>
+                            {mailSent && (
+                              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px] px-1.5 py-0">
+                                Mail Sent
+                              </Badge>
                             )}
-                        </div>
-                      </td>
-                      <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="inline-flex items-center gap-1">
-                          {!hasInvoice ? (
+                          </div>
+                        </td>
+                        <td className="text-slate-600">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                            {formatDateLabel(dueDate)}
+                          </span>
+                        </td>
+                        <td className="font-semibold text-slate-900">{formatMoney(amt, symbol)}</td>
+                        <td>
+                          <div className="flex flex-col gap-1 items-start">
+                            <Badge
+                              className={
+                                paid
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200 text-[11px]'
+                              }
+                            >
+                              {paid ? 'PAID' : 'DUE'}
+                            </Badge>
+                            {rec.Renewal_Status &&
+                              rec.Renewal_Status.toLowerCase() !== (paid ? 'paid' : 'due') && (
+                                <span className="text-[10px] uppercase tracking-wide text-slate-500">
+                                  {rec.Renewal_Status}
+                                </span>
+                              )}
+                          </div>
+                        </td>
+                        <td className="text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="inline-flex items-center gap-1">
+                            {!hasInvoice ? (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => openPanel('invoice', rec)}
+                                className="h-8 w-8 text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50"
+                                aria-label="Invoice Generator"
+                                title="Invoice Generator"
+                              >
+                                <FilePlus2 className="h-4 w-4" />
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => openPanel('print', rec)}
+                                className="h-8 w-8 text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50"
+                                aria-label="Print Invoice"
+                                title="Print Invoice"
+                              >
+                                <Printer className="h-4 w-4" />
+                              </Button>
+                            )}
                             <Button
                               variant="ghost"
                               size="icon"
-                              onClick={() => openPanel('invoice', rec)}
-                              className="h-8 w-8 text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50"
-                              aria-label="Invoice Generator"
-                              title="Invoice Generator"
+                              disabled={!hasPaymentFlag && !paid}
+                              onClick={() => openPanel('apply', rec)}
+                              className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-40"
+                              aria-label="Apply"
+                              title={
+                                hasPaymentFlag || paid
+                                  ? 'Apply'
+                                  : 'Complete payment first to apply renewal'
+                              }
                             >
-                              <FilePlus2 className="h-4 w-4" />
+                              <ClipboardCheck className="h-4 w-4" />
                             </Button>
-                          ) : (
                             <Button
                               variant="ghost"
                               size="icon"
-                              onClick={() => openPanel('print', rec)}
-                              className="h-8 w-8 text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50"
-                              aria-label="Print Invoice"
-                              title="Print Invoice"
-                            >
-                              <Printer className="h-4 w-4" />
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            disabled={!hasPaymentFlag && !paid}
-                            onClick={() => openPanel('apply', rec)}
-                            className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50 disabled:opacity-40"
-                            aria-label="Apply"
-                            title={
-                              hasPaymentFlag || paid
-                                ? 'Apply'
-                                : 'Complete payment first to apply renewal'
-                            }
-                          >
-                            <ClipboardCheck className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => openPanel('mail', rec)}
-                            className={`h-8 w-8 ${mailSent
+                              onClick={() => openPanel('mail', rec)}
+                              className={`h-8 w-8 ${mailSent
                                 ? 'text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50'
                                 : 'text-[#6222cc] hover:text-[#511bae] hover:bg-purple-50'
-                              }`}
-                            aria-label="Send Payment Mail"
-                            title={
-                              mailSent
-                                ? 'Resend Razorpay Payment Mail'
-                                : 'Send Razorpay Payment Mail'
-                            }
-                          >
-                            <Mail className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => openPanel('view', rec)}
-                            className="h-8 w-8 text-slate-500 hover:text-[#6222cc]"
-                            aria-label="View Details"
-                            title="View Details"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              setSelectedRecord(rec);
-                              setIsDeleteOpen(true);
-                            }}
-                            className="h-8 w-8 text-slate-500 hover:text-rose-600"
-                            aria-label="Delete Renewal"
-                            title="Delete Renewal"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                                }`}
+                              aria-label="Send Payment Mail"
+                              title={
+                                mailSent
+                                  ? 'Resend Razorpay Payment Mail'
+                                  : 'Send Razorpay Payment Mail'
+                              }
+                            >
+                              <Mail className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => openPanel('view', rec)}
+                              className="h-8 w-8 text-slate-500 hover:text-[#6222cc]"
+                              aria-label="View Details"
+                              title="View Details"
+                            >
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                setSelectedRecord(rec);
+                                setIsDeleteOpen(true);
+                              }}
+                              className="h-8 w-8 text-slate-500 hover:text-rose-600"
+                              aria-label="Delete Renewal"
+                              title="Delete Renewal"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-        <RequestPagination
-          totalRecords={filteredRecords.length}
-          currentPage={currentPage}
-          totalPages={totalPages}
-          itemsPerPage={itemsPerPage}
-          onPageChange={setCurrentPage}
-        />
-      </div>
+          <RequestPagination
+            totalRecords={filteredRecords.length}
+            currentPage={currentPage}
+            totalPages={totalPages}
+            itemsPerPage={itemsPerPage}
+            onPageChange={setCurrentPage}
+          />
+        </div>
 
         {/* Docked Inline Actions Overview Panel (matches ProductCategoryScreen split layout) */}
         {activePanel && activePanelRecord && (

@@ -3916,6 +3916,9 @@ export const superAdminApi = baseApi.injectEndpoints({
           subscription_end_date?: string | null;
           tenant_sync?: string;
           user_renewal_sync?: string;
+          notifications_sent?: number;
+          customer_email_sent?: boolean;
+          team_email_sent?: boolean;
         };
       },
       {

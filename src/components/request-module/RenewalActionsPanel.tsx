@@ -20,7 +20,6 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -188,6 +187,263 @@ export function RenewalActionsPanel({
   const symbol = getCurrencySymbol(record);
   const invObj = getInvoiceObject(record);
   const subObj = getSubscriptionObject(record);
+
+  const escapeHtml = (value: unknown) =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const handlePrintInvoice = () => {
+    const invoiceCode = getInvoiceCode(record) || '—';
+    const invoiceDate = formatDateLabel(
+      invObj?.Invoice_Date ? String(invObj.Invoice_Date).slice(0, 10) : ''
+    );
+    const dueDate = formatDateLabel(getRenewalDueDate(record));
+    const customerName = getCustomerName(record);
+    const customerEmail = getCustomerEmail(record) || '—';
+    const renewalCode = record.Renewal_Id || `REN-${record.id}`;
+    const subscriptionCode = getSubscriptionCode(record);
+    const planName = getPlanName(record);
+    const billingCycle = record.Billing_Cycle || record.RenewalPeriod || '—';
+    const description = `${invObj?.InvoiceFor || 'Subscription Renewal'} — ${planName}`;
+    const statusLabel = String(invObj?.Payment_Status || record.Payment_Status || 'Unpaid').toUpperCase();
+    const isPaidStatus = statusLabel === 'PAID' || statusLabel === 'SUCCESS';
+    const paymentObj = record.Payment_id && typeof record.Payment_id === 'object' ? record.Payment_id : null;
+    const paymentRef = paymentObj?.Transaction_No || paymentObj?.Payment_Id || '';
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Invoice ${escapeHtml(invoiceCode)}</title>
+  <style>
+    @page { size: A4; margin: 14mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .sheet {
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .band {
+      background: #6222cc;
+      color: #ffffff;
+      padding: 24px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+    .brand-title { font-size: 20px; font-weight: 800; letter-spacing: -0.2px; }
+    .brand-sub { font-size: 11px; color: #e9d5ff; margin-top: 3px; text-transform: uppercase; letter-spacing: 0.8px; }
+    .inv-meta { text-align: right; }
+    .inv-no { font-size: 16px; font-weight: 800; letter-spacing: 0.3px; }
+    .status-pill {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      background: ${isPaidStatus ? '#dcfce7' : '#fef3c7'};
+      color: ${isPaidStatus ? '#15803d' : '#b45309'};
+    }
+    .body { padding: 28px; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .section-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: #64748b;
+      margin-bottom: 6px;
+    }
+    .cust-name { font-size: 15px; font-weight: 700; color: #0f172a; }
+    .muted { color: #475569; font-size: 12px; margin-top: 2px; }
+    .meta-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .meta-table td { padding: 3px 0; }
+    .meta-table td:first-child { color: #64748b; }
+    .meta-table td:last-child { text-align: right; font-weight: 600; color: #0f172a; }
+    .items {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 22px;
+      border: 1px solid #e2e8f0;
+    }
+    .items th {
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 14px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #475569;
+      text-align: left;
+    }
+    .items th:last-child, .items td:last-child { text-align: right; }
+    .items td {
+      padding: 12px 14px;
+      border-bottom: 1px solid #eef2f7;
+      font-size: 13px;
+    }
+    .summary {
+      width: 280px;
+      margin: 18px 0 0 auto;
+      border-collapse: collapse;
+    }
+    .summary td { padding: 6px 0; font-size: 13px; }
+    .summary td:first-child { color: #64748b; }
+    .summary td:last-child { text-align: right; font-weight: 600; }
+    .summary .total td {
+      padding-top: 10px;
+      margin-top: 6px;
+      border-top: 2px solid #e2e8f0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .summary .total td:last-child { color: #6222cc; }
+    .note {
+      margin-top: 24px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: ${isPaidStatus ? '#f0fdf4' : '#f8fafc'};
+      border: 1px solid ${isPaidStatus ? '#bbf7d0' : '#e2e8f0'};
+      font-size: 12px;
+      color: ${isPaidStatus ? '#166534' : '#475569'};
+    }
+    .footer {
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      padding: 14px 28px;
+      text-align: center;
+      font-size: 11px;
+      color: #64748b;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="band">
+      <div>
+        <div class="brand-title">Subscription Renewal Invoice</div>
+        <div class="brand-sub">Tax Invoice &amp; Billing Statement</div>
+      </div>
+      <div class="inv-meta">
+        <div class="inv-no">${escapeHtml(invoiceCode)}</div>
+        <div style="font-size:12px;color:#e9d5ff;margin-top:2px;">Issued: ${escapeHtml(invoiceDate)}</div>
+        <span class="status-pill">${escapeHtml(statusLabel)}</span>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="grid">
+        <div>
+          <div class="section-label">Billed To</div>
+          <div class="cust-name">${escapeHtml(customerName)}</div>
+          <div class="muted">${escapeHtml(customerEmail)}</div>
+        </div>
+        <div>
+          <div class="section-label">Renewal &amp; Subscription Details</div>
+          <table class="meta-table">
+            <tr><td>Renewal ID</td><td>${escapeHtml(renewalCode)}</td></tr>
+            <tr><td>Subscription ID</td><td>${escapeHtml(subscriptionCode)}</td></tr>
+            <tr><td>Plan</td><td>${escapeHtml(planName)}</td></tr>
+            <tr><td>Billing Cycle</td><td>${escapeHtml(billingCycle)}</td></tr>
+            <tr><td>Due Date</td><td>${escapeHtml(dueDate)}</td></tr>
+          </table>
+        </div>
+      </div>
+
+      <table class="items">
+        <thead>
+          <tr>
+            <th>Description</th>
+            <th style="width:140px;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${escapeHtml(description)}</td>
+            <td>${escapeHtml(formatMoney(invAmount, symbol))}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table class="summary">
+        <tr><td>Subtotal</td><td>${escapeHtml(formatMoney(invAmount, symbol))}</td></tr>
+        <tr><td>Tax</td><td>${escapeHtml(formatMoney(taxAmount, symbol))}</td></tr>
+        <tr class="total"><td>Net Total</td><td>${escapeHtml(formatMoney(netAmount, symbol))}</td></tr>
+      </table>
+
+      <div class="note">
+        ${isPaidStatus
+          ? `<strong>Payment Received:</strong> Thank you! This invoice has been marked as paid${paymentRef ? ` (Reference: ${escapeHtml(paymentRef)})` : ''}.`
+          : `<strong>Payment Due:</strong> Please complete the payment of ${escapeHtml(formatMoney(netAmount, symbol))} on or before ${escapeHtml(dueDate)} to ensure uninterrupted service.`
+        }
+      </div>
+    </div>
+
+    <div class="footer">
+      This is a system-generated invoice. For any billing questions, please contact our support team.
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    iframe.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(iframe);
+
+    const frameWin = iframe.contentWindow;
+    const frameDoc = frameWin?.document;
+    if (!frameWin || !frameDoc) {
+      iframe.remove();
+      toast.error('Could not open print preview.');
+      return;
+    }
+
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+
+    const cleanup = () => {
+      setTimeout(() => iframe.remove(), 500);
+    };
+    frameWin.onafterprint = cleanup;
+    setTimeout(() => {
+      frameWin.focus();
+      frameWin.print();
+      cleanup();
+    }, 150);
+  };
 
   const title =
     activePanel === 'invoice'
@@ -421,103 +677,99 @@ export function RenewalActionsPanel({
       )}
 
       {/* PRINT INVOICE */}
-      {activePanel === 'print' && (
+      {activePanel === 'print' && (() => {
+        const statusLabel = String(invObj?.Payment_Status || record.Payment_Status || 'Unpaid').toUpperCase();
+        const isPaidStatus = statusLabel === 'PAID' || statusLabel === 'SUCCESS';
+        return (
         <div className="space-y-4 text-xs">
-          <div
-            id="renewal-print-invoice"
-            className="space-y-4 text-xs border border-slate-200 rounded-xl p-4 bg-white print:border-0 print:rounded-none print:p-8"
-          >
-            <style>{`
-              @media print {
-                body * { visibility: hidden !important; }
-                #renewal-print-invoice, #renewal-print-invoice * { visibility: visible !important; }
-                #renewal-print-invoice {
-                  position: fixed !important;
-                  inset: 0 !important;
-                  width: 100% !important;
-                  background: #ffffff !important;
-                  z-index: 99999 !important;
-                  padding: 32px !important;
-                }
-              }
-            `}</style>
-            <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+            {/* Branded Invoice Header */}
+            <div className="bg-[#6222cc] text-white px-4 py-3.5 flex items-start justify-between gap-3">
               <div>
-                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">
+                <div className="text-[10px] uppercase tracking-wider text-purple-100 font-semibold">
                   Subscription Renewal Invoice
                 </div>
-                <div className="text-sm font-bold text-slate-900 mt-0.5">{getCustomerName(record)}</div>
-                <div className="text-slate-500">{getCustomerEmail(record) || '—'}</div>
+                <div className="text-sm font-bold mt-0.5">{getCustomerName(record)}</div>
+                <div className="text-[11px] text-purple-100">{getCustomerEmail(record) || '—'}</div>
               </div>
-              <div className="text-right">
-                <div className="font-mono font-bold text-[#6222cc]">{getInvoiceCode(record) || '—'}</div>
-                <div className="text-slate-500 mt-0.5">
+              <div className="text-right shrink-0">
+                <div className="font-bold text-sm tracking-wide">{getInvoiceCode(record) || '—'}</div>
+                <div className="text-[11px] text-purple-100 mt-0.5">
                   {formatDateLabel(invObj?.Invoice_Date ? String(invObj.Invoice_Date).slice(0, 10) : '')}
                 </div>
-                <div className="mt-1">
-                  <Badge variant="outline" className="text-[10px] uppercase">
-                    {invObj?.Payment_Status || record.Payment_Status || 'Unpaid'}
-                  </Badge>
-                </div>
+                <span
+                  className={cn(
+                    'inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide',
+                    isPaidStatus ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-amber-100 text-amber-800'
+                  )}
+                >
+                  {statusLabel}
+                </span>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <div className="text-[10px] uppercase text-slate-500">Renewal ID</div>
-                <div className="font-mono font-semibold text-slate-800">
-                  {record.Renewal_Id || `REN-${record.id}`}
+
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-2 gap-3 pb-3 border-b border-slate-100">
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-slate-500">Renewal ID</div>
+                  <div className="font-semibold text-slate-800 mt-0.5">
+                    {record.Renewal_Id || `REN-${record.id}`}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-slate-500">Subscription</div>
+                  <div className="font-semibold text-slate-800 mt-0.5">{getSubscriptionCode(record)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-slate-500">Plan</div>
+                  <div className="font-medium text-slate-800 mt-0.5">{getPlanName(record)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-slate-500">Due Date</div>
+                  <div className="font-medium text-slate-800 mt-0.5">{formatDateLabel(getRenewalDueDate(record))}</div>
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] uppercase text-slate-500">Subscription</div>
-                <div className="font-mono font-semibold text-slate-800">{getSubscriptionCode(record)}</div>
+
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold text-slate-700">Description</th>
+                      <th className="px-3 py-2 font-semibold text-slate-700 text-right">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-b border-slate-100">
+                      <td className="px-3 py-2 text-slate-800">
+                        {invObj?.InvoiceFor || 'Subscription Renewal'} — {getPlanName(record)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-medium text-slate-900 whitespace-nowrap">
+                        {formatMoney(invAmount, symbol)}
+                      </td>
+                    </tr>
+                    <tr className="border-b border-slate-100">
+                      <td className="px-3 py-2 text-slate-600">Tax</td>
+                      <td className="px-3 py-2 text-right text-slate-800 whitespace-nowrap">
+                        {formatMoney(taxAmount, symbol)}
+                      </td>
+                    </tr>
+                    <tr className="bg-purple-50/60">
+                      <td className="px-3 py-2.5 font-bold text-slate-900">Net Total</td>
+                      <td className="px-3 py-2.5 text-right font-bold text-sm text-[#6222cc] whitespace-nowrap">
+                        {formatMoney(netAmount, symbol)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
-              <div>
-                <div className="text-[10px] uppercase text-slate-500">Plan</div>
-                <div className="font-medium text-slate-800">{getPlanName(record)}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase text-slate-500">Due Date</div>
-                <div className="font-medium text-slate-800">{formatDateLabel(getRenewalDueDate(record))}</div>
-              </div>
-            </div>
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200">
-                  <tr>
-                    <th className="px-3 py-2 font-semibold text-slate-700">Description</th>
-                    <th className="px-3 py-2 font-semibold text-slate-700 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-b border-slate-100">
-                    <td className="px-3 py-2 text-slate-800">
-                      {invObj?.InvoiceFor || 'Subscription Renewal'} — {getPlanName(record)}
-                    </td>
-                    <td className="px-3 py-2 text-right font-medium text-slate-900">
-                      {formatMoney(invAmount, symbol)}
-                    </td>
-                  </tr>
-                  <tr className="border-b border-slate-100">
-                    <td className="px-3 py-2 text-slate-600">Tax</td>
-                    <td className="px-3 py-2 text-right text-slate-800">{formatMoney(taxAmount, symbol)}</td>
-                  </tr>
-                  <tr className="bg-purple-50/50">
-                    <td className="px-3 py-2.5 font-bold text-slate-900">Net Total</td>
-                    <td className="px-3 py-2.5 text-right font-bold text-sm text-[#6222cc]">
-                      {formatMoney(netAmount, symbol)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
           </div>
-          <div className="flex items-center gap-2 pt-1 print:hidden">
+          <div className="flex items-center gap-2 pt-1">
             <Button
               type="button"
               size="sm"
               className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
-              onClick={() => window.print()}
+              onClick={handlePrintInvoice}
             >
               <Printer className="h-3.5 w-3.5" />
               Print Invoice
@@ -536,7 +788,8 @@ export function RenewalActionsPanel({
             </Button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* SEND RAZORPAY PAYMENT MAIL */}
       {activePanel === 'mail' && (
@@ -639,7 +892,7 @@ export function RenewalActionsPanel({
 
           <div className="space-y-1.5">
             <Label htmlFor="mail-website-url" className="text-xs font-semibold">
-              Website URL <span className="text-rose-500">*</span>
+              Website URL <span className="text-slate-400 font-normal">(optional)</span>
             </Label>
             <Input
               id="mail-website-url"
@@ -648,10 +901,9 @@ export function RenewalActionsPanel({
               onChange={(e) => setMailWebsiteUrl(e.target.value)}
               placeholder="https://example.com"
               className="text-xs h-9"
-              required
             />
             <p className="text-[11px] text-slate-500">
-              Included in the payment email footer link (must start with http:// or https://).
+              Optional. If provided, shown as the footer link in the payment email (http:// or https://).
             </p>
           </div>
 
@@ -800,27 +1052,27 @@ export function RenewalActionsPanel({
                     </div>
 
                     <div className="rounded-lg border border-slate-200 overflow-hidden text-[11px]">
-                      <div className="bg-slate-50 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6222cc] border-b border-slate-200">
+                      <div className="bg-[#f8f7fc] px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#6222cc] border-b border-slate-200">
                         Invoice Summary
                       </div>
                       <div className="divide-y divide-slate-100">
-                        <div className="flex justify-between px-3 py-1.5">
+                        <div className="flex justify-between gap-2 px-3 py-1.5">
                           <span className="text-slate-500">Invoice Number</span>
-                          <span className="font-mono font-semibold text-slate-900">
+                          <span className="font-semibold text-slate-900">
                             {selectedInvoiceDetails?.Invoice_Id || getInvoiceCode(record) || '—'}
                           </span>
                         </div>
-                        <div className="flex justify-between px-3 py-1.5">
+                        <div className="flex justify-between gap-2 px-3 py-1.5">
                           <span className="text-slate-500">Renewal Reference</span>
-                          <span className="font-mono font-semibold text-[#6222cc]">
+                          <span className="font-semibold text-[#6222cc]">
                             {record.Renewal_Id || `REN-${record.id}`}
                           </span>
                         </div>
-                        <div className="flex justify-between px-3 py-1.5">
+                        <div className="flex justify-between gap-2 px-3 py-1.5">
                           <span className="text-slate-500">Plan</span>
-                          <span className="font-medium text-slate-900">{getPlanName(record)}</span>
+                          <span className="font-medium text-slate-900 text-right">{getPlanName(record)}</span>
                         </div>
-                        <div className="flex justify-between px-3 py-2 bg-purple-50/60">
+                        <div className="flex justify-between gap-2 px-3 py-2 bg-[#f5f3ff]">
                           <span className="font-bold text-slate-900">Total Amount Due</span>
                           <span className="font-bold text-[#6222cc]">
                             {formatMoney(
@@ -833,13 +1085,12 @@ export function RenewalActionsPanel({
                     </div>
 
                     <div className="text-center pt-1">
-                      <span className="inline-block bg-[#6222cc] text-white font-bold text-[11px] px-5 py-2 rounded-lg">
+                      <span className="inline-block bg-[#6222cc] text-white font-semibold text-[11px] px-3.5 py-1.5 rounded-md">
                         Pay{' '}
                         {formatMoney(
                           Number(selectedInvoiceDetails?.NetAmount ?? getRenewalAmount(record)),
                           symbol
-                        )}{' '}
-                        Securely
+                        )}
                       </span>
                       <p className="text-[10px] text-slate-500 mt-1.5 break-all">
                         {mailPaymentLink
@@ -866,7 +1117,7 @@ export function RenewalActionsPanel({
                         <>Visit us at {mailWebsiteUrl.trim()}</>
                       )
                     ) : (
-                      'Website URL footer link will appear here'
+                      '© Subscription Billing Team'
                     )}
                   </div>
                 </div>
