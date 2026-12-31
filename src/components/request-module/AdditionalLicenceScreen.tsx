@@ -7,7 +7,6 @@ import {
   Edit2,
   Eye,
   FilePlus2,
-  Plus,
   Save,
   Search,
   Trash2,
@@ -33,7 +32,6 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   requestCardClass,
   RequestModuleHeader,
-  RequestModuleTabs,
   RequestPagination,
   requestTableClass,
   RequestTagSelector,
@@ -84,7 +82,7 @@ export function AdditionalLicenceScreen() {
     'request-module-additional-licence',
   );
 
-  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'edit'>('list');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'pending'>('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -110,13 +108,6 @@ export function AdditionalLicenceScreen() {
       pendingSeats,
     };
   }, [records]);
-
-  const handleOpenCreate = () => {
-    setSelectedRecord(null);
-    setFormData(initialFormState);
-    setFormErrors({});
-    setViewMode('create');
-  };
 
   const handleOpenEdit = (rec: AdditionalLicenceRecord) => {
     setSelectedRecord(rec);
@@ -247,8 +238,8 @@ export function AdditionalLicenceScreen() {
     return filteredList.slice(start, start + itemsPerPage);
   }, [filteredList, currentPage]);
 
-  if (viewMode === 'create' || viewMode === 'edit') {
-    const isEdit = viewMode === 'edit';
+  if (viewMode === 'edit') {
+    const isEdit = true;
     return (
       <form onSubmit={handleSubmit} className="space-y-5 pb-10">
         <RequestModuleHeader
@@ -525,19 +516,7 @@ export function AdditionalLicenceScreen() {
         subtitle="Manage mid-cycle tenant user seat extensions, prorated additions, and licence provisioning."
         breadcrumb="Additional Licence"
         icon={FilePlus2}
-        actions={
-          <Button
-            size="sm"
-            className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
-            onClick={handleOpenCreate}
-          >
-            <Plus className="h-4 w-4" />
-            Request Additional Licences
-          </Button>
-        }
       />
-
-      <RequestModuleTabs active="additional-licence" />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="rounded-2xl border border-purple-100 bg-purple-50/80 p-3.5 flex items-center gap-3">

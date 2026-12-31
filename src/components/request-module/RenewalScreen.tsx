@@ -15,7 +15,6 @@ import {
   Loader2,
   Mail,
   Paperclip,
-  Plus,
   Printer,
   RefreshCw,
   Save,
@@ -270,7 +269,7 @@ const initialFormState: RenewalFormState = {
 };
 
 export function RenewalScreen() {
-  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'edit'>('list');
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'paid'>('all');
@@ -727,13 +726,6 @@ export function RenewalScreen() {
     }
   };
 
-  const handleOpenCreate = () => {
-    setSelectedRecord(null);
-    setFormData(initialFormState);
-    setFormErrors({});
-    setViewMode('create');
-  };
-
   const handleOpenEdit = (rec: RenewalDueRecord) => {
     const gross = rec.PlangrossAmount ?? rec.PlanNetAmount ?? rec.RenewalAmount ?? '';
     const tax = rec.PlanTaxAmount ?? rec.TaxAmount ?? 0;
@@ -855,8 +847,8 @@ export function RenewalScreen() {
     [availableInvoices, mailInvoiceId]
   );
 
-  if (viewMode === 'create' || viewMode === 'edit') {
-    const isEdit = viewMode === 'edit';
+  if (viewMode === 'edit') {
+    const isEdit = true;
     const isSaving = isCreating || isUpdating;
     return (
       <form onSubmit={handleSubmit} className="space-y-5 pb-10">
@@ -1148,14 +1140,6 @@ export function RenewalScreen() {
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} />
               Refresh
-            </Button>
-            <Button
-              size="sm"
-              className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
-              onClick={handleOpenCreate}
-            >
-              <Plus className="h-4 w-4" />
-              Schedule Renewal
             </Button>
           </div>
         }

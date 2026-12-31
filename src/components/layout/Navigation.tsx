@@ -949,7 +949,7 @@ export const getMenuGroups = (): MenuSection[] => [
             path: '/request-module/additional-licence',
           },
           {
-            label: 'Addon Subscription',
+            label: 'Additional Subscription',
             path: '/request-module/addon-subscription',
           },
           {
@@ -959,10 +959,6 @@ export const getMenuGroups = (): MenuSection[] => [
           {
             label: 'Renewal',
             path: '/request-module/renewal',
-          },
-          {
-            label: 'Cancel Plan',
-            path: '/request-module/cancel-plan',
           },
         ],
       },

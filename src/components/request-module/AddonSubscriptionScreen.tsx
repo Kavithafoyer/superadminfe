@@ -5,7 +5,6 @@ import {
   Edit2,
   Eye,
   PackagePlus,
-  Plus,
   Save,
   Search,
   Sparkles,
@@ -30,7 +29,6 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   requestCardClass,
   RequestModuleHeader,
-  RequestModuleTabs,
   RequestPagination,
   requestTableClass,
   RequestTagSelector,
@@ -80,7 +78,7 @@ export function AddonSubscriptionScreen() {
     'request-module-addon-subscription',
   );
 
-  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'edit'>('list');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'pending'>('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -91,13 +89,6 @@ export function AddonSubscriptionScreen() {
   const [selectedRecord, setSelectedRecord] = useState<AddonSubscriptionRecord | null>(null);
   const [formData, setFormData] = useState(initialFormState);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-
-  const handleOpenCreate = () => {
-    setSelectedRecord(null);
-    setFormData(initialFormState);
-    setFormErrors({});
-    setViewMode('create');
-  };
 
   const handleOpenEdit = (rec: AddonSubscriptionRecord) => {
     setSelectedRecord(rec);
@@ -169,10 +160,10 @@ export function AddonSubscriptionScreen() {
 
     if (viewMode === 'edit' && selectedRecord) {
       setRecords((prev) => prev.map((r) => (r.id === selectedRecord.id ? payload : r)));
-      toast.success('Addon subscription updated.');
+      toast.success('Additional subscription updated.');
     } else {
       setRecords((prev) => [payload, ...prev]);
-      toast.success('Addon subscription saved.');
+      toast.success('Additional subscription saved.');
     }
     handleBackToList();
   };
@@ -181,7 +172,7 @@ export function AddonSubscriptionScreen() {
     if (!selectedRecord) return;
     setRecords((prev) => prev.filter((r) => r.id !== selectedRecord.id));
     setIsDeleteOpen(false);
-    toast.success('Addon subscription deleted.');
+    toast.success('Additional subscription deleted.');
   };
 
   const filteredRecords = useMemo(() => {
@@ -204,18 +195,18 @@ export function AddonSubscriptionScreen() {
     return filteredRecords.slice(start, start + itemsPerPage);
   }, [filteredRecords, currentPage]);
 
-  if (viewMode === 'create' || viewMode === 'edit') {
-    const isEdit = viewMode === 'edit';
+  if (viewMode === 'edit') {
+    const isEdit = true;
     return (
       <form onSubmit={handleSubmit} className="space-y-5 pb-10">
         <RequestModuleHeader
           title={
             isEdit
               ? `Edit Addon: ${formData.Addonsubscriptionname || 'Selected Request'}`
-              : 'Request Addon Subscription'
+              : 'Request Additional Subscription'
           }
           subtitle="Configure optional modular upgrades, commercial pricing, and activation notes."
-          breadcrumb={isEdit ? 'Edit Addon Subscription' : 'New Addon Subscription'}
+          breadcrumb={isEdit ? 'Edit Additional Subscription' : 'New Additional Subscription'}
           icon={PackagePlus}
           onBack={handleBackToList}
           actions={
@@ -462,23 +453,11 @@ export function AddonSubscriptionScreen() {
   return (
     <div className="space-y-5 pb-10">
       <RequestModuleHeader
-        title="Addon Subscriptions"
+        title="Additional Subscriptions"
         subtitle="Manage optional modular upgrades, feature add-ons, and supplementary integrations requested by clients."
-        breadcrumb="Addon Subscription"
+        breadcrumb="Additional Subscription"
         icon={PackagePlus}
-        actions={
-          <Button
-            size="sm"
-            className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
-            onClick={handleOpenCreate}
-          >
-            <Plus className="h-4 w-4" />
-            Request Addon Subscription
-          </Button>
-        }
       />
-
-      <RequestModuleTabs active="addon-subscription" />
 
       <div className={requestCardClass}>
         <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -525,7 +504,7 @@ export function AddonSubscriptionScreen() {
               {paginatedRecords.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="text-center py-10 text-slate-500">
-                    No addon subscriptions found.
+                    No additional subscriptions found.
                   </td>
                 </tr>
               ) : (
@@ -613,7 +592,7 @@ export function AddonSubscriptionScreen() {
       <Dialog open={isViewOpen} onOpenChange={setIsViewOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Addon Subscription Details</DialogTitle>
+            <DialogTitle>Additional Subscription Details</DialogTitle>
             <DialogDescription>
               Details for addon {selectedRecord?.Addonsubscriptionname}
             </DialogDescription>
@@ -656,8 +635,8 @@ export function AddonSubscriptionScreen() {
         open={isDeleteOpen}
         onOpenChange={setIsDeleteOpen}
         onConfirm={handleDelete}
-        title="Delete Addon Subscription"
-        description="Are you sure you want to delete this addon subscription record?"
+        title="Delete Additional Subscription"
+        description="Are you sure you want to delete this additional subscription record?"
       />
     </div>
   );

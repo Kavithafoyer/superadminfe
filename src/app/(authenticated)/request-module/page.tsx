@@ -9,7 +9,6 @@ import {
   FilePlus2,
   HardDrive,
   PackagePlus,
-  UserMinus,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -51,7 +50,7 @@ export default function RequestModulePage() {
       badge: 'Seat Scaling',
     },
     {
-      title: 'Addon Subscription',
+      title: 'Additional Subscription',
       description:
         'Process specialty feature add-ons, module enhancements, and tenant synchronized packages.',
       href: '/request-module/addon-subscription',
@@ -76,15 +75,6 @@ export default function RequestModulePage() {
       icon: CalendarClock,
       tone: 'amber' as ModuleTone,
       badge: 'Renewals & Terms',
-    },
-    {
-      title: 'Cancel Plan',
-      description:
-        'Track customer deactivation requests, domain decommissioning, and churn reason analytics.',
-      href: '/request-module/cancel-plan',
-      icon: UserMinus,
-      tone: 'rose' as ModuleTone,
-      badge: 'Deactivations',
     },
   ];
 
@@ -114,7 +104,7 @@ export default function RequestModulePage() {
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Separate request forms for additional licences, addon subscriptions, storage expansion, renewals, and plan cancellations.
+              Request views for additional licences, additional subscriptions, storage expansion, and renewals.
             </p>
           </div>
         </div>

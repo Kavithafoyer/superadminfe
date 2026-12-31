@@ -26,7 +26,8 @@ export function getTenantName(
     (isLocalTenant || isDomainTenant) &&
     /^[a-z0-9_-]+$/.test(subdomain) &&
     subdomain !== 'www' &&
-    subdomain !== 'superadmin'
+    subdomain !== 'superadmin' &&
+    subdomain !== 'pegattosa'
   ) {
     return subdomain;
   }

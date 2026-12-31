@@ -5,7 +5,6 @@ import {
   Edit2,
   Eye,
   HardDrive,
-  Plus,
   Save,
   Search,
   Trash2,
@@ -29,7 +28,6 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   requestCardClass,
   RequestModuleHeader,
-  RequestModuleTabs,
   RequestPagination,
   requestTableClass,
   RequestTagSelector,
@@ -79,7 +77,7 @@ export function AdditionalStorageScreen() {
     'request-module-additional-storage',
   );
 
-  const [viewMode, setViewMode] = useState<'list' | 'create' | 'edit'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'edit'>('list');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'paid' | 'pending'>('all');
   const [currentPage, setCurrentPage] = useState(1);
@@ -90,13 +88,6 @@ export function AdditionalStorageScreen() {
   const [selectedRecord, setSelectedRecord] = useState<AdditionalStorageRecord | null>(null);
   const [formData, setFormData] = useState(initialFormState);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
-
-  const handleOpenCreate = () => {
-    setSelectedRecord(null);
-    setFormData(initialFormState);
-    setFormErrors({});
-    setViewMode('create');
-  };
 
   const handleOpenEdit = (rec: AdditionalStorageRecord) => {
     setSelectedRecord(rec);
@@ -221,8 +212,8 @@ export function AdditionalStorageScreen() {
     return filteredRecords.slice(start, start + itemsPerPage);
   }, [filteredRecords, currentPage]);
 
-  if (viewMode === 'create' || viewMode === 'edit') {
-    const isEdit = viewMode === 'edit';
+  if (viewMode === 'edit') {
+    const isEdit = true;
     return (
       <form onSubmit={handleSubmit} className="space-y-5 pb-10">
         <RequestModuleHeader
@@ -472,19 +463,7 @@ export function AdditionalStorageScreen() {
         subtitle="Monitor, provision, and bill client disk quota expansions beyond baseline subscription limits."
         breadcrumb="Additional Storage"
         icon={HardDrive}
-        actions={
-          <Button
-            size="sm"
-            className="bg-[#6222cc] hover:bg-[#511bae] text-white gap-1.5"
-            onClick={handleOpenCreate}
-          >
-            <Plus className="h-4 w-4" />
-            Request Additional Storage
-          </Button>
-        }
       />
-
-      <RequestModuleTabs active="additional-storage" />
 
       <div className={requestCardClass}>
         <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">

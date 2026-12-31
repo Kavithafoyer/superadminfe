@@ -10,7 +10,6 @@ import {
   FilePlus2,
   HardDrive,
   PackagePlus,
-  UserMinus,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -25,7 +24,7 @@ export const REQUEST_MODULE_TABS = [
   },
   {
     key: 'addon-subscription',
-    label: 'Addon Subscription',
+    label: 'Additional Subscription',
     href: '/request-module/addon-subscription',
     icon: PackagePlus,
   },
@@ -40,12 +39,6 @@ export const REQUEST_MODULE_TABS = [
     label: 'Renewal',
     href: '/request-module/renewal',
     icon: CalendarClock,
-  },
-  {
-    key: 'cancel-plan',
-    label: 'Cancel Plan',
-    href: '/request-module/cancel-plan',
-    icon: UserMinus,
   },
 ] as const;
 
@@ -139,32 +132,6 @@ export function RequestModuleHeader({
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
     </div>
-  );
-}
-
-export function RequestModuleTabs({ active }: { active: RequestTabKey }) {
-  return (
-    <nav aria-label="Request Module navigation" className="flex gap-1.5 overflow-x-auto pb-1">
-      {REQUEST_MODULE_TABS.map(({ key, label, href, icon: Icon }) => {
-        const isActive = key === active;
-        return (
-          <Link
-            key={key}
-            href={href}
-            aria-current={isActive ? 'page' : undefined}
-            className={cn(
-              'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors',
-              isActive
-                ? 'bg-[#6222cc] border-[#6222cc] text-white'
-                : 'border-slate-200 bg-white hover:bg-purple-50 text-slate-700',
-            )}
-          >
-            <Icon className={cn('h-4 w-4 shrink-0', !isActive && 'text-[#6222cc]')} />
-            {label}
-          </Link>
-        );
-      })}
-    </nav>
   );
 }
 
