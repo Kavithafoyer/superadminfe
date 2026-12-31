@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
-import { CategoryIcon, categoryIcons } from '@/components/addons/categories/categoryIcons';
+import { CategoryIcon, categoryIcons } from './categoryIcons';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { useGetLeadProductDropdownQuery } from '@/service/api/leadsApi';

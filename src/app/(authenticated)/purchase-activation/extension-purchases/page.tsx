@@ -4,6 +4,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   Copy,
   CreditCard,
@@ -19,6 +23,7 @@ import {
   Rocket,
   Search,
   Sparkles,
+  X,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -98,6 +103,124 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge variant="outline">{s}</Badge>;
 }
 
+function buildPageNumbers(current: number, totalPages: number): Array<number | '...'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages: Array<number | '...'> = [1];
+  if (current > 3) pages.push('...');
+  const start = Math.max(2, current - 1);
+  const end = Math.min(totalPages - 1, current + 1);
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (current < totalPages - 2) pages.push('...');
+  pages.push(totalPages);
+  return pages;
+}
+
+function TablePaginationFooter({
+  total,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+  label,
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (next: number) => void;
+  onPageSizeChange: (next: number) => void;
+  label: string;
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageNumbers = buildPageNumbers(safePage, totalPages);
+  const startRow = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const endRow = Math.min(safePage * pageSize, total);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 pt-4 text-xs text-slate-500">
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(1)}
+          className="h-7 w-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          title="First page"
+        >
+          <ChevronsLeft className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(Math.max(1, safePage - 1))}
+          className="h-7 w-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          title="Previous page"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </button>
+        {pageNumbers.map((p, idx) =>
+          p === '...' ? (
+            <span key={`ellipsis-${idx}`} className="h-7 px-1.5 flex items-center text-slate-400">
+              ...
+            </span>
+          ) : (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPageChange(p)}
+              className={`h-7 min-w-7 px-2 rounded-md flex items-center justify-center font-semibold cursor-pointer transition-colors ${
+                p === safePage
+                  ? 'bg-[#6222cc] text-white shadow-xs'
+                  : 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+              }`}
+            >
+              {p}
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
+          className="h-7 w-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          title="Next page"
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(totalPages)}
+          className="h-7 w-7 rounded-md border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          title="Last page"
+        >
+          <ChevronsRight className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="flex items-center gap-2.5">
+        <span>
+          Showing <span className="font-semibold text-slate-800">{startRow}–{endRow}</span> of{' '}
+          <span className="font-semibold text-slate-800">{total}</span> {label}
+        </span>
+        <select
+          value={pageSize}
+          onChange={(e) => {
+            onPageSizeChange(Number(e.target.value));
+            onPageChange(1);
+          }}
+          className="h-7 px-2 rounded-md border border-slate-200 bg-white font-semibold text-slate-700 cursor-pointer"
+        >
+          <option value={8}>8 / page</option>
+          <option value={10}>10 / page</option>
+          <option value={20}>20 / page</option>
+          <option value={50}>50 / page</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
 export default function ExtensionPurchasesPage() {
   const [purchases, setPurchases] = useState<ExtensionPurchaseRequestRecord[]>([]);
   const [invoices, setInvoices] = useState<ExtensionInvoiceRecord[]>([]);
@@ -120,6 +243,38 @@ export default function ExtensionPurchasesPage() {
   const [activeTab, setActiveTab] = useState('ALL');
   const [projectFilter, setProjectFilter] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Pagination state for each of the 3 tabs
+  const [reqPage, setReqPage] = useState(1);
+  const [reqPageSize, setReqPageSize] = useState(10);
+  const [invPage, setInvPage] = useState(1);
+  const [invPageSize, setInvPageSize] = useState(10);
+  const [actPage, setActPage] = useState(1);
+  const [actPageSize, setActPageSize] = useState(10);
+
+  useEffect(() => {
+    setReqPage(1);
+    setInvPage(1);
+    setActPage(1);
+  }, [activeTab, projectFilter, searchTerm, activationStatusFilter]);
+
+  const paginatedPurchases = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(purchases.length / reqPageSize));
+    const safe = Math.min(reqPage, totalPages);
+    return purchases.slice((safe - 1) * reqPageSize, safe * reqPageSize);
+  }, [purchases, reqPage, reqPageSize]);
+
+  const paginatedInvoices = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(invoices.length / invPageSize));
+    const safe = Math.min(invPage, totalPages);
+    return invoices.slice((safe - 1) * invPageSize, safe * invPageSize);
+  }, [invoices, invPage, invPageSize]);
+
+  const paginatedActivations = useMemo(() => {
+    const totalPages = Math.max(1, Math.ceil(activations.length / actPageSize));
+    const safe = Math.min(actPage, totalPages);
+    return activations.slice((safe - 1) * actPageSize, safe * actPageSize);
+  }, [activations, actPage, actPageSize]);
 
   // Modals
   const [selectedRecord, setSelectedRecord] = useState<ExtensionPurchaseRequestRecord | null>(null);
@@ -562,7 +717,7 @@ export default function ExtensionPurchasesPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  purchases.map((row) => {
+                  paginatedPurchases.map((row) => {
                     const busy = actionBusyId === row.Purchase_Request_Id;
                     const itemCount = row.Items?.length || 1;
                     const itemNames = row.Items && row.Items.length > 0
@@ -717,6 +872,14 @@ export default function ExtensionPurchasesPage() {
               </TableBody>
             </Table>
           </div>
+          <TablePaginationFooter
+            total={purchases.length}
+            page={reqPage}
+            pageSize={reqPageSize}
+            onPageChange={setReqPage}
+            onPageSizeChange={setReqPageSize}
+            label="requests"
+          />
         </CardContent>
       </Card>
       )}
@@ -749,7 +912,7 @@ export default function ExtensionPurchasesPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    invoices.map((inv) => (
+                    paginatedInvoices.map((inv) => (
                       <TableRow key={inv.id}>
                         <TableCell className="font-mono text-xs font-semibold">{inv.Invoice_No}</TableCell>
                         <TableCell><Badge variant="outline">{inv.Project_Code}</Badge></TableCell>
@@ -797,6 +960,14 @@ export default function ExtensionPurchasesPage() {
                 </TableBody>
               </Table>
             </div>
+            <TablePaginationFooter
+              total={invoices.length}
+              page={invPage}
+              pageSize={invPageSize}
+              onPageChange={setInvPage}
+              onPageSizeChange={setInvPageSize}
+              label="invoices"
+            />
           </CardContent>
         </Card>
       )}
@@ -829,7 +1000,7 @@ export default function ExtensionPurchasesPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    activations.map((act) => (
+                    paginatedActivations.map((act) => (
                       <TableRow key={act.id}>
                         <TableCell className="font-mono text-xs font-semibold">{act.Activation_Id}</TableCell>
                         <TableCell>
@@ -855,6 +1026,14 @@ export default function ExtensionPurchasesPage() {
                 </TableBody>
               </Table>
             </div>
+            <TablePaginationFooter
+              total={activations.length}
+              page={actPage}
+              pageSize={actPageSize}
+              onPageChange={setActPage}
+              onPageSizeChange={setActPageSize}
+              label="activations"
+            />
           </CardContent>
         </Card>
       )}
@@ -1069,28 +1248,41 @@ export default function ExtensionPurchasesPage() {
 
       {/* New Purchase Request Modal */}
       <Dialog open={isNewModalOpen} onOpenChange={setIsNewModalOpen}>
-        <DialogContent className="max-w-2xl p-0 overflow-hidden rounded-2xl border-slate-200 dark:border-slate-800">
-          <div className="bg-gradient-to-r from-[#6222cc] to-[#8344e8] px-6 py-4 text-white">
-            <div className="flex items-center gap-2.5">
-              <div className="h-9 w-9 rounded-xl bg-white/15 flex items-center justify-center">
-                <Sparkles className="h-4 w-4 text-white" />
+        <DialogContent
+          showCloseButton={false}
+          className="max-w-2xl p-0 gap-0 overflow-hidden rounded-2xl border-purple-200/80 dark:border-slate-800"
+        >
+          <div className="relative px-6 py-4 bg-gradient-to-r from-purple-50 via-indigo-50/80 to-sky-50/70 border-b border-purple-100 rounded-t-2xl">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setIsNewModalOpen(false)}
+              className="absolute top-4 right-4 h-8 w-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-3 pr-12">
+              <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#6222cc] to-indigo-600 text-white shadow-sm flex items-center justify-center shrink-0">
+                <Sparkles className="h-5 w-5" />
               </div>
               <div>
-                <DialogTitle className="text-base font-bold text-white">
+                <DialogTitle className="text-base font-bold text-slate-900">
                   Create Extension Purchase Request
                 </DialogTitle>
-                <DialogDescription className="text-xs text-purple-100 mt-0.5">
+                <DialogDescription className="text-xs text-slate-500 mt-0.5">
                   Select a product, extension component, customer, and tenant to submit a purchase request.
                 </DialogDescription>
               </div>
             </div>
           </div>
 
-          <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto bg-slate-50/40 dark:bg-slate-950/40">
+          <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto bg-white dark:bg-slate-950/40">
             {/* Section 1: Product & Extension */}
-            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#6222cc]">
-                <Layers className="h-3.5 w-3.5" />
+            <div className="rounded-xl border border-purple-200/80 bg-gradient-to-br from-purple-50/50 via-white to-indigo-50/40 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <span className="h-6 w-6 rounded-lg bg-[#6222cc]/10 text-[#6222cc] flex items-center justify-center">
+                  <Layers className="h-3.5 w-3.5" />
+                </span>
                 <span>Product &amp; Extension Component</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1140,9 +1332,11 @@ export default function ExtensionPurchasesPage() {
             </div>
 
             {/* Section 2: Customer, Tenant & Admin */}
-            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#6222cc]">
-                <PackageCheck className="h-3.5 w-3.5" />
+            <div className="rounded-xl border border-sky-200/80 bg-gradient-to-br from-sky-50/50 via-white to-indigo-50/40 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <span className="h-6 w-6 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center">
+                  <PackageCheck className="h-3.5 w-3.5" />
+                </span>
                 <span>Customer, Tenant &amp; Admin Details</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1227,7 +1421,13 @@ export default function ExtensionPurchasesPage() {
             </div>
 
             {/* Section 3: Billing & Notes */}
-            <div className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+            <div className="rounded-xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50/50 via-white to-teal-50/40 p-4 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+                <span className="h-6 w-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                  <CreditCard className="h-3.5 w-3.5" />
+                </span>
+                <span>Billing Cycle &amp; Notes</span>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -1276,7 +1476,7 @@ export default function ExtensionPurchasesPage() {
             </div>
           </div>
 
-          <DialogFooter className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <DialogFooter className="m-0 px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 rounded-b-2xl">
             <Button variant="outline" size="sm" onClick={() => setIsNewModalOpen(false)}>
               Cancel
             </Button>

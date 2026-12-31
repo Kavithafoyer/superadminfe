@@ -277,47 +277,8 @@ export const getMenuGroups = (): MenuSection[] => [
     ],
   },
   {
-    title: 'Add-on Marketplace',
+    title: 'Extension Marketplace',
     items: [
-      {
-        icon: PackagePlus,
-        label: 'Add-on Marketplace',
-        path: '/addon-marketplace/categories',
-        subItems: [
-          {
-            label: 'Add-on Categories',
-            path: '/addon-marketplace/categories',
-          },
-          {
-            label: 'Add-on Master',
-            path: '/addon-marketplace/master',
-          },
-          {
-            label: 'Product Compatibility',
-            path: '/addon-marketplace/compatibility',
-          },
-          {
-            label: 'Price Templates',
-            path: '/addon-marketplace/price-templates',
-          },
-          {
-            label: 'Add-on Pricing',
-            path: '/addon-marketplace/pricing',
-          },
-          {
-            label: 'Tiered Pricing',
-            path: '/addon-marketplace/tiered-pricing',
-          },
-          {
-            label: 'Discounts & Coupons',
-            path: '/addon-marketplace/discounts-coupons',
-          },
-          {
-            label: 'Price History',
-            path: '/addon-marketplace/price-history',
-          },
-        ],
-      },
       {
         icon: Puzzle,
         label: 'Extension Marketplace',
@@ -335,6 +296,10 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Extension Purchases',
             path: '/extension-marketplace/purchases',
           },
+          // {
+          //   label: 'Extension History',
+          //   path: '/extension-marketplace/history',
+          // },
         ],
       },
     ],

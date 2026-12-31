@@ -17,7 +17,7 @@ import {
   useSaveProductModuleMutation,
 } from '@/service/api/productEditionApi';
 import { useGetProductMasterLookupsQuery, useGetStatusLookupQuery } from '@/service/api/superAdminService';
-import { apiError, Field } from '../addons/PricingWorkspace';
+import { apiError, Field } from './PricingWorkspace';
 import { ProductHeader, ProductSummary, ProductTabs, ProductWorkspace, productHref, productPrimary, type ProductWorkspaceSelection } from './ProductWorkspace';
 
 type Tab = 'details' | 'features' | 'mapping';

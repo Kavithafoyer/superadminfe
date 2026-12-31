@@ -3,15 +3,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  BadgePercent,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  Coins,
   CreditCard,
   Edit2,
   Eye,
   Gift,
   ImagePlus,
+  Layers,
   MessageSquareText,
   Plus,
   RefreshCw,
@@ -65,6 +69,8 @@ import {
   listCurrenciesWithoutPagination,
   listExtensionReviews,
   listProjectExtensions,
+  getProductTaxOptions,
+  ProductTaxOption,
   ProjectExtensionComponentRecord,
   saveProjectExtension,
   updateProjectExtension,
@@ -172,6 +178,36 @@ export default function ExtensionCatalogPage() {
 
   const [form, setForm] = useState(emptyForm);
   const [currencies, setCurrencies] = useState<CurrencyOptionRecord[]>([]);
+  const [productTaxOptions, setProductTaxOptions] = useState<ProductTaxOption[]>([]);
+  const [taxOptionsLoading, setTaxOptionsLoading] = useState(false);
+
+  const selectedProductId = form.Product_Ids[0] ?? null;
+
+  useEffect(() => {
+    if (!isFormOpen || !selectedProductId) {
+      setProductTaxOptions([]);
+      return;
+    }
+    let cancelled = false;
+    setTaxOptionsLoading(true);
+    getProductTaxOptions(selectedProductId)
+      .then((opts) => {
+        if (cancelled) return;
+        setProductTaxOptions(opts);
+        if (opts.length > 0 && !editingItem) {
+          setForm((f) => ({ ...f, Tax_Percentage: String(opts[0].rate) }));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setProductTaxOptions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTaxOptionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFormOpen, selectedProductId, editingItem]);
 
   useEffect(() => {
     let active = true;
@@ -225,6 +261,25 @@ export default function ExtensionCatalogPage() {
   const pageNumbers = useMemo(() => buildPageNumbers(safePage, totalPages), [safePage, totalPages]);
   const startRow = items.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const endRow = Math.min(safePage * pageSize, items.length);
+
+  const catalogStats = useMemo(() => {
+    const total = items.length;
+    const active = items.filter((i) => i.Is_Active).length;
+    const free = items.filter((i) => i.Is_Free).length;
+    const paid = total - free;
+    const activeOffers = items.filter(
+      (i) => i.Has_Offer && i.Pricing_Summary?.Offer_Active_Now
+    ).length;
+    const withFreeMonths = items.filter((i) => Number(i.Annual_Free_Months || 0) > 0).length;
+    const paidActive = items.filter((i) => i.Is_Active && !i.Is_Free);
+    const avgMonthly = paidActive.length
+      ? paidActive.reduce(
+          (acc, i) => acc + Number(i.Pricing_Summary?.Effective_Monthly_Price ?? i.Monthly_Price ?? 0),
+          0
+        ) / paidActive.length
+      : 0;
+    return { total, active, inactive: total - active, free, paid, activeOffers, withFreeMonths, avgMonthly };
+  }, [items]);
 
   const loadReviews = useCallback(async () => {
     setReviewsLoading(true);
@@ -480,50 +535,103 @@ export default function ExtensionCatalogPage() {
         </div>
       </div>
 
-      {/* Horizontal Underline Project Filter Bar */}
-      <div className="border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-6">
-          {PROJECT_OPTIONS.map((proj) => {
-            const active = projectFilter === proj;
-            return (
-              <button
-                key={proj}
-                type="button"
-                onClick={() => setProjectFilter(proj)}
-                className={`pb-3 text-xs sm:text-sm font-semibold border-b-2 transition-colors cursor-pointer ${active
-                  ? 'border-[#6222cc] text-[#6222cc]'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-                  }`}
-              >
-                {proj === 'ALL' ? 'All Projects' : proj}
-              </button>
-            );
-          })}
-        </div>
+      {/* Dashboard KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <Card className="border-purple-200/80 bg-gradient-to-br from-purple-50/60 via-white to-indigo-50/40">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Total Extensions</p>
+              <p className="text-2xl font-extrabold text-slate-900 mt-1">{catalogStats.total}</p>
+              <p className="text-[11px] text-purple-700 mt-0.5">
+                {catalogStats.active} Active · {catalogStats.inactive} Inactive
+              </p>
+            </div>
+            <div className="h-10 w-10 rounded-xl bg-purple-100 text-[#6222cc] flex items-center justify-center shrink-0">
+              <Layers className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
 
-        <div className="flex items-center gap-2 pb-2">
-          <select
-            value={productFilter}
-            onChange={(e) => setProductFilter(e.target.value)}
-            className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
-          >
-            <option value="">All Products</option>
-            {products.map((p) => (
-              <option key={p.id} value={String(p.id)}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <div className="relative w-56">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              placeholder="Search extension..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-8 h-9 text-xs bg-white"
-            />
-          </div>
+        <Card className="border-emerald-200/80 bg-gradient-to-br from-emerald-50/60 via-white to-teal-50/40">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Paid Extensions</p>
+              <p className="text-2xl font-extrabold text-slate-900 mt-1">{catalogStats.paid}</p>
+              <p className="text-[11px] text-emerald-700 mt-0.5">
+                {catalogStats.withFreeMonths} with Free Months
+              </p>
+            </div>
+            <div className="h-10 w-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-sky-200/80 bg-gradient-to-br from-sky-50/60 via-white to-blue-50/40">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Free Extensions</p>
+              <p className="text-2xl font-extrabold text-slate-900 mt-1">{catalogStats.free}</p>
+              <p className="text-[11px] text-sky-700 mt-0.5">Unlocked for all tenants</p>
+            </div>
+            <div className="h-10 w-10 rounded-xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+              <Gift className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-amber-200/80 bg-gradient-to-br from-amber-50/60 via-white to-orange-50/40">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Active Offers</p>
+              <p className="text-2xl font-extrabold text-slate-900 mt-1">{catalogStats.activeOffers}</p>
+              <p className="text-[11px] text-amber-700 mt-0.5">Promotional discounts live</p>
+            </div>
+            <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <BadgePercent className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="border-indigo-200/80 bg-gradient-to-br from-indigo-50/60 via-white to-violet-50/40">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-medium text-slate-500">Avg. Monthly Price</p>
+              <p className="text-2xl font-extrabold text-[#6222cc] mt-1">
+                {formatCurrency(catalogStats.avgMonthly)}
+              </p>
+              <p className="text-[11px] text-indigo-700 mt-0.5">Across paid active items</p>
+            </div>
+            <div className="h-10 w-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+              <Coins className="h-5 w-5" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center justify-start gap-2.5">
+        <div className="relative w-64">
+          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+          <Input
+            placeholder="Search extension..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-8 h-9 text-xs bg-white"
+          />
         </div>
+        <select
+          value={productFilter}
+          onChange={(e) => setProductFilter(e.target.value)}
+          className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
+        >
+          <option value="">All Products</option>
+          {products.map((p) => (
+            <option key={p.id} value={String(p.id)}>
+              {p.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Table or Reviews Analytics */}
@@ -850,36 +958,53 @@ export default function ExtensionCatalogPage() {
 
       {/* Create / Edit Dialog */}
       <Dialog open={isFormOpen} onOpenChange={setIsFormOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-0 gap-0 border-purple-200/80">
-          <DialogHeader className="px-6 py-4 bg-gradient-to-r from-[#6222cc] via-violet-600 to-indigo-600 text-white rounded-t-lg">
-            <div className="flex flex-wrap items-center justify-between gap-3 pr-6">
+        <DialogContent
+          showCloseButton={false}
+          className="max-w-4xl max-h-[90vh] overflow-y-auto p-0 gap-0 border-purple-200/80"
+        >
+          <DialogHeader className="relative px-6 py-4 bg-gradient-to-r from-purple-50 via-indigo-50/80 to-sky-50/70 border-b border-purple-100 rounded-t-xl">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setIsFormOpen(false)}
+              className="absolute top-4 right-4 h-8 w-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pr-12">
               <div className="flex items-center gap-3">
-                <div className="h-10 w-10 rounded-xl bg-white/15 backdrop-blur-xs border border-white/25 flex items-center justify-center shrink-0">
-                  <Sparkles className="h-5 w-5 text-white" />
+                <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#6222cc] to-indigo-600 text-white shadow-sm flex items-center justify-center shrink-0">
+                  <Sparkles className="h-5 w-5" />
                 </div>
                 <div>
-                  <DialogTitle className="text-white text-base font-bold">
+                  <DialogTitle className="text-slate-900 text-base font-bold">
                     {editingItem ? 'Edit Extension Component' : 'Add Project Extension Component'}
                   </DialogTitle>
-                  <DialogDescription className="text-purple-100 text-xs">
+                  <DialogDescription className="text-slate-500 text-xs">
                     Configure pricing, offers, Play Store overview content &amp; screenshots, and preview live.
                   </DialogDescription>
                 </div>
               </div>
-              <div className="inline-flex rounded-lg bg-white/15 backdrop-blur-xs border border-white/20 p-0.5">
+              <div className="inline-flex rounded-lg bg-white border border-purple-200/80 p-0.5 shadow-2xs">
                 <button
                   type="button"
                   onClick={() => setFormMode('edit')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-all ${formMode === 'edit' ? 'bg-white text-[#6222cc] shadow-xs' : 'text-white/90 hover:text-white'
-                    }`}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-all ${
+                    formMode === 'edit'
+                      ? 'bg-[#6222cc] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
                   Configure Details
                 </button>
                 <button
                   type="button"
                   onClick={() => setFormMode('preview')}
-                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1 transition-all ${formMode === 'preview' ? 'bg-white text-emerald-700 shadow-xs' : 'text-white/90 hover:text-white'
-                    }`}
+                  className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer inline-flex items-center gap-1 transition-all ${
+                    formMode === 'preview'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-emerald-700'
+                  }`}
                 >
                   <Eye className="h-3.5 w-3.5" /> Live Play Store Preview
                 </button>
@@ -1097,12 +1222,49 @@ export default function ExtensionCatalogPage() {
                         </Select>
                       </div>
                       <div className="space-y-1.5">
-                        <Label>Tax %</Label>
-                        <Input
-                          type="number"
-                          value={form.Tax_Percentage}
-                          onChange={(e) => setForm((f) => ({ ...f, Tax_Percentage: e.target.value }))}
-                        />
+                        <Label>Tax % {productTaxOptions.length > 0 ? '(Tax Master)' : ''}</Label>
+                        {taxOptionsLoading ? (
+                          <Input disabled value="Loading product tax..." />
+                        ) : productTaxOptions.length > 0 ? (
+                          <Select
+                            value={String(Number(form.Tax_Percentage || 0))}
+                            onValueChange={(v) => setForm((f) => ({ ...f, Tax_Percentage: v || '0' }))}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select Tax..." />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {!productTaxOptions.some(
+                                (opt) => Number(opt.rate) === Number(form.Tax_Percentage || 0)
+                              ) && (
+                                <SelectItem value={String(Number(form.Tax_Percentage || 0))}>
+                                  {Number(form.Tax_Percentage || 0)}% (Saved)
+                                </SelectItem>
+                              )}
+                              {productTaxOptions.map((opt) => (
+                                <SelectItem
+                                  key={`${opt.mapping_id}-${opt.rate_id}`}
+                                  value={String(Number(opt.rate))}
+                                >
+                                  {opt.tax_name} — {opt.rate}% ({opt.mapping_name})
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <>
+                            <Input
+                              type="number"
+                              value={form.Tax_Percentage}
+                              onChange={(e) => setForm((f) => ({ ...f, Tax_Percentage: e.target.value }))}
+                            />
+                            {selectedProductId && (
+                              <p className="text-[10px] text-slate-500">
+                                No Product Tax Mapping in Tax Master — enter manually.
+                              </p>
+                            )}
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -1581,20 +1743,31 @@ export default function ExtensionCatalogPage() {
 
       {/* Play Store Overview Modal */}
       <Dialog open={!!overviewItem} onOpenChange={(o) => !o && setOverviewItem(null)}>
-        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto p-0 gap-0 border-purple-200/80">
-          <DialogHeader className="px-6 py-4 bg-gradient-to-r from-[#6222cc] via-violet-600 to-indigo-600 text-white rounded-t-lg">
-            <div className="flex items-center gap-3 pr-6">
-              <div className="h-10 w-10 rounded-xl bg-white/15 backdrop-blur-xs border border-white/25 flex items-center justify-center shrink-0">
-                <Eye className="h-5 w-5 text-white" />
-              </div>
-              <div>
-                <DialogTitle className="text-white text-base font-bold">
-                  {overviewItem?.Component_Name} — Play Store Overview
-                </DialogTitle>
-                <DialogDescription className="text-purple-100 text-xs">
-                  Live preview of the extension overview page, screenshots, pricing, and tenant reviews.
-                </DialogDescription>
-              </div>
+        <DialogContent
+          showCloseButton={false}
+          className="max-w-5xl max-h-[90vh] overflow-y-auto p-0 gap-0 border-purple-200/80"
+        >
+          <DialogHeader className="relative px-6 py-4 bg-gradient-to-r from-purple-50 via-indigo-50/80 to-sky-50/70 border-b border-purple-100 rounded-t-xl">
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={() => setOverviewItem(null)}
+              className="absolute top-4 right-4 h-8 w-8 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900 flex items-center justify-center cursor-pointer transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-3 pr-12">
+                <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#6222cc] to-indigo-600 text-white shadow-sm flex items-center justify-center shrink-0">
+                  <Eye className="h-5 w-5" />
+                </div>
+                <div>
+                  <DialogTitle className="text-slate-900 text-base font-bold">
+                    {overviewItem?.Component_Name} — Play Store Overview
+                  </DialogTitle>
+                  <DialogDescription className="text-slate-500 text-xs">
+                    Live preview of the extension overview page, screenshots, pricing, and tenant reviews.
+                  </DialogDescription>
+                </div>
             </div>
           </DialogHeader>
           <div className="p-6">

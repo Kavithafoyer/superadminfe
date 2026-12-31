@@ -1327,7 +1327,7 @@ export function SubscriptionPlansScreen() {
                         <Button
                           type="button"
                           variant="outline"
-                          onClick={() => router.push('/addon-marketplace/pricing')}
+                          onClick={() => router.push('/extension-marketplace/pricing')}
                           className="w-full text-xs h-8 border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#6222cc] cursor-pointer"
                         >
                           Manage in Marketplace &rarr;

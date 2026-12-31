@@ -12,7 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useDeleteProductEditionMutation, useGetProductEditionsQuery, useGetEditionProductsQuery, useGetEditionProductCategoriesQuery, useGetEditionProductQuery, useGetProductEditionPageQuery, useLazyGetProductEditionQuery, useSaveProductEditionMutation, type ProductEdition } from '@/service/api/productEditionApi';
 import { useGetProductMasterLookupsQuery, useGetStatusLookupQuery } from '@/service/api/superAdminService';
-import { apiError, Field } from '../addons/PricingWorkspace';
+import { apiError, Field } from './PricingWorkspace';
 import { ProductHeader, ProductStatus as Status, ProductSummary, ProductTabs, ProductWorkspace, productHref, type ProductWorkspaceSelection } from './ProductWorkspace';
 
 const primary = 'bg-[#6222cc] text-white hover:bg-[#521cb0]';

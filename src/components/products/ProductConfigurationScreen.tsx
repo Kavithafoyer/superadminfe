@@ -82,7 +82,7 @@ import { Input } from '@/components/ui/input';
 
 import { useGetConfigurationProductsQuery, useGetProductConfigurationQuery, useSaveProductConfigurationMutation, type ProductConfiguration } from '@/service/api/productConfigurationApi';
 import { useGetProductEditionsQuery, type EditionProduct } from '@/service/api/productEditionApi';
-import { apiError } from '../addons/PricingWorkspace';
+import { apiError } from './PricingWorkspace';
 
 export interface ProductConfigScreenProps {
   initialTab?: 'general' | 'module' | 'features' | 'workflow' | 'integrations' | 'branding' | 'advanced';

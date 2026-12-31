@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useGetEditionProductCategoriesQuery, useGetEditionProductQuery, useGetEditionProductsQuery, useGetProductEditionsQuery, type EditionProduct, type EditionProductCategory } from '@/service/api/productEditionApi';
 import { useCreateProductMasterMutation, useGetProductLifecycleStageLookupQuery, useGetProductStatusLookupQuery } from '@/service/api/superAdminService';
-import { Field, apiError } from '../addons/PricingWorkspace';
+import { Field, apiError } from './PricingWorkspace';
 import { INITIAL_PRODUCTS } from './productData';
 import { IsometricBoxIcon } from './ProductIcons';
 

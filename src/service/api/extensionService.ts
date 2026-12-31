@@ -292,6 +292,93 @@ export async function deleteProjectExtension(extensionId: string): Promise<void>
   });
 }
 
+export interface ProductTaxOption {
+  mapping_id: number;
+  mapping_name: string;
+  rule_id: number;
+  rule_name: string;
+  calculation_method: string;
+  tax_id: number;
+  tax_name: string;
+  tax_code: string;
+  tax_type: string;
+  rate_id: number;
+  rate: number;
+  status: string;
+  effective_from?: string | null;
+  effective_to?: string | null;
+}
+
+export async function getProductTaxOptions(productId: number | string): Promise<ProductTaxOption[]> {
+  const res = await superAdminFetch<{ Status: string; Tax_Options: ProductTaxOption[] }>(
+    `ProductTaxOptions/${toQuery({ Product_Id: productId })}`
+  );
+  return res?.Tax_Options || [];
+}
+
+export interface ExtensionPriceHistoryRecord {
+  id: number;
+  Extension_Id: string;
+  Component_Key: string;
+  Component_Name: string;
+  Product_Name?: string | null;
+  Category?: string | null;
+  Currency_Code: string;
+  Old_Monthly_Price: number;
+  New_Monthly_Price: number;
+  Old_Annual_Price: number;
+  New_Annual_Price: number;
+  Old_Free_Months: number;
+  New_Free_Months: number;
+  Reason: string;
+  Changed_By_Name: string;
+  Effective_Date?: string | null;
+  Change_Date?: string | null;
+}
+
+export interface ExtensionPriceHistoryKPI {
+  total_changes: number;
+  price_increases: number;
+  price_decreases: number;
+  last_change_date?: string | null;
+}
+
+export async function listExtensionPriceHistory(params?: {
+  Extension_Id?: string;
+  Product_Id?: number | string;
+  From_Date?: string;
+  To_Date?: string;
+}): Promise<{ KPI: ExtensionPriceHistoryKPI; Data: ExtensionPriceHistoryRecord[] }> {
+  const res = await superAdminFetch<{
+    Status: string;
+    KPI: ExtensionPriceHistoryKPI;
+    Data: ExtensionPriceHistoryRecord[];
+  }>(`ExtensionPriceHistoryList/${toQuery(params)}`);
+  return {
+    KPI: res?.KPI || {
+      total_changes: 0,
+      price_increases: 0,
+      price_decreases: 0,
+      last_change_date: null,
+    },
+    Data: res?.Data || [],
+  };
+}
+
+export async function logExtensionPriceChange(payload: {
+  Extension_Id: string;
+  New_Monthly_Price?: number;
+  New_Annual_Price?: number;
+  New_Free_Months?: number;
+  Reason?: string;
+  Effective_Date?: string;
+}): Promise<void> {
+  await superAdminFetch('ExtensionPriceHistoryList/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function listExtensionPurchases(params?: {
   Customer_Id?: string | number;
   Project_Code?: string;

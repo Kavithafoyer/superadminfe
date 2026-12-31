@@ -198,21 +198,11 @@ export function Header() {
     if (pathname === '/notifications') {
       return ['Administration', 'Notifications'];
     }
-    if (pathname.includes('/addon-marketplace')) {
-      let pageTitle = 'Add-on Master';
-      if (pathname.includes('/categories')) pageTitle = 'Add-on Categories';
-      else if (pathname.includes('/pricing')) pageTitle = 'Add-on Pricing';
-      else if (pathname.includes('/price-templates')) pageTitle = 'Price Templates';
-      else if (pathname.includes('/tiered-pricing')) pageTitle = 'Tiered Pricing';
-      else if (pathname.includes('/discounts-coupons')) pageTitle = 'Discounts & Coupons';
-      else if (pathname.includes('/price-history')) pageTitle = 'Price History';
-      else if (pathname.includes('/compatibility')) pageTitle = 'Product Compatibility';
-      return ['Add-on Marketplace', pageTitle];
-    }
     if (pathname.includes('/extension-marketplace')) {
       let pageTitle = 'Extension Master';
       if (pathname.includes('/pricing')) pageTitle = 'Extension Pricing';
       else if (pathname.includes('/purchases')) pageTitle = 'Extension Purchases';
+      else if (pathname.includes('/history')) pageTitle = 'Extension History';
       return ['Extension Marketplace', pageTitle];
     }
     if (pathname.startsWith('/growth/')) {

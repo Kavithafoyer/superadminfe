@@ -20,7 +20,7 @@ export const categoryIcons = [
   ['building', 'Company', Building2],
   ['calculator', 'Calculator', Calculator],
   ['calendar-days', 'Calendar', CalendarDays],
-  ['credit-card', 'Payment Card', CreditCard],
+  ['credit-card', 'Payment Card', PaymentCardFallback(CreditCard)],
   ['database', 'Database', Database],
   ['file-text', 'Document', FileText],
   ['globe', 'Globe', Globe],
@@ -40,6 +40,10 @@ export const categoryIcons = [
   ['workflow', 'Workflow', Workflow],
   ['zap', 'Lightning', Zap],
 ] as const;
+
+function PaymentCardFallback(Icon: typeof CreditCard) {
+  return Icon;
+}
 
 const categoryIconDefaults = [
   [/\bai\b|automation/i, Cpu],

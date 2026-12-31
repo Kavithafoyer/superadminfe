@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ConfirmDeleteDialog } from '@/components/ui/ConfirmDeleteDialog';
-import { CategoryIcon } from '@/components/addons/categories/categoryIcons';
+import { CategoryIcon } from './categoryIcons';
 import { cn } from '@/lib/utils';
 import { ActionTooltip } from '@/components/growth/ActionTooltip';
 import {
