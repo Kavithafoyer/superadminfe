@@ -357,7 +357,7 @@ export interface PlanRecord {
   isYearly?: boolean;
   is_active?: boolean;
   features?: string[];
-  Product_Feature?: Array<number | { id: number; Feature_Name?: string | null; Feature_Code?: string | null; [key: string]: any }>;
+  Product_Feature?: Array<number | { id: number; Feature_Name?: string | null; Feature_Code?: string | null;[key: string]: any }>;
   AllocatedAddons?: any[];
   Created_Date?: string;
   [key: string]: any;
@@ -3691,7 +3691,7 @@ export const superAdminApi = baseApi.injectEndpoints({
 
     // Customer Management - Additional License Requests
     getAdditionalLicenseList: builder.query<AdditionalLicenseRecord[], string | void>({
-      query: account => "superadmin/Additionallicenserequestlist/?page=1" + (account ? '&account=' + encodeURIComponent(account) : ''),
+      query: account => "superadmin/Additionallicenserequestlist/?page=1&page_size=500" + (account ? '&account=' + encodeURIComponent(account) : ''),
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
         return Array.isArray(raw) ? raw : [];
@@ -3733,7 +3733,7 @@ export const superAdminApi = baseApi.injectEndpoints({
       query: () => 'superadmin/AddonListAPI/',
     }),
     getAddonSubscriptionList: builder.query<AddonSubscriptionRecord[], string | void>({
-      query: account => "superadmin/Addsubscriptionrequestlist/?page=1" + (account ? '&account=' + encodeURIComponent(account) : ''),
+      query: account => "superadmin/Addsubscriptionrequestlist/?page=1&page_size=500" + (account ? '&account=' + encodeURIComponent(account) : ''),
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
         return Array.isArray(raw) ? raw : [];
@@ -3819,12 +3819,67 @@ export const superAdminApi = baseApi.injectEndpoints({
 
     // Customer Management - Additional Storage Requests
     getAdditionalStorageList: builder.query<AdditionalStorageRecord[], void>({
-      query: () => "superadmin/Additionalstoragerequestlist/?page=1",
+      query: () => "superadmin/Additionalstoragerequestlist/?page=1&page_size=500",
       transformResponse: (res: any) => {
         const raw = res?.data || res?.results || res;
         return Array.isArray(raw) ? raw : [];
       },
       providesTags: ["AdditionalStorages"],
+    }),
+    patchAdditionalStorageRequest: builder.mutation<any, Record<string, unknown>>({
+      query: (payload) => ({
+        url: "superadmin/Additionalstoragerequest/",
+        method: "PATCH",
+        body: payload,
+      }),
+      invalidatesTags: ["AdditionalStorages", "Subscriptions", "Invoices"],
+    }),
+    sendRequestRazorpayFeeMail: builder.mutation<CRMRazorpayFeeMailResponse, FormData>({
+      query: (body) => ({
+        url: "superadmin/RequestRazorpayFeeMail/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["AdditionalLicenses", "AdditionalStorages", "AddonSubscriptions", "Invoices", "Payments"],
+    }),
+    updateRequestPayment: builder.mutation<
+      {
+        status: boolean;
+        message: string;
+        data?: {
+          duplicate?: boolean;
+          request_type?: string;
+          request_id?: number;
+          payment_id?: string;
+          payment_db_id?: number;
+          invoice_status?: string;
+          payments_flag?: boolean;
+          sync_status?: string | null;
+          tenant_sync?: string;
+          user_request_sync?: string;
+          notifications_sent?: number;
+          customer_email_sent?: boolean;
+          team_email_sent?: boolean;
+        };
+      },
+      {
+        request_type: "license" | "storage" | "addon";
+        request_id: number | string;
+        invoice_id?: number | string;
+        payment_id?: string;
+        payment_link_id?: string;
+        razorpay_signature?: string;
+        amount?: number;
+        mark_applied?: boolean;
+        approved_by?: number | string;
+      }
+    >({
+      query: (body) => ({
+        url: "superadmin/RequestPaymentUpdate/",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["AdditionalLicenses", "AdditionalStorages", "AddonSubscriptions", "Invoices", "Payments", "Subscriptions"],
     }),
     createAdditionalStorage: builder.mutation<
       any,
@@ -3909,28 +3964,18 @@ export const superAdminApi = baseApi.injectEndpoints({
           duplicate?: boolean;
           payment_id?: string;
           payment_db_id?: number;
-          invoice_status?: string;
           proforma_status?: string;
           renewal_status?: string | null;
-          subscription_status?: string | null;
-          subscription_end_date?: string | null;
           tenant_sync?: string;
-          user_renewal_sync?: string;
-          notifications_sent?: number;
-          customer_email_sent?: boolean;
-          team_email_sent?: boolean;
         };
       },
       {
         renewal_id?: number | string;
-        invoice_id?: number | string;
         proforma_invoice_id?: number | string;
         payment_id?: string;
         payment_link_id?: string;
         razorpay_signature?: string;
         amount?: number;
-        mark_approved?: boolean;
-        approved_by?: number | string;
       }
     >({
       query: (body) => ({
@@ -4252,7 +4297,7 @@ export const superAdminApi = baseApi.injectEndpoints({
     }),
 
     // Tickets List
-    getTicketTenants: builder.query<{id: number; label: string}[], string>({
+    getTicketTenants: builder.query<{ id: number; label: string }[], string>({
       query: account => 'superadmin/TicketTenants/?account=' + encodeURIComponent(account),
     }),
     getTicketsList: builder.query<TicketRecord[], string | void>({
@@ -4717,9 +4762,9 @@ export const superAdminApi = baseApi.injectEndpoints({
             .map((item: any) =>
               typeof item === "object" && item !== null
                 ? {
-                    label: String(item.label ?? item.value ?? ""),
-                    value: String(item.value ?? item.label ?? ""),
-                  }
+                  label: String(item.label ?? item.value ?? ""),
+                  value: String(item.value ?? item.label ?? ""),
+                }
                 : { label: String(item), value: String(item) },
             )
             .filter((x) => x.value);
@@ -4789,9 +4834,9 @@ export const superAdminApi = baseApi.injectEndpoints({
         params:
           params && typeof params === "object"
             ? {
-                ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
-                ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
-              }
+              ...(params.Edition_Id ? { Edition_Id: params.Edition_Id } : {}),
+              ...(params.Product_Id ? { Product_Id: params.Product_Id } : {}),
+            }
             : undefined,
       }),
       transformResponse: (res: any) => {
@@ -4837,9 +4882,9 @@ export const superAdminApi = baseApi.injectEndpoints({
             const mapped = match.Values.map((v: any) =>
               typeof v === "object" && v !== null
                 ? {
-                    label: String(v.label ?? v.value ?? v.name ?? ""),
-                    value: String(v.value ?? v.label ?? v.name ?? ""),
-                  }
+                  label: String(v.label ?? v.value ?? v.name ?? ""),
+                  value: String(v.value ?? v.label ?? v.name ?? ""),
+                }
                 : { label: String(v), value: String(v) },
             ).filter((x: { label: string; value: string }) => x.value);
             if (mapped.length > 0) return mapped;
@@ -5174,6 +5219,68 @@ export const superAdminApi = baseApi.injectEndpoints({
         method: 'DELETE',
       }),
       invalidatesTags: ['TenantOnboardings'],
+    }),
+    getTenantSubscriptionLogs: builder.query<
+      {
+        status: boolean;
+        count: number;
+        results: Array<{
+          id: number;
+          tenant_profile_id: number | null;
+          tenant_name: string | null;
+          tenant_code: string | null;
+          subscription_id: number | null;
+          subscription_code: string;
+          account_id: number | null;
+          product_id: number | null;
+          tenant_domain: string;
+          target_url: string;
+          remote_id: number | null;
+          remote_tenant_subscription_id: string;
+          action: string;
+          status: string;
+          http_status: number | null;
+          request_payload: Record<string, any>;
+          response_body: Record<string, any>;
+          error_message: string;
+          triggered_by_id: number | null;
+          created_at: string | null;
+        }>;
+      },
+      {
+        tenant_id?: string | number;
+        subscription_id?: string | number;
+        tenant_domain?: string;
+        status?: string;
+        search?: string;
+        limit?: number;
+      } | void
+    >({
+      query: (params) => {
+        const query = new URLSearchParams();
+        if (params && typeof params === 'object') {
+          if (params.tenant_id !== undefined && String(params.tenant_id).trim() !== '') {
+            query.set('tenant_id', String(params.tenant_id));
+          }
+          if (params.subscription_id !== undefined && String(params.subscription_id).trim() !== '') {
+            query.set('subscription_id', String(params.subscription_id));
+          }
+          if (params.tenant_domain?.trim()) {
+            query.set('tenant_domain', params.tenant_domain.trim());
+          }
+          if (params.status?.trim()) {
+            query.set('status', params.status.trim());
+          }
+          if (params.search?.trim()) {
+            query.set('search', params.search.trim());
+          }
+          if (params.limit) {
+            query.set('limit', String(params.limit));
+          }
+        }
+        const qs = query.toString();
+        return `tenant-management/tenant-subscriptions/logs/${qs ? `?${qs}` : ''}`;
+      },
     }),
 
     // Product Category Master Endpoints (Integrated with Live Django Backend)
@@ -6546,7 +6653,10 @@ export const {
   useGetAdditionalStorageListQuery,
   useCreateAdditionalStorageMutation,
   useUpdateAdditionalStorageMutation,
+  usePatchAdditionalStorageRequestMutation,
   useDeleteAdditionalStorageMutation,
+  useSendRequestRazorpayFeeMailMutation,
+  useUpdateRequestPaymentMutation,
   useGetRenewalDueListQuery,
   useSendCRMRazorpayFeeMailMutation,
   useUpdateRenewalPaymentMutation,
@@ -6740,6 +6850,7 @@ export const {
   useGetProductSqlBackupsQuery,
   useUploadProductSqlBackupMutation,
   useDeleteProductSqlBackupMutation,
+  useGetTenantSubscriptionLogsQuery,
 } = superAdminApi;
 
 /**

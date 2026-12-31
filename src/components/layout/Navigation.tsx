@@ -960,6 +960,10 @@ export const getMenuGroups = (): MenuSection[] => [
             label: 'Renewal',
             path: '/request-module/renewal',
           },
+          {
+            label: 'Tenant Subscription Logs',
+            path: '/request-module/tenant-subscription-logs',
+          },
         ],
       },
     ],

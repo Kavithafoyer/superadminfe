@@ -9,6 +9,7 @@ import {
   FilePlus2,
   HardDrive,
   PackagePlus,
+  ScrollText,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -76,6 +77,15 @@ export default function RequestModulePage() {
       tone: 'amber' as ModuleTone,
       badge: 'Renewals & Terms',
     },
+    {
+      title: 'Tenant Subscription Logs',
+      description:
+        'View tenant subscription sync logs, statuses, payloads, and responses across tenants.',
+      href: '/request-module/tenant-subscription-logs',
+      icon: ScrollText,
+      tone: 'purple' as ModuleTone,
+      badge: 'Sync Logs',
+    },
   ];
 
   return (
@@ -100,7 +110,7 @@ export default function RequestModulePage() {
                 variant="outline"
                 className="bg-purple-50 text-[#6222cc] border-purple-200 text-[11px] font-semibold"
               >
-                {requestModules.length} Forms
+                {requestModules.length} Pages
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -149,7 +159,7 @@ export default function RequestModulePage() {
               </div>
 
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#6222cc] mt-5 pt-3 border-t border-slate-100">
-                <span>Open Form</span>
+                <span>Open</span>
                 <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
               </div>
             </Link>
